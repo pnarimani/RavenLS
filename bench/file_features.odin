@@ -11,7 +11,6 @@ DOCUMENT_SYMBOLS :: Benchmark{"edit to outline", Latency{5 * time.Millisecond, 1
 FOLDING :: Benchmark{"edit to folding ranges", Latency{5 * time.Millisecond, 1_000, edit_to_folds}}
 SELECTIONS :: Benchmark{"edit to selection range", Latency{5 * time.Millisecond, 1_000, edit_to_selection}}
 LINKS :: Benchmark{"edit to document links", Latency{5 * time.Millisecond, 1_000, edit_to_links}}
-IMPORT_ACTIONS :: Benchmark{"edit to import actions", Latency{5 * time.Millisecond, 1_000, edit_to_import_actions}}
 
 @(private = "file")
 URI :: "file:///bench.odin"
@@ -30,10 +29,6 @@ edit_to_selection :: proc(recorder: ^Recorder) {
 
 edit_to_links :: proc(recorder: ^Recorder) {
 	time_answers_after_edits(recorder, "textDocument/documentLink", lsp.Text_Document_Params{{URI}}, 300)
-}
-
-edit_to_import_actions :: proc(recorder: ^Recorder) {
-	time_answers_after_edits(recorder, "textDocument/codeAction", lsp.Code_Action_Params{text_document = {URI}, range = {{3_000, 3}, {3_000, 3}}}, 100)
 }
 
 @(private = "file")

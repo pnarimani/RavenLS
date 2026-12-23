@@ -4,6 +4,7 @@ import "../../lsp"
 import "../../request"
 import "../../text"
 import "core:slice"
+import "core:strings"
 
 FEATURE := request.Feature {
 	methods   = METHODS,
@@ -62,10 +63,11 @@ folds_of_lines :: proc(ctx: ^request.Context, folds: []Fold) -> []lsp.Folding_Ra
 folds_of_characters :: proc(ctx: ^request.Context, folds: []Fold) -> []lsp.Folding_Range {
 	ranges := make([dynamic]lsp.Folding_Range, 0, len(folds))
 	for fold in folds {
-		range := request.range_of(ctx, ctx.file, fold.start, fold.end)
-		if range.start.line != range.end.line {
-			append(&ranges, lsp.Folding_Range{range.start.line, range.start.character, range.end.line, range.end.character, KINDS[fold.kind]})
+		if !strings.contains_rune(ctx.file.text[fold.start:fold.end], '\n') {
+			continue
 		}
+		range := request.range_of(ctx, ctx.file, fold.start, fold.end)
+		append(&ranges, lsp.Folding_Range{range.start.line, range.start.character, range.end.line, range.end.character, KINDS[fold.kind]})
 	}
 	slice.sort_by(ranges[:], proc(a, b: lsp.Folding_Range) -> bool {
 		return a.start_line < b.start_line || a.start_line == b.start_line && a.end_line > b.end_line
