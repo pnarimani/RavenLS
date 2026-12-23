@@ -69,53 +69,98 @@ references_in :: proc(code: string) -> []Reference {
 	return found[:]
 }
 
-@(test)
-names_in_real_code_are_offered_from_their_second_letter_on :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	for name in ([]string{"core/strings", "core/encoding/json", "core/text/table", "core/bufio"}) {
-		directory, _ := filepath.join({ODIN_ROOT, name})
-		infos, error := os.read_all_directory_by_path(directory, context.temp_allocator)
-		testing.expect(t, error == nil)
-		files := make([dynamic]testkit.Project_File)
-		for info in infos {
-			if strings.has_suffix(info.name, ".odin") {
-				content, _ := os.read_entire_file(info.fullpath, context.temp_allocator)
-				append(&files, testkit.Project_File{path = info.name, source = {text = string(content)}})
-			}
-		}
-		client := testkit.start_in_process_server(t, files[:], testkit.default_options())
-		defer testkit.stop_server(client)
-		missed := make([dynamic]string)
-		asked := 0
-		for file in files {
-			code := file.source.text
-			references := references_in(code)
-			for i := 0; i < len(references); i += max(1, len(references) / (SAMPLES / 4)) {
-				reference := references[i]
-				typed := reference.start + 2
-				current := strings.concatenate({code[:typed], code[reference.end:]})
-				if file.path not_in client.documents {
-					testkit.open_document(client, file.path, code)
-				}
-				testkit.change_document(client, file.path, current)
-				params := lsp.Completion_Params {
-					text_document = {testkit.uri_in(client, file.path)},
-					position      = testkit.position_in(client, current, typed),
-				}
-				params.ctx.trigger_kind = .Invoked
-				list, _ := testkit.request_result(client, "textDocument/completion", params, lsp.Completion_List)
-				word := code[reference.start:reference.end]
-				is_offered := false
-				for item in list.items {
-					is_offered ||= item.label == word || strings.trim(item.label, ".()= ") == word
-				}
-				asked += 1
-				if !is_offered {
-					append(&missed, fmt.tprintf("%s:%d %s (%d offered)", file.path, reference.line, word, len(list.items)))
-				}
-			}
-			testkit.change_document(client, file.path, code)
-		}
-		testing.expectf(t, asked >= SAMPLES / 3 && len(missed) * 50 <= asked, "%s: %d of %d names are not offered:\n%s", name, len(missed), asked, strings.join(missed[:], "\n"))
+@(private = "file")
+Typed_Name :: struct {
+	letters:      int,
+	is_line_open: bool,
+}
+
+@(private = "file")
+Places :: struct {
+	asked, offered, in_reach, first: int,
+	missed:                          [dynamic]string,
+}
+
+@(private = "file")
+type_name :: proc(client: ^testkit.Client, file: testkit.Project_File, reference: Reference, typed: Typed_Name, places: ^Places) {
+	code := file.source.text
+	word := code[reference.start:reference.end]
+	cursor := reference.start + (typed.letters if typed.letters > 0 else len(word))
+	rest := code[reference.end:]
+	if typed.is_line_open {
+		rest = rest[max(0, strings.index_byte(rest, '\n')):]
 	}
+	current := strings.concatenate({code[:cursor], rest})
+	testkit.change_document(client, file.path, current)
+	params := lsp.Completion_Params {
+		text_document = {testkit.uri_in(client, file.path)},
+		position      = testkit.position_in(client, current, cursor),
+	}
+	params.ctx.trigger_kind = .Invoked
+	list, _ := testkit.request_result(client, "textDocument/completion", params, lsp.Completion_List)
+	places.asked += 1
+	for item, place in list.items {
+		if item.label == word || strings.trim(item.label, ".()= ") == word {
+			places.offered += 1
+			places.in_reach += int(place < 10)
+			places.first += int(place == 0)
+			return
+		}
+	}
+	append(&places.missed, fmt.tprintf("%s:%d %s (%d offered)", file.path, reference.line, word, len(list.items)))
+}
+
+@(private = "file")
+read_package :: proc(t: ^testing.T, name: string) -> []testkit.Project_File {
+	directory, _ := filepath.join({ODIN_ROOT, name})
+	infos, error := os.read_all_directory_by_path(directory, context.temp_allocator)
+	testing.expect(t, error == nil)
+	files := make([dynamic]testkit.Project_File)
+	for info in infos {
+		if strings.has_suffix(info.name, ".odin") {
+			content, _ := os.read_entire_file(info.fullpath, context.temp_allocator)
+			append(&files, testkit.Project_File{path = info.name, source = {text = string(content)}})
+		}
+	}
+	return files[:]
+}
+
+@(test)
+names_in_real_code_are_offered_near_the_top :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	two_letters, two_letters_at_the_end, whole_words: Places
+	for name in ([]string{"core/strings", "core/encoding/json", "core/text/table", "core/bufio"}) {
+		files := read_package(t, name)
+		client := testkit.start_in_process_server(t, files, testkit.default_options())
+		defer testkit.stop_server(client)
+		for file in files {
+			testkit.open_document(client, file.path, file.source.text)
+			references := references_in(file.source.text)
+			for i := 0; i < len(references); i += max(1, len(references) / (SAMPLES / 4)) {
+				type_name(client, file, references[i], {letters = 2}, &two_letters)
+				type_name(client, file, references[i], {letters = 2, is_line_open = true}, &two_letters_at_the_end)
+				type_name(client, file, references[i], {}, &whole_words)
+			}
+			testkit.change_document(client, file.path, file.source.text)
+		}
+	}
+	expect_places(t, two_letters, offered = 99, in_reach = 93, first = 65)
+	expect_places(t, two_letters_at_the_end, offered = 99, in_reach = 93, first = 65)
+	expect_places(t, whole_words, offered = 99, in_reach = 99, first = 99)
+}
+
+@(private = "file")
+expect_places :: proc(t: ^testing.T, places: Places, offered, in_reach, first: int, loc := #caller_location) {
+	is_good := places.asked >= SAMPLES * 2 && places.offered * 100 >= offered * places.asked && places.in_reach * 100 >= in_reach * places.asked && places.first * 100 >= first * places.asked
+	testing.expectf(
+		t,
+		is_good,
+		"of %d names %d are offered, %d among the first ten and %d as the first one. These are not offered:\n%s",
+		places.asked,
+		places.offered,
+		places.in_reach,
+		places.first,
+		strings.join(places.missed[:], "\n"),
+		loc = loc,
+	)
 }
