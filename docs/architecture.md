@@ -46,10 +46,10 @@ Features and services never import each other or `server`. A feature sees the wo
 | `workspace.Settings` | Reference count | The last view releases it |
 | `snapshot.View` | Reference count | The next edit, once running requests finish |
 | `index.Snapshot` | Reference count | A newer one is published and the last view releases it |
-| Disk files in `workspace.Sources` | Least-recently-used cache, 96 MB of arenas including trees | Evicted, or changed on disk |
+| Disk files in `workspace.Sources` | Least-recently-used cache, 64 MB of arenas including trees | Evicted, or changed on disk. Files that something else holds are never evicted: it would free nothing |
 | `workspace.Listings` | Reference count | A document opens or closes, a file or the configuration changes |
-| `sema` declaration tables | Least-recently-used cache, and the programs that use them | Evicted, once no program uses them |
-| `sema` programs: symbols, types, resolved code | The session, and two idle ones in the cache, 64 MB of packages each | A file or dependency changes, the settings change, or the budget is exceeded |
+| `sema` declaration tables | Least-recently-used cache of 16 MB, and the programs that use them | Evicted, once no program uses them |
+| `sema` programs: symbols, types, resolved code | The session, and two idle ones in the cache. Each keeps what its last request used, and other packages up to 64 MB with their files. Resolved code alone may take a third of that | A file or dependency changes, the settings change, or the budget is exceeded |
 | Files in a `workspace.Bulk_Reader` | The callback | The callback returns |
 | Edit buffers | The owner thread | The document closes |
 
@@ -217,6 +217,14 @@ Run `make unit ONLY=unit_tests.some_test` for one test, `make test` for all thre
 
 `make tsan` ignores races inside `posix.errno`, listed in `tests/tsan_suppressions.txt`: errno belongs to one thread, but its address is reused when threads end. It also leaves out tests that expect an assertion, because the test runner abandons their thread and that is reported as a leak.
 
+### Comparing with the compiler
+`make semantics` compares what every name means to us and to the compiler: its declaration, kind, type and constant value. It covers all of base, core and vendor, except the packages that the compiler refuses to check on their own: `base:runtime`, `base:builtin` and `base:intrinsics`.
+
+- `make semantics PACKAGES="core:strings vendor:raylib"` compares some packages, `TARGET=linux_amd64` another target.
+- `tests/semantics/accepted.odin` lists the differences that we accept, each with its reason. Add one only if the compiler's answer is less useful than ours, or missing.
+- The integration test compares the packages in `RECORDED` and fails when there are more differences, or more accepted ones, than recorded. When agreement improves, lower the numbers there.
+
+### Benchmarks
 `make bench` runs five rounds and prints them all. The median round must stay within the limit, so one busy moment does not fail the build and one lucky round does not pass it.
 
 To add a benchmark, create one file in `bench` with a `Benchmark` constant, and add it to `ALL` in `bench/benchmarks.odin`. `Latency` measures many runs of one action, and `Memory` the peak of a fresh process.
