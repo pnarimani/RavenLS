@@ -21,6 +21,7 @@ Candidate :: struct {
 	kind:   lsp.Completion_Item_Kind,
 	symbol: ^sema.Symbol,
 	detail: string,
+	snippet: bool,
 	score:  i32,
 	order:  i32,
 }

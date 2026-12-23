@@ -88,7 +88,16 @@ fits_slot :: proc(c: ^Completer, symbol: ^sema.Symbol) -> bool {
 	if c.purpose == .Type {
 		return symbol.kind == .Type || symbol.kind == .Import
 	}
-	return true
+	return symbol.kind != .Library
+}
+
+@(private)
+offer_libraries :: proc(c: ^Completer) {
+	for visible in sema.visible_names(c.session, c.ctx.file, c.start, context.temp_allocator) {
+		if visible.symbol.kind == .Library {
+			offer(c, {label = visible.symbol.name, kind = .Module, symbol = visible.symbol})
+		}
+	}
 }
 
 @(private)

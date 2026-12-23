@@ -80,6 +80,12 @@ slot_after :: proc(code: ^Code, last: int) -> Slot {
 		}
 		return .Statement
 	}
+	#partial switch lexeme.kind {
+	case .Or_Break:
+		return .Break
+	case .Or_Continue:
+		return .Continue
+	}
 	if ends_operand(code, last) {
 		return .Operator
 	}

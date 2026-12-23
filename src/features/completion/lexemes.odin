@@ -45,6 +45,7 @@ Lexeme :: struct {
 Level :: struct {
 	bracket:         Bracket,
 	opening:         int,
+	owner:           tokenizer.Token_Kind,
 	header:          tokenizer.Token_Kind,
 	declaring:       tokenizer.Token_Kind,
 	statement:       int,
@@ -235,6 +236,7 @@ add_lexeme :: proc(code: ^Code, added: Lexeme) {
 	}
 	#partial switch lexeme.kind {
 	case .Open_Paren, .Open_Bracket, .Open_Brace:
+		owner: tokenizer.Token_Kind
 		#partial switch lexeme.kind {
 		case .Open_Paren:
 			lexeme.bracket = role_of_paren(code, last)
@@ -243,12 +245,13 @@ add_lexeme :: proc(code: ^Code, added: Lexeme) {
 		case .Open_Brace:
 			lexeme.bracket = role_of_brace(code, last)
 			if lexeme.bracket == .Block {
+				owner = level.declaring if level.declaring == .Proc else level.header
 				level.header = .Invalid
 			}
 			level.declaring = .Invalid
 		}
 		lexeme.begins = lexeme.bracket == .Block || lexeme.bracket == .Foreign
-		append(&code.levels, Level{bracket = lexeme.bracket, opening = index, statement = lexeme.end})
+		append(&code.levels, Level{bracket = lexeme.bracket, owner = owner, opening = index, statement = lexeme.end})
 	case .Close_Paren, .Close_Bracket, .Close_Brace:
 		close_levels(code, lexeme.kind)
 		if len(code.levels) > 1 {

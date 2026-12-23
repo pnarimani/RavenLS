@@ -15,7 +15,7 @@ complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> lsp.Co
 		place      = find_place(ctx.file, request.offset_at(ctx, params.position)),
 		candidates = make([dynamic]Candidate, context.temp_allocator),
 	}
-	switch c.slot {
+	#partial switch c.slot {
 	case .Literal:
 		if !offer_fields(&c) {
 			offer_names(&c)
@@ -29,11 +29,15 @@ complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> lsp.Co
 		offer_parameters(&c)
 	case .Statement, .Expression, .Definition, .Type, .Procedure_Name:
 		offer_names(&c)
+	case .Foreign:
+		offer_libraries(&c)
+	case .Break, .Continue:
+		offer_labels(&c)
 	case .Selector:
 		offer_selectors(&c)
 	case .Member, .Method:
 		offer_members(&c)
-	case .None, .Top_Level, .Else, .Operator, .Struct_Field, .Parameter, .Foreign, .Break, .Continue, .Directive, .Attribute, .Text:
 	}
+	offer_keywords(&c)
 	return finish(&c)
 }

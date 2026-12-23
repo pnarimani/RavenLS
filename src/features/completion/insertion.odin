@@ -10,6 +10,9 @@ write_insertion :: proc(c: ^Completer, item: ^lsp.Completion_Item, candidate: ^C
 	support := &c.ctx.client.capabilities.text_document.completion.completion_item
 	text := candidate.insert if candidate.insert != "" else candidate.label
 	is_call := false
+	if candidate.snippet {
+		item.insert_text_format = .Snippet
+	}
 	if support.snippets && candidate.symbol != nil && is_callable(candidate.symbol) && takes_call(c, candidate) {
 		snippet, has_stops := call_snippet(c, candidate)
 		text = strings.concatenate({text, snippet})
