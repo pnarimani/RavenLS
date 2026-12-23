@@ -607,6 +607,32 @@ a_file_created_without_a_report_joins_its_package :: proc(t: ^testing.T) {
 }
 
 @(test)
+renamed_folders_count_as_a_change_and_free_their_files :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	disk: Disk
+	open_disk(t, &disk, "package game\n")
+	defer close_disk(t, &disk)
+	sources := &disk.sources
+	aliases := []workspace.Root_Alias{{given = "/opened", canonical = disk.directory}}
+	path := join(disk.directory, "main.odin")
+	held := workspace.load_source(sources, path)
+	before := workspace.changes_in(sources, disk.directory)
+
+	workspace.use_aliases(sources, aliases)
+	testing.expect(t, workspace.changes_in(sources, disk.directory) != before)
+	testing.expect_value(t, workspace.loaded_memory(sources), 0)
+	workspace.return_source(sources, held)
+	testing.expect_value(t, workspace.loaded_memory(sources), 0)
+
+	renamed := workspace.load_source(sources, path)
+	defer workspace.return_source(sources, renamed)
+	testing.expect_value(t, renamed.uri, "file:///opened/main.odin")
+	after := workspace.changes_in(sources, disk.directory)
+	workspace.use_aliases(sources, aliases)
+	testing.expect_value(t, workspace.changes_in(sources, disk.directory), after)
+}
+
+@(test)
 a_link_to_a_missing_file_is_not_a_change :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	disk: Disk

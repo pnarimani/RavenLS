@@ -160,7 +160,7 @@ forget_missing_source :: proc(sources: ^Sources, path: string) {
 
 changes_in :: proc(sources: ^Sources, directory: string) -> int {
 	sync.guard(&sources.mutex)
-	return sources.changes[directory]
+	return sources.changes[directory] + sources.renames
 }
 
 is_source_loaded :: proc(sources: ^Sources, path: string) -> bool {
