@@ -12,6 +12,7 @@ Compiler_Constant :: enum u8 {
 	ODIN_BUILD_PROJECT_NAME,
 	ODIN_COMPILE_TIMESTAMP,
 	ODIN_DEBUG,
+	ODIN_DEFAULT_CALLING_CONVENTION,
 	ODIN_DEFAULT_TO_NIL_ALLOCATOR,
 	ODIN_DEFAULT_TO_PANIC_ALLOCATOR,
 	ODIN_DISABLE_ASSERT,
@@ -33,7 +34,6 @@ Compiler_Constant :: enum u8 {
 	ODIN_ROOT,
 	ODIN_SANITIZER_FLAGS,
 	ODIN_TEST,
-	ODIN_TILDE,
 	ODIN_USE_SEPARATE_MODULES,
 	ODIN_VALGRIND_SUPPORT,
 	ODIN_VENDOR,
@@ -48,37 +48,39 @@ Compiler_Constant :: enum u8 {
 Hidden_Enum :: struct {
 	name:   string,
 	first:  int,
+	base:   Basic_Kind,
 	values: []string,
 }
 
 @(private = "file", rodata)
-OS_TYPE := Hidden_Enum{"Odin_OS_Type", 0, {"Unknown", "Windows", "Darwin", "Linux", "FreeBSD", "OpenBSD", "NetBSD", "WASI", "JS", "Orca", "Freestanding"}}
+OS_TYPE := Hidden_Enum{"Odin_OS_Type", 0, .Int, {"Unknown", "Windows", "Darwin", "Linux", "FreeBSD", "OpenBSD", "NetBSD", "WASI", "JS", "Orca", "Freestanding"}}
 
 @(private = "file", rodata)
-ARCH_TYPE := Hidden_Enum{"Odin_Arch_Type", 0, {"Unknown", "amd64", "i386", "arm32", "arm64", "wasm32", "wasm64p32", "riscv64"}}
+ARCH_TYPE := Hidden_Enum{"Odin_Arch_Type", 0, .Int, {"Unknown", "amd64", "i386", "arm32", "arm64", "wasm32", "wasm64p32", "riscv64"}}
 
 @(private = "file", rodata)
-BUILD_MODE_TYPE := Hidden_Enum{"Odin_Build_Mode_Type", 0, {"Executable", "Dynamic", "Static", "Object", "Assembly", "LLVM_IR"}}
+BUILD_MODE_TYPE := Hidden_Enum{"Odin_Build_Mode_Type", 0, .Int, {"Executable", "Dynamic", "Static", "Object", "Assembly", "LLVM_IR"}}
 
 @(private = "file", rodata)
-ENDIAN_TYPE := Hidden_Enum{"Odin_Endian_Type", 0, {"Little", "Big"}}
+ENDIAN_TYPE := Hidden_Enum{"Odin_Endian_Type", 0, .Int, {"Little", "Big"}}
 
 @(private = "file", rodata)
-SUBTARGET_TYPE := Hidden_Enum{"Odin_Platform_Subtarget_Type", 0, {"Default", "iPhone", "iPhoneSimulator", "Android"}}
+SUBTARGET_TYPE := Hidden_Enum{"Odin_Platform_Subtarget_Type", 0, .Int, {"Default", "iPhone", "iPhoneSimulator", "Android", "Playdate"}}
 
 @(private = "file", rodata)
-SANITIZER_TYPE := Hidden_Enum{"Odin_Sanitizer_Flag", 0, {"Address", "Memory", "Thread"}}
+SANITIZER_TYPE := Hidden_Enum{"Odin_Sanitizer_Flag", 0, .Int, {"Address", "Memory", "Thread"}}
 
 @(private = "file", rodata)
-OPTIMIZATION_TYPE := Hidden_Enum{"Odin_Optimization_Mode", -1, {"None", "Minimal", "Size", "Speed", "Aggressive"}}
+OPTIMIZATION_TYPE := Hidden_Enum{"Odin_Optimization_Mode", -1, .Int, {"None", "Minimal", "Size", "Speed", "Aggressive"}}
 
 @(private = "file", rodata)
-ERROR_STYLE_TYPE := Hidden_Enum{"Odin_Error_Pos_Style_Type", 0, {"Default", "Unix"}}
+ERROR_STYLE_TYPE := Hidden_Enum{"Odin_Error_Pos_Style_Type", 0, .Int, {"Default", "Unix"}}
 
 @(private = "file", rodata)
 SUBSYSTEM_TYPE := Hidden_Enum {
 	"Odin_Windows_Subsystem_Type",
 	0,
+	.Int,
 	{
 		"Unknown",
 		"Boot_Application",
@@ -91,6 +93,30 @@ SUBSYSTEM_TYPE := Hidden_Enum {
 		"Posix",
 		"Windows",
 		"Windows_CE",
+	},
+}
+
+@(private = "file", rodata)
+CONVENTION_TYPE := Hidden_Enum {
+	"Odin_Calling_Convention",
+	0,
+	.U8,
+	{
+		"Invalid",
+		"Odin",
+		"Contextless",
+		"CDecl",
+		"Std_Call",
+		"Fast_Call",
+		"None",
+		"Naked",
+		"_",
+		"Win64",
+		"SysV",
+		"PreserveNone",
+		"PreserveMost",
+		"PreserveAll",
+		"Vector_Call",
 	},
 }
 
@@ -161,7 +187,7 @@ declare_hidden_enum :: proc(c: ^Program, hidden: Hidden_Enum) -> ^Type {
 		values[i] = new(Symbol)
 		values[i]^ = {name = name, kind = .Constant, state = .Resolved, flags = {.Enum_Value}, type = named, value = i128(i + hidden.first), index = i}
 	}
-	enumeration.variant = Enum{base = basic(.Int), values = values}
+	enumeration.variant = Enum{base = basic(hidden.base), values = values}
 	return named
 }
 
@@ -202,6 +228,8 @@ compiler_constant :: proc(c: ^Program, constant: Compiler_Constant) -> (^Type, V
 		return hidden_value(c, ENDIAN_TYPE, "Little")
 	case .ODIN_PLATFORM_SUBTARGET:
 		return hidden_value(c, SUBTARGET_TYPE, "Default")
+	case .ODIN_DEFAULT_CALLING_CONVENTION:
+		return hidden_value(c, CONVENTION_TYPE, "Odin")
 	case .ODIN_OPTIMIZATION_MODE:
 		return hidden_value(c, OPTIMIZATION_TYPE, "Minimal")
 	case .ODIN_ERROR_POS_STYLE:
@@ -224,7 +252,7 @@ compiler_constant :: proc(c: ^Program, constant: Compiler_Constant) -> (^Type, V
 	case .ODIN_ENDIAN_STRING:
 		return basic(.Untyped_String), "little"
 	case .ODIN_WINDOWS_SUBSYSTEM_STRING:
-		return basic(.Untyped_String), "Console" if is_windows else "Unknown"
+		return basic(.Untyped_String), "Console" if is_windows else ""
 	case .ODIN_VENDOR:
 		return basic(.Untyped_String), "odin"
 	case .ODIN_ROOT:
@@ -235,7 +263,7 @@ compiler_constant :: proc(c: ^Program, constant: Compiler_Constant) -> (^Type, V
 		return basic(.Untyped_Integer), nil
 	case .ODIN_MINIMUM_OS_VERSION:
 		return basic(.Untyped_Integer), i128(11_00_00 if target.os == .Darwin else 0)
-	case .ODIN_DEBUG, .ODIN_DEFAULT_TO_NIL_ALLOCATOR, .ODIN_DEFAULT_TO_PANIC_ALLOCATOR, .ODIN_DISABLE_ASSERT, .ODIN_FOREIGN_ERROR_PROCEDURES, .ODIN_NO_BOUNDS_CHECK, .ODIN_NO_CRT, .ODIN_NO_ENTRY_POINT, .ODIN_NO_RTTI, .ODIN_NO_TYPE_ASSERT, .ODIN_TEST, .ODIN_TILDE:
+	case .ODIN_DEBUG, .ODIN_DEFAULT_TO_NIL_ALLOCATOR, .ODIN_DEFAULT_TO_PANIC_ALLOCATOR, .ODIN_DISABLE_ASSERT, .ODIN_FOREIGN_ERROR_PROCEDURES, .ODIN_NO_BOUNDS_CHECK, .ODIN_NO_CRT, .ODIN_NO_ENTRY_POINT, .ODIN_NO_RTTI, .ODIN_NO_TYPE_ASSERT, .ODIN_TEST:
 		return basic(.Untyped_Bool), false
 	case .ODIN_USE_SEPARATE_MODULES, .__ODIN_LLVM_F16_SUPPORTED:
 		return basic(.Untyped_Bool), true

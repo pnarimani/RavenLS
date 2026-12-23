@@ -5,7 +5,7 @@ import "core:strings"
 
 @(private = "file")
 is_hidden_field :: proc(name: string) -> bool {
-	return name == "allocator" || name == "data" || name == "id"
+	return name == "allocator" || name == "data" || name == "id" || name == "xyz"
 }
 
 @(private)
@@ -96,6 +96,9 @@ find_component :: proc(c: ^Program, type: ^Type, name: string) -> ^Symbol {
 	if component == nil || len(name) != 1 && !is_hidden_field(name) {
 		return nil
 	}
+	if is(base_type(dereferenced(type)), Array) && len(name) != 1 {
+		return nil
+	}
 	symbol := new(Symbol, c.owner.allocator)
 	symbol^ = {name = clone_string(name, c.owner.allocator), kind = .Field, state = .Resolved, type = component}
 	return symbol
@@ -133,6 +136,9 @@ swizzled_type :: proc(c: ^Program, type: ^Type, name: string) -> ^Type {
 	case Basic:
 		if variant.kind == .Any {
 			return basic(.Rawptr) if name == "data" else basic(.Typeid) if name == "id" else nil
+		}
+		if .Quaternion in variant.families && name == "xyz" {
+			return array_of(c, component_float(variant.kind), 3)
 		}
 		if len(name) != 1 {
 			return nil
@@ -186,7 +192,7 @@ find_used_member :: proc(c: ^Program, scope: ^Scope, used: Used_Members, name: s
 
 @(private)
 find_enum_value :: proc(type: ^Type, name: string) -> ^Symbol {
-	enumeration := variant_of(type, Enum)
+	enumeration := variant_of(enum_behind(type), Enum)
 	if enumeration == nil {
 		return nil
 	}
@@ -198,10 +204,18 @@ find_enum_value :: proc(type: ^Type, name: string) -> ^Symbol {
 	return nil
 }
 
+@(private = "file")
+enum_behind :: proc(type: ^Type) -> ^Type {
+	if set := variant_of(type, Bit_Set); set != nil {
+		return set.element if is(set.element, Enum) else nil
+	}
+	return type if is(type, Enum) else nil
+}
+
 @(private)
 operand_of_enum_value :: proc(c: ^Program, value: ^Symbol, type: ^Type) -> Operand {
 	resolve_symbol(c, value)
-	return {mode = .Constant, type = type if is(type, Enum) else value.type, value = value.value, symbol = value}
+	return {mode = .Constant, type = enum_behind(type) if enum_behind(type) != nil else value.type, value = value.value, symbol = value}
 }
 
 @(private)

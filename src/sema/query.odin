@@ -117,18 +117,20 @@ visible_names :: proc(session: ^Session, file: ^syntax.File, offset: int, alloca
 		seen  = make(map[string]bool, context.temp_allocator),
 		names = make([dynamic]Visible_Name, allocator),
 	}
+	is_outside := false
 	for scope := place.v.innermost; scope != nil && scope.kind != .File; scope = scope.parent {
 		c.owner = scope.owner
 		#reverse for symbol in scope.symbols {
-			if symbol.kind != .Label && is_visible_at(symbol.visible_from, offset) {
+			if symbol.kind != .Label && is_visible_at(symbol.visible_from, offset) && !(is_outside && is_out_of_reach(symbol)) {
 				collect_name(&names, symbol, .Local)
 			}
 		}
 		for used in scope.usings {
 			if is_visible_at(used.visible_from, offset) {
-				collect_used(c, &names, scope, used)
+				collect_used(c, &names, scope, used, is_outside)
 			}
 		}
+		is_outside ||= scope.kind == .Signature
 	}
 	collect_file_names(c, &names, place.file)
 	for _, symbol in c.universe {
@@ -560,7 +562,7 @@ collect_name :: proc(names: ^Name_Collector, symbol: ^Symbol, origin: Origin) {
 }
 
 @(private = "file")
-collect_used :: proc(c: ^Program, names: ^Name_Collector, scope: ^Scope, used: Used_Members) {
+collect_used :: proc(c: ^Program, names: ^Name_Collector, scope: ^Scope, used: Used_Members, is_outside: bool) {
 	type: ^Type
 	if used.symbol != nil {
 		type = type_of_symbol(c, used.symbol)
@@ -575,6 +577,9 @@ collect_used :: proc(c: ^Program, names: ^Name_Collector, scope: ^Scope, used: U
 		type = operand.type
 	}
 	for member in members_of(c.session, type, context.temp_allocator) {
+		if is_outside && member.symbol.kind == .Field {
+			continue
+		}
 		collect_name(names, member.symbol, .Using)
 	}
 }

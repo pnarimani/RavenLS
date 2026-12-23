@@ -64,6 +64,9 @@ check_node :: proc(c: ^Program, scope: ^Scope, expression: ^ast.Expr, hint: ^Typ
 	case ^ast.Comp_Lit:
 		return check_compound_literal(c, scope, node, hint)
 	case ^ast.Tag_Expr:
+		if type, is_type := check_type_node(c, scope, node); is_type {
+			return {mode = .Type, type = type}
+		}
 		return check_expression(c, scope, node.expr, hint)
 	case ^ast.Unary_Expr:
 		return check_unary(c, scope, node, hint)

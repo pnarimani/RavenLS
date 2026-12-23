@@ -46,6 +46,7 @@ Declarations :: struct {
 	methods:    [dynamic]int,
 	tags:       parser.File_Tags,
 	name:       string,
+	is_for_variant: bool,
 }
 
 @(private)
@@ -53,6 +54,7 @@ collect_declarations :: proc(declarations: ^Declarations, file: ^syntax.File, al
 	context.allocator = allocator
 	tree := syntax.tree(file)
 	declarations.name = tree.pkg_name
+	declarations.is_for_variant = is_for_variant(tree)
 	declarations.tags = parser.parse_file_tags(tree^)
 	declarations.by_name = make(map[string]int)
 	declarations.all = make([dynamic]Declaration)
@@ -74,9 +76,41 @@ collect_declarations :: proc(declarations: ^Declarations, file: ^syntax.File, al
 	collect_statements(&collector, tree.decls[:])
 }
 
+@(private = "file")
+is_for_variant :: proc(tree: ^ast.File) -> bool {
+	for tag in tree.tags {
+		if !strings.has_prefix(tag.text, "#+build ") {
+			continue
+		}
+		alternatives := tag.text[len("#+build "):]
+		others := 0
+		count := 0
+		for alternative in strings.split_iterator(&alternatives, ",") {
+			count += 1
+			others += int(names_variant(alternative))
+		}
+		if others == count {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+names_variant :: proc(alternative: string) -> bool {
+	rest := alternative
+	for system in strings.fields_iterator(&rest) {
+		colon := strings.index_byte(system, ':')
+		if colon > 0 && system[0] != '!' && system[colon + 1:] != "default" {
+			return true
+		}
+	}
+	return false
+}
+
 @(private)
 is_built_for :: proc(declarations: ^Declarations, target: workspace.Target) -> bool {
-	return parser.match_build_tags(declarations.tags, {os = target.os, arch = target.arch})
+	return !declarations.is_for_variant && parser.match_build_tags(declarations.tags, {os = target.os, arch = target.arch})
 }
 
 @(private)
@@ -118,8 +152,8 @@ collect_statement :: proc(collector: ^Collector, statement: ^ast.Stmt) {
 			append(&collector.declarations.usings, len(collector.declarations.all) - 1)
 		}
 	case ^ast.Foreign_Import_Decl:
-		if node.name != nil {
-			add_declaration(collector, {name = node.name.name, ident = node.name, node = node, visibility = .Package})
+		if name := library_name(node); name != "" {
+			add_declaration(collector, {name = name, ident = node.name, node = node, visibility = .Package})
 		}
 	case ^ast.Foreign_Block_Decl:
 		inner := collector^
@@ -182,6 +216,24 @@ ident_of :: proc(expression: ^ast.Expr) -> (ident: ^ast.Ident, ok: bool) {
 		return ident_of(node.expr)
 	}
 	return
+}
+
+@(private = "file")
+library_name :: proc(node: ^ast.Foreign_Import_Decl) -> string {
+	if node.name != nil {
+		return node.name.name
+	}
+	if len(node.fullpaths) == 0 {
+		return ""
+	}
+	literal, is_literal := node.fullpaths[0].derived.(^ast.Basic_Lit)
+	if !is_literal {
+		return ""
+	}
+	path := strings.trim(literal.tok.text, "\"`")
+	name := path[strings.last_index_any(path, ":/") + 1:]
+	end := strings.index_byte(name, '.')
+	return name if end < 0 else name[:end]
 }
 
 @(private)

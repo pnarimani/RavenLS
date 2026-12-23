@@ -38,8 +38,12 @@ infer_bindings :: proc(c: ^Program, scope: ^Scope, procedure: ^Procedure, argume
 		}
 		if parameter.kind == .Constant && .Polymorphic in parameter.flags {
 			value := argument.operand.value
+			if value == nil && argument.operand.symbol != nil && .Polymorphic in argument.operand.symbol.flags {
+				bind(&found, parameter.name, create_type(c, Generic{name = argument.operand.symbol.name, symbol = argument.operand.symbol}))
+				continue
+			}
 			if value == nil {
-				value = i128(0) if argument.operand.mode == .Constant else (^Compound)(nil)
+				value = (^Compound)(nil)
 			}
 			bind(&found, parameter.name, default_type(argument.operand.type) if is_generic(type) || type == nil else type, value)
 			continue
@@ -196,7 +200,7 @@ unify_count :: proc(c: ^Program, generic: ^Type, wanted, given: i64, given_gener
 	if given_generic != nil {
 		bind(bindings, unbound.name, given_generic)
 	} else {
-		bind(bindings, unbound.name, basic(.Int), i128(given))
+		bind(bindings, unbound.name, basic(.Untyped_Integer), i128(given))
 	}
 	return true
 }

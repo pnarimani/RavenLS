@@ -18,7 +18,8 @@ main :: proc() {
 	all := make([dynamic]semantics.Difference)
 	reasons := make(map[string]int)
 	resolver := testkit.open_resolver(root)
-	fmt.printfln("%-40s %8s %12s %8s %8s", "package", "names", "declaration", "kind", "type")
+	fmt.printfln("%-40s %8s | %-26s | %-26s", "", "", "the same answer", "same or an accepted difference")
+	fmt.printfln("%-40s %8s | %8s %8s %8s | %8s %8s %8s", "package", "names", "declared", "kind", "type", "declared", "kind", "type")
 	for argument in os.args[1:] {
 		if strings.has_prefix(argument, "-examples:") {
 			examples, _ = strconv.parse_int(argument[len("-examples:"):])
@@ -55,7 +56,15 @@ main :: proc() {
 }
 
 print_counts :: proc(name: string, counts: semantics.Counts) {
-	fmt.printfln("%-40s %8d %11.2f%% %7.2f%% %7.2f%%", name, counts.names, semantics.rate(counts, .Declaration), semantics.rate(counts, .Kind), semantics.rate(counts, .Type))
+	fmt.printf("%-40s %8d |", name, counts.names)
+	for aspect in semantics.Aspect {
+		fmt.printf(" %7.2f%%", semantics.agreement(counts, aspect))
+	}
+	fmt.print(" |")
+	for aspect in semantics.Aspect {
+		fmt.printf(" %7.3f%%", semantics.rate(counts, aspect))
+	}
+	fmt.println()
 }
 
 root_of_compiler :: proc() -> string {

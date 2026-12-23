@@ -170,7 +170,7 @@ resolve_constant :: proc(c: ^Program, symbol: ^Symbol, node: ^ast.Value_Decl) {
 	case .Group:
 		symbol.kind = .Group
 	case .Import:
-		symbol.kind = .Import
+		symbol.kind = operand.symbol.kind
 		symbol.imported = operand.symbol.imported
 	case .Value:
 		if operand.symbol != nil && operand.symbol.kind == .Procedure {

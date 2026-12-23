@@ -125,3 +125,22 @@ import "base:intrinsics"
 ones := <kind: Builtin|ALIAS|>(u8(1))
 `)
 }
+
+@(test)
+counts_only_a_caller_knows_stay_open :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+load :: proc(data: []u8, $WIDTH: int) -> [WIDTH]u8 { return {} }
+
+sum :: proc(data: []u8, $WIDTH: int) -> int {
+	first := load(data, WIDTH)
+	<type: [$WIDTH]u8|first|>
+	return 0
+}
+
+size :: proc(values: [$N]f32) -> int {
+	return <type: untyped integer|N|>
+}
+`)
+}

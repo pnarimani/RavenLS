@@ -53,7 +53,19 @@ check_call :: proc(c: ^Program, scope: ^Scope, node: ^ast.Call_Expr, hint: ^Type
 		return check_directive_call(c, scope, node, directive, hint)
 	}
 	callee := check_expression(c, scope, node.expr)
-	return check_call_of(c, scope, node, callee, nil, hint)
+	operand := check_call_of(c, scope, node, callee, nil, hint)
+	if is_new_instance(c, operand) {
+		if selector, is_selector := node.expr.derived.(^ast.Selector_Expr); is_selector {
+			operand.type = pointer_to(c, check_value(c, scope, selector.expr).type)
+		}
+	}
+	return operand
+}
+
+@(private = "file")
+is_new_instance :: proc(c: ^Program, operand: Operand) -> bool {
+	named, is_named := exact_variant(operand.type, Named)
+	return is_named && named.origin != nil && named.origin.name == "objc_instancetype" && is_intrinsics(c, named.origin.package_)
 }
 
 @(private)
@@ -72,6 +84,9 @@ check_selector_call :: proc(c: ^Program, scope: ^Scope, node: ^ast.Selector_Call
 		return check_call_of(c, scope, node.call, callee, nil, hint)
 	}
 	operand := check_call_of(c, scope, node.call, callee, &receiver, hint)
+	if is_new_instance(c, operand) {
+		operand.type = receiver.operand.type
+	}
 	record(c, scope, node.call, operand, hint)
 	return operand
 }
@@ -470,8 +485,8 @@ distance_to :: proc(c: ^Program, operand: Operand, target: ^Type, depth := 0) ->
 	if are_identical(c, source, destination) && (!is_named(type) || !is_named(target)) {
 		return 1
 	}
-	if is_subtype(c, type, target) {
-		return 4
+	if levels := subtype_depth(c, type, target); levels > 0 {
+		return 4 + levels
 	}
 	if is_basic(destination, .Rawptr) && (is(source, Pointer) || is(source, Multi_Pointer)) {
 		return 5
@@ -601,14 +616,19 @@ are_procedures_compatible :: proc(c: ^Program, source, destination: ^Type) -> bo
 }
 
 @(private)
-is_subtype :: proc(c: ^Program, source, target: ^Type, depth := 0) -> bool {
+is_subtype :: proc(c: ^Program, source, target: ^Type) -> bool {
+	return subtype_depth(c, source, target) > 0
+}
+
+@(private = "file")
+subtype_depth :: proc(c: ^Program, source, target: ^Type, depth := 1) -> int {
 	if depth > MAX_USING_DEPTH {
-		return false
+		return 0
 	}
 	is_source_pointer, is_target_pointer := is(source, Pointer), is(target, Pointer)
 	inner := dereferenced(source)
 	if !is(inner, Struct) {
-		return false
+		return 0
 	}
 	for field in fields_of(c, inner) {
 		if field.flags & {.Using, .Subtype} == {} {
@@ -616,20 +636,17 @@ is_subtype :: proc(c: ^Program, source, target: ^Type, depth := 0) -> bool {
 		}
 		type := type_of_symbol(c, field)
 		if are_identical(c, type, target) {
-			return true
+			return depth
 		}
 		if is_source_pointer && is_target_pointer && are_identical(c, type, dereferenced(target)) {
-			return true
+			return depth
 		}
-		if is_source_pointer && is_target_pointer && !is(type, Pointer) {
-			if is_subtype(c, pointer_to(c, type), target, depth + 1) {
-				return true
-			}
-		} else if is_subtype(c, type, target, depth + 1) {
-			return true
+		next := pointer_to(c, type) if is_source_pointer && is_target_pointer && !is(type, Pointer) else type
+		if found := subtype_depth(c, next, target, depth + 1); found > 0 {
+			return found
 		}
 	}
-	return false
+	return 0
 }
 
 @(private = "file")
@@ -783,6 +800,10 @@ check_directive_call :: proc(c: ^Program, scope: ^Scope, node: ^ast.Call_Expr, d
 		return {mode = .Constant, type = basic(.Untyped_Bool), value = operand.mode != .Invalid}
 	}
 	for argument, i in node.args {
+		if directive.name == "caller_expression" {
+			record_quoted_parameter(c, scope, argument)
+			continue
+		}
 		operand := check_expression(c, scope, argument)
 		if directive.name == "load" && i == 1 && operand.mode == .Type {
 			return {mode = .Optional_Ok, type = operand.type}
@@ -805,6 +826,13 @@ check_directive_call :: proc(c: ^Program, scope: ^Scope, node: ^ast.Call_Expr, d
 		return {mode = .Value, type = basic(.String)}
 	}
 	return INVALID
+}
+
+@(private = "file")
+record_quoted_parameter :: proc(c: ^Program, scope: ^Scope, argument: ^ast.Expr) {
+	if ident := ident_of(argument) or_else nil; ident != nil {
+		record(c, scope, ident, operand_of_symbol(c, find_name(c, scope, ident.name, -1)), nil)
+	}
 }
 
 @(private = "file")

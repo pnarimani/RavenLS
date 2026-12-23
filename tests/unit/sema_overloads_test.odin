@@ -138,3 +138,33 @@ main :: proc() {
 }
 `)
 }
+
+@(test)
+the_closest_ancestor_wins :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+Node :: struct { id: int }
+Shape :: struct { using node: Node }
+Circle :: struct { using shape: Shape }
+
+on_node :: proc(node: ^Node) -> int { return 0 }
+on_shape :: proc(shape: ^Shape) -> f32 { return 0 }
+on :: proc { on_node, on_shape }
+
+main :: proc(circle: ^Circle) {
+	<type: f32|on(circle)|>
+}
+`)
+}
+
+@(test)
+absolute_values_of_complex_numbers_are_real :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+main :: proc(point: complex128) {
+	<type: f64|abs(point)|>
+}
+`)
+}

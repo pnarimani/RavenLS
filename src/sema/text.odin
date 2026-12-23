@@ -128,7 +128,7 @@ write_type :: proc(c: ^Program, b: ^strings.Builder, type: ^Type, depth := 0) {
 	case Bit_Field:
 		write_bit_field(c, b, variant, next)
 	case Matrix:
-		strings.write_string(b, "matrix[")
+		strings.write_string(b, "#row_major matrix[" if variant.is_row_major else "matrix[")
 		write_count(b, variant.rows, variant.generic_rows)
 		strings.write_string(b, ", ")
 		write_count(b, variant.columns, variant.generic_columns)

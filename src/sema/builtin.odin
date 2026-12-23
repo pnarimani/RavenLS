@@ -74,7 +74,7 @@ BUILTIN_NAMES := [Builtin]string {
 
 @(private)
 operand_of_intrinsic :: proc(c: ^Program, name: string, documented: ^Symbol) -> Operand {
-	if documented == nil {
+	if documented == nil || strings.has_prefix(name, "simd_approx_") {
 		return operand_of_undocumented(c, name)
 	}
 	resolve_symbol(c, documented)
@@ -90,13 +90,15 @@ operand_of_intrinsic :: proc(c: ^Program, name: string, documented: ^Symbol) -> 
 
 @(private = "file")
 operand_of_undocumented :: proc(c: ^Program, name: string) -> Operand {
-	if name != "objc_send" {
+	switch name {
+	case "objc_send", "simd_approx_recip", "simd_approx_recip_sqrt":
+	case:
 		return INVALID
 	}
 	package_ := intrinsics_package(c)
 	symbol := package_.names[name]
-	if symbol == nil {
-		symbol = new_clone(Symbol{name = "objc_send", kind = .Builtin, builtin = .Intrinsic, state = .Resolved}, package_.allocator)
+	if symbol == nil || symbol.builtin != .Intrinsic {
+		symbol = new_clone(Symbol{name = clone_string(name, package_.allocator), kind = .Builtin, builtin = .Intrinsic, state = .Resolved}, package_.allocator)
 		package_.names[symbol.name] = symbol
 	}
 	return {mode = .Builtin, symbol = symbol}
@@ -292,11 +294,15 @@ check_extremum :: proc(c: ^Program, builtin: Builtin, operands: []Operand) -> Op
 		}
 	}
 	if !is_constant {
-		return {mode = .Value, type = best.type}
+		component := component_float(basic_kind_of(base_type(best.type))) if builtin == .Abs else nil
+		return {mode = .Value, type = component if component != nil else best.type}
 	}
 	value := operands[0].value
 	#partial switch builtin {
 	case .Abs:
+		if component := component_float(basic_kind_of(best.type)); component != nil {
+			return {mode = .Value, type = component}
+		}
 		if is_negative, _ := fold_binary(.Lt, value, i128(0), best.type).(bool); is_negative {
 			value = fold_unary(.Sub, value, best.type)
 		}
@@ -607,7 +613,9 @@ check_type_intrinsic :: proc(c: ^Program, symbol: ^Symbol, operands: []Operand) 
 		return {mode = .Constant, type = argument.type, value = argument.value}
 	case "type_integer_to_unsigned", "type_integer_to_signed":
 		return as_type(with_signedness(base, symbol.name == "type_integer_to_unsigned"))
-	case "type_convert_variants_to_pointers", "type_merge":
+	case "type_merge":
+		return as_type(merged_union(c, type, second.type))
+	case "type_convert_variants_to_pointers":
 		return as_type(type)
 	case "type_canonical_name":
 		return {mode = .Constant, type = basic(.Untyped_String)}
@@ -932,4 +940,19 @@ is_simple_compare :: proc(c: ^Program, type: ^Type, allows_floats: bool, depth :
 		return true
 	}
 	return false
+}
+
+@(private = "file")
+merged_union :: proc(c: ^Program, first, second: ^Type) -> ^Type {
+	a, b := variant_of(first, Union), variant_of(second, Union)
+	if a == nil || b == nil {
+		return first
+	}
+	merged := a^
+	variants := make([dynamic]^Type, c.owner.allocator)
+	append(&variants, ..variants_of(c, a))
+	append(&variants, ..variants_of(c, b))
+	merged.variants = variants[:]
+	merged.has_lookup = true
+	return create_type(c, merged)
 }

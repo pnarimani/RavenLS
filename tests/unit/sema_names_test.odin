@@ -409,3 +409,80 @@ start :: proc() {}
 acquire :: proc() {}
 `)
 }
+
+@(test)
+nested_procedures_do_not_see_the_variables_around_them :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+<def: type|size|> :: struct { width: int }
+
+outer :: proc(size: int) {
+	<def: local|LIMIT|> :: 4
+	@(static) <def: kept|counter|>: int
+	inner :: proc(a: <ref: type|size|>) {
+		e := <ref: kept|counter|>
+		b: <ref: type|size|>
+		c := <ref: local|LIMIT|>
+		d := <kind: nothing|inside|>
+	}
+	inside: int
+}
+`)
+}
+
+@(test)
+libraries_can_be_renamed_and_unnamed :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+foreign import engine_ "engine.a"
+engine :: engine_
+foreign <kind: Library|engine|> {}
+
+foreign import "system:sound.lib"
+foreign <kind: Library|sound|> {}
+`)
+}
+
+@(test)
+defaults_can_quote_a_parameter :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+check :: proc(<def|condition|>: bool, message := #caller_expression(<ref|condition|>)) {}
+`)
+}
+
+@(test)
+files_for_another_variant_of_a_system_are_left_out :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+=== phone.odin
+#+build darwin:ios
+package game
+
+screen :: 1
+=== desktop.odin
+#+build darwin:default, linux, windows
+package game
+
+<def|screen|> :: 2
+=== main.odin
+package game
+
+main :: proc() { a := <ref|screen|> }
+`)
+}
+
+@(test)
+procedures_information_tells_the_calling_convention :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+import "base:runtime"
+
+main :: proc(information: runtime.Type_Info_Procedure) {
+	<type: Odin_Calling_Convention|information.convention|>
+}
+`)
+}

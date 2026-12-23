@@ -129,7 +129,7 @@ type_of_attribute :: proc(c: ^Program, pair: ^ast.Field_Value) -> ^Type {
 		return nil
 	}
 	switch ident.name {
-	case "synchronizes":
+	case "synchronizes", "synchronizes_shared":
 		return intrinsics_type(c, "Atomic_Memory_Order")
 	case "futex":
 		return intrinsics_type(c, "Futex_Operation")

@@ -73,6 +73,10 @@ add_counts :: proc(total: ^Counts, counts: Counts) {
 	}
 }
 
+agreement :: proc(counts: Counts, aspect: Aspect) -> f64 {
+	return 100 * f64(counts.agreed[aspect]) / f64(max(counts.names, 1))
+}
+
 @(private)
 ask_compiler :: proc(directory: string) -> (answers: export.Semantics, problem: string) {
 	output, error := os.create_temp_file("", "odinls-semantics-*", {})
@@ -217,6 +221,9 @@ describe_symbol :: proc(session: ^sema.Session, symbol: ^sema.Symbol, follows_al
 		return {.Declaration = "nothing", .Kind = "nothing", .Type = "nothing"}
 	}
 	declared := aliased_procedure(symbol) if follows_aliases else symbol
+	for follows_aliases && declared.kind == .Library && declared.alias != nil {
+		declared = declared.alias
+	}
 	facts[.Kind] = fmt.aprint(declared.kind)
 	facts[.Declaration] = strings.clone(declared.name)
 	site, is_declared := sema.declaration_of(session, declared)

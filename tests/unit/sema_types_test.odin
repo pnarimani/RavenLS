@@ -439,3 +439,81 @@ main :: proc() {
 }
 `)
 }
+
+@(test)
+quaternions_have_a_vector_part :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+main :: proc(turn: quaternion128) {
+	<type: [3]f32|turn.xyz|>
+	<type: unknown|turn.xy|>
+}
+`)
+}
+
+@(test)
+bit_sets_give_access_to_the_values_of_their_enum :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+Flag :: enum { <def|FAST|>, SLOW }
+Flags :: bit_set[Flag]
+first := <type: Flag|Flags.<ref|FAST|>|>
+`)
+}
+
+@(test)
+matrices_remember_their_order :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+main :: proc(rows: #row_major matrix[4, 4]f32, columns: #column_major matrix[4, 4]f32) {
+	<type: #row_major matrix[4, 4]f32|rows|>
+	<type: matrix[4, 4]f32|columns|>
+}
+`)
+}
+
+@(test)
+objective_c_constructors_return_the_receiver :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+import "base:intrinsics"
+
+@(objc_class = "NSObject")
+Object :: struct { using _: intrinsics.objc_object }
+
+@(objc_class = "NSString")
+String :: struct { using _: Object }
+
+@(objc_type = String, objc_name = "alloc", objc_is_class_method = true)
+String_alloc :: proc() -> ^String { return nil }
+
+@(objc_type = Object, objc_name = "init")
+<def|Object_init|> :: proc(self: ^Object) -> intrinsics.objc_instancetype { return nil }
+
+main :: proc() {
+	<type: ^String|String.alloc()-><ref|init|>()|>
+}
+`)
+}
+
+@(test)
+merged_unions_hold_the_variants_of_both :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+import "base:intrinsics"
+
+First :: union { int }
+Both :: intrinsics.type_merge(First, union { string })
+
+main :: proc(value: Both) {
+	<type: union {int, string}|value|>
+	text := value.(string)
+	<type: string|text|>
+}
+`)
+}

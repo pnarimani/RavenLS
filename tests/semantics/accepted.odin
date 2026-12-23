@@ -60,6 +60,13 @@ ACCEPTED := []Accepted {
 		},
 	},
 	{
+		reason = "`c_va_list`: the library only documents it, the compiler defines it for each platform",
+		aspects = {.Type},
+		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool {
+			return symbol != nil && (symbol.name == "c_va_list" || symbol.name == "va_list" || symbol.name == "va_list_arg")
+		},
+	},
+	{
 		reason = "text only: how generic parameters, long structs, `using` and `-> !` are written",
 		aspects = {.Type},
 		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool {
@@ -118,6 +125,14 @@ is_same_but_for_style :: proc(ours, theirs: string) -> bool {
 			a, b = after_name(a[1:]), b[len("type"):]
 			continue
 		}
+		if a[0] == '$' && b[0] == '0' {
+			a, b = after_name(a[1:]), b[1:]
+			continue
+		}
+		if a[0] == '$' && strings.has_prefix(strings.trim_prefix(b, "$"), "intrinsics.") {
+			a, b = after_name(a[1:]), after_call(b)
+			continue
+		}
 		if a[0] == '$' || b[0] == '$' {
 			a, b = strings.trim_prefix(a, "$"), strings.trim_prefix(b, "$")
 			continue
@@ -138,6 +153,11 @@ is_same_but_for_style :: proc(ours, theirs: string) -> bool {
 is_shortened :: proc(text: string) -> bool {
 	end := strings.index_byte(text, '}')
 	return end > 0 && strings.has_suffix(text[:end], "...")
+}
+
+@(private = "file")
+after_call :: proc(text: string) -> string {
+	return text[strings.index_byte(text, ')') + 1:]
 }
 
 @(private = "file")

@@ -140,6 +140,16 @@ check_type_node :: proc(c: ^Program, scope: ^Scope, expression: ^ast.Expr) -> (t
 		columns, generic_columns := resolve_count(c, scope, node.column_count)
 		element := resolve_type(c, scope, node.elem)
 		return create_type(c, Matrix{element, rows, columns, generic_rows, generic_columns, false}), true
+	case ^ast.Tag_Expr:
+		if node.name != "row_major" && node.name != "column_major" && node.name != "type" {
+			return nil, false
+		}
+		tagged := resolve_type(c, scope, node.expr)
+		if grid, is_matrix := exact_variant(tagged, Matrix); is_matrix && node.name == "row_major" {
+			grid.is_row_major = true
+			return create_type(c, grid), true
+		}
+		return tagged, tagged != nil
 	case ^ast.Relative_Type:
 		return resolve_type(c, scope, node.type), true
 	}
@@ -615,7 +625,7 @@ declare_generics :: proc(c: ^Program, scope: ^Scope, expression: ^ast.Expr, is_c
 	case ^ast.Poly_Type:
 		if node.type != nil && find_in_scope(c, scope, node.type.name, -1) == nil {
 			symbol := declare(scope, {name = node.type.name, kind = .Constant if is_count else .Type, state = .Resolved, ident = node.type, node = node, flags = {.Polymorphic}})
-			symbol.type = basic(.Int) if is_count else create_type(c, Generic{name = node.type.name, symbol = symbol})
+			symbol.type = basic(.Untyped_Integer) if is_count else create_type(c, Generic{name = node.type.name, symbol = symbol})
 		} else if node.type != nil {
 			symbol := find_in_scope(c, scope, node.type.name, -1)
 			if symbol.ident == nil {

@@ -63,15 +63,32 @@ is_visible_at :: proc(visible_from, offset: int) -> bool {
 }
 
 @(private)
-find_in_scope :: proc(c: ^Program, scope: ^Scope, name: string, offset: int) -> ^Symbol {
+is_out_of_reach :: proc(symbol: ^Symbol) -> bool {
+	if symbol.kind != .Variable || symbol.node == nil {
+		return symbol.kind == .Parameter || symbol.kind == .Variable
+	}
+	declaration, is_declared := symbol.node.derived.(^ast.Value_Decl)
+	if !is_declared {
+		return true
+	}
+	_, is_static := attribute_value(declaration.attributes[:], "static")
+	_, is_thread_local := attribute_value(declaration.attributes[:], "thread_local")
+	return !is_static && !is_thread_local
+}
+
+@(private)
+find_in_scope :: proc(c: ^Program, scope: ^Scope, name: string, offset: int, is_outside := false) -> ^Symbol {
 	#reverse for symbol in scope.symbols {
+		if is_outside && is_out_of_reach(symbol) {
+			continue
+		}
 		if symbol.kind != .Label && symbol.name == name && is_visible_at(symbol.visible_from, offset) {
 			return symbol
 		}
 	}
 	#reverse for used in scope.usings {
 		if is_visible_at(used.visible_from, offset) {
-			if found := find_used_member(c, scope, used, name); found != nil {
+			if found := find_used_member(c, scope, used, name); found != nil && !(is_outside && found.kind == .Field) {
 				return found
 			}
 		}
@@ -84,13 +101,15 @@ find_name :: proc(c: ^Program, start: ^Scope, name: string, offset: int) -> ^Sym
 	if name == "" || name == "_" {
 		return nil
 	}
+	is_outside := false
 	for scope := start; scope != nil; scope = scope.parent {
 		if scope.kind == .File {
 			return find_from_file(c, scope.file, name)
 		}
-		if found := find_in_scope(c, scope, name, offset); found != nil {
+		if found := find_in_scope(c, scope, name, offset, is_outside); found != nil {
 			return found
 		}
+		is_outside ||= scope.kind == .Signature
 	}
 	return nil
 }
