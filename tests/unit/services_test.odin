@@ -361,18 +361,20 @@ work_started_while_a_service_stops_is_discarded :: proc(t: ^testing.T) {
 	expect_event(client, "discarded posted")
 }
 
-@(test)
-work_without_a_discard_is_refused :: proc(t: ^testing.T) {
-	testing.expect_assert(t, "background work needs a discard procedure")
-	host: service.Host
-	service.submit(&host, proc(data: ^int, stop: ^cancellation.Token) {}, nil, nil)
-}
+when .Thread not_in ODIN_SANITIZER_FLAGS {
+	@(test)
+	work_without_a_discard_is_refused :: proc(t: ^testing.T) {
+		testing.expect_assert(t, "background work needs a discard procedure")
+		host: service.Host
+		service.submit(&host, proc(data: ^int, stop: ^cancellation.Token) {}, nil, nil)
+	}
 
-@(test)
-a_posted_call_without_a_discard_is_refused :: proc(t: ^testing.T) {
-	testing.expect_assert(t, "a posted call needs a discard procedure")
-	host: service.Host
-	service.post_to_owner(&host, proc(data: ^int, owner: ^service.Owner) {}, nil, nil)
+	@(test)
+	a_posted_call_without_a_discard_is_refused :: proc(t: ^testing.T) {
+		testing.expect_assert(t, "a posted call needs a discard procedure")
+		host: service.Host
+		service.post_to_owner(&host, proc(data: ^int, owner: ^service.Owner) {}, nil, nil)
+	}
 }
 
 @(test)
