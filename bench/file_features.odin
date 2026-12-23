@@ -9,6 +9,7 @@ import "core:time"
 
 DOCUMENT_SYMBOLS :: Benchmark{"edit to outline", Latency{5 * time.Millisecond, 1_000, edit_to_outline}}
 FOLDING :: Benchmark{"edit to folding ranges", Latency{5 * time.Millisecond, 1_000, edit_to_folds}}
+SELECTIONS :: Benchmark{"edit to selection range", Latency{5 * time.Millisecond, 1_000, edit_to_selection}}
 
 @(private = "file")
 URI :: "file:///bench.odin"
@@ -19,6 +20,10 @@ edit_to_outline :: proc(recorder: ^Recorder) {
 
 edit_to_folds :: proc(recorder: ^Recorder) {
 	time_answers_after_edits(recorder, "textDocument/foldingRange", lsp.Text_Document_Params{{URI}}, 20_000)
+}
+
+edit_to_selection :: proc(recorder: ^Recorder) {
+	time_answers_after_edits(recorder, "textDocument/selectionRange", lsp.Selection_Range_Params{{URI}, {{3_000, 3}}}, 200)
 }
 
 @(private = "file")

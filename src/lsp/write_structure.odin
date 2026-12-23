@@ -49,3 +49,23 @@ write_folding_ranges :: proc(output: ^strings.Builder, folds: []Folding_Range) {
 	}
 	strings.write_byte(output, ']')
 }
+
+@(private)
+write_selection_ranges :: proc(output: ^strings.Builder, selections: []Selection_Range) {
+	strings.write_byte(output, '[')
+	for &selection, i in selections {
+		if i > 0 {
+			strings.write_byte(output, ',')
+		}
+		depth := 0
+		for current := &selection; current != nil; current = current.parent {
+			strings.write_string(output, `{"range":` if depth == 0 else `,"parent":{"range":`)
+			write_range(output, current.range)
+			depth += 1
+		}
+		for _ in 0 ..< depth {
+			strings.write_byte(output, '}')
+		}
+	}
+	strings.write_byte(output, ']')
+}

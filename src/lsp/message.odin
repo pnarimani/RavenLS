@@ -196,6 +196,9 @@ write_result :: proc(output: ^strings.Builder, result: any) -> bool {
 	case []Folding_Range:
 		write_folding_ranges(output, typed)
 		return true
+	case []Selection_Range:
+		write_selection_ranges(output, typed)
+		return true
 	}
 	return write_value(output, result)
 }
