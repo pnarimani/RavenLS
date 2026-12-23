@@ -48,7 +48,8 @@ Features and services never import each other or `server`. A feature sees the wo
 | `index.Snapshot` | Reference count | A newer one is published and the last view releases it |
 | Disk files in `workspace.Sources` | Least-recently-used cache, 96 MB of arenas including trees | Evicted, or changed on disk |
 | `workspace.Listings` | Reference count | A document opens or closes, a file or the configuration changes |
-| `sema` scopes | Least-recently-used cache, and the sessions that use them | Evicted, once the sessions end |
+| `sema` declaration tables | Least-recently-used cache, and the programs that use them | Evicted, once no program uses them |
+| `sema` programs: symbols, types, resolved code | The session, and two idle ones in the cache, 64 MB of packages each | A file or dependency changes, the settings change, or the budget is exceeded |
 | Files in a `workspace.Bulk_Reader` | The callback | The callback returns |
 | Edit buffers | The owner thread | The document closes |
 
@@ -127,8 +128,32 @@ Resolve requests name no document, so `ctx.file` is nil: put the path into `data
 A method registered twice stops the server at startup, and so does registering one of these four shared methods directly.
 
 ### Resolving names
-`&ctx.resolver` is the `sema.Session` of the request. It reads files with `snapshot.hold_file(session.files, path)` or `snapshot.visit_file`, never from `workspace.Sources`, so it sees the same versions as the handler.
-It holds everything it uses until the request ends and shares results through `sema.Cache`, whose keys are file ids.
+`&ctx.resolver` is the `sema.Session` of the request. Every question takes it first:
+
+| Question | Procedure |
+| --- | --- |
+| What does the name under the cursor mean? | `symbol_at(session, file, offset) -> ^Symbol`, nil if nothing |
+| Where is it declared? | `declaration_of(session, symbol) -> (Site, ok)` |
+| Of what type is a symbol, or the code in a range? | `type_of(session, symbol)`, `type_between(session, file, start, end)` |
+| Which constant is it? | `value_between(session, file, start, end)`, or `symbol.value` |
+| Which type is expected at the cursor? | `expected_type_at(session, file, offset)`, nil if any type is fine |
+| Which names are visible, and why? | `visible_names(session, file, offset) -> []Visible_Name` |
+| What can follow a dot? | `members_of(session, type) -> []Member`, whose `path` lists the `using` fields on the way |
+| What does a package export? | `names_in_package(session, package)`, with `symbol.imported` or `package_in(session, directory)` |
+| Which procedures can this call mean? | `call_at(session, file, offset) -> Call` |
+| What does every name in a file mean? | `names_in(session, file) -> []Name` |
+| How is a type or value written? | `text_of_type`, `text_of_definition`, `text_of_value` |
+
+- Results are allocated in `context.allocator`. Symbols and types belong to the session: use them until the handler returns, never store them.
+- A nil symbol or type means "not known". Half-typed code gives such holes, and so does a cancelled request.
+- `call.outcome` tells whether the compiler would choose `candidates[0]` (`.Selected`), several fit equally well (`.Ambiguous`) or none fits (`.None`). `candidates` always starts with the best fit.
+- Prefer `names_in` over many calls of `symbol_at` in one file.
+
+A session borrows a `Program` from `sema.Cache` when the first question is asked, so no two requests share one. A program loads packages on demand and remembers every answer.
+The next request keeps what is still valid: a package is dropped when one of its files has another id, or when a package it depends on was dropped.
+Tables of the declarations in each file are shared by all programs.
+
+The resolver reads files with `snapshot.hold_file(session.files, path)`, never from `workspace.Sources`, so it sees the same versions as the handler.
 
 ## Adding a background service
 Create `src/services/<name>/<name>.odin` with a `SERVICE`, and add it to `ALL` in `src/services/services.odin`. All callbacks except `start` and `stop` are optional.

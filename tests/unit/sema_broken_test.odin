@@ -1,0 +1,88 @@
+package unit_tests
+
+import "core:testing"
+
+@(test)
+half_typed_code_still_resolves_what_it_can :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+Direction :: enum { North, South }
+Entity :: struct { <def: health|health|>: int, facing: Direction }
+
+broken :: proc(entity: ^Entity) {
+	facing: Direction = .<expects: Direction||>
+	<type: ^Entity|entity|>.
+	x := <type: ^Entity|entity|>.<ref: health|health|>
+	y := entity.<ref: health|health|> +
+	if entity.<ref: health|health|>
+}
+
+after :: proc(entity: ^Entity) {
+	entity.<ref: health|health|> = 2
+	entity.facing = .
+	unknown(entity.<ref: health|health|>, 
+}
+`)
+}
+
+@(test)
+cyclic_and_nonsensical_declarations_end :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+A :: B
+B :: A
+C :: struct { using c: C, x: int }
+D :: struct { using e: ^E }
+E :: struct { using d: ^D, <def|y|>: int }
+F :: [len(f)]int
+f: F
+G :: enum { X = Y, Y = X }
+H :: distinct H
+I :: proc{I, J}
+J :: proc{I}
+K := L
+L := K
+M :: struct($T: typeid) { m: M(M(T)) }
+when N { N :: true }
+
+main :: proc() {
+	a: A
+	c: C
+	c.<nothing|z|>
+	e: E
+	e.<ref|y|>
+	e.<nothing|z|>
+	<nothing|q|> = f[0]
+	g := G.X
+	h: H
+	h.<nothing|x|>
+	I(1)
+	<nothing|n|> = K
+	m: M(int)
+	m.m.m.m.<nothing|z|>
+	N
+}
+`)
+}
+
+@(test)
+missing_packages_and_names_resolve_to_nothing :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+import "core:nothing"
+import "strange:place"
+import "missing"
+
+main :: proc() {
+	nothing.<nothing|x|>()
+	place.<nothing|y|>()
+	missing.<nothing|z|>()
+	a: nothing.<nothing|T|>
+	a.<nothing|b|>.<nothing|c|>
+	<kind: Import|nothing|>
+}
+`)
+}

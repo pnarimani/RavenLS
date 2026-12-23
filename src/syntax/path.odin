@@ -44,6 +44,10 @@ ident_at :: proc(file: ^File, offset: int) -> ^ast.Ident {
 	return ident
 }
 
+extent_of :: proc(node: ^ast.Node) -> (start, end: int) {
+	return first_offset(node), last_offset(node)
+}
+
 @(private = "file")
 touches :: proc(node: ^ast.Node, offset: int) -> bool {
 	return first_offset(node) <= offset && offset <= last_offset(node)

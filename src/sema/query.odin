@@ -1,0 +1,614 @@
+package sema
+
+import "../syntax"
+import "core:odin/ast"
+import "core:strings"
+
+Site :: struct {
+	file:       ^syntax.File,
+	start, end: int,
+}
+
+Origin :: enum u8 {
+	Local,
+	Using,
+	File,
+	Package,
+	Universe,
+}
+
+Visible_Name :: struct {
+	symbol: ^Symbol,
+	origin: Origin,
+}
+
+Member :: struct {
+	symbol: ^Symbol,
+	path:   []^Symbol,
+}
+
+Call :: struct {
+	node:       ^ast.Call_Expr,
+	candidates: []Candidate,
+	argument:   int,
+	outcome:    Outcome,
+}
+
+Name :: struct {
+	start, end: int,
+	symbol:     ^Symbol,
+}
+
+symbol_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> ^Symbol {
+	place, is_found := visit_place(session, file, offset)
+	if !is_found {
+		return nil
+	}
+	ident := syntax.ident_at(file, offset)
+	if ident == nil {
+		return import_at(place.v.c, place.file, offset)
+	}
+	return symbol_of_node(place.v.c, place.file, ident)
+}
+
+type_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> ^Type {
+	finding, is_found := finding_between(session, file, start, end)
+	if !is_found {
+		return nil
+	}
+	if tuple := finding.type; finding.mode == .Optional_Ok || tuple != nil {
+		return single_value(session.program, finding.operand).type
+	}
+	return finding.type
+}
+
+value_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> Value {
+	finding, _ := finding_between(session, file, start, end)
+	return finding.value
+}
+
+type_of :: proc(session: ^Session, symbol: ^Symbol) -> ^Type {
+	return type_of_symbol(program_of(session), symbol) if symbol != nil else nil
+}
+
+expected_type_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> ^Type {
+	place, is_found := visit_place(session, file, offset)
+	if !is_found {
+		return nil
+	}
+	c := place.v.c
+	c.owner = place.file.package_
+	#reverse for node, i in place.path {
+		inner := place.path[i + 1] if i + 1 < len(place.path) else nil
+		if expected, is_decided := expected_inside(c, &place, node, inner, offset); is_decided {
+			return expected
+		}
+		if finding, is_known := place.file.package_.memo[node]; is_known && finding.expected != nil {
+			return finding.expected
+		}
+	}
+	return nil
+}
+
+visible_names :: proc(session: ^Session, file: ^syntax.File, offset: int, allocator := context.allocator) -> []Visible_Name {
+	place, is_found := visit_place(session, file, offset)
+	if !is_found {
+		return nil
+	}
+	c := place.v.c
+	names := Name_Collector {
+		seen  = make(map[string]bool, context.temp_allocator),
+		names = make([dynamic]Visible_Name, allocator),
+	}
+	for scope := place.v.innermost; scope != nil && scope.kind != .File; scope = scope.parent {
+		c.owner = scope.owner
+		#reverse for symbol in scope.symbols {
+			if symbol.kind != .Label && is_visible_at(symbol.visible_from, offset) {
+				collect_name(&names, symbol, .Local)
+			}
+		}
+		for used in scope.usings {
+			if is_visible_at(used.visible_from, offset) {
+				collect_used(c, &names, scope, used)
+			}
+		}
+	}
+	collect_file_names(c, &names, place.file)
+	for _, symbol in c.universe {
+		collect_name(&names, symbol, .Universe)
+	}
+	for &runtime_file in runtime_package(c).files {
+		for declaration, i in runtime_file.table.all {
+			if declaration.is_builtin && runtime_file.is_built && is_active(c, &runtime_file, declaration.condition) {
+				collect_name(&names, symbol_of_declaration(c, &runtime_file, i), .Universe)
+			}
+		}
+	}
+	return names.names[:]
+}
+
+members_of :: proc(session: ^Session, type: ^Type, allocator := context.allocator) -> []Member {
+	c := program_of(session)
+	if type == nil {
+		return nil
+	}
+	members := make([dynamic]Member, allocator)
+	seen := make(map[string]bool, context.temp_allocator)
+	level := make([dynamic]Member, context.temp_allocator)
+	append(&level, Member{})
+	previous := c.owner
+	c.owner = runtime_package(c)
+	defer c.owner = previous
+	for _ in 0 ..= MAX_USING_DEPTH {
+		next := make([dynamic]Member, context.temp_allocator)
+		for outer in level {
+			inner_type := type if outer.symbol == nil else type_of_symbol(c, outer.symbol)
+			path := outer.path if outer.symbol == nil else extended_path(outer, allocator)
+			for field in fields_of(c, dereferenced(inner_type)) {
+				if field.name != "_" && field.name not_in seen {
+					seen[field.name] = true
+					append(&members, Member{field, path})
+				}
+				if .Using in field.flags {
+					append(&next, Member{field, path})
+				}
+			}
+		}
+		if len(next) == 0 {
+			break
+		}
+		level = next
+	}
+	if enumeration := variant_of(type, Enum); enumeration != nil {
+		for value in enumeration.values {
+			append(&members, Member{symbol = value})
+		}
+	}
+	collect_components(c, type, &members)
+	for method in methods_of(c, type) {
+		append(&members, Member{symbol = method.symbol})
+	}
+	return members[:]
+}
+
+package_in :: proc(session: ^Session, directory: string) -> ^Package {
+	c := program_of(session)
+	package_ := package_at(c, directory)
+	load_package(c, package_)
+	return package_
+}
+
+names_in_package :: proc(session: ^Session, package_: ^Package, allocator := context.allocator) -> []^Symbol {
+	c := program_of(session)
+	if package_ == nil {
+		return nil
+	}
+	load_package(c, package_)
+	names := make([dynamic]^Symbol, allocator)
+	is_documentation := is_intrinsics(c, package_)
+	for &file in package_.files {
+		if !file.is_built && !is_documentation {
+			continue
+		}
+		for declaration, i in file.table.all {
+			if declaration.visibility == .Public && declaration.name != "_" && is_active(c, &file, declaration.condition) {
+				append(&names, symbol_of_declaration(c, &file, i))
+			}
+		}
+	}
+	return names[:]
+}
+
+declaration_of :: proc(session: ^Session, symbol: ^Symbol) -> (site: Site, ok: bool) {
+	if symbol == nil {
+		return
+	}
+	if symbol.file != nil && symbol.ident != nil {
+		return {symbol.file, symbol.ident.pos.offset, symbol.ident.end.offset}, true
+	}
+	if symbol.file != nil && symbol.node != nil {
+		node, is_import := symbol.node.derived.(^ast.Import_Decl)
+		if is_import {
+			token := node.name if node.name.text != "" else node.relpath
+			return {symbol.file, token.pos.offset, token.pos.offset + len(token.text)}, true
+		}
+		return
+	}
+	c := program_of(session)
+	documented := find_package_symbol(c, builtin_package(c), symbol.name)
+	if documented == nil || documented == symbol || documented.ident == nil {
+		return
+	}
+	return {documented.file, documented.ident.pos.offset, documented.ident.end.offset}, true
+}
+
+call_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> Call {
+	place, is_found := visit_place(session, file, offset)
+	if !is_found {
+		return {}
+	}
+	#reverse for node in place.path {
+		call, is_call := node.derived.(^ast.Call_Expr)
+		if !is_call || offset <= call.open.offset {
+			continue
+		}
+		resolution, is_resolved := place.file.package_.calls[call]
+		if !is_resolved {
+			return {node = call, argument = argument_at(call, file.text, offset)}
+		}
+		return {call, resolution.candidates, argument_at(call, file.text, offset), resolution.outcome}
+	}
+	return {}
+}
+
+names_in :: proc(session: ^Session, file: ^syntax.File, allocator := context.allocator) -> []Name {
+	c := program_of(session)
+	in_program := file_in_program(c, file)
+	if in_program == nil {
+		return nil
+	}
+	c.owner = in_program.package_
+	visit := Visit{c, EVERYTHING, nil}
+	visit_declarations(&visit, in_program, syntax.tree(file).decls[:])
+	if c.is_aborted {
+		return nil
+	}
+
+	Collected :: struct {
+		c:     ^Program,
+		file:  ^Package_File,
+		names: [dynamic]Name,
+	}
+	collected := Collected{c, in_program, make([dynamic]Name, allocator)}
+	visitor := ast.Visitor {
+		data = &collected,
+		visit = proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
+			if node == nil {
+				return nil
+			}
+			if ident, is_ident := node.derived.(^ast.Ident); is_ident {
+				collected := (^Collected)(visitor.data)
+				append(&collected.names, Name{ident.pos.offset, ident.end.offset, symbol_of_node(collected.c, collected.file, ident)})
+			}
+			return visitor
+		},
+	}
+	for declaration in syntax.tree(file).decls {
+		ast.walk(&visitor, declaration)
+	}
+	return collected.names[:]
+}
+
+text_of_origin :: proc(origin: Origin) -> string {
+	switch origin {
+	case .Local:
+		return "Local"
+	case .Using:
+		return "Using"
+	case .File:
+		return "File"
+	case .Package:
+		return "Package"
+	case .Universe:
+		return "Universe"
+	}
+	return ""
+}
+
+@(private = "file")
+Place :: struct {
+	v:    Visit,
+	file: ^Package_File,
+	path: []^ast.Node,
+}
+
+@(private = "file")
+visit_place :: proc(session: ^Session, file: ^syntax.File, offset: int) -> (place: Place, ok: bool) {
+	return visit_range(session, file, offset, offset)
+}
+
+@(private = "file")
+visit_range :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> (place: Place, ok: bool) {
+	c := program_of(session)
+	place.file = file_in_program(c, file)
+	if place.file == nil || is_cancelled(c) {
+		return
+	}
+	c.owner = place.file.package_
+	place.v = {c, {start, end}, place.file.scope}
+	visit_declarations(&place.v, place.file, syntax.tree(file).decls[:])
+	place.path = syntax.path_at(file, start, context.temp_allocator)
+	return place, !c.is_aborted
+}
+
+@(private = "file")
+finding_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> (finding: Finding, ok: bool) {
+	place := visit_range(session, file, start, end) or_return
+	for node in place.path {
+		if node.pos.offset != start || node.end.offset != end {
+			continue
+		}
+		if known, is_known := place.file.package_.memo[node]; is_known {
+			return known, true
+		}
+	}
+	return
+}
+
+@(private = "file")
+symbol_of_node :: proc(c: ^Program, file: ^Package_File, node: ^ast.Node) -> ^Symbol {
+	finding := file.package_.memo[node]
+	return finding.symbol
+}
+
+@(private = "file")
+import_at :: proc(c: ^Program, file: ^Package_File, offset: int) -> ^Symbol {
+	for declaration, i in file.table.all {
+		if node, is_import := declaration.node.derived.(^ast.Import_Decl); is_import && node.import_tok.pos.offset < offset && offset <= node.end.offset {
+			return symbol_of_declaration(c, file, i)
+		}
+	}
+	return nil
+}
+
+@(private = "file")
+argument_at :: proc(call: ^ast.Call_Expr, text: string, offset: int) -> int {
+	index := 0
+	for argument in call.args {
+		if argument.end.offset < offset && strings.index_byte(text[argument.end.offset:min(offset, len(text))], ',') >= 0 {
+			index += 1
+		}
+	}
+	return index
+}
+
+@(private = "file")
+expected_inside :: proc(c: ^Program, place: ^Place, node, inner: ^ast.Node, offset: int) -> (expected: ^Type, is_decided: bool) {
+	package_ := place.file.package_
+	text := place.file.file.text
+	#partial switch value in node.derived {
+	case ^ast.Call_Expr:
+		if offset <= value.open.offset {
+			return
+		}
+		return expected_argument(c, package_, value, argument_at(value, text, offset)), true
+	case ^ast.Comp_Lit:
+		if offset <= value.open.offset {
+			return
+		}
+		type := package_.memo[value].type
+		if pair, is_pair := node_as(inner, ^ast.Field_Value); is_pair {
+			ident, is_ident := pair.field.derived.(^ast.Ident)
+			field := find_field(c, type, ident.name) if is_ident else nil
+			return type_of_symbol(c, field) if field != nil else element_of(type), true
+		}
+		index := 0
+		for element in value.elems {
+			index += int(element.end.offset < offset)
+		}
+		fields := fields_of(c, type)
+		if len(fields) > 0 {
+			return type_of_symbol(c, fields[index]) if index < len(fields) else nil, true
+		}
+		return element_of(type), true
+	case ^ast.Return_Stmt:
+		types: []^Type
+		if place.v.innermost != nil {
+			if procedure := variant_of(place.v.innermost.procedure, Procedure); procedure != nil {
+				types = result_types_of(c, procedure)
+			}
+		}
+		index := 0
+		for result in value.results {
+			index += int(result.end.offset < offset)
+		}
+		return types[index] if index < len(types) else nil, true
+	case ^ast.Assign_Stmt:
+		if offset > value.op.pos.offset && len(value.lhs) > 0 {
+			index := 0
+			for given in value.rhs {
+				index += int(given.end.offset < offset)
+			}
+			return type_of_node(c, place, value.lhs[min(index, len(value.lhs) - 1)]), true
+		}
+	case ^ast.Value_Decl:
+		if value.type != nil && offset > value.type.end.offset {
+			return type_of_node(c, place, value.type), true
+		}
+	case ^ast.Binary_Expr:
+		if offset > value.op.pos.offset {
+			return type_of_node(c, place, value.left), true
+		}
+	case ^ast.Switch_Stmt:
+		if value.cond != nil && offset > value.cond.end.offset {
+			return type_of_node(c, place, value.cond), true
+		}
+	case ^ast.Case_Clause:
+		if offset > value.terminator.pos.offset {
+			return nil, true
+		}
+	case ^ast.Block_Stmt:
+		if _, is_clause := node_as(inner, ^ast.Case_Clause); is_clause {
+			return
+		}
+		#reverse for statement in value.stmts {
+			if statement.end.offset <= offset {
+				is_same_line := strings.trim_left(text[statement.end.offset:offset], " \t") == ""
+				if !is_same_line {
+					return nil, true
+				}
+				return expected_inside(c, place, statement, nil, offset)
+			}
+		}
+		return nil, true
+	case ^ast.Proc_Lit, ^ast.Struct_Type:
+		return nil, true
+	}
+	return
+}
+
+@(private = "file")
+type_of_node :: proc(c: ^Program, place: ^Place, expression: ^ast.Expr) -> ^Type {
+	return default_type(recorded_type(c, place.v.innermost, expression))
+}
+
+@(private = "file")
+expected_argument :: proc(c: ^Program, package_: ^Package, call: ^ast.Call_Expr, index: int) -> ^Type {
+	resolution, is_resolved := package_.calls[call]
+	if !is_resolved {
+		return nil
+	}
+	expected: ^Type
+	for candidate in resolution.candidates {
+		if candidate.suitability == .Mismatch && len(resolution.candidates) > 1 {
+			continue
+		}
+		procedure := variant_of(candidate.type, Procedure)
+		if procedure == nil || len(procedure.parameters) == 0 {
+			continue
+		}
+		position := min(index, len(procedure.parameters) - 1)
+		parameter := procedure.parameters[position]
+		if index > position && .Variadic not_in parameter.flags {
+			continue
+		}
+		type := type_of_symbol(c, parameter)
+		if .Variadic in parameter.flags {
+			type = element_of(type)
+		}
+		if expected != nil && !are_identical(c, expected, type) {
+			return nil
+		}
+		expected = type
+	}
+	return expected
+}
+
+@(private = "file")
+Name_Collector :: struct {
+	seen:  map[string]bool,
+	names: [dynamic]Visible_Name,
+}
+
+@(private = "file")
+collect_name :: proc(names: ^Name_Collector, symbol: ^Symbol, origin: Origin) {
+	if symbol.name == "_" || symbol.name == "" || symbol.name in names.seen {
+		return
+	}
+	names.seen[symbol.name] = true
+	append(&names.names, Visible_Name{symbol, origin})
+}
+
+@(private = "file")
+collect_used :: proc(c: ^Program, names: ^Name_Collector, scope: ^Scope, used: Used_Members) {
+	type: ^Type
+	if used.symbol != nil {
+		type = type_of_symbol(c, used.symbol)
+	} else {
+		operand := check_value(c, scope, used.expression)
+		if operand.mode == .Import && operand.symbol.imported != nil {
+			for symbol in names_in_package(c.session, operand.symbol.imported, context.temp_allocator) {
+				collect_name(names, symbol, .Using)
+			}
+			return
+		}
+		type = operand.type
+	}
+	for member in members_of(c.session, type, context.temp_allocator) {
+		collect_name(names, member.symbol, .Using)
+	}
+}
+
+@(private = "file")
+collect_file_names :: proc(c: ^Program, names: ^Name_Collector, current: ^Package_File) {
+	for declaration, i in current.table.all {
+		if declaration.visibility == .File && is_active(c, current, declaration.condition) {
+			collect_name(names, symbol_of_declaration(c, current, i), .File)
+		}
+	}
+	for &file in current.package_.files {
+		if !file.is_built {
+			continue
+		}
+		for declaration, i in file.table.all {
+			if declaration.visibility != .File && is_active(c, &file, declaration.condition) {
+				collect_name(names, symbol_of_declaration(c, &file, i), .Package)
+			}
+		}
+	}
+}
+
+@(private = "file")
+extended_path :: proc(member: Member, allocator := context.allocator) -> []^Symbol {
+	path := make([]^Symbol, len(member.path) + 1, allocator)
+	copy(path, member.path)
+	path[len(member.path)] = member.symbol
+	return path
+}
+
+@(private = "file")
+collect_components :: proc(c: ^Program, type: ^Type, members: ^[dynamic]Member) {
+	for name in ([]string{"x", "y", "z", "w", "r", "g", "b", "a"}) {
+		if component := find_component(c, type, name); component != nil {
+			append(members, Member{symbol = component})
+		}
+	}
+}
+
+@(private)
+Method :: struct {
+	name:   string,
+	symbol: ^Symbol,
+}
+
+@(private)
+find_method :: proc(c: ^Program, type: ^Type, name: string, depth := 0) -> ^Symbol {
+	if depth > MAX_USING_DEPTH {
+		return nil
+	}
+	receiver := dereferenced(type)
+	for method in methods_of(c, receiver) {
+		if method.name == name {
+			return method.symbol
+		}
+	}
+	for field in fields_of(c, receiver) {
+		if .Using in field.flags {
+			if found := find_method(c, type_of_symbol(c, field), name, depth + 1); found != nil {
+				return found
+			}
+		}
+	}
+	return nil
+}
+
+@(private)
+methods_of :: proc(c: ^Program, type: ^Type) -> []Method {
+	named, is_named := exact_variant(dereferenced(type), Named)
+	if !is_named || named.origin == nil || named.origin.package_ == nil {
+		return nil
+	}
+	methods := make([dynamic]Method, context.temp_allocator)
+	for &file in named.origin.package_.files {
+		if !file.is_built {
+			continue
+		}
+		for index in file.table.methods {
+			declaration := &file.table.all[index]
+			node := declaration.node.derived.(^ast.Value_Decl)
+			owner, _ := attribute_value(node.attributes[:], "objc_type")
+			ident := ident_of(owner) or_continue
+			if ident.name != named.origin.name || !is_active(c, &file, declaration.condition) {
+				continue
+			}
+			name := declaration.name
+			if value, _ := attribute_value(node.attributes[:], "objc_name"); value != nil {
+				if literal, is_literal := value.derived.(^ast.Basic_Lit); is_literal {
+					name = strings.trim(literal.tok.text, "\"`")
+				}
+			}
+			append(&methods, Method{name, symbol_of_declaration(c, &file, index)})
+		}
+	}
+	return methods[:]
+}

@@ -2,150 +2,185 @@ package sema
 
 import "../arenas"
 import "../syntax"
+import "../workspace"
+import "base:runtime"
 import "core:mem/virtual"
-import "core:odin/ast"
-import "core:strings"
 import "core:sync"
 
-CACHE_CAPACITY :: 512
+TABLE_CAPACITY :: 1024
+MAX_IDLE_PROGRAMS :: 2
+PROGRAM_BUDGET :: 64 << 20
 
-SCOPE_ARENA_LIMITS :: arenas.Limits {
+TABLE_ARENA_LIMITS :: arenas.Limits {
 	kind       = .Growing,
 	reserve    = 32 << 10,
-	keep_bytes = 32 << 10,
+	keep_bytes = 64 << 10,
 	max_free   = 32,
 }
 
-Scope :: struct {
-	declarations:    map[string]int,
-	arena:           ^virtual.Arena,
-	pool:            ^arenas.Pool,
-	reference_count: int,
-}
-
 Cache :: struct {
-	pool:     arenas.Pool,
-	capacity: int,
-	mutex:    sync.Mutex,
-	scopes:   map[syntax.File_Id]Cached_Scope,
-	clock:    int,
+	allocator: runtime.Allocator,
+	tables:    arenas.Pool,
+	programs:  arenas.Pool,
+	mutex:     sync.Mutex,
+	known:     map[syntax.File_Id]Known_Table,
+	idle:      [dynamic]^Program,
+	capacity:  int,
+	budget:    int,
+	clock:     int,
 }
 
 @(private)
-Cached_Scope :: struct {
-	scope:     ^Scope,
+Known_Table :: struct {
+	table:     ^Declaration_Table,
 	last_used: int,
 }
 
-init_cache :: proc(cache: ^Cache, capacity := CACHE_CAPACITY, allocator := context.allocator) {
-	arenas.init(&cache.pool, SCOPE_ARENA_LIMITS, allocator)
+@(private)
+Declaration_Table :: struct {
+	using declarations: Declarations,
+	arena:              ^virtual.Arena,
+	pool:               ^arenas.Pool,
+	reference_count:    int,
+}
+
+init_cache :: proc(cache: ^Cache, capacity := TABLE_CAPACITY, budget := PROGRAM_BUDGET, allocator := context.allocator) {
+	arenas.init(&cache.tables, TABLE_ARENA_LIMITS, allocator)
+	arenas.init(&cache.programs, PROGRAM_ARENA_LIMITS, allocator)
+	cache.allocator = allocator
 	cache.capacity = capacity
-	cache.scopes = make(map[syntax.File_Id]Cached_Scope, allocator)
+	cache.budget = budget
+	cache.known = make(map[syntax.File_Id]Known_Table, allocator)
+	cache.idle = make([dynamic]^Program, allocator)
 }
 
 destroy_cache :: proc(cache: ^Cache) {
-	for _, cached in cache.scopes {
-		release_scope(cached.scope)
+	forget_programs(cache)
+	delete(cache.idle)
+	for _, known in cache.known {
+		release_table(known.table)
 	}
-	delete(cache.scopes)
-	arenas.destroy(&cache.pool)
+	delete(cache.known)
+	arenas.destroy(&cache.programs)
+	arenas.destroy(&cache.tables)
 }
 
-@(private)
-take_scope :: proc(cache: ^Cache, file: ^syntax.File) -> ^Scope {
-	if scope := find_scope(cache, file.id); scope != nil {
-		return scope
-	}
-	scope := create_scope(&cache.pool, file)
-	sync.guard(&cache.mutex)
-	if winner, is_known := cache.scopes[file.id]; is_known {
-		release_scope(scope)
-		return retain_scope(winner.scope)
-	}
-	if len(cache.scopes) >= cache.capacity {
-		forget_least_used(cache)
-	}
-	cache.clock += 1
-	cache.scopes[file.id] = {scope, cache.clock}
-	return retain_scope(scope)
-}
-
-@(private)
-retain_scope :: proc(scope: ^Scope) -> ^Scope {
-	sync.atomic_add(&scope.reference_count, 1)
-	return scope
-}
-
-@(private)
-release_scope :: proc(scope: ^Scope) {
-	if sync.atomic_sub(&scope.reference_count, 1) == 1 {
-		arenas.release(scope.pool, scope.arena)
+forget_programs :: proc(cache: ^Cache) {
+	for {
+		c := pop_idle(cache, nil)
+		if c == nil {
+			return
+		}
+		destroy_program(c)
 	}
 }
 
 @(private = "file")
-find_scope :: proc(cache: ^Cache, id: syntax.File_Id) -> ^Scope {
+pop_idle :: proc(cache: ^Cache, settings: ^workspace.Settings) -> ^Program {
 	sync.guard(&cache.mutex)
-	cached := &cache.scopes[id]
-	if cached == nil {
+	#reverse for c, i in cache.idle {
+		if settings == nil || c.settings == settings {
+			ordered_remove(&cache.idle, i)
+			return c
+		}
+	}
+	return nil
+}
+
+@(private)
+take_program :: proc(cache: ^Cache, session: ^Session) -> ^Program {
+	settings := session.files.view.settings
+	c := pop_idle(cache, settings)
+	if c == nil {
+		c = create_program(&cache.programs, settings, cache.allocator)
+	}
+	begin_program(c, session)
+	return c
+}
+
+@(private)
+return_program :: proc(cache: ^Cache, c: ^Program) {
+	forget_unused_packages(c, cache.budget)
+	c.session = nil
+	surplus: ^Program
+	{
+		sync.guard(&cache.mutex)
+		append(&cache.idle, c)
+		if len(cache.idle) > MAX_IDLE_PROGRAMS {
+			surplus = cache.idle[0]
+			ordered_remove(&cache.idle, 0)
+		}
+	}
+	if surplus != nil {
+		destroy_program(surplus)
+	}
+}
+
+@(private)
+take_table :: proc(cache: ^Cache, file: ^syntax.File) -> ^Declaration_Table {
+	if table := find_table(cache, file.id); table != nil {
+		return table
+	}
+	table := create_table(&cache.tables, file)
+	sync.guard(&cache.mutex)
+	if winner, is_known := cache.known[file.id]; is_known {
+		release_table(table)
+		return retain_table(winner.table)
+	}
+	if len(cache.known) >= cache.capacity {
+		forget_least_used(cache)
+	}
+	cache.clock += 1
+	cache.known[file.id] = {table, cache.clock}
+	return retain_table(table)
+}
+
+@(private)
+retain_table :: proc(table: ^Declaration_Table) -> ^Declaration_Table {
+	sync.atomic_add(&table.reference_count, 1)
+	return table
+}
+
+@(private)
+release_table :: proc(table: ^Declaration_Table) {
+	if sync.atomic_sub(&table.reference_count, 1) == 1 {
+		arenas.release(table.pool, table.arena)
+	}
+}
+
+@(private = "file")
+find_table :: proc(cache: ^Cache, id: syntax.File_Id) -> ^Declaration_Table {
+	sync.guard(&cache.mutex)
+	known := &cache.known[id]
+	if known == nil {
 		return nil
 	}
 	cache.clock += 1
-	cached.last_used = cache.clock
-	return retain_scope(cached.scope)
+	known.last_used = cache.clock
+	return retain_table(known.table)
 }
 
 @(private = "file")
 forget_least_used :: proc(cache: ^Cache) {
 	oldest: syntax.File_Id
 	oldest_use := max(int)
-	for id, cached in cache.scopes {
-		if cached.last_used < oldest_use {
-			oldest, oldest_use = id, cached.last_used
+	for id, known in cache.known {
+		if known.last_used < oldest_use {
+			oldest, oldest_use = id, known.last_used
 		}
 	}
-	release_scope(cache.scopes[oldest].scope)
-	delete_key(&cache.scopes, oldest)
+	release_table(cache.known[oldest].table)
+	delete_key(&cache.known, oldest)
 }
 
 @(private = "file")
-create_scope :: proc(pool: ^arenas.Pool, file: ^syntax.File) -> ^Scope {
+create_table :: proc(pool: ^arenas.Pool, file: ^syntax.File) -> ^Declaration_Table {
 	arena := arenas.acquire(pool)
-	context.allocator = virtual.arena_allocator(arena)
-	scope := new(Scope)
-	scope.arena = arena
-	scope.pool = pool
-	scope.reference_count = 1
-	scope.declarations = make(map[string]int)
-	add_declarations(&scope.declarations, syntax.tree(file).decls[:])
-	return scope
-}
-
-@(private = "file")
-add_declarations :: proc(declarations: ^map[string]int, statements: []^ast.Stmt) {
-	for statement in statements {
-		add_declaration(declarations, statement)
-	}
-}
-
-@(private = "file")
-add_declaration :: proc(declarations: ^map[string]int, statement: ^ast.Stmt) {
-	if statement == nil {
-		return
-	}
-	#partial switch found in statement.derived {
-	case ^ast.Value_Decl:
-		for name in found.names {
-			if ident, is_ident := name.derived.(^ast.Ident); is_ident && ident.name not_in declarations {
-				declarations[strings.clone(ident.name)] = ident.pos.offset
-			}
-		}
-	case ^ast.Foreign_Block_Decl:
-		add_declaration(declarations, found.body)
-	case ^ast.When_Stmt:
-		add_declaration(declarations, found.body)
-		add_declaration(declarations, found.else_stmt)
-	case ^ast.Block_Stmt:
-		add_declarations(declarations, found.stmts)
-	}
+	allocator := virtual.arena_allocator(arena)
+	table := new(Declaration_Table, allocator)
+	table.arena = arena
+	table.pool = pool
+	table.reference_count = 1
+	collect_declarations(&table.declarations, file, allocator)
+	return table
 }

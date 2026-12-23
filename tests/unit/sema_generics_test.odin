@@ -1,0 +1,103 @@
+package unit_tests
+
+import "core:testing"
+
+@(test)
+generic_procedures_have_concrete_results :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+first :: proc(items: []$E) -> E { return items[0] }
+pair :: proc(a: $A, b: $B) -> (B, A) { return b, a }
+make_array :: proc($N: int, $T: typeid) -> [N * 2]T { return {} }
+convert :: proc(items: $S/[]$E, $T: typeid) -> (S, map[E]T) { return items, nil }
+map_all :: proc(items: []$E, transform: proc(E) -> $R) -> []R { return nil }
+
+main :: proc() {
+	<type: string|first([]string{"a"})|>
+	b, a := pair(1, "x")
+	<type: string|b|>; <type: int|a|>
+	<type: [6]f32|make_array(3, f32)|>
+	items: []rune
+	same, table := convert(items, bool)
+	<type: []rune|same|>; <type: map[rune]bool|table|>
+	<type: []string|map_all([]int{1}, proc(x: int) -> string { return "" })|>
+}
+`)
+}
+
+@(test)
+generic_records_are_instantiated :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+Vector :: struct($T: typeid, $N: int) { data: [N]T, <def|count|>: int }
+Result :: union($T: typeid) { T, Error }
+Error :: enum { None, Bad }
+List :: struct($T: typeid) { head: ^List(T), value: T }
+
+push :: proc(vector: ^Vector($T, $N), value: T) -> [N]T { return vector.data }
+last :: proc(vector: $V/Vector($T, $N)) -> (V, T) { return vector, vector.data[0] }
+
+main :: proc() {
+	v: Vector(f32, 3)
+	<type: [3]f32|v.data|>
+	v.<ref|count|> = 1
+	<type: [3]f32|push(&v, 1)|>
+	copied, value := last(v)
+	<type: Vector($T=f32, $N=3)|copied|>; <type: f32|value|>
+	r: Result(string)
+	text, ok := r.(string)
+	<type: string|text|>
+	list: List(int)
+	<type: int|list.head.head.value|>
+	named: Vector(N = 2, T = bool)
+	<type: [2]bool|named.data|>
+}
+`)
+}
+
+@(test)
+generic_bodies_resolve_without_a_caller :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+Vector :: struct($T: typeid, $N: int) { <def: data|data|>: [N]T }
+
+sum :: proc(<def: vector|vector|>: Vector($<def: T|T|>, $N), extra: $E/[]T) -> (total: <ref: T|T|>) {
+	for item in <ref: vector|vector|>.<ref: data|data|> {
+		total += item
+	}
+	<type: $T|extra[0]|>
+	return
+}
+`)
+}
+
+@(test)
+defaults_and_locations_of_generic_procedures_resolve :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+Handle :: struct { index: int }
+
+create :: proc($T: typeid, count := 1, allocator := context.allocator, location := #caller_location) -> (^T, bool) #optional_ok {
+	return nil, false
+}
+
+main :: proc() {
+	h := create(Handle)
+	<type: int|h.index|>
+	i, ok := create(Handle, allocator = context.temp_allocator)
+	<type: ^Handle|i|>
+	list := make([dynamic]int, 3)
+	<type: [dynamic]int|list|>
+	table := make(map[string]Handle)
+	<type: Handle|table["a"]|>
+	fresh := new(Handle)
+	<type: ^Handle|fresh|>
+	copied := new_clone(Handle{1})
+	<type: ^Handle|copied|>
+}
+`)
+}

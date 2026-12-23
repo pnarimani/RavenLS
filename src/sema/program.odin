@@ -1,0 +1,359 @@
+package sema
+
+import "../arenas"
+import "../cancellation"
+import "../snapshot"
+import "../syntax"
+import "../workspace"
+import "base:runtime"
+import "core:mem/virtual"
+import "core:odin/ast"
+import "core:os"
+
+PROGRAM_ARENA_LIMITS :: arenas.Limits {
+	kind       = .Growing,
+	reserve    = 64 << 10,
+	keep_bytes = 1 << 20,
+	max_free   = 32,
+}
+
+@(private)
+MAX_DEPTH :: 200
+
+@(private)
+MAX_STEPS :: 20_000_000
+
+@(private)
+STEPS_PER_CANCELLATION_CHECK :: 256
+
+Program :: struct {
+	session:    ^Session,
+	pool:       ^arenas.Pool,
+	settings:   ^workspace.Settings,
+	arena:      ^virtual.Arena,
+	allocator:  runtime.Allocator,
+	heap:       runtime.Allocator,
+	packages:   map[string]^Package,
+	universe:   map[string]^Symbol,
+	runtime:    ^Package,
+	intrinsics: ^Package,
+	builtin:    ^Package,
+	owner:      ^Package,
+	depth:      int,
+	steps:      int,
+	clock:      int,
+	is_aborted: bool,
+}
+
+@(private)
+Activity :: enum u8 {
+	Unknown,
+	Evaluating,
+	Active,
+	Inactive,
+}
+
+Package_File :: struct {
+	package_:   ^Package,
+	file:       ^syntax.File,
+	table:      ^Declaration_Table,
+	scope:      ^Scope,
+	symbols:    []^Symbol,
+	conditions: []Activity,
+	is_built:   bool,
+}
+
+Package :: struct {
+	directory:    string,
+	paths:        []string,
+	files:        []Package_File,
+	arena:        ^virtual.Arena,
+	allocator:    runtime.Allocator,
+	names:        map[string]^Symbol,
+	dependencies: [dynamic]^Package,
+	memo:         map[^ast.Node]Finding,
+	scopes:       map[^ast.Node]^Scope,
+	calls:        map[^ast.Node]^Call_Resolution,
+	instances:    map[^Symbol][dynamic]^Instance,
+	last_used:    int,
+	is_loaded:    bool,
+	is_stale:     bool,
+}
+
+@(private)
+create_program :: proc(pool: ^arenas.Pool, settings: ^workspace.Settings, heap: runtime.Allocator) -> ^Program {
+	arena := arenas.acquire(pool)
+	allocator := virtual.arena_allocator(arena)
+	c := new(Program, allocator)
+	c.heap = heap
+	c.pool = pool
+	c.arena = arena
+	c.allocator = allocator
+	c.settings = workspace.retain_settings(settings)
+	c.packages = make(map[string]^Package, allocator)
+	declare_universe(c)
+	return c
+}
+
+@(private)
+destroy_program :: proc(c: ^Program) {
+	for _, package_ in c.packages {
+		unload_package(c, package_)
+	}
+	workspace.release_settings(c.settings)
+	arenas.release(c.pool, c.arena)
+}
+
+@(private)
+begin_program :: proc(c: ^Program, session: ^Session) {
+	c.session = session
+	c.depth = 0
+	c.steps = 0
+	c.is_aborted = false
+	c.clock += 1
+	for _, package_ in c.packages {
+		package_.is_stale = package_.is_loaded && !is_current(c, package_)
+	}
+	unload_stale_packages(c)
+}
+
+@(private = "file")
+is_current :: proc(c: ^Program, package_: ^Package) -> bool {
+	paths := snapshot.package_files(c.session.files.view, package_.directory)
+	if len(paths) != len(package_.files) {
+		return false
+	}
+	for path, i in paths {
+		if package_.files[i].file.path != path || snapshot.hold_file(c.session.files, path) != package_.files[i].file {
+			return false
+		}
+	}
+	return true
+}
+
+@(private = "file")
+unload_stale_packages :: proc(c: ^Program) {
+	spread := true
+	for spread {
+		spread = false
+		is_universe_stale := c.runtime != nil && c.runtime.is_stale
+		for _, package_ in c.packages {
+			if package_.is_stale {
+				continue
+			}
+			for dependency in package_.dependencies {
+				package_.is_stale ||= dependency.is_stale
+			}
+			package_.is_stale ||= is_universe_stale
+			spread ||= package_.is_stale
+		}
+	}
+	for _, package_ in c.packages {
+		if package_.is_stale {
+			unload_package(c, package_)
+		}
+	}
+}
+
+@(private)
+is_cancelled :: proc(c: ^Program) -> bool {
+	if !c.is_aborted && cancellation.is_cancelled(c.session.token) {
+		c.is_aborted = true
+	}
+	return c.is_aborted
+}
+
+@(private)
+forget_unused_packages :: proc(c: ^Program, budget: int) {
+	for {
+		total := 0
+		oldest: ^Package
+		for _, package_ in c.packages {
+			if !package_.is_loaded {
+				continue
+			}
+			total += memory_of_package(package_)
+			if oldest == nil || package_.last_used < oldest.last_used {
+				oldest = package_
+			}
+		}
+		if total <= budget || oldest == nil || oldest.last_used == c.clock {
+			return
+		}
+		oldest.is_stale = true
+		unload_stale_packages(c)
+	}
+}
+
+@(private)
+memory_of_package :: proc(package_: ^Package) -> int {
+	total := int(package_.arena.total_used)
+	total += cap(package_.memo) * (size_of(Finding) + 16)
+	for file in package_.files {
+		total += syntax.memory_of(file.file)
+	}
+	return total
+}
+
+@(private)
+unload_package :: proc(c: ^Program, package_: ^Package) {
+	if package_.arena == nil {
+		return
+	}
+	for file in package_.files {
+		release_table(file.table)
+		syntax.release(file.file)
+	}
+	delete(package_.names)
+	delete(package_.memo)
+	delete(package_.scopes)
+	delete(package_.calls)
+	delete(package_.instances)
+	arenas.release(c.pool, package_.arena)
+	package_^ = {
+		directory = package_.directory,
+	}
+}
+
+@(private)
+package_at :: proc(c: ^Program, directory: string) -> ^Package {
+	if package_, is_known := c.packages[directory]; is_known {
+		return package_
+	}
+	package_ := new(Package, c.allocator)
+	package_.directory = clone_string(directory, c.allocator)
+	c.packages[package_.directory] = package_
+	return package_
+}
+
+@(private)
+load_package :: proc(c: ^Program, package_: ^Package) {
+	package_.last_used = c.clock
+	if package_.is_loaded {
+		return
+	}
+	package_.is_loaded = true
+	package_.arena = arenas.acquire(c.pool)
+	package_.allocator = virtual.arena_allocator(package_.arena)
+	context.allocator = package_.allocator
+	package_.dependencies = make([dynamic]^Package)
+	package_.names = make(map[string]^Symbol, c.heap)
+	package_.memo = make(map[^ast.Node]Finding, c.heap)
+	package_.scopes = make(map[^ast.Node]^Scope, c.heap)
+	package_.calls = make(map[^ast.Node]^Call_Resolution, c.heap)
+	package_.instances = make(map[^Symbol][dynamic]^Instance, c.heap)
+
+	files := make([dynamic]Package_File)
+	for path in snapshot.package_files(c.session.files.view, package_.directory) {
+		file := snapshot.hold_file(c.session.files, path)
+		if file == nil {
+			continue
+		}
+		append(&files, Package_File{package_ = package_, file = syntax.retain(file)})
+	}
+	package_.files = files[:]
+	for &file in package_.files {
+		file.scope = new(Scope)
+		file.scope^ = {
+			kind  = .File,
+			owner = package_,
+			file  = &file,
+		}
+		file.table = take_table(c.session.cache, file.file)
+		file.symbols = make([]^Symbol, len(file.table.all))
+		file.conditions = make([]Activity, len(file.table.conditions))
+		file.is_built = is_built_for(&file.table.declarations, c.settings.target)
+	}
+}
+
+@(private)
+file_in_program :: proc(c: ^Program, file: ^syntax.File) -> ^Package_File {
+	package_ := package_at(c, directory_of(file.path))
+	load_package(c, package_)
+	for &candidate in package_.files {
+		if candidate.file == file {
+			return &candidate
+		}
+	}
+	return nil
+}
+
+@(private)
+directory_of :: proc(path: string) -> string {
+	return os.dir(path)
+}
+
+@(private)
+depend_on :: proc(package_, dependency: ^Package) {
+	for known in package_.dependencies {
+		if known == dependency {
+			return
+		}
+	}
+	append(&package_.dependencies, dependency)
+}
+
+@(private)
+standard_package :: proc(c: ^Program, cached: ^^Package, path: string) -> ^Package {
+	if cached^ == nil {
+		directory, _ := workspace.resolve_import(c.settings, "", path, context.temp_allocator)
+		cached^ = package_at(c, directory)
+	}
+	load_package(c, cached^)
+	return cached^
+}
+
+@(private)
+runtime_package :: proc(c: ^Program) -> ^Package {
+	return standard_package(c, &c.runtime, "base:runtime")
+}
+
+@(private)
+intrinsics_package :: proc(c: ^Program) -> ^Package {
+	return standard_package(c, &c.intrinsics, "base:intrinsics")
+}
+
+@(private)
+builtin_package :: proc(c: ^Program) -> ^Package {
+	return standard_package(c, &c.builtin, "base:builtin")
+}
+
+@(private)
+is_intrinsics :: proc(c: ^Program, package_: ^Package) -> bool {
+	if c.intrinsics == nil {
+		directory, _ := workspace.resolve_import(c.settings, "", "base:intrinsics", context.temp_allocator)
+		c.intrinsics = package_at(c, directory)
+	}
+	return package_ == c.intrinsics
+}
+
+@(private)
+begin_step :: proc(c: ^Program) -> bool {
+	if c.is_aborted {
+		return false
+	}
+	if c.depth >= MAX_DEPTH {
+		return false
+	}
+	c.steps += 1
+	if c.steps % STEPS_PER_CANCELLATION_CHECK == 0 {
+		if c.steps > MAX_STEPS || cancellation.is_cancelled(c.session.token) {
+			c.is_aborted = true
+			return false
+		}
+	}
+	c.depth += 1
+	return true
+}
+
+@(private)
+end_step :: proc(c: ^Program) {
+	c.depth -= 1
+}
+
+@(private)
+clone_string :: proc(text: string, allocator: runtime.Allocator) -> string {
+	bytes := make([]byte, len(text), allocator)
+	copy(bytes, text)
+	return string(bytes)
+}

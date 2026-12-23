@@ -1,0 +1,112 @@
+package sema
+
+import "../syntax"
+import "core:odin/ast"
+
+Scope_Kind :: enum u8 {
+	File,
+	Signature,
+	Block,
+	Record,
+}
+
+@(private)
+Used_Members :: struct {
+	symbol:       ^Symbol,
+	expression:   ^ast.Expr,
+	visible_from: int,
+}
+
+Scope :: struct {
+	kind:        Scope_Kind,
+	is_instance: bool,
+	parent:      ^Scope,
+	owner:       ^Package,
+	file:        ^Package_File,
+	node:        ^ast.Node,
+	symbols:     [dynamic]^Symbol,
+	usings:      [dynamic]Used_Members,
+	procedure:   ^Type,
+	name:        string,
+}
+
+@(private)
+create_scope :: proc(c: ^Program, kind: Scope_Kind, parent: ^Scope, node: ^ast.Node) -> ^Scope {
+	allocator := parent.owner.allocator
+	scope := new(Scope, allocator)
+	scope.kind = kind
+	scope.parent = parent
+	scope.owner = parent.owner
+	scope.file = parent.file
+	scope.is_instance = parent.is_instance
+	scope.procedure = parent.procedure
+	scope.name = parent.name
+	scope.node = node
+	scope.symbols.allocator = allocator
+	scope.usings.allocator = allocator
+	return scope
+}
+
+@(private)
+declare :: proc(scope: ^Scope, symbol: Symbol) -> ^Symbol {
+	declared := new_clone(symbol, scope.owner.allocator)
+	declared.scope = scope if declared.scope == nil else declared.scope
+	declared.file = scope.file.file
+	declared.package_ = scope.file.package_
+	append(&scope.symbols, declared)
+	return declared
+}
+
+@(private)
+is_visible_at :: proc(visible_from, offset: int) -> bool {
+	return offset < 0 || visible_from <= offset
+}
+
+@(private)
+find_in_scope :: proc(c: ^Program, scope: ^Scope, name: string, offset: int) -> ^Symbol {
+	#reverse for symbol in scope.symbols {
+		if symbol.kind != .Label && symbol.name == name && is_visible_at(symbol.visible_from, offset) {
+			return symbol
+		}
+	}
+	#reverse for used in scope.usings {
+		if is_visible_at(used.visible_from, offset) {
+			if found := find_used_member(c, scope, used, name); found != nil {
+				return found
+			}
+		}
+	}
+	return nil
+}
+
+@(private)
+find_name :: proc(c: ^Program, start: ^Scope, name: string, offset: int) -> ^Symbol {
+	if name == "" || name == "_" {
+		return nil
+	}
+	for scope := start; scope != nil; scope = scope.parent {
+		if scope.kind == .File {
+			return find_from_file(c, scope.file, name)
+		}
+		if found := find_in_scope(c, scope, name, offset); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+@(private)
+find_from_file :: proc(c: ^Program, file: ^Package_File, name: string) -> ^Symbol {
+	if found := find_file_symbol(c, file, name); found != nil {
+		return found
+	}
+	if found := find_package_symbol(c, file.package_, name); found != nil {
+		return found
+	}
+	return find_universal(c, name)
+}
+
+@(private)
+file_of :: proc(scope: ^Scope) -> ^syntax.File {
+	return scope.file.file
+}
