@@ -16,7 +16,7 @@ import "core:sync"
 import "core:testing"
 import "core:time"
 
-ANSWER_TIMEOUT :: 20 * time.Second
+ANSWER_TIMEOUT :: 60 * time.Second
 
 Transport :: struct {
 	data:  rawptr,

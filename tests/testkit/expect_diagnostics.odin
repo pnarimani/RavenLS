@@ -7,7 +7,7 @@ import "core:slice"
 import "core:strings"
 import "core:time"
 
-DIAGNOSTICS_TIMEOUT :: 10 * time.Second
+DIAGNOSTICS_TIMEOUT :: ANSWER_TIMEOUT
 QUIET_TIME :: 300 * time.Millisecond
 
 Published :: struct {

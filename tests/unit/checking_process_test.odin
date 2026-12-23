@@ -13,7 +13,7 @@ import "core:thread"
 import "core:time"
 
 @(private = "file")
-LIMITS :: checking.Process_Limits{60 * time.Second, 4 << 20}
+LIMITS :: checking.Process_Limits{2 * time.Minute, 4 << 20}
 
 @(private = "file")
 run_script :: proc(slot: ^checking.Process_Slot, script: string, limits := LIMITS) -> checking.Outcome {

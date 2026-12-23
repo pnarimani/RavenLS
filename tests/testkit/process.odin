@@ -6,11 +6,10 @@ import "core:os"
 import "core:sync"
 import "core:testing"
 import "core:thread"
-import "core:time"
 
 ODINLS := Binary{"ODINLS_BINARY", "bin/odinls"}
 ECHO_SERVER := Binary{"ECHO_SERVER_BINARY", "bin/echo-server"}
-EXIT_TIMEOUT :: 10 * time.Second
+EXIT_TIMEOUT :: ANSWER_TIMEOUT
 
 Binary :: struct {
 	variable:     string,

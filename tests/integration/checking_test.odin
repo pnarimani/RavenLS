@@ -379,7 +379,7 @@ a_compiler_that_hangs_over_its_help_ends_with_the_server :: proc(t: ^testing.T) 
 	testing.expect(t, strings.has_suffix(started, "help check"))
 	began := time.tick_now()
 	testkit.disconnect(client)
-	testing.expect(t, time.tick_since(began) < testkit.ANSWER_TIMEOUT)
+	testing.expect(t, time.tick_since(began) < 15 * time.Second)
 	expect_group_gone(t, process_of(started))
 }
 
