@@ -12,6 +12,17 @@ skip() {
 	exit 0
 }
 
+refuse() {
+	echo "FAILED   $1"
+	exit 1
+}
+
+[ -f "$binary" ] && [ -x "$binary" ] || refuse "there is no server at \"$binary\""
+case $answers in
+real | canned | untrusted) ;;
+*) refuse "choose real, canned or untrusted answers instead of \"$answers\"" ;;
+esac
+
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/odinls.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 trap 'exit 1' INT TERM
