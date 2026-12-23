@@ -1,6 +1,9 @@
 package sema
 
+import "../syntax"
 import "core:odin/ast"
+import "core:slice"
+import "core:strings"
 
 Relation :: enum u8 {
 	Local,
@@ -113,4 +116,59 @@ name_in_fields :: proc(list: ^ast.Field_List, ident: ^ast.Node) -> string {
 		}
 	}
 	return ""
+}
+
+type_of_expression :: proc(session: ^Session, file: ^syntax.File, expression: ^ast.Node) -> ^Type {
+	in_program := file_in_program(program_of(session), file)
+	if in_program == nil {
+		return nil
+	}
+	finding := in_program.package_.memo[expression]
+	return single_value(session.program, operand_of_finding(finding)).type if finding != nil else nil
+}
+
+holds_its_parts :: proc(type: ^Type) -> bool {
+	base := base_type(type)
+	if base == nil {
+		return false
+	}
+	#partial switch variant in base.variant {
+	case Struct, Array, Enumerated_Array, Matrix, Bit_Field, Map, Fixed_Dynamic_Array:
+		return true
+	case Soa:
+		return variant.kind == .Fixed || variant.kind == .Fixed_Dynamic
+	}
+	return false
+}
+
+method_name_of :: proc(symbol: ^Symbol) -> string {
+	if symbol == nil || symbol.node == nil {
+		return ""
+	}
+	declaration, is_value := symbol.node.derived.(^ast.Value_Decl)
+	if !is_value {
+		return ""
+	}
+	value, _ := attribute_value(declaration.attributes[:], "objc_name")
+	literal, is_literal := node_as(value, ^ast.Basic_Lit)
+	return strings.trim(literal.tok.text, "\"`") if is_literal else ""
+}
+
+groups_with :: proc(session: ^Session, symbol: ^Symbol, allocator := context.allocator) -> []string {
+	c := program_of(session)
+	groups := make([dynamic]string, allocator)
+	if symbol == nil || symbol.package_ == nil {
+		return nil
+	}
+	for candidate in names_in_package(session, symbol.package_, context.temp_allocator) {
+		resolve_symbol(c, candidate)
+		if candidate.kind == .Group && slice.contains(members_of_group(c, candidate), symbol) {
+			append(&groups, clone_string(candidate.name, allocator))
+		}
+	}
+	return groups[:]
+}
+
+imported_directory :: proc(symbol: ^Symbol) -> string {
+	return symbol.imported.directory if symbol.kind == .Import && symbol.imported != nil else ""
 }

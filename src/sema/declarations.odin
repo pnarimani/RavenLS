@@ -170,7 +170,7 @@ collect_statement :: proc(collector: ^Collector, statement: ^ast.Stmt) {
 			append(&collector.declarations.usings, len(collector.declarations.all) - 1)
 		}
 	case ^ast.Import_Decl:
-		add_declaration(collector, {name = import_name(node), node = node, visibility = .File})
+		add_declaration(collector, {name = name_of_import(node), node = node, visibility = .File})
 		if node.is_using {
 			append(&collector.declarations.usings, len(collector.declarations.all) - 1)
 		}
@@ -259,8 +259,7 @@ library_name :: proc(node: ^ast.Foreign_Import_Decl) -> string {
 	return name if end < 0 else name[:end]
 }
 
-@(private)
-import_name :: proc(node: ^ast.Import_Decl) -> string {
+name_of_import :: proc(node: ^ast.Import_Decl) -> string {
 	if node.name.text != "" {
 		return node.name.text
 	}

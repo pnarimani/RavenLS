@@ -1,7 +1,11 @@
 package usages
 
+import "../request"
 import "../sema"
 import "../syntax"
+import "../workspace"
+import "core:odin/ast"
+import "core:os"
 import "core:slice"
 import "core:strings"
 
@@ -25,32 +29,118 @@ Subject :: struct {
 	reach:        Reach,
 	declarations: []sema.Target,
 	standing:     sema.Standing,
+	other_names:  []string,
+	is_package:      bool,
+	is_in_workspace: bool,
 }
 
 subject_at :: proc(search: ^Search, file: ^syntax.File, offset: int, meaning := Meaning.Declaration) -> (subject: Subject, ok: bool) {
+	if start, end, has_clause := package_clause(file); has_clause && start <= offset && offset <= end {
+		return package_subject(search, file), true
+	}
 	session := session_for(search, file)
 	occurrence := sema.occurrence_at(session, file, offset, context.temp_allocator) or_return
-	return subject_of(session, occurrence.symbol if meaning == .Declaration else occurrence.written)
+	return subject_of(search, session, occurrence.symbol if meaning == .Declaration else occurrence.written)
 }
 
-subject_of :: proc(session: ^sema.Session, symbol: ^sema.Symbol) -> (subject: Subject, ok: bool) {
+subject_of :: proc(search: ^Search, session: ^sema.Session, symbol: ^sema.Symbol) -> (subject: Subject, ok: bool) {
 	target := sema.target_of(session, symbol) or_return
+	directory := os.dir(target.path)
 	standing := sema.standing_of(session, symbol)
-	standing.directory = strings.clone(standing.directory)
-	standing.path = strings.clone(standing.path)
-	standing.declaration = strings.clone(standing.declaration)
-	standing.member = strings.clone(standing.member)
+	other_names := make([dynamic]string)
+	if method := sema.method_name_of(symbol); method != "" && method != symbol.name {
+		append(&other_names, strings.clone(method))
+	}
+	is_in_workspace := !workspace.is_library(search.ctx.view.settings, directory)
+	if !is_in_workspace && symbol.kind == .Procedure {
+		append(&other_names, ..sema.groups_with(session, symbol))
+	}
 	subject = {
-		name         = strings.clone(symbol.name),
-		kind         = symbol.kind,
-		flags        = symbol.flags,
-		path         = target.path,
-		directory    = strings.clone(symbol.package_.directory if symbol.package_ != nil else ""),
-		reach        = reach_of(symbol, standing),
-		declarations = slice.clone([]sema.Target{target}),
-		standing     = standing,
+		name            = strings.clone(symbol.name),
+		kind            = symbol.kind,
+		flags           = symbol.flags,
+		path            = target.path,
+		directory       = strings.clone(directory),
+		reach           = reach_of(symbol, standing),
+		declarations    = declarations_of(search, session, target, standing),
+		standing        = clone_standing(standing),
+		other_names     = other_names[:],
+		is_in_workspace = is_in_workspace,
 	}
 	return subject, true
+}
+
+@(private = "file")
+clone_standing :: proc(standing: sema.Standing) -> (cloned: sema.Standing) {
+	cloned = standing
+	cloned.directory = strings.clone(standing.directory)
+	cloned.path = strings.clone(standing.path)
+	cloned.declaration = strings.clone(standing.declaration)
+	cloned.member = strings.clone(standing.member)
+	return
+}
+
+@(private = "file")
+declarations_of :: proc(search: ^Search, session: ^sema.Session, target: sema.Target, standing: sema.Standing) -> []sema.Target {
+	declarations := make([dynamic]sema.Target)
+	append(&declarations, target)
+	file := request.file_at(search.ctx, target.path)
+	if standing.relation != .Local || file == nil {
+		return declarations[:]
+	}
+	occurrence, is_found := sema.occurrence_at(session, file, target.offset, context.temp_allocator)
+	if !is_found {
+		return declarations[:]
+	}
+	name := file.text[occurrence.start:occurrence.end]
+	path := occurrence.path
+	at := len(path) - 1
+	for at > 0 && !is_value_declaration(path[at]) {
+		at -= 1
+	}
+	outermost: ^ast.When_Stmt
+	for at -= 1; at > 0; at -= 1 {
+		if _, is_block := path[at].derived.(^ast.Block_Stmt); is_block {
+			continue
+		}
+		outermost = path[at].derived.(^ast.When_Stmt) or_break
+	}
+	if outermost != nil {
+		collect_alternatives(&declarations, target.path, name, outermost)
+	}
+	return declarations[:]
+}
+
+@(private = "file")
+is_value_declaration :: proc(node: ^ast.Node) -> bool {
+	_, is_value := node.derived.(^ast.Value_Decl)
+	return is_value
+}
+
+@(private = "file")
+collect_alternatives :: proc(declarations: ^[dynamic]sema.Target, path, name: string, statement: ^ast.Stmt) {
+	if statement == nil {
+		return
+	}
+	#partial switch node in statement.derived {
+	case ^ast.When_Stmt:
+		collect_alternatives(declarations, path, name, node.body)
+		collect_alternatives(declarations, path, name, node.else_stmt)
+	case ^ast.Block_Stmt:
+		for inner in node.stmts {
+			if _, is_block := inner.derived.(^ast.Block_Stmt); !is_block {
+				collect_alternatives(declarations, path, name, inner)
+			}
+		}
+	case ^ast.Value_Decl:
+		for declared in node.names {
+			ident := declared.derived.(^ast.Ident) or_continue
+			target := sema.Target{path, ident.pos.offset}
+			if ident.name == name && !slice.contains(declarations[:], target) {
+				append(declarations, target)
+			}
+		}
+	}
 }
 
 is_subject :: proc(session: ^sema.Session, symbol: ^sema.Symbol, subject: ^Subject) -> bool {

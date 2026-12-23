@@ -16,8 +16,9 @@ METHODS := []request.Method{request.method("textDocument/references", find_refer
 
 @(private)
 Answer :: struct {
-	ctx:       ^request.Context,
-	locations: [dynamic]lsp.Location,
+	ctx:                  ^request.Context,
+	includes_declaration: bool,
+	locations:            [dynamic]lsp.Location,
 }
 
 @(private)
@@ -29,8 +30,16 @@ find_references :: proc(ctx: ^request.Context, params: lsp.Reference_Params) -> 
 	if !is_found {
 		return {}
 	}
-	answer := Answer{ctx, make([dynamic]lsp.Location)}
+	answer := Answer {
+		ctx                  = ctx,
+		includes_declaration = params.ctx.include_declaration,
+		locations            = make([dynamic]lsp.Location),
+	}
 	usages.visit(&search, &subject, &answer, proc(usage: ^usages.Usage, answer: ^Answer) {
+		is_declaration := usage.role == .Declaration || usage.role == .Package_Clause
+		if is_declaration && !answer.includes_declaration {
+			return
+		}
 		append(&answer.locations, request.location_of(answer.ctx, usage.file, usage.start, usage.end))
 	})
 	return answer.locations[:]
