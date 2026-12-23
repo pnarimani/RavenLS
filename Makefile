@@ -15,7 +15,7 @@ define check_test_names
 	done
 endef
 
-.PHONY: all debug release unit integration e2e test asan tsan bench clean
+.PHONY: all debug release unit integration e2e test asan tsan bench semantics clean
 
 all: debug test asan tsan bench
 
@@ -63,6 +63,13 @@ tsan: | bin
 bench: | bin
 	$(ODIN) build bench $(VET) -o:speed -out:bin/bench
 	bin/bench $(ONLY)
+
+LIBRARIES = $(shell cd "$$($(ODIN) root)" && find base/sanitizer core vendor -name '*.odin' ! -path '*/tests/*' | sed 's|/[^/]*$$||;s|/|:|' | sort -u)
+PACKAGES ?= $(LIBRARIES)
+
+semantics: | bin
+	$(ODIN) build tests/probes/compare_semantics $(VET) -o:speed -out:bin/compare-semantics
+	bin/compare-semantics $(if $(TARGET),-target:$(TARGET)) $(PACKAGES)
 
 ifdef ASAN_STUB
 $(ASAN_STUB): | bin
