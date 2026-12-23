@@ -147,3 +147,38 @@ endless_output_is_stopped :: proc(t: ^testing.T) {
 	testing.expect_value(t, outcome.ending, checking.Ending.Flooded)
 	testing.expect(t, len(outcome.output) <= 1 << 20)
 }
+
+@(test)
+programs_inherit_neither_ignored_signals_nor_open_files :: proc(t: ^testing.T) {
+	posix.signal(.SIGPIPE, auto_cast posix.SIG_IGN)
+	slot: checking.Process_Slot
+	outcome := run_script(&slot, "kill -PIPE $$; echo survived")
+	testing.expect_value(t, outcome.signal, int(posix.Signal.SIGPIPE))
+	testing.expect_value(t, outcome.output, "")
+	when ODIN_OS == .Darwin {
+		null := posix.open("/dev/null", {.WRONLY})
+		defer posix.close(null)
+		inherited := posix.FD(143)
+		testing.expect_value(t, posix.dup2(null, inherited), inherited)
+		defer posix.close(inherited)
+		outcome = run_script(&slot, "if { true >&143; } 2>/dev/null; then echo inherited; else echo closed; fi")
+		testing.expect_value(t, outcome.output, "closed\n")
+	}
+}
+
+@(test)
+programs_leave_no_open_files_behind :: proc(t: ^testing.T) {
+	RUNS :: 300
+	open_files :: proc() -> int {
+		files, _ := os.read_all_directory_by_path("/dev/fd", context.temp_allocator)
+		return len(files)
+	}
+	slot: checking.Process_Slot
+	before := open_files()
+	for _ in 0 ..< RUNS {
+		outcome := checking.run_program(&slot, {command = {"/usr/bin/true"}}, LIMITS, context.temp_allocator)
+		testing.expect_value(t, outcome.ending, checking.Ending.Finished)
+	}
+	after := open_files()
+	testing.expectf(t, after < before + RUNS / 2, "%d files were open before and %d after", before, after)
+}

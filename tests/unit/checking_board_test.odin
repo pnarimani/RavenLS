@@ -335,6 +335,7 @@ related_locations_follow_edits_of_their_file :: proc(t: ^testing.T) {
 	type_version(&trial, 1, "package game\nheal :: proc() {}\n", "/game/player.odin")
 	type_version(&trial, 1, "package game\nheal :: proc() {}\n")
 	main, player := trial.current["/game/main.odin"], trial.current["/game/player.odin"]
+	outdated := player.id
 	start := strings.index(main.text, "heal")
 	related := []checking.Related{{path = player.path, start = start, end = start + 4, message = "here", location = {uri = player.uri}, version = player.id}}
 	problems := []checking.Problem{{start = start, end = start + 4, severity = .Error, message = "Redeclaration", related = related}}
@@ -349,6 +350,11 @@ related_locations_follow_edits_of_their_file :: proc(t: ^testing.T) {
 	type_version(&trial, 3, "package game\n\nrestore :: proc() {}\n", "/game/player.odin")
 	type_version(&trial, 3, "package game\nheal :: proc() {}\n")
 	checking.settle(&trial.board)
+	testing.expect_value(t, related_name(&trial, trial.current["/game/player.odin"]), "nothing")
+
+	late_place := []checking.Related{{path = "/game/player.odin", start = start, end = start + 4, message = "here", location = {uri = "file:///game/player.odin"}, version = outdated}}
+	late := []checking.Problem{{start = start, end = start + 4, severity = .Error, message = "Redeclaration", related = late_place}}
+	checking.apply_result(&trial.board, {files = {{trial.current["/game/main.odin"], false, late}}, covered = {"/game"}})
 	testing.expect_value(t, related_name(&trial, trial.current["/game/player.odin"]), "nothing")
 }
 

@@ -80,6 +80,8 @@ unsaved_files_are_handed_over_with_their_newest_text :: proc(t: ^testing.T) {
 	expect_replaced(&trial, path, main.path, "package\n")
 	_, is_still_replaced := replaced_code(&trial, path, player.path)
 	testing.expect(t, !is_still_replaced)
+	left, _ := os.read_all_directory_by_path(os.dir(path), context.temp_allocator)
+	testing.expect_value(t, len(left), 2)
 }
 
 @(test)
