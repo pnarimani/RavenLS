@@ -1,0 +1,15 @@
+<idea-plugin>
+	<id>odinls</id>
+	<name>Odin (odinls)</name>
+	<vendor>odinls</vendor>
+	<description><![CDATA[Odin language support with the odinls language server.]]></description>
+	<depends>com.intellij.modules.platform</depends>
+	<depends>com.intellij.modules.lsp</depends>
+	<depends>org.jetbrains.plugins.textmate</depends>
+	<extensions defaultExtensionNs="com.intellij">
+		<fileType name="Odin" implementationClass="odinls.OdinFileType" fieldName="INSTANCE" extensions="odin"/>
+		<textmate.bundleProvider implementation="odinls.OdinGrammar"/>
+		<fileIndentOptionsProvider implementation="odinls.OdinIndent" order="last"/>
+		<enterHandlerDelegate implementation="odinls.EnterBetweenBrackets"/>
+	</extensions>
+</idea-plugin>
