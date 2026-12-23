@@ -1,5 +1,6 @@
 package bench
 
+import "../src/threads"
 import "core:fmt"
 import "core:os"
 import "core:slice"
@@ -119,6 +120,7 @@ main :: proc() {
 		read_everything()
 		return
 	}
+	threads.set_urgency(.Interactive)
 	found, is_fast := run_benchmarks(BENCHMARKS, filter)
 	is_small := true
 	if strings.contains(MEMORY_BENCHMARK, filter) {

@@ -8,11 +8,11 @@ import "../sema"
 import "../service"
 import "../syntax"
 import "../tasks"
+import "../threads"
 import "../workspace"
 import "base:runtime"
 import "core:mem/virtual"
 import "core:sync"
-import "core:thread"
 
 VERSION :: "0.1.0"
 
@@ -51,7 +51,7 @@ Server :: struct {
 	inbox:        Inbox,
 	output_mutex: sync.Mutex,
 	running:      Running_Requests,
-	owner:        ^thread.Thread,
+	owner:        ^threads.Thread,
 	state:        State,
 }
 
@@ -74,7 +74,7 @@ start :: proc(options: Options, allocator := context.allocator) -> ^Server {
 	server.running.jobs = make([dynamic]^Job)
 	init_state(server)
 	init_host(server)
-	server.owner = thread.create_and_start_with_poly_data(server, own_state)
+	server.owner = threads.start(server, own_state)
 	return server
 }
 
@@ -91,13 +91,13 @@ stop :: proc(server: ^Server) -> (exit_code: int) {
 }
 
 wait :: proc(server: ^Server) -> (exit_code: int) {
-	thread.join(server.owner)
+	threads.join(server.owner)
 	return server.state.exit_code
 }
 
 destroy :: proc(server: ^Server) {
 	context.allocator = server.allocator
-	thread.destroy(server.owner)
+	threads.destroy(server.owner)
 	for message in server.inbox.waiting {
 		arenas.release(&server.messages, message.arena)
 	}

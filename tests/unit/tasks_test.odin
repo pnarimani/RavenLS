@@ -2,6 +2,8 @@ package unit_tests
 
 import "../../src/cancellation"
 import "../../src/tasks"
+import "../../src/threads"
+import "core:slice"
 import "core:sync"
 import "core:testing"
 import "core:thread"
@@ -141,4 +143,35 @@ interactive_work_overtakes_everything_that_waits :: proc(t: ^testing.T) {
 	testing.expect(t, sync.wait_with_timeout(&interactive.finished, PATIENCE), "waiting work ran first")
 	sync.post(&waiting.open, 2)
 	tasks.stop(&pool)
+}
+
+when ODIN_OS == .Darwin {
+	@(private = "file")
+	Urgency_Record :: struct {
+		pool:   tasks.Pool,
+		seen:   [dynamic]threads.Urgency,
+		noted:  sync.Sema,
+	}
+
+	@(private = "file")
+	note_urgency :: proc(data: rawptr) {
+		record := (^Urgency_Record)(data)
+		append(&record.seen, threads.current_urgency())
+		sync.post(&record.noted)
+	}
+
+	@(test)
+	a_worker_takes_the_urgency_of_what_it_runs :: proc(t: ^testing.T) {
+		record: Urgency_Record
+		record.seen = make([dynamic]threads.Urgency, 0, 8)
+		defer delete(record.seen)
+		tasks.start(&record.pool, 1)
+		for lane in ([]tasks.Lane{.Interactive, .Background, .Interactive, .Slow, .Background, .Interactive}) {
+			tasks.submit(&record.pool, lane, note_urgency, &record)
+			testing.expect(t, sync.wait_with_timeout(&record.noted, PATIENCE))
+		}
+		tasks.stop(&record.pool)
+		expected := []threads.Urgency{.Interactive, .Background, .Interactive, .Requested, .Background, .Interactive}
+		testing.expectf(t, slice.equal(record.seen[:], expected), "got %v", record.seen)
+	}
 }

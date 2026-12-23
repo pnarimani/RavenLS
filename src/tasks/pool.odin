@@ -1,10 +1,10 @@
 package tasks
 
 import "../cancellation"
+import "../threads"
 import "base:runtime"
 import "core:container/queue"
 import "core:sync"
-import "core:thread"
 
 Lane :: enum {
 	Interactive,
@@ -23,7 +23,7 @@ Pool :: struct {
 	wake:        sync.Cond,
 	waiting:     [Lane]queue.Queue(Task),
 	running:     [Lane]int,
-	workers:     []^thread.Thread,
+	workers:     []^threads.Thread,
 	stopping:    bool,
 	stop_signal: cancellation.Token,
 	allocator:   runtime.Allocator,
@@ -35,9 +35,9 @@ start :: proc(pool: ^Pool, worker_count: int, allocator := context.allocator) {
 	for &lane in pool.waiting {
 		queue.init(&lane)
 	}
-	pool.workers = make([]^thread.Thread, max(1, worker_count))
+	pool.workers = make([]^threads.Thread, max(1, worker_count))
 	for &worker in pool.workers {
-		worker = thread.create_and_start_with_poly_data(pool, run_worker)
+		worker = threads.start(pool, run_worker)
 	}
 }
 
@@ -49,8 +49,7 @@ stop :: proc(pool: ^Pool) {
 	cancellation.cancel(&pool.stop_signal)
 	sync.broadcast(&pool.wake)
 	for worker in pool.workers {
-		thread.join(worker)
-		thread.destroy(worker)
+		threads.destroy(worker)
 	}
 	delete(pool.workers, pool.allocator)
 	for queue.len(pool.waiting[.Background]) > 0 {
@@ -86,10 +85,23 @@ enqueue :: proc(pool: ^Pool, lane: Lane, task: Task) -> bool {
 
 @(private = "file")
 run_worker :: proc(pool: ^Pool) {
+	URGENCIES :: [Lane]threads.Urgency {
+		.Interactive = .Interactive,
+		.Slow        = .Requested,
+		.Background  = .Background,
+	}
+	urgencies := URGENCIES
 	finished: Maybe(Lane)
+	threads.set_urgency(.Interactive)
 	for {
 		task, lane := next_task(pool, finished) or_break
-		task.run(task.data)
+		if lane == .Interactive {
+			task.run(task.data)
+		} else {
+			threads.set_urgency(urgencies[lane])
+			task.run(task.data)
+			threads.set_urgency(.Interactive)
+		}
 		free_all(context.temp_allocator)
 		finished = lane
 	}

@@ -8,6 +8,7 @@ import "../sema"
 import "../snapshot"
 import "../syntax"
 import "../tasks"
+import "../threads"
 import "../workspace"
 import "core:mem/virtual"
 import "core:os"
@@ -45,6 +46,7 @@ init_state :: proc(server: ^Server) {
 @(private)
 own_state :: proc(server: ^Server) {
 	context.allocator = server.allocator
+	threads.set_urgency(.Interactive)
 	batch := make([dynamic]Incoming, 0, 64)
 	defer delete(batch)
 

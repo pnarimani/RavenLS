@@ -8,6 +8,7 @@ import "../../src/service"
 import "../../src/services"
 import "../../src/snapshot"
 import "../../src/syntax"
+import "../../src/threads"
 import "../../src/workspace"
 import "../testkit"
 import "base:runtime"
@@ -392,4 +393,23 @@ the_fixture_root_replaces_the_installed_libraries :: proc(t: ^testing.T) {
 	slice.sort(names)
 	expected := []string{":", "base:builtin", "base:runtime", "core:encoding/json", "core:fmt", "core:strings", "vendor:raylib"}
 	testing.expectf(t, slice.equal(names, expected), "got %q", names)
+}
+
+when ODIN_OS == .Darwin {
+	@(private = "file")
+	urgency_reporter := service.Service {
+		name = "urgency reporter",
+		start = proc(host: ^service.Host) -> rawptr {
+			tell(host, "owner", fmt.tprint(threads.current_urgency()))
+			return host
+		},
+		stop = proc(data: rawptr) {},
+	}
+
+	@(test)
+	the_state_owner_is_as_urgent_as_a_request :: proc(t: ^testing.T) {
+		client := connect(t, "package game\n", service_options({urgency_reporter}))
+		defer testkit.disconnect(client)
+		expect_event(client, "owner Interactive")
+	}
 }

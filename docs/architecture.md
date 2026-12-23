@@ -8,7 +8,8 @@ A package may import only the packages listed next to it, plus `base` and `core`
 | `src/text` | Edit buffers, line tables, positions in UTF-8 and UTF-16, applying edits | |
 | `src/cancellation` | The token that tells running work to stop | |
 | `src/arenas` | Pool of recycled arenas | |
-| `src/tasks` | Worker pool with an interactive, a slow and a background lane | `cancellation` |
+| `src/threads` | Threads with a fixed stack size and an urgency | |
+| `src/tasks` | Worker pool with an interactive, a slow and a background lane | `cancellation`, `threads` |
 | `src/lsp` | Message framing, JSON-RPC, one file of protocol types per feature | `text` |
 | `src/syntax` | Immutable file versions, lazy parsing, nodes at an offset | `arenas`, `text`, `syntax/parser` |
 | `src/syntax/parser` | Altered copy of `core:odin/parser` that produces the same `core:odin/ast` | |
@@ -33,6 +34,7 @@ Features and services never import each other or `server`. A feature sees the wo
 - **Workers** run handlers on a `View`, an immutable snapshot of the settings, open files, listings and index. An edit creates a new view, and old requests keep theirs.
 - Slow requests take at most half of the workers, and slow requests and background work together always leave one worker for quick requests. Register references, rename, workspace symbols and the like with `speed = .Slow`.
 - Tasks must not start threads or wait for other tasks.
+- On macOS, the owner, the reader and workers with quick requests run at the user-interactive quality of service. Slow requests run one class lower, and background work at utility. Waiting workers are always at the highest class so that they wake up quickly. Use `src/threads`, because macOS ignores these classes for threads made by `core:thread`.
 - A handler runs on one worker. Long loops should call `request.is_cancelled` and return early; the server discards the result.
 - An edit cancels running requests about that file with `ContentModified`. Register a method with `stale = .Answer` to opt out.
 
