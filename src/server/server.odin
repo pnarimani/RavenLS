@@ -75,6 +75,10 @@ post :: proc(server: ^Server, body: string) {
 
 stop :: proc(server: ^Server) -> (exit_code: int) {
 	close_inbox(&server.inbox)
+	return wait(server)
+}
+
+wait :: proc(server: ^Server) -> (exit_code: int) {
 	thread.join(server.owner)
 	return server.state.exit_code
 }

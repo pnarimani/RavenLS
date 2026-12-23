@@ -28,6 +28,7 @@ Client :: struct {
 	transport:    Transport,
 	directory:    string,
 	documents:    map[string]Document,
+	diagnostics:  map[string]Published,
 	encoding:     text.Encoding,
 	capabilities: lsp.Server_Capabilities,
 	last_id:      i64,
@@ -65,6 +66,7 @@ create_client :: proc(t: ^testing.T, files: []Project_File) -> ^Client {
 	client.allocator = virtual.arena_allocator(&client.arena)
 	context.allocator = client.allocator
 	client.documents = make(map[string]Document)
+	client.diagnostics = make(map[string]Published)
 	client.inbox = make([dynamic]lsp.Message)
 	client.directory = create_directory(files)
 	return client
