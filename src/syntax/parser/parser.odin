@@ -4101,7 +4101,10 @@ parse_simple_stmt :: proc(p: ^Parser, flags: Stmt_Allow_Flags) -> ^ast.Stmt {
 
 	if len(lhs) > 1 {
 		error(p, op.pos, "expected 1 expression, got %d", len(lhs))
-		return new_node(p, ast.Bad_Stmt, start_tok.pos, end_pos(p.curr_tok))
+		stmt := new_node(p, ast.Assign_Stmt, lhs[0].pos, lhs[len(lhs)-1])
+		stmt.lhs = lhs
+		stmt.op = op
+		return stmt
 	}
 
 	#partial switch op.kind {

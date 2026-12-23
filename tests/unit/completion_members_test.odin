@@ -198,3 +198,18 @@ nothing_follows_a_dot_after_something_unknown :: proc(t: ^testing.T) {
 	expect_no_completions(t, testkit.join_source(TYPES, "entity.missing.<|>\n}\n"))
 	expect_no_completions(t, testkit.join_source(TYPES, "x := 1; x.<|>\n}\n"))
 }
+
+@(test)
+every_target_of_an_assignment_offers_members :: proc(t: ^testing.T) {
+	for code in ([]string{
+		"entity.health, entity.<|>",
+		"entity.health, entity.he<|>",
+		"entity.health, entity.position.x, entity.<|>",
+		"count, entity.<|> = 1, 2",
+		"count, entity.<|>\n\tx := 1",
+		"for entity.health, entity.<|>",
+		"entity.<|>, entity.facing",
+	}) {
+		expect_after(t, code, {"health"})
+	}
+}
