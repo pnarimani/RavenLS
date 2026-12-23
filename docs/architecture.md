@@ -193,7 +193,7 @@ FEATURE := request.Feature {
 ```
 
 The server merges results and capabilities. A provider that fails loses only its own results. A merged list of more than 2,000 items is cut to the first ones by `sort_text` and marked incomplete.
-Code actions whose kind the editor did not ask for are filtered out.
+Code actions whose kind the editor did not ask for are filtered out. An action that solves an error of the compiler names it with `request.find_solved(ctx, params, problem, start, end)`, where `problem` is the start of the message or a part of it.
 A completion provider must filter by the prefix typed before the cursor before it returns. Otherwise the cut can remove the item the user is typing.
 
 Expensive details belong in the provider's `resolve` procedure. The server remembers which provider made an item and calls that one's `resolve`, with `data` exactly as the provider set it.
