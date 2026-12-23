@@ -384,6 +384,34 @@ wait_for_messages :: proc(client: ^testkit.Client) -> string {
 }
 
 @(test)
+packages_that_use_each_other_all_show_their_missing_imports :: proc(t: ^testing.T) {
+	client := open_checked(t, `
+=== game/player.odin
+package game
+
+import "../mat"
+=== app/main.odin
+package app
+
+import "../game"
+import "../mat"
+`)
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "app/main.odin", "package app\n\nimport \"../game\"\nimport \"../mat\"\n")
+	expect_diagnostics(client, `
+=== game/player.odin
+package game
+
+<error: Path does not exist|import "../mat"|>
+=== app/main.odin
+package app
+
+import "../game"
+<error: Path does not exist|import "../mat"|>
+`, timeout = 3 * time.Second)
+}
+
+@(test)
 a_half_typed_package_name_does_not_split_the_package :: proc(t: ^testing.T) {
 	client := open_checked(t, HEALING)
 	defer testkit.disconnect(client)

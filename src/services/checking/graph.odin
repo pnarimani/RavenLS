@@ -30,6 +30,7 @@ Node :: struct {
 	is_open:         bool,
 	is_tainted:      bool,
 	reports_library: bool,
+	is_alone:        bool,
 	is_script:       bool,
 	is_package:      bool,
 	state:           State,
@@ -412,6 +413,7 @@ want :: proc(node: ^Node) {
 @(private = "file")
 forget_check :: proc(node: ^Node) {
 	node.state = .Unchecked
+	node.is_alone = false
 	for &file in node.files {
 		file.is_checked = false
 	}

@@ -36,14 +36,14 @@ next_check :: proc(graph: ^Graph, view: ^snapshot.View, abilities: Abilities, al
 			continue
 		}
 		slice.sort_by(nodes[:], proc(a, b: ^Node) -> bool {
-			return a.directory < b.directory
+			return a.is_alone if a.is_alone != b.is_alone else a.directory < b.directory
 		})
 		if urgency == .Script {
 			check.nodes = nodes[:1]
 			check.single_file = unchecked_script(nodes[0]).path
 			return check, true
 		}
-		limit := MAX_PACKAGES_PER_CHECK if .Several_Packages in abilities else 1
+		limit := MAX_PACKAGES_PER_CHECK if .Several_Packages in abilities && !nodes[0].is_alone else 1
 		check.nodes = nodes[:min(limit, len(nodes))]
 		packages := make([]string, len(check.nodes))
 		for node, i in check.nodes {
@@ -80,6 +80,10 @@ finish_check :: proc(graph: ^Graph, check: Check, broken_paths: []string) {
 		if explains_failure && !node.is_tainted {
 			continue
 		}
+		if explains_failure && len(check.nodes) > 1 && node.is_open && !has_broken_file(node, broken_paths) {
+			node.is_alone = true
+			continue
+		}
 		node.state = .Checked
 		node.is_package = true
 		for &file in node.files {
@@ -103,6 +107,16 @@ separate_programs :: proc(graph: ^Graph, view: ^snapshot.View, check: Check, con
 		}
 	}
 	return
+}
+
+@(private)
+has_broken_file :: proc(node: ^Node, broken_paths: []string) -> bool {
+	for path in broken_paths {
+		if os.dir(path) == node.directory {
+			return true
+		}
+	}
+	return false
 }
 
 @(private = "file")

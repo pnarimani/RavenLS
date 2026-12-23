@@ -222,7 +222,19 @@ packages_are_checked_again_without_one_that_turns_out_broken :: proc(t: ^testing
 	defer close_workspace(&trial)
 	open_saved(&trial, "app/app.odin")
 	open_saved(&trial, "tools/tools.odin")
-	testing.expect_value(t, check_everything(&trial, broken = {"game/game.odin"}), "app tools, tools")
+	testing.expect_value(t, check_everything(&trial, broken = {"game/game.odin"}), "app tools, tools, app")
+}
+
+@(test)
+open_packages_without_an_error_of_their_own_are_checked_alone :: proc(t: ^testing.T) {
+	trial: Trial_Workspace
+	open_workspace(&trial, t, LAYERS)
+	defer close_workspace(&trial)
+	open_saved(&trial, "app/app.odin")
+	open_saved(&trial, "game/game.odin")
+	open_saved(&trial, "engine/engine.odin")
+	testing.expect_value(t, check_everything(&trial, broken = {"engine/engine.odin"}), "app engine game, app, game")
+	testing.expect_value(t, check_everything(&trial, broken = {"engine/engine.odin"}), "")
 }
 
 @(test)

@@ -290,6 +290,12 @@ run_check :: proc(runner: ^Runner, view: ^snapshot.View, check: Check, due: time
 	}
 	result.replaces_library = settle_library(runner, check, result)
 	finish_check(&runner.graph, check, broken[:] if result.is_syntax_only else nil)
+	if result.is_syntax_only {
+		result.covered = settled_directories(check, allocator_of(result))
+	}
+	if len(report.errors) < max_errors(view.settings) {
+		result.verified = verified_files(runner, view, result, broken[:], allocator_of(result))
+	}
 	post_event(checking, {kind = .Checked, result = result})
 	is_posted = true
 	return .Done
@@ -427,9 +433,6 @@ collect_problems :: proc(runner: ^Runner, view: ^snapshot.View, result: ^Result,
 		files[i] = {syntax.retain(file), is_library(view.settings, os.dir(file.path)), grouped[file][:]}
 	}
 	result.files = files
-	if len(report.errors) < max_errors(view.settings) {
-		result.verified = verified_files(runner, view, result^, broken[:], allocator)
-	}
 	return nil
 }
 
@@ -472,6 +475,17 @@ stamps_of :: proc(runner: ^Runner, view: ^snapshot.View, result: Result) -> map[
 }
 
 @(private = "file")
+settled_directories :: proc(check: Check, allocator := context.allocator) -> []string {
+	settled := make([dynamic]string, allocator)
+	for node in check.nodes {
+		if check.single_file == "" && node.state == .Checked {
+			append(&settled, strings.clone(node.directory, allocator))
+		}
+	}
+	return settled[:]
+}
+
+@(private = "file")
 verified_files :: proc(runner: ^Runner, view: ^snapshot.View, result: Result, broken: []string, allocator := context.allocator) -> []syntax.File_Id {
 	verified := make([dynamic]syntax.File_Id, allocator)
 	for file in view.open_files {
@@ -479,7 +493,11 @@ verified_files :: proc(runner: ^Runner, view: ^snapshot.View, result: Result, br
 		if file.path != result.single_file && !slice.contains(result.covered, directory) || slice.contains(broken, file.path) {
 			continue
 		}
-		record := find_file(find_node(&runner.graph, directory), file.path)
+		node := find_node(&runner.graph, directory)
+		if result.is_syntax_only && !has_broken_file(node, broken) {
+			continue
+		}
+		record := find_file(node, file.path)
 		if record != nil && record.is_included && (runner.uses_overlay || is_saved(view, file)) {
 			append(&verified, file.id)
 		}
