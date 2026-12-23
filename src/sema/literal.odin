@@ -9,7 +9,7 @@ check_compound_literal :: proc(c: ^Program, scope: ^Scope, node: ^ast.Comp_Lit, 
 		type = resolve_type(c, scope, node.type, node)
 	}
 	if type == nil {
-		check_items(c, scope, node, nil, nil)
+		check_values(c, scope, node)
 		return INVALID
 	}
 	check_elements(c, scope, node, type)
@@ -53,6 +53,14 @@ check_elements :: proc(c: ^Program, scope: ^Scope, node: ^ast.Comp_Lit, type: ^T
 		}
 	case:
 		check_items(c, scope, node, element_of(base), nil)
+	}
+}
+
+@(private = "file")
+check_values :: proc(c: ^Program, scope: ^Scope, node: ^ast.Comp_Lit) {
+	for item in node.elems {
+		pair, is_pair := item.derived.(^ast.Field_Value)
+		check_value(c, scope, pair.value if is_pair else item)
 	}
 }
 

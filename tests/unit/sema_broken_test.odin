@@ -38,6 +38,8 @@ attack :: proc(entity: ^Entity) {
 	a := Missing{strength = <type: Weapon|entity.weapon|>.}
 	b := Missing{<type: Weapon|entity.weapon|>}
 	c := Missing{<type: Context|context|>.}
+	damage := 1
+	e := Missing{<nothing|damage|> = damage}
 	d := Missing{owner = Unknown{weapon = <type: Weapon|entity.weapon|>.<ref: damage|damage|>}}
 }
 `)
