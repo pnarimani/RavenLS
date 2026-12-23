@@ -148,7 +148,7 @@ remembered_declarations :: proc(cache: ^Cache) -> int {
 
 @(private = "file")
 memory_of_table :: proc(table: ^Declaration_Table) -> int {
-	return int(table.arena.total_used)
+	return int(virtual.arena_total_used(table.arena))
 }
 
 @(private)

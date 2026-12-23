@@ -247,7 +247,7 @@ resolved_memory :: proc(package_: ^Package) -> int {
 	maps += runtime.map_total_allocation_size_from_value(package_.scopes)
 	maps += runtime.map_total_allocation_size_from_value(package_.calls)
 	maps += runtime.map_total_allocation_size_from_value(package_.instances)
-	return int(package_.arena.total_used) + int(maps)
+	return int(virtual.arena_total_used(package_.arena)) + int(maps)
 }
 
 @(private = "file")

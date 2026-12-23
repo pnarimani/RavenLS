@@ -269,6 +269,16 @@ declarations_of_unused_files_stay_within_their_budget :: proc(t: ^testing.T) {
 	testing.expect(t, sema.remembered_declarations(cache) <= cache.table_budget)
 }
 
+@(test)
+declarations_are_counted_as_soon_as_they_are_remembered :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	shared := open_shared()
+	defer close_shared(shared)
+	session := &shared.resolver.session
+	sema.names_in_package(session, sema.package_in(session, shared.resolver.directory))
+	testing.expect(t, sema.remembered_declarations(&shared.resolver.cache) > 0)
+}
+
 @(private = "file")
 visit_packages :: proc(shared: Shared) {
 	session := &shared.resolver.session
