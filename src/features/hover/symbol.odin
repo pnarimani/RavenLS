@@ -3,6 +3,7 @@ package hover
 import "../../documentation"
 import "../../request"
 import "../../sema"
+import "../../syntax"
 import "../../workspace"
 import "core:odin/ast"
 import "core:strings"
@@ -15,12 +16,19 @@ explain_symbol :: proc(sheet: ^Sheet, subject: ^Subject) {
 	if explain_ambiguous_call(sheet, subject) {
 		return
 	}
+	if symbol.node == nil {
+		explain_universal(sheet, subject)
+		return
+	}
 	append(&sheet.code, documentation.declaration_of(session, symbol))
 	if symbol.kind == .Import && symbol.alias == nil {
 		explain_import(sheet, subject)
 		return
 	}
 	sheet.text = documentation.comment_of(symbol)
+	if sheet.text == "" && symbol.builtin == .Intrinsic {
+		sheet.text = documentation.explanation_of(.Intrinsic, symbol.name)
+	}
 	add_package(sheet, subject)
 	add_overload(sheet, subject)
 	add_instance(sheet, subject)
@@ -42,6 +50,60 @@ explain_symbol :: proc(sheet: ^Sheet, subject: ^Subject) {
 		add_layout(sheet, session, sema.type_of(session, symbol))
 	}
 	add_exposure(sheet, subject)
+}
+
+@(private = "file")
+explain_universal :: proc(sheet: ^Sheet, subject: ^Subject) {
+	session := &subject.ctx.resolver
+	symbol := subject.symbol
+	#partial switch symbol.kind {
+	case .Builtin:
+		sheet.text = documentation.explanation_of(.Builtin, symbol.name)
+		if documented := documented_symbol(subject); documented != nil {
+			append(&sheet.code, documentation.declaration_of(session, documented))
+			if comment := documentation.comment_of(documented); comment != "" {
+				sheet.text = comment
+			}
+		} else {
+			append(&sheet.code, symbol.name)
+		}
+		add_fact(sheet, "Built into the language")
+	case .Constant:
+		append(&sheet.code, documentation.typed_name(session, symbol))
+		add_value(sheet, subject)
+		if documented := documented_symbol(subject); documented != nil {
+			sheet.text = documentation.comment_of(documented)
+		}
+	case .Nil:
+		append(&sheet.code, symbol.name)
+		add_fact(sheet, "%s", documentation.explanation_of(.Keyword, symbol.name))
+	case .Type:
+		append(&sheet.code, symbol.name)
+		if text := documentation.explanation_of(.Type, symbol.name); text != "" {
+			add_fact(sheet, "%s", text)
+		}
+		add_layout(sheet, session, sema.type_of(session, symbol))
+	case:
+		append(&sheet.code, documentation.typed_name(session, symbol))
+		add_exposure(sheet, subject)
+	}
+}
+
+@(private = "file")
+documented_symbol :: proc(subject: ^Subject) -> ^sema.Symbol {
+	session := &subject.ctx.resolver
+	site, is_declared := sema.declaration_of(session, subject.symbol)
+	if !is_declared {
+		return nil
+	}
+	documented := sema.symbol_at(session, site.file, site.start)
+	return documented if documented != nil && documented.node != nil else nil
+}
+
+@(private = "file")
+is_builtin :: proc(symbol: ^sema.Symbol) -> bool {
+	declaration, is_declaration := symbol.node.derived.(^ast.Value_Decl)
+	return is_declaration && syntax.has_attribute(declaration.attributes[:], "builtin")
 }
 
 @(private = "file")
@@ -119,7 +181,7 @@ add_package :: proc(sheet: ^Sheet, subject: ^Subject) {
 		return
 	}
 	if !is_in_directory(subject.ctx.file.path, symbol.package_.directory) {
-		add_fact(sheet, "From package `%s`", name_of_package(subject.ctx, symbol.package_))
+		add_fact(sheet, "From package `%s`%s", name_of_package(subject.ctx, symbol.package_), ", visible everywhere" if is_builtin(symbol) else "")
 	}
 }
 

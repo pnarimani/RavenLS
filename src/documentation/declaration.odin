@@ -52,6 +52,12 @@ declaration_of :: proc(session: ^sema.Session, symbol: ^sema.Symbol, allocator :
 	return strings.to_string(b)
 }
 
+typed_name :: proc(session: ^sema.Session, symbol: ^sema.Symbol, allocator := context.allocator) -> string {
+	b := strings.builder_make(allocator)
+	write_typed_name(session, &b, symbol)
+	return strings.to_string(b)
+}
+
 @(private = "file")
 write_attributes :: proc(b: ^strings.Builder, file: ^syntax.File, attributes: []^ast.Attribute) {
 	in_order := slice.clone(attributes, context.temp_allocator)
@@ -115,7 +121,7 @@ write_value :: proc(session: ^sema.Session, b: ^strings.Builder, symbol: ^sema.S
 	if literal, is_procedure := value.derived.(^ast.Proc_Lit); is_procedure && literal.body != nil {
 		end = literal.body.pos.offset
 	}
-	strings.write_string(b, source_between(file, value.pos.offset, end))
+	strings.write_string(b, strings.trim_right_space(strings.trim_suffix(source_between(file, value.pos.offset, end), "---")))
 }
 
 @(private = "file")

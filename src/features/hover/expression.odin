@@ -9,14 +9,20 @@ import "core:strings"
 MAX_EXPRESSION_LENGTH :: 60
 
 @(private)
+explain_config :: proc(sheet: ^Sheet, subject: ^Subject) -> bool {
+	call := config_call(subject.path)
+	if call == nil {
+		return false
+	}
+	append(&sheet.code, source_of(subject, call))
+	value := sema.value_between(&subject.ctx.resolver, subject.ctx.file, call.pos.offset, call.end.offset)
+	add_configured_value(sheet, subject, call, subject.ctx.file.text, value)
+	return true
+}
+
+@(private)
 explain_expression :: proc(sheet: ^Sheet, subject: ^Subject) {
 	if len(subject.path) == 0 {
-		return
-	}
-	if call := config_call(subject.path); call != nil {
-		append(&sheet.code, source_of(subject, call))
-		value := sema.value_between(&subject.ctx.resolver, subject.ctx.file, call.pos.offset, call.end.offset)
-		add_configured_value(sheet, subject, call, subject.ctx.file.text, value)
 		return
 	}
 	node := subject.path[len(subject.path) - 1]

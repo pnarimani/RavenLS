@@ -39,7 +39,7 @@ explain :: proc(ctx: ^request.Context, params: lsp.Text_Document_Position_Params
 	sheet: Sheet
 	if subject.symbol != nil {
 		explain_symbol(&sheet, &subject)
-	} else if !explain_package_clause(&sheet, &subject) {
+	} else if !explain_package_clause(&sheet, &subject) && !explain_config(&sheet, &subject) && !explain_word(&sheet, &subject) {
 		explain_expression(&sheet, &subject)
 	}
 	if len(sheet.code) == 0 && len(sheet.facts) == 0 {

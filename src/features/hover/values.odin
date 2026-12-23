@@ -27,6 +27,10 @@ add_value :: proc(sheet: ^Sheet, subject: ^Subject) {
 		add_configured_value(sheet, subject, call, symbol.file.text, symbol.value)
 		return
 	}
+	if name := name_in_enum(type, symbol.value); name != "" {
+		add_fact(sheet, "Value: `.%s` = %s", name, described_number(symbol.value, ""))
+		return
+	}
 	if text := described_value(symbol.value, source_of_value(symbol)); text != "" {
 		add_fact(sheet, "Value: %s", text)
 	}
@@ -65,6 +69,22 @@ described_number :: proc(value: sema.Value, source: string) -> string {
 @(private)
 in_code :: proc(text: string) -> string {
 	return strings.concatenate({"``", text, "``"}) if strings.contains(text, "`") else strings.concatenate({"`", text, "`"})
+}
+
+@(private = "file")
+name_in_enum :: proc(type: ^sema.Type, value: sema.Value) -> string {
+	number, is_whole := value.(i128)
+	base := sema.base_type(type)
+	if !is_whole || base == nil {
+		return ""
+	}
+	enumeration, _ := base.variant.(sema.Enum)
+	for candidate in enumeration.values {
+		if known, is_known := candidate.value.(i128); is_known && known == number {
+			return candidate.name
+		}
+	}
+	return ""
 }
 
 @(private = "file")
