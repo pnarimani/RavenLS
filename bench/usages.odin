@@ -11,9 +11,9 @@ import "core:testing"
 import "core:time"
 
 USAGES_OF_A_LOCAL :: Benchmark{"usages of a local after an edit", Latency{10 * time.Millisecond, 300, find_usages_of_a_local}}
-USAGES_IN_CORE :: Benchmark{"usages of a widely used name in a copy of core", Latency{2 * time.Second, 5, find_usages_in_core}}
+USAGES_IN_CORE :: Benchmark{"usages of a widely used name in a copy of core", Latency{1 * time.Second, 5, find_usages_in_core}}
 FIRST_USAGES_IN_CORE :: Benchmark{"first usages of that name in a copy of core", Latency{100 * time.Millisecond, 5, find_first_usages_in_core}}
-RENAME_IN_CORE :: Benchmark{"rename a type used across a copy of core", Latency{2 * time.Second, 5, rename_in_core}}
+RENAME_IN_CORE :: Benchmark{"rename a type used across a copy of core", Latency{1 * time.Second, 5, rename_in_core}}
 USAGES_MEMORY :: Benchmark{"memory after usages and renames in core", Memory{300 << 20, search_and_rename_in_core}}
 
 @(private = "file")
@@ -105,17 +105,17 @@ find_usages_of_a_local :: proc(recorder: ^Recorder) {
 }
 
 @(private = "file")
-ALLOCATOR_PATH :: "core/mem/alloc.odin"
+WIDELY_USED_PATH :: "core/strings/builder.odin"
 
 @(private = "file")
-ALLOCATOR_BEFORE :: "Allocator :: runtime."
+WIDELY_USED_BEFORE :: "\nwrite_str"
 
 find_usages_in_core :: proc(recorder: ^Recorder) {
 	directory := copy_core()
 	defer testkit.remove_directory(directory)
 	client := start_editor(directory)
 	defer testkit.disconnect(client)
-	params := reference_params(client, spot_in(client, ALLOCATOR_PATH, ALLOCATOR_BEFORE))
+	params := reference_params(client, spot_in(client, WIDELY_USED_PATH, WIDELY_USED_BEFORE))
 	recorder.skipped = WARMUP_COUNT
 	for next_sample(recorder) {
 		begin(recorder)
@@ -130,7 +130,7 @@ find_first_usages_in_core :: proc(recorder: ^Recorder) {
 	defer testkit.remove_directory(directory)
 	client := start_editor(directory)
 	defer testkit.disconnect(client)
-	params := reference_params(client, spot_in(client, ALLOCATOR_PATH, ALLOCATOR_BEFORE))
+	params := reference_params(client, spot_in(client, WIDELY_USED_PATH, WIDELY_USED_BEFORE))
 	recorder.skipped = WARMUP_COUNT
 	for i := 0; next_sample(recorder); i += 1 {
 		params.partial_result_token = lsp.Request_Id(i64(i))
@@ -171,7 +171,7 @@ rename_in_core :: proc(recorder: ^Recorder) {
 
 search_and_rename_in_core :: proc() {
 	client := start_editor(copy_core())
-	params := reference_params(client, spot_in(client, ALLOCATOR_PATH, ALLOCATOR_BEFORE))
+	params := reference_params(client, spot_in(client, WIDELY_USED_PATH, WIDELY_USED_BEFORE))
 	for _ in 0 ..< 5 {
 		locations, _ := testkit.request_result(client, "textDocument/references", params, []lsp.Location)
 		assert(len(locations) >= MIN_USAGES_IN_CORE)
