@@ -117,6 +117,9 @@ slot_after :: proc(code: ^Code, last: int) -> Slot {
 	case .Or_Continue:
 		return .Continue
 	}
+	if ends_import(code, last) {
+		return .None
+	}
 	if ends_operand(code, last) {
 		return .Operator
 	}
@@ -164,6 +167,14 @@ slot_after :: proc(code: ^Code, last: int) -> Slot {
 	}
 	is_operator := lexeme.kind > .B_Operator_Begin && lexeme.kind < .B_Operator_End && lexeme.kind != .Dollar
 	return .Expression if is_operator else .None
+}
+
+@(private = "file")
+ends_import :: proc(code: ^Code, last: int) -> bool {
+	if kind_at(code, last) != .String {
+		return false
+	}
+	return kind_at(code, last - 1) == .Import || kind_at(code, last - 1) == .Ident && kind_at(code, last - 2) == .Import
 }
 
 @(private = "file")

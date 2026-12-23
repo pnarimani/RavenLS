@@ -540,6 +540,65 @@ diagnostic_checks_show_what_was_published :: proc(t: ^testing.T) {
 }
 
 @(test)
+diagnostic_checks_look_at_every_line_and_ignore_untouched_files :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	code := "package game\n\nscore: int = \"one\"\n"
+	trial: Trial
+	begin_trial(&trial, code)
+	defer end_trial(&trial)
+	{
+		context.logger = recording_logger(&trial)
+		publish_diagnostics(trial.client, 1, code, `"one"`, "Cannot convert\nmore detail")
+		testkit.expect_diagnostics(trial.client, "\n=== main.odin\npackage game\n\nscore: int = <error: more detail|\"one\"|>\n=== player.odin\npackage game\n")
+	}
+	expect_verdict(t, &trial)
+}
+
+@(test)
+a_check_for_diagnostics_has_to_name_one :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	trial: Trial
+	begin_trial(&trial, "package game\n")
+	defer end_trial(&trial)
+	{
+		context.logger = recording_logger(&trial)
+		testkit.expect_diagnostics(trial.client, "package game\n")
+	}
+	expect_verdict(t, &trial, "use expect_no_diagnostics")
+}
+
+@(test)
+a_check_for_no_diagnostics_notices_a_late_one :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	code := "package game\n\nscore: int = \"one\"\n"
+	passing, failing: Trial
+	begin_trial(&passing, code)
+	defer end_trial(&passing)
+	{
+		context.logger = recording_logger(&passing)
+		publish_nothing(passing.client, 1)
+		testkit.expect_no_diagnostics(passing.client, code)
+	}
+	expect_verdict(t, &passing)
+
+	begin_trial(&failing, code)
+	defer end_trial(&failing)
+	{
+		context.logger = recording_logger(&failing)
+		publish_nothing(failing.client, 1)
+		publish_diagnostics(failing.client, 1, code, `"one"`, "Cannot convert")
+		testkit.expect_no_diagnostics(failing.client, code, timeout = 50 * time.Millisecond)
+	}
+	expect_verdict(t, &failing, "score: int = <error: Cannot convert|\"one\"|>")
+}
+
+@(private = "file")
+publish_nothing :: proc(client: ^testkit.Client, version: int) {
+	params := lsp.Publish_Diagnostics_Params{testkit.uri_in(client, "main.odin"), version, {}}
+	testkit.receive_body(client, lsp.encode_notification("textDocument/publishDiagnostics", params, context.temp_allocator))
+}
+
+@(test)
 typing_a_diff_that_does_not_match_the_editor_fails :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	trial: Trial

@@ -16,17 +16,11 @@ IMPORT_PENALTY :: 80
 @(private = "file")
 SAME_TYPE_BONUS :: 60
 
-@(private)
-Import :: struct {
-	path:  string,
-	alias: string,
-}
-
 @(private = "file")
 Access :: struct {
 	name:   string,
 	source: string,
-	needed: Import,
+	needed: request.New_Import,
 }
 
 @(private = "file")
@@ -51,6 +45,7 @@ offer_other_packages :: proc(c: ^Completer) {
 		return
 	}
 	find_visible_names(c)
+	find_imports(c)
 	own_directory := workspace.directory_of(c.ctx.file.path)
 	accesses := make(map[string]Access, context.temp_allocator)
 	expected := type_text(c, c.expected) if c.expected != nil else ""
@@ -69,7 +64,7 @@ offer_other_packages :: proc(c: ^Completer) {
 		}
 		access, is_known := accesses[pkg.directory]
 		if !is_known {
-			access = access_to(c, pkg, own_directory)
+			access = access_to(c, pkg)
 			accesses[pkg.directory] = access
 		}
 		bonus := i32(SAME_TYPE_BONUS) if expected != "" && gives_type(&declaration, expected) else 0
@@ -121,7 +116,7 @@ offer_packages :: proc(c: ^Completer, own_directory: string) {
 		if !is_importable(&pkg, own_directory) {
 			continue
 		}
-		access := access_to(c, &pkg, own_directory)
+		access := access_to(c, &pkg)
 		if access.needed.path != "" {
 			offer(c, {label = access.name, kind = .Module, needed = access.needed, detail = access.source}, -IMPORT_PENALTY)
 		}
@@ -137,13 +132,14 @@ offer_names_of_missing_package :: proc(c: ^Completer, name: string) {
 	if find_visible(c, name) != nil {
 		return
 	}
+	find_imports(c)
 	own_directory := workspace.directory_of(c.ctx.file.path)
 	kinds := kinds_for(c.purpose)
 	for &pkg in index.packages(c.ctx.view.index, name, context.temp_allocator) {
 		if !is_importable(&pkg, own_directory) {
 			continue
 		}
-		access := access_to(c, &pkg, own_directory)
+		access := access_to(c, &pkg)
 		if access.name != name {
 			continue
 		}
@@ -174,59 +170,43 @@ find_visible :: proc(c: ^Completer, name: string) -> ^sema.Symbol {
 }
 
 @(private = "file")
-access_to :: proc(c: ^Completer, pkg: ^index.Package, own_directory: string) -> (access: Access) {
-	path := pkg.import_path if pkg.import_path != "" else workspace.relative_path(own_directory, pkg.directory)
-	access.source = path
-	for visible in c.visible {
-		if visible.symbol.kind == .Import && visible.symbol.imported != nil && visible.symbol.imported.directory == pkg.directory {
-			access.name = visible.symbol.name
-			return
-		}
+access_to :: proc(c: ^Completer, pkg: ^index.Package) -> (access: Access) {
+	name, is_imported := c.imports.known[pkg.directory]
+	if is_imported {
+		return {name, request.path_to_package(c.ctx, c.ctx.file, pkg^), {}}
 	}
-	access.needed.path = path
-	access.name = pkg.import_name if pkg.import_name != "" else pkg.name
-	if find_visible(c, access.name) != nil {
-		access.name = strings.concatenate({qualifier_of(pkg.import_path if pkg.import_path != "" else pkg.directory), "_", access.name})
-	}
-	if access.name != pkg.import_name {
-		access.needed.alias = access.name
-	}
+	access.name, access.needed = request.name_new_import(c.ctx, c.ctx.file, &c.imports, pkg^)
+	access.source = access.needed.path
 	return
 }
 
 @(private = "file")
-qualifier_of :: proc(path: string) -> string {
-	last := strings.last_index_any(path, `:/\`)
-	outer := path[:max(last, 0)]
-	folder := outer[strings.last_index_any(outer, `:/\`) + 1:]
-	for i in 0 ..< len(folder) {
-		switch folder[i] {
-		case 'a' ..= 'z', 'A' ..= 'Z', '_':
-		case '0' ..= '9':
-			if i == 0 {
-				return "other"
+find_imports :: proc(c: ^Completer) {
+	c.imports = request.read_import_names(c.ctx, c.ctx.file)
+	for visible in c.visible {
+		if visible.symbol.kind == .Import {
+			continue
+		}
+		c.imports.taken[visible.symbol.name] = true
+		for directory, name in c.imports.known {
+			if name == visible.symbol.name {
+				delete_key(&c.imports.known, directory)
+				break
 			}
-		case:
-			return "other"
 		}
 	}
-	return folder if folder != "" else "other"
 }
 
 @(private)
-import_edit :: proc(c: ^Completer, needed: Import) -> []lsp.Text_Edit {
-	if known, is_known := c.import_edits[needed.path]; is_known {
+import_edit :: proc(c: ^Completer, needed: request.New_Import) -> []lsp.Text_Edit {
+	if known, is_known := c.import_edits[needed]; is_known {
 		return known
 	}
-	edits: []lsp.Text_Edit
-	if edit, is_possible := request.add_import(c.ctx, c.ctx.file, needed.path, needed.alias); is_possible {
-		edits = make([]lsp.Text_Edit, 1)
-		edits[0] = edit
-	}
 	if c.import_edits == nil {
-		c.import_edits = make(map[string][]lsp.Text_Edit, context.temp_allocator)
+		c.import_edits = make(map[request.New_Import][]lsp.Text_Edit, context.temp_allocator)
 	}
-	c.import_edits[needed.path] = edits
+	edits := request.add_imports(c.ctx, c.ctx.file, {needed})
+	c.import_edits[needed] = edits
 	return edits
 }
 

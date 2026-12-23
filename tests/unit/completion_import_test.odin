@@ -101,7 +101,7 @@ packages_that_are_imported_are_used_by_their_name :: proc(t: ^testing.T) {
 }
 
 @(test)
-an_import_gets_another_name_if_its_own_is_taken :: proc(t: ^testing.T) {
+a_completed_import_gets_another_name_if_its_own_is_taken :: proc(t: ^testing.T) {
 	expect_import(t, "core_strings.to_upper", `
  package game
  

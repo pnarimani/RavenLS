@@ -39,6 +39,7 @@ Parser :: struct {
 	line_comment: ^ast.Comment_Group,
 
 	curr_proc: ^ast.Node,
+	block_open: tokenizer.Pos,
 
 	error_count: int,
 	block_close_error: tokenizer.Pos,
@@ -241,6 +242,7 @@ parse_file :: proc(p: ^Parser, file: ^ast.File) -> bool {
 		p.block_close_error = {}
 		p.missing_value_pos = {}
 		p.depth             = 0
+		p.block_open        = {}
 		p.node_memory       = nil
 		p.is_given_up       = false
 	}
@@ -815,7 +817,10 @@ expect_semicolon :: proc(p: ^Parser, node: ^ast.Node) -> bool {
 		}
 	}
 
-	error(p, prev.pos, "expected ';', got %s", tokenizer.token_to_string(p.curr_tok))
+	is_reported := p.curr_tok.pos == p.missing_value_pos
+	if !is_reported {
+		error(p, prev.pos, "expected ';', got %s", tokenizer.token_to_string(p.curr_tok))
+	}
 	fix_advance_to_next_stmt(p)
 	return false
 }
@@ -1294,12 +1299,15 @@ parse_switch_stmt :: proc(p: ^Parser) -> ^ast.Stmt {
 			error(p, p.curr_tok.pos, "expected '{{', got '%s'", tokenizer.token_to_string(p.curr_tok))
 		}
 
+		outer_block := p.block_open
+		p.block_open = open.pos
 		for p.curr_tok.kind == .Case {
 			clause := parse_case_clause(p, is_type_switch)
 			append(&clauses, clause)
 		}
 
 		close := expect_block_close(p)
+		p.block_open = outer_block
 
 		body = new_node(p, ast.Block_Stmt, open.pos, end_pos(close))
 		body.stmts = clauses[:]
@@ -1924,8 +1932,11 @@ parse_body :: proc(p: ^Parser, header := tokenizer.Pos{}, is_procedure := false)
 		}
 		skip_possible_newline(p)
 	}
+	outer_block := p.block_open
+	p.block_open = open.pos
 	stmts := parse_stmt_list(p)
 	close := expect_block_close(p)
+	p.block_open = outer_block
 
 	bs := new_node(p, ast.Block_Stmt, open.pos, end_pos(close))
 	bs.open = open.pos
@@ -3408,8 +3419,8 @@ parse_elem_list :: proc(p: ^Parser) -> []^ast.Expr {
 	return elems[:]
 }
 
-is_literal_missing_open_brace :: proc(p: ^Parser, type: ^ast.Expr) -> bool {
-	line_start := type.pos.offset
+indentation_at :: proc(p: ^Parser, offset: int) -> int {
+	line_start := offset
 	for line_start > 0 && p.tok.src[line_start-1] != '\n' {
 		line_start -= 1
 	}
@@ -3418,7 +3429,11 @@ is_literal_missing_open_brace :: proc(p: ^Parser, type: ^ast.Expr) -> bool {
 	    (p.tok.src[line_start+indent] == ' ' || p.tok.src[line_start+indent] == '\t') {
 		indent += 1
 	}
+	return indent
+}
 
+is_literal_missing_open_brace :: proc(p: ^Parser, type: ^ast.Expr) -> bool {
+	indent := indentation_at(p, type.pos.offset)
 	first := peek_token(p)
 	if first.pos.column-1 <= indent {
 		return false
@@ -3430,7 +3445,8 @@ is_literal_missing_open_brace :: proc(p: ^Parser, type: ^ast.Expr) -> bool {
 			if last.kind == .Comma {
 				return true
 			}
-			return tok.kind == .Close_Brace && tok.pos.column-1 == indent
+			closes_block := p.block_open.line != 0 && indentation_at(p, p.block_open.offset) >= indent
+			return tok.kind == .Close_Brace && tok.pos.column-1 == indent && !closes_block
 		}
 		if !tokenizer.is_newline(tok) {
 			last = tok

@@ -1,0 +1,565 @@
+package checking
+
+import "../../cancellation"
+import "../../snapshot"
+import "../../syntax"
+import "../../workspace"
+import "base:runtime"
+import "core:hash/xxhash"
+import "core:os"
+import "core:slice"
+import "core:strings"
+
+State :: enum {
+	Unchecked,
+	Wanted,
+	Checked,
+}
+
+Change :: enum {
+	None,
+	Changed,
+	Removed,
+}
+
+Node :: struct {
+	directory:       string,
+	files:           [dynamic]Code_File,
+	importers:       [dynamic]^Node,
+	is_library:      bool,
+	is_loaded:       bool,
+	is_open:         bool,
+	is_tainted:      bool,
+	reports_library: bool,
+	is_alone:        bool,
+	is_script:       bool,
+	is_package:      bool,
+	is_discovered:   bool,
+	seeks_importers: bool,
+	state:           State,
+	mark:            int,
+}
+
+Code_File :: struct {
+	path:          string,
+	fingerprint:   u64,
+	package_name:  string,
+	imports:       []^Node,
+	declares_main: bool,
+	is_included:   bool,
+	is_open:       bool,
+	is_broken:     bool,
+	is_checked:    bool,
+}
+
+Graph :: struct {
+	nodes:       map[string]^Node,
+	is_complete: bool,
+	is_walking:  bool,
+	walk:        workspace.Package_Walk,
+	last_mark:   int,
+	reader:      workspace.Bulk_Reader,
+	allocator:   runtime.Allocator,
+}
+
+init_graph :: proc(graph: ^Graph, allocator := context.allocator) {
+	graph.allocator = allocator
+	graph.nodes = make(map[string]^Node, allocator)
+	workspace.init_bulk_reader(&graph.reader, allocator = allocator)
+}
+
+destroy_graph :: proc(graph: ^Graph) {
+	forget_graph(graph)
+	delete(graph.nodes)
+	workspace.destroy_bulk_reader(&graph.reader)
+}
+
+forget_graph :: proc(graph: ^Graph) {
+	for _, node in graph.nodes {
+		for file in node.files {
+			destroy_file(graph, file)
+		}
+		delete(node.files)
+		delete(node.importers)
+		delete(node.directory, graph.allocator)
+		free(node, graph.allocator)
+	}
+	clear(&graph.nodes)
+	end_walk(graph)
+	graph.is_complete = false
+}
+
+update_file :: proc(graph: ^Graph, view: ^snapshot.View, path: string, uses_open_text: bool, is_edited := false) -> (change: Change) {
+	node := node_at(graph, view, os.dir(path))
+	was_loaded := node.is_loaded
+	load_node(graph, view, node)
+	open_file := snapshot.find_open_file(view, path)
+	restores_errors := is_edited && (open_file == nil || uses_open_text || is_saved(view, open_file))
+	if open_file != nil && uses_open_text {
+		change = record_file(graph, view, node, path, open_file.text)
+	} else {
+		change = record_from_disk(graph, view, node, path)
+		if change == .None && !was_loaded && open_file == nil {
+			change = .Removed if find_file(node, path) == nil else .Changed
+		}
+	}
+	switch {
+	case change != .None || restores_errors:
+		load_imported(graph, view)
+		want_importers(graph, node)
+		node.seeks_importers = !graph.is_complete
+	case open_file != nil:
+		file := find_file(node, path)
+		if file != nil && file.is_included && !file.is_checked && !node.is_library {
+			node.state = .Wanted
+		}
+	}
+	return
+}
+
+want_directory :: proc(graph: ^Graph, view: ^snapshot.View, directory: string) {
+	node := node_at(graph, view, directory)
+	load_node(graph, view, node)
+	want(node)
+}
+
+complete_graph :: proc(graph: ^Graph, view: ^snapshot.View, stop: ^cancellation.Token = nil) -> bool {
+	if graph.is_complete {
+		return true
+	}
+	if !graph.is_walking {
+		workspace.begin_walk(&graph.walk, view.settings, graph.allocator)
+		graph.is_walking = true
+	}
+	for {
+		directory, progress := workspace.next_package(&graph.walk, stop)
+		if progress == .Interrupted {
+			return false
+		}
+		if progress == .Finished {
+			break
+		}
+		node := node_at(graph, view, directory)
+		node.is_discovered = !node.is_loaded
+		load_node(graph, view, node)
+	}
+	load_imported(graph, view)
+	want_discovered_importers(graph)
+	end_walk(graph)
+	graph.is_complete = true
+	return true
+}
+
+forget_uninteresting :: proc(graph: ^Graph, view: ^snapshot.View, allocator := context.allocator) -> []string {
+	load_imported(graph, view)
+	refresh_open_files(graph, view)
+	mark := next_mark(graph)
+	for _, node in graph.nodes {
+		if node.is_open {
+			node.mark = mark
+		}
+	}
+	mark_importers(graph, mark)
+	mark_imported(graph, mark)
+	for _, node in graph.nodes {
+		if node.mark != mark {
+			forget_check(node)
+			node.is_package = false
+		}
+	}
+	return marked_directories(graph, mark, allocator)
+}
+
+covered_directories :: proc(graph: ^Graph, check: Check, allocator := context.allocator) -> []string {
+	mark := next_mark(graph)
+	for node in check.nodes {
+		if check.single_file == "" {
+			node.mark = mark
+			continue
+		}
+		for imported in find_file(node, check.single_file).imports {
+			imported.mark = mark
+		}
+	}
+	mark_imported(graph, mark)
+	return marked_directories(graph, mark, allocator)
+}
+
+find_node :: proc(graph: ^Graph, directory: string) -> ^Node {
+	return graph.nodes[directory]
+}
+
+find_file :: proc(node: ^Node, path: string) -> ^Code_File {
+	for &file in node.files {
+		if file.path == path {
+			return &file
+		}
+	}
+	return nil
+}
+
+is_library :: proc(settings: ^workspace.Settings, directory: string) -> bool {
+	for root in settings.roots {
+		if is_inside(directory, root) {
+			return false
+		}
+	}
+	for collection in settings.collections {
+		if is_inside(directory, collection.path) {
+			return true
+		}
+	}
+	return settings.odin_root != "" && is_inside(directory, settings.odin_root)
+}
+
+@(private = "file")
+FINGERPRINT_OF_NOTHING :: 1
+
+fingerprint_of :: proc(code: string) -> u64 {
+	return xxhash.XXH3_64(transmute([]byte)code) if code != "" else FINGERPRINT_OF_NOTHING
+}
+
+@(private)
+is_saved :: proc(view: ^snapshot.View, file: ^syntax.File) -> bool {
+	saved := workspace.load_source(view.sources, file.path)
+	if saved == nil {
+		return false
+	}
+	defer syntax.release(saved)
+	return saved.text == file.text
+}
+
+@(private)
+load_imported :: proc(graph: ^Graph, view: ^snapshot.View) {
+	missing := make([dynamic]^Node, context.temp_allocator)
+	for is_growing := true; is_growing; {
+		clear(&missing)
+		for _, node in graph.nodes {
+			for file in node.files {
+				for imported in file.imports {
+					if !imported.is_loaded && !imported.is_library {
+						append(&missing, imported)
+					}
+				}
+			}
+		}
+		for node in missing {
+			load_node(graph, view, node)
+		}
+		is_growing = len(missing) > 0
+	}
+}
+
+@(private)
+refresh_open_files :: proc(graph: ^Graph, view: ^snapshot.View) {
+	for _, node in graph.nodes {
+		node.is_open = false
+		for &file in node.files {
+			file.is_open = false
+		}
+	}
+	for open_file in view.open_files {
+		node := graph.nodes[os.dir(open_file.path)]
+		if node == nil {
+			continue
+		}
+		if file := find_file(node, open_file.path); file != nil {
+			node.is_open = true
+			file.is_open = true
+			file.is_broken = len(syntax.errors(open_file)) > 0
+		}
+	}
+}
+
+@(private)
+refresh_tainted :: proc(graph: ^Graph) {
+	mark := next_mark(graph)
+	for _, node in graph.nodes {
+		if slice.any_of_proc(node.files[:], breaks_the_check) {
+			node.mark = mark
+		}
+	}
+	mark_importers(graph, mark)
+	for _, node in graph.nodes {
+		node.is_tainted = node.mark == mark
+	}
+}
+
+@(private = "file")
+breaks_the_check :: proc(file: Code_File) -> bool {
+	return file.is_broken && file.is_included
+}
+
+@(private = "file")
+is_inside :: proc(directory, root: string) -> bool {
+	return root != "" && strings.has_prefix(directory, root) && (len(directory) == len(root) || directory[len(root)] == '/' || directory[len(root)] == '\\' || strings.has_suffix(root, "/"))
+}
+
+@(private = "file")
+node_at :: proc(graph: ^Graph, view: ^snapshot.View, directory: string) -> ^Node {
+	if node, is_known := graph.nodes[directory]; is_known {
+		return node
+	}
+	node := new(Node, graph.allocator)
+	node.directory = strings.clone(directory, graph.allocator)
+	node.files = make([dynamic]Code_File, graph.allocator)
+	node.importers = make([dynamic]^Node, graph.allocator)
+	node.is_library = is_library(view.settings, directory)
+	graph.nodes[node.directory] = node
+	return node
+}
+
+@(private = "file")
+load_node :: proc(graph: ^Graph, view: ^snapshot.View, node: ^Node) {
+	if node.is_loaded {
+		return
+	}
+	node.is_loaded = true
+	for path in snapshot.package_files(view, node.directory) {
+		record_from_disk(graph, view, node, path)
+	}
+}
+
+@(private)
+holds_saved_programs :: proc(graph: ^Graph, view: ^snapshot.View, node: ^Node) -> bool {
+	Search :: struct {
+		view:         ^snapshot.View,
+		package_name: string,
+		is_mixed:     bool,
+		entry_points: int,
+	}
+
+	search := Search {
+		view = view,
+	}
+	for file in node.files {
+		workspace.visit_in_bulk(&graph.reader, file.path, &search, proc(file: ^syntax.File, search: ^Search) {
+			target := search.view.settings.target
+			header := read_header(file.text, target, context.temp_allocator)
+			if !header.is_included || !workspace.is_package_file(os.base(file.path), target) {
+				return
+			}
+			if search.package_name == "" {
+				search.package_name = strings.clone(header.package_name, context.temp_allocator)
+			}
+			search.is_mixed ||= header.package_name != search.package_name
+			search.entry_points += int(header.declares_main)
+		})
+	}
+	return search.is_mixed || search.entry_points > 1
+}
+
+@(private = "file")
+record_from_disk :: proc(graph: ^Graph, view: ^snapshot.View, node: ^Node, path: string) -> Change {
+	Reading :: struct {
+		graph:  ^Graph,
+		view:   ^snapshot.View,
+		node:   ^Node,
+		change: Change,
+	}
+
+	reading := Reading{graph, view, node, .None}
+	exists := workspace.visit_in_bulk(&graph.reader, path, &reading, proc(file: ^syntax.File, reading: ^Reading) {
+		reading.change = record_file(reading.graph, reading.view, reading.node, file.path, file.text)
+	})
+	if exists {
+		return reading.change
+	}
+	for file, i in node.files {
+		if file.path == path {
+			disconnect(node, file)
+			destroy_file(graph, file)
+			ordered_remove(&node.files, i)
+			node.is_script = false
+			return .Removed
+		}
+	}
+	return .None
+}
+
+@(private = "file")
+record_file :: proc(graph: ^Graph, view: ^snapshot.View, node: ^Node, path, code: string) -> Change {
+	fingerprint := fingerprint_of(code)
+	file := find_file(node, path)
+	if file != nil && file.fingerprint == fingerprint {
+		return .None
+	}
+	header := read_header(code, view.settings.target, context.temp_allocator)
+	recorded := Code_File {
+		path          = strings.clone(path, graph.allocator),
+		fingerprint   = fingerprint,
+		package_name  = strings.clone(header.package_name, graph.allocator),
+		imports       = resolve_imports(graph, view, node.directory, header.imports),
+		declares_main = header.declares_main,
+		is_included   = header.is_included && workspace.is_package_file(os.base(path), view.settings.target),
+	}
+	was_included: bool
+	if file == nil {
+		append(&node.files, recorded)
+		node.is_script = false
+	} else {
+		was_included = file.is_included
+		if file.package_name != recorded.package_name || file.declares_main != recorded.declares_main {
+			node.is_script = false
+		}
+		disconnect(node, file^)
+		destroy_file(graph, file^)
+		file^ = recorded
+	}
+	if recorded.is_included {
+		for imported in recorded.imports {
+			append(&imported.importers, node)
+		}
+	}
+	return .Changed if was_included || recorded.is_included else .None
+}
+
+@(private = "file")
+resolve_imports :: proc(graph: ^Graph, view: ^snapshot.View, directory: string, imports: []string) -> []^Node {
+	nodes := make([dynamic]^Node, 0, len(imports), graph.allocator)
+	for path in imports {
+		imported := workspace.resolve_import(view.settings, directory, path, context.temp_allocator) or_continue
+		append(&nodes, node_at(graph, view, imported))
+	}
+	return nodes[:]
+}
+
+@(private = "file")
+want_importers :: proc(graph: ^Graph, changed: ^Node) {
+	mark := next_mark(graph)
+	changed.mark = mark
+	mark_importers(graph, mark)
+	for _, node in graph.nodes {
+		if node.mark == mark {
+			want(node)
+		}
+	}
+}
+
+@(private = "file")
+want_discovered_importers :: proc(graph: ^Graph) {
+	mark := next_mark(graph)
+	for _, node in graph.nodes {
+		if node.seeks_importers {
+			node.mark = mark
+			node.seeks_importers = false
+		}
+	}
+	mark_importers(graph, mark)
+	for _, node in graph.nodes {
+		if node.mark == mark && node.is_discovered {
+			want(node)
+		}
+		node.is_discovered = false
+	}
+}
+
+@(private = "file")
+end_walk :: proc(graph: ^Graph) {
+	if graph.is_walking {
+		workspace.end_walk(&graph.walk)
+		graph.is_walking = false
+	}
+}
+
+@(private = "file")
+want :: proc(node: ^Node) {
+	if node.is_library || !node.is_loaded {
+		return
+	}
+	forget_check(node)
+	node.is_discovered = false
+	node.state = .Wanted
+}
+
+@(private = "file")
+forget_check :: proc(node: ^Node) {
+	node.state = .Unchecked
+	node.is_alone = false
+	for &file in node.files {
+		file.is_checked = false
+	}
+}
+
+@(private)
+takes_part :: proc(node: ^Node) -> bool {
+	return slice.any_of_proc(node.files[:], proc(file: Code_File) -> bool {
+		return file.is_included
+	})
+}
+
+@(private = "file")
+next_mark :: proc(graph: ^Graph) -> int {
+	graph.last_mark += 1
+	return graph.last_mark
+}
+
+@(private = "file")
+disconnect :: proc(node: ^Node, file: Code_File) {
+	if !file.is_included {
+		return
+	}
+	for imported in file.imports {
+		if index, is_found := slice.linear_search(imported.importers[:], node); is_found {
+			unordered_remove(&imported.importers, index)
+		}
+	}
+}
+
+@(private = "file")
+mark_importers :: proc(graph: ^Graph, mark: int) {
+	waiting := marked_nodes(graph, mark)
+	for len(waiting) > 0 {
+		for importer in pop(&waiting).importers {
+			if importer.mark != mark {
+				importer.mark = mark
+				append(&waiting, importer)
+			}
+		}
+	}
+}
+
+@(private = "file")
+mark_imported :: proc(graph: ^Graph, mark: int) {
+	waiting := marked_nodes(graph, mark)
+	for len(waiting) > 0 {
+		for file in pop(&waiting).files {
+			for imported in file.imports {
+				if imported.mark != mark {
+					imported.mark = mark
+					append(&waiting, imported)
+				}
+			}
+		}
+	}
+}
+
+@(private = "file")
+marked_nodes :: proc(graph: ^Graph, mark: int) -> [dynamic]^Node {
+	marked := make([dynamic]^Node, context.temp_allocator)
+	for _, node in graph.nodes {
+		if node.mark == mark {
+			append(&marked, node)
+		}
+	}
+	return marked
+}
+
+@(private = "file")
+marked_directories :: proc(graph: ^Graph, mark: int, allocator := context.allocator) -> []string {
+	directories := make([dynamic]string, allocator)
+	for _, node in graph.nodes {
+		if node.mark == mark && !node.is_library && takes_part(node) {
+			append(&directories, strings.clone(node.directory, allocator))
+		}
+	}
+	slice.sort(directories[:])
+	return directories[:]
+}
+
+@(private = "file")
+destroy_file :: proc(graph: ^Graph, file: Code_File) {
+	delete(file.path, graph.allocator)
+	delete(file.package_name, graph.allocator)
+	delete(file.imports, graph.allocator)
+}

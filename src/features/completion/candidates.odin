@@ -21,7 +21,7 @@ Candidate :: struct {
 	kind:        lsp.Completion_Item_Kind,
 	symbol:      ^sema.Symbol,
 	declaration: ^index.Declaration,
-	needed:      Import,
+	needed:      request.New_Import,
 	detail:      string,
 	snippet:     bool,
 	score:       i32,
@@ -38,7 +38,8 @@ Completer :: struct {
 	is_key:        bool,
 	candidates:    [dynamic]Candidate,
 	visible:       []sema.Visible_Name,
-	import_edits:  map[string][]lsp.Text_Edit,
+	imports:       request.Import_Names,
+	import_edits:  map[request.New_Import][]lsp.Text_Edit,
 	is_incomplete: bool,
 }
 

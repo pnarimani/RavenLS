@@ -59,6 +59,21 @@ tell_changed_on_disk :: proc(client: ^Client, path: string) {
 	notify(client, "workspace/didChangeWatchedFiles", lsp.Did_Change_Watched_Files_Params{events})
 }
 
+change_folders :: proc(client: ^Client, added: []string = nil, removed: []string = nil) {
+	params: lsp.Did_Change_Workspace_Folders_Params
+	params.event = {folders_at(client, added), folders_at(client, removed)}
+	notify(client, "workspace/didChangeWorkspaceFolders", params)
+}
+
+@(private = "file")
+folders_at :: proc(client: ^Client, paths: []string) -> []lsp.Workspace_Folder {
+	folders := make([]lsp.Workspace_Folder, len(paths), client.allocator)
+	for path, i in paths {
+		folders[i] = {uri_in(client, path), path}
+	}
+	return folders
+}
+
 type_in_editor :: proc(client: ^Client, diff: string, loc := #caller_location) {
 	context.allocator = client.allocator
 	change, problem := parse_diff(diff)

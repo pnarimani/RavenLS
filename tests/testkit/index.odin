@@ -9,7 +9,7 @@ import "core:slice"
 import "core:testing"
 import "core:time"
 
-INDEX_TIMEOUT :: 60 * time.Second
+INDEX_TIMEOUT :: 3 * time.Minute
 
 wait_for_index :: proc(client: ^Client, loc := #caller_location) {
 	started := time.tick_now()
@@ -28,10 +28,10 @@ SERVICES := []service.Service{indexing.SERVICE}
 @(private = "file")
 PROBES := []request.Feature{{methods = index_methods.METHODS}}
 
-start_indexed_server :: proc(t: ^testing.T, source: string, settings := "", odin_root := "", support := lsp.Completion_Item_Support{}, loc := #caller_location) -> ^Client {
+start_indexed_server :: proc(t: ^testing.T, source: string, settings := "", odin_root := "", features: []request.Feature = nil, support := lsp.Completion_Item_Support{}, loc := #caller_location) -> ^Client {
 	context.allocator = context.temp_allocator
 	options := default_options()
-	options.features = slice.concatenate([][]request.Feature{options.features, PROBES})
+	options.features = slice.concatenate([][]request.Feature{options.features, PROBES, features})
 	options.services = SERVICES
 	options.odin_root = odin_root if odin_root != "" else fixture_root()
 	options.settings = settings

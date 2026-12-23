@@ -1,7 +1,9 @@
 package unit_tests
 
 import "../../src/lsp"
+import "base:runtime"
 import "core:encoding/json"
+import "core:reflect"
 import "core:strings"
 import "core:testing"
 
@@ -191,4 +193,69 @@ completion_lists_are_written_exactly_like_other_values :: proc(t: ^testing.T) {
 		expected := strings.concatenate({`{"jsonrpc":"2.0","id":1,"result":`, string(written), `}`})
 		testing.expect_value(t, lsp.encode_result(i64(1), list), expected)
 	}
+}
+
+@(test)
+only_values_that_can_be_empty_are_marked_as_optional :: proc(t: ^testing.T) {
+	seen := 0
+	for type in runtime.type_table {
+		if type == nil {
+			continue
+		}
+		if named, is_named := type.variant.(^runtime.Type_Info_Named); is_named && named.pkg == "lsp" {
+			seen += 1
+			expect_real_options(t, named.name, named.base)
+		}
+	}
+	testing.expect(t, seen > 50, "the message types were not found")
+}
+
+@(private = "file")
+expect_real_options :: proc(t: ^testing.T, name: string, type: ^runtime.Type_Info) {
+	info, is_struct := type.variant.(^runtime.Type_Info_Struct)
+	if !is_struct {
+		return
+	}
+	for i in 0 ..< int(info.field_count) {
+		tag := reflect.struct_tag_get(reflect.Struct_Tag(info.tags[i]), "json")
+		if strings.contains(tag, ",omitempty") {
+			testing.expectf(t, can_be_empty(info.types[i]), "%s.%s is always written, so it needs a Maybe", name, info.names[i])
+		}
+		expect_real_options(t, name, info.types[i])
+	}
+}
+
+@(private = "file")
+can_be_empty :: proc(type: ^runtime.Type_Info) -> bool {
+	#partial switch _ in runtime.type_info_base(type).variant {
+	case ^runtime.Type_Info_Union, ^runtime.Type_Info_String, ^runtime.Type_Info_Slice, ^runtime.Type_Info_Dynamic_Array, ^runtime.Type_Info_Map:
+		return true
+	}
+	return false
+}
+
+@(test)
+outlines_and_folds_are_written_exactly_like_other_values :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	leaf := lsp.Document_Symbol{name = "größe \"x\"", detail = "", kind = .Field, range = {{1, 2}, {3, 40}}, selection_range = {{1, 2}, {1, 3}}}
+	root := leaf
+	root.detail = "proc()\n"
+	root.tags = {.Deprecated}
+	root.children = {leaf, leaf}
+	for symbols in ([][]lsp.Document_Symbol{{}, {leaf}, {root, leaf}}) {
+		expect_written_like_other_values(t, lsp.Document_Symbols(symbols))
+	}
+	expect_written_like_other_values(t, lsp.Document_Symbols([]lsp.Workspace_Symbol{{name = "heal", kind = .Function, container_name = "game"}}))
+	exact := lsp.Folding_Range{1, 0, 20, 345, lsp.FOLD_COMMENT}
+	for folds in ([][]lsp.Folding_Range{{}, {exact}, {{start_line = 1, end_line = 2}, exact}}) {
+		expect_written_like_other_values(t, folds)
+	}
+}
+
+@(private = "file")
+expect_written_like_other_values :: proc(t: ^testing.T, value: any, loc := #caller_location) {
+	written, error := json.marshal(value, {spec = .JSON, sort_maps_by_key = true})
+	testing.expect(t, error == nil, loc = loc)
+	expected := strings.concatenate({`{"jsonrpc":"2.0","id":1,"result":`, string(written), `}`})
+	testing.expect_value(t, lsp.encode_result(i64(1), value), expected, loc = loc)
 }

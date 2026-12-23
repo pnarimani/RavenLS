@@ -11,6 +11,13 @@ Workspace_Folder :: struct {
 	name: string,
 }
 
+Did_Change_Workspace_Folders_Params :: struct {
+	event: struct {
+		added:   []Workspace_Folder,
+		removed: []Workspace_Folder,
+	},
+}
+
 Initialize_Result :: struct {
 	capabilities: Server_Capabilities,
 	server_info:  Server_Info `json:"serverInfo"`,
@@ -33,10 +40,16 @@ Client_Capabilities :: struct {
 		} `json:"workspaceEdit"`,
 	},
 	text_document: struct {
-		completion:      struct {
+		publish_diagnostics: struct {
+			related_information: bool `json:"relatedInformation"`,
+			tag_support:         struct {
+				value_set: []Diagnostic_Tag `json:"valueSet"`,
+			} `json:"tagSupport"`,
+		} `json:"publishDiagnostics"`,
+		completion:          struct {
 			completion_item: Completion_Item_Support `json:"completionItem"`,
 		},
-		document_symbol: struct {
+		document_symbol:     struct {
 			hierarchical: bool `json:"hierarchicalDocumentSymbolSupport"`,
 		} `json:"documentSymbol"`,
 		folding_range:   struct {
@@ -61,7 +74,15 @@ Text_Document_Sync_Options :: struct {
 	save:       bool,
 }
 
+Workspace_Folders_Options :: struct {
+	supported:            bool,
+	change_notifications: bool `json:"changeNotifications"`,
+}
+
 Server_Capabilities :: struct {
+	workspace:                   struct {
+		workspace_folders: Workspace_Folders_Options `json:"workspaceFolders"`,
+	},
 	position_encoding:           string `json:"positionEncoding"`,
 	text_document_sync:          Text_Document_Sync_Options `json:"textDocumentSync"`,
 	completion_provider:         Maybe(Completion_Options) `json:"completionProvider,omitempty"`,
@@ -150,7 +171,7 @@ WATCH_DELETED :: 4
 
 File_System_Watcher :: struct {
 	glob_pattern: string `json:"globPattern"`,
-	kind:         int `json:"kind,omitempty"`,
+	kind:         Maybe(int) `json:"kind,omitempty"`,
 }
 
 Cancel_Params :: struct {

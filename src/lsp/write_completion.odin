@@ -103,18 +103,25 @@ write_data :: proc(output: ^strings.Builder, data: json.Value) -> bool {
 	return write_value(output, data)
 }
 
-@(private = "file")
+@(private)
 write_edit :: proc(output: ^strings.Builder, edit: Text_Edit) {
-	strings.write_string(output, `{"range":{"start":`)
-	write_position(output, edit.range.start)
-	strings.write_string(output, `,"end":`)
-	write_position(output, edit.range.end)
-	strings.write_string(output, `},"newText":`)
+	strings.write_string(output, `{"range":`)
+	write_range(output, edit.range)
+	strings.write_string(output, `,"newText":`)
 	write_text(output, edit.new_text)
 	strings.write_byte(output, '}')
 }
 
-@(private = "file")
+@(private)
+write_range :: proc(output: ^strings.Builder, range: Range) {
+	strings.write_string(output, `{"start":`)
+	write_position(output, range.start)
+	strings.write_string(output, `,"end":`)
+	write_position(output, range.end)
+	strings.write_byte(output, '}')
+}
+
+@(private)
 write_position :: proc(output: ^strings.Builder, position: Position) {
 	strings.write_string(output, `{"line":`)
 	write_number(output, position.line)
@@ -123,7 +130,7 @@ write_position :: proc(output: ^strings.Builder, position: Position) {
 	strings.write_byte(output, '}')
 }
 
-@(private = "file")
+@(private)
 write_number :: proc(output: ^strings.Builder, number: u32) {
 	digits: [10]byte
 	first := len(digits)
@@ -134,7 +141,7 @@ write_number :: proc(output: ^strings.Builder, number: u32) {
 	append(&output.buf, ..digits[first:])
 }
 
-@(private = "file")
+@(private)
 write_optional_text :: proc(output: ^strings.Builder, key, value: string) {
 	if value != "" {
 		strings.write_string(output, key)
@@ -142,7 +149,7 @@ write_optional_text :: proc(output: ^strings.Builder, key, value: string) {
 	}
 }
 
-@(private = "file")
+@(private)
 write_text :: proc(output: ^strings.Builder, value: string) {
 	for i in 0 ..< len(value) {
 		switch value[i] {
