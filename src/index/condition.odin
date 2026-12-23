@@ -3,8 +3,8 @@ package index
 import "../workspace"
 import "core:odin/ast"
 import "core:reflect"
+import "core:slice"
 import "core:strconv"
-import "core:strings"
 
 @(private)
 Truth :: enum {
@@ -13,10 +13,10 @@ Truth :: enum {
 	True,
 }
 
-@(private = "file")
+@(private)
 Enumerator :: distinct string
 
-@(private = "file")
+@(private)
 Value :: union {
 	bool,
 	i64,
@@ -66,7 +66,17 @@ evaluate :: proc(collector: ^Collector, expression: ^ast.Expr, steps: ^int) -> V
 		}
 	case ^ast.Binary_Expr:
 		return combine(evaluate(collector, node.left, steps), evaluate(collector, node.right, steps), node)
+	case ^ast.Ternary_When_Expr:
+		return choose(collector, node.cond, node.x, node.y, steps)
+	case ^ast.Ternary_If_Expr:
+		return choose(collector, node.cond, node.x, node.y, steps)
 	case ^ast.Call_Expr:
+		if callee, is_named := node.expr.derived.(^ast.Ident); is_named && callee.name == "size_of" && len(node.args) == 1 {
+			if type, is_type := node.args[0].derived.(^ast.Ident); is_type {
+				return size_of_type(collector.settings.target, type.name)
+			}
+			return nil
+		}
 		directive, is_directive := node.expr.derived.(^ast.Basic_Directive)
 		if !is_directive || directive.name != "config" || len(node.args) != 2 {
 			return nil
@@ -80,6 +90,15 @@ evaluate :: proc(collector: ^Collector, expression: ^ast.Expr, steps: ^int) -> V
 		return evaluate(collector, node.args[1], steps)
 	}
 	return nil
+}
+
+@(private = "file")
+choose :: proc(collector: ^Collector, condition, first, second: ^ast.Expr, steps: ^int) -> Value {
+	is_true, is_known := evaluate(collector, condition, steps).(bool)
+	if !is_known {
+		return nil
+	}
+	return evaluate(collector, first if is_true else second, steps)
 }
 
 @(private = "file")
@@ -154,30 +173,72 @@ value_of_define :: proc(define: workspace.Define) -> Value {
 
 @(private = "file")
 value_of_name :: proc(collector: ^Collector, name: string, steps: ^int) -> Value {
-	switch name {
-	case "true":
-		return true
-	case "false":
-		return false
-	case "ODIN_OS":
-		return Enumerator(reflect.enum_string(collector.settings.target.os))
-	case "ODIN_ARCH":
-		return Enumerator(reflect.enum_string(collector.settings.target.arch))
-	case "ODIN_OS_STRING":
-		return strings.to_lower(reflect.enum_string(collector.settings.target.os), context.temp_allocator)
-	case "ODIN_ARCH_STRING":
-		return reflect.enum_string(collector.settings.target.arch)
+	if value := value_of_build_constant(collector.settings, name); value != nil {
+		return value
 	}
-	for statement in collector.tree.decls {
-		declaration := statement.derived.(^ast.Value_Decl) or_continue
-		if declaration.is_mutable {
-			continue
-		}
-		for declared, i in declaration.names {
-			if ident, is_ident := declared.derived.(^ast.Ident); is_ident && ident.name == name && i < len(declaration.values) {
-				return evaluate(collector, declaration.values[i], steps)
+	value, _ := value_declared_in(collector, collector.tree.decls[:], name, steps)
+	return value
+}
+
+@(private = "file")
+value_declared_in :: proc(collector: ^Collector, statements: []^ast.Stmt, name: string, steps: ^int) -> (value: Value, is_declared: bool) {
+	for statement in statements {
+		if declaration, is_declaration := statement.derived.(^ast.Value_Decl); is_declaration && !declaration.is_mutable {
+			for declared, i in declaration.names {
+				if ident, is_ident := declared.derived.(^ast.Ident); is_ident && ident.name == name && i < len(declaration.values) {
+					return evaluate(collector, declaration.values[i], steps), true
+				}
 			}
 		}
 	}
-	return nil
+	for statement in statements {
+		choice := statement.derived.(^ast.When_Stmt) or_continue
+		if !declares(choice, name) {
+			continue
+		}
+		is_true, is_known := evaluate(collector, choice.cond, steps).(bool)
+		if !is_known {
+			return nil, true
+		}
+		branch := choice.body if is_true else choice.else_stmt
+		if branch == nil {
+			continue
+		}
+		if value, is_declared = value_declared_in(collector, statements_of(&branch), name, steps); is_declared {
+			return
+		}
+	}
+	return
+}
+
+@(private = "file")
+statements_of :: proc(branch: ^^ast.Stmt) -> []^ast.Stmt {
+	if block, is_block := branch^.derived.(^ast.Block_Stmt); is_block {
+		return block.stmts
+	}
+	return slice.from_ptr(branch, 1)
+}
+
+@(private = "file")
+declares :: proc(branch: ^ast.Stmt, name: string) -> bool {
+	if branch == nil {
+		return false
+	}
+	#partial switch node in branch.derived {
+	case ^ast.When_Stmt:
+		return declares(node.body, name) || declares(node.else_stmt, name)
+	case ^ast.Block_Stmt:
+		for statement in node.stmts {
+			if declares(statement, name) {
+				return true
+			}
+		}
+	case ^ast.Value_Decl:
+		for declared in node.names {
+			if ident, is_ident := declared.derived.(^ast.Ident); is_ident && ident.name == name {
+				return true
+			}
+		}
+	}
+	return false
 }

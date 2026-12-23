@@ -58,12 +58,12 @@ every_branch_of_an_unclear_condition_is_kept_and_marked :: proc(t: ^testing.T) {
 	expect_names(t, `
 package game
 
-when size_of(rawptr) == 8 { wide :: 1 } else { narrow :: 1 }
-when ODIN_OS == .Windows && size_of(rawptr) == 8 { impossible :: 1 }
-when ODIN_OS == .Linux || size_of(rawptr) == 8 { certain :: 1 }
+when #exists("game.txt") { found :: 1 } else { missing :: 1 }
+when ODIN_OS == .Windows && #exists("game.txt") { impossible :: 1 }
+when ODIN_OS == .Linux || #exists("game.txt") { certain :: 1 }
 when LOOP { looped :: 1 }
 LOOP :: LOOP
-`, {"wide ?", "narrow ?", "certain", "looped ?", "LOOP"})
+`, {"found ?", "missing ?", "certain", "looped ?", "LOOP"})
 }
 
 @(test)
@@ -93,4 +93,51 @@ J :: K == K
 K :: L == L
 L :: true
 `, {"heal ?", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"})
+}
+
+@(test)
+constants_of_the_compiler_choose_a_branch :: proc(t: ^testing.T) {
+	source := `
+package game
+
+when ODIN_DEBUG { debug :: 1 } else { release :: 1 }
+when size_of(rawptr) == 8 { wide_pointer :: 1 } else { narrow_pointer :: 1 }
+when size_of(int) == 4 { narrow_int :: 1 }
+when ODIN_ENDIAN == .Big || ODIN_ENDIAN_STRING != "little" { big :: 1 }
+when ODIN_DEFAULT_TO_NIL_ALLOCATOR { no_memory :: 1 }
+when ODIN_PLATFORM_SUBTARGET_IOS { phone :: 1 }
+when ODIN_USE_SEPARATE_MODULES { modules :: 1 }
+`
+	expect_names(t, source, {"release", "wide_pointer", "modules"})
+	expect_names(t, source, {"release", "narrow_pointer", "narrow_int"}, target = "js_wasm32")
+	expect_names(t, source, {"release", "narrow_pointer"}, target = "js_wasm64p32")
+	expect_names(t, source, {"release", "wide_pointer", "no_memory", "modules"}, target = "freestanding_arm64")
+}
+
+@(test)
+flags_for_the_compiler_choose_a_branch :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	settings := index_settings("darwin_arm64")
+	settings.check_flags = {"-vet", "-debug", "-subtarget:iphone"}
+	indexed := start_index(t, "package game\n\nwhen ODIN_DEBUG { debug :: 1 }\nwhen ODIN_PLATFORM_SUBTARGET == .iPhone { phone :: 1 } else { desk :: 1 }\nwhen ODIN_DISABLE_ASSERT { careless :: 1 }\n", settings)
+	defer stop_index(indexed)
+	names := make([dynamic]string)
+	for found in index.declarations_in_package(indexed.snapshot, WORKSPACE) {
+		append(&names, found.name)
+	}
+	expect_lines(t, names[:], {"debug", "phone"})
+}
+
+@(test)
+constants_that_depend_on_a_choice_are_known :: proc(t: ^testing.T) {
+	source := `
+package game
+
+when ODIN_OS == .Windows { SUPPORTED :: false } else { SUPPORTED :: true }
+LIB :: "game.lib" when ODIN_OS == .Windows else "game.a" when ODIN_OS == .Linux else ""
+when SUPPORTED { supported :: 1 }
+when LIB != "" { linked :: 1 } else { missing :: 1 }
+`
+	expect_names(t, source, {"SUPPORTED", "LIB", "supported", "linked"})
+	expect_names(t, source, {"SUPPORTED", "LIB", "supported", "missing"}, target = "darwin_arm64")
 }

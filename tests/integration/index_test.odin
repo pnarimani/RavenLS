@@ -201,3 +201,65 @@ only_the_own_code_is_searched_for_usages :: proc(t: ^testing.T) {
 	slice.sort(paths[:])
 	testing.expectf(t, slice.equal(paths[:], []string{"libs/engine/render/render.odin", "main.odin"}), "got %q", paths)
 }
+
+@(private = "file")
+CONDITIONS :: []string {
+	"ODIN_DEBUG",
+	"ODIN_TEST",
+	"ODIN_NO_CRT",
+	"ODIN_NO_RTTI",
+	"ODIN_DISABLE_ASSERT",
+	"ODIN_NO_BOUNDS_CHECK",
+	"ODIN_NO_TYPE_ASSERT",
+	"ODIN_USE_SEPARATE_MODULES",
+	"ODIN_VALGRIND_SUPPORT",
+	"ODIN_FOREIGN_ERROR_PROCEDURES",
+	"ODIN_DEFAULT_TO_NIL_ALLOCATOR",
+	"ODIN_DEFAULT_TO_PANIC_ALLOCATOR",
+	"ODIN_PLATFORM_SUBTARGET_IOS",
+	"ODIN_PLATFORM_SUBTARGET == .Default",
+	"ODIN_OPTIMIZATION_MODE == .Minimal",
+	"ODIN_BUILD_MODE == .Executable",
+	"ODIN_ENDIAN == .Little",
+	`ODIN_ENDIAN_STRING == "little"`,
+	`ODIN_VENDOR == "odin"`,
+	"size_of(rawptr) == 8",
+	"size_of(uintptr) == 8",
+	"size_of(int) == 8",
+	"size_of(uint) == 4",
+	"size_of(u16) == 2",
+	"size_of(f64) == 8",
+	"size_of(i128) == 16",
+}
+
+@(test)
+conditions_are_decided_like_in_the_compiler :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	code := strings.builder_make()
+	strings.write_string(&code, "package conditions\n\n")
+	for condition, i in CONDITIONS {
+		fmt.sbprintf(&code, "when %s {{\n\tyes_%d :: 1\n\t#panic(\"yes_%d;\")\n}} else {{\n\tno_%d :: 1\n\t#panic(\"no_%d;\")\n}}\n", condition, i, i, i, i)
+	}
+	directory := testkit.create_directory({{path = "main.odin", source = {text = strings.to_string(code)}}})
+	defer testkit.remove_directory(directory)
+	pool: arenas.Pool
+	arenas.init(&pool, syntax.ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+	for target in ([]string{"linux_amd64", "windows_i386", "js_wasm32", "js_wasm64p32", "freestanding_arm64"}) {
+		_, _, errors, _ := os.process_exec({command = {"odin", "check", directory, "-no-entry-point", "-max-error-count:200", fmt.tprintf("-target:%s", target)}}, context.allocator)
+		settings: workspace.Settings
+		settings.target, _ = workspace.parse_target(target)
+		file := syntax.create(&pool, "/work/main.odin", 1, strings.to_string(code))
+		defer syntax.release(file)
+		names := make(map[string]bool)
+		for declaration in index.draft_file(file, {directory = "/work"}, &settings).declarations {
+			names[declaration.name] = true
+		}
+		for condition, i in CONDITIONS {
+			for branch in ([]string{"yes", "no"}) {
+				name := fmt.tprintf("%s_%d", branch, i)
+				testing.expectf(t, strings.contains(string(errors), fmt.tprintf("%s;", name)) == (name in names), "%s: is %q %s?", target, condition, branch)
+			}
+		}
+	}
+}
