@@ -70,6 +70,7 @@ canned-server: | bin
 	$(ODIN) build editors/tests/canned_server $(VET) -out:bin/canned-server
 
 nvim-test: release canned-server
+	editors/tests/run_test.sh $(CURDIR)/bin/canned-server
 	editors/tests/run.sh nvim bin/canned-server canned
 	editors/tests/run.sh nvim bin/odinls
 

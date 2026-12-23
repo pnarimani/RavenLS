@@ -16,6 +16,23 @@ scratch=$(mktemp -d "${TMPDIR:-/tmp}/odinls.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 trap 'exit 1' INT TERM
 
+with_limit() {
+	limit=${ODINLS_LIMIT_SECONDS:-180}
+	"$@" &
+	running=$!
+	tenths=0
+	while kill -0 "$running" 2>/dev/null; do
+		if [ "$tenths" -ge $((limit * 10)) ]; then
+			kill -9 "$running"
+			echo "FAILED   $1 took longer than $limit seconds"
+			return 1
+		fi
+		sleep 0.1
+		tenths=$((tenths + 1))
+	done
+	wait "$running"
+}
+
 mkdir "$scratch/home" "$scratch/project"
 cp -R "$editors/tests/project/." "$scratch/project"
 
@@ -34,7 +51,7 @@ test_nvim() {
 	export XDG_STATE_HOME="$scratch/home/state"
 	export XDG_CACHE_HOME="$scratch/home/cache"
 	cd "$scratch/project"
-	nvim --clean --headless -u "$editors/tests/user_init.lua" -c "luafile $editors/tests/smoke.lua"
+	with_limit nvim --clean --headless -u "$editors/tests/user_init.lua" -c "luafile $editors/tests/run_smoke.lua"
 }
 
 copy_without_focus() {

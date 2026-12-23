@@ -206,4 +206,4 @@ for _, row in ipairs(vim.json.decode(read(vim.env.ODINLS_FEATURES))) do
     io.stdout:write(('pending  %s\n'):format(row.check))
   end
 end
-vim.cmd(failures == 0 and 'qall!' or 'cquit')
+return failures == 0
