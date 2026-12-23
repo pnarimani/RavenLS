@@ -13,6 +13,8 @@ EDIT_TO_SYNTAX_ERRORS :: Benchmark{"edit to published syntax errors", Latency{5 
 EDIT_TO_CHECK :: Benchmark{"edit to the start of the check", Latency{checking.TYPING_PAUSE + 5 * time.Millisecond, 120, edit_to_check}}
 EDIT_TO_COMPILER_ERRORS :: Benchmark{"edit to compiler errors, small package", Latency{checking.TYPING_PAUSE + 100 * time.Millisecond, 120, edit_to_compiler_errors}}
 
+DIAGNOSTICS_MEMORY :: Benchmark{"memory for 5,000 edits with errors", Memory{150 << 20, edit_with_errors}}
+
 @(private = "file")
 SLOW_WARMUP_COUNT :: 5
 @(private = "file")
@@ -20,22 +22,51 @@ STARTED_FILE :: "started"
 PRETENDED_COMPILER :: "odin.exe" when ODIN_OS == .Windows else "odin"
 
 edit_to_syntax_errors :: proc(recorder: ^Recorder) {
-	code := real_code()
-	defer delete(code)
-	line := u32(strings.count(code[:strings.index(code, TYPED_AFTER) + len(TYPED_AFTER)], "\n"))
 	project: Project
-	open_project(&project, code, ODIN_ROOT)
+	line := open_real_code(&project)
 	defer close_project(&project)
 	recorder.is_failed = !wait_for_diagnostics(&project, true)
 	for next_sample(recorder) {
-		is_insertion := project.version % 2 == 0
-		edit := encode_edit(&project, {{line, 0}, {line, 0 if is_insertion else 1}}, ")" if is_insertion else "")
+		edit := encode_syntax_edit(&project, line)
 		begin(recorder)
 		server.post(project.running, edit)
 		recorder.is_failed ||= !wait_for_diagnostics(&project, true)
 		end(recorder)
 		free_all(context.temp_allocator)
 	}
+}
+
+edit_with_errors :: proc() {
+	EDITS :: 5_000
+	CHECK_INTERVAL :: 250
+	project: Project
+	line := open_real_code(&project)
+	defer close_project(&project)
+	for i in 0 ..< EDITS {
+		if i % CHECK_INTERVAL == 0 {
+			time.sleep(3 * checking.TYPING_PAUSE)
+		}
+		server.post(project.running, encode_syntax_edit(&project, line))
+		if !wait_for_diagnostics(&project, true) {
+			fmt.println("no diagnostics after an edit")
+			os.exit(1)
+		}
+		free_all(context.temp_allocator)
+	}
+}
+
+@(private = "file")
+open_real_code :: proc(project: ^Project) -> (line: u32) {
+	code := real_code()
+	defer delete(code)
+	open_project(project, code, ODIN_ROOT)
+	return u32(strings.count(code[:strings.index(code, TYPED_AFTER) + len(TYPED_AFTER)], "\n"))
+}
+
+@(private = "file")
+encode_syntax_edit :: proc(project: ^Project, line: u32) -> string {
+	is_insertion := project.version % 2 == 0
+	return encode_edit(project, {{line, 0}, {line, 0 if is_insertion else 1}}, ")" if is_insertion else "")
 }
 
 edit_to_check :: proc(recorder: ^Recorder) {
