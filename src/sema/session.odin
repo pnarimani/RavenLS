@@ -30,3 +30,8 @@ program_of :: proc(session: ^Session) -> ^Program {
 	session.program.owner = &session.program.scratch
 	return session.program
 }
+
+trim :: proc(session: ^Session) {
+	end(session)
+	snapshot.drop_files(session.files)
+}

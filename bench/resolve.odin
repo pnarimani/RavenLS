@@ -19,6 +19,7 @@ FIRST_SYMBOL :: Benchmark{"resolve a symbol with nothing cached", Latency{15 * t
 EVERY_NAME :: Benchmark{"resolve every name of 5,000 lines", Latency{60 * time.Millisecond, 100, resolve_every_name}}
 DEFINITION_AFTER_EDIT :: Benchmark{"edit to definition through the server", Latency{10 * time.Millisecond, 500, edit_to_definition}}
 RESOLVE_BASE_AND_CORE :: Benchmark{"memory to resolve base and core in turn", Memory{300 << 20, visit_base_and_core}}
+SEARCH_BASE_AND_CORE :: Benchmark{"memory of one request that reads base and core", Memory{300 << 20, search_base_and_core}}
 ANSWER_DEFINITIONS :: Benchmark{"memory of a server that finds definitions", Memory{300 << 20, answer_definitions}}
 
 LARGE_IMPORTS :: "\nimport rl \"vendor:raylib\"\nimport \"vendor:sdl3\"\nimport \"core:os\"\nimport \"core:net\"\n"
@@ -244,6 +245,17 @@ answer_definitions :: proc() {
 }
 
 visit_base_and_core :: proc() {
+	resolve_base_and_core(restart)
+}
+
+search_base_and_core :: proc() {
+	resolve_base_and_core(proc(resolver: ^testkit.Resolver) {
+		sema.trim(&resolver.session)
+	})
+}
+
+@(private = "file")
+resolve_base_and_core :: proc(after_each_file: proc(resolver: ^testkit.Resolver)) {
 	directory := testkit.create_directory(nil)
 	defer testkit.remove_directory(directory)
 	testkit.configure_odin_root(directory, ODIN_ROOT)
@@ -255,7 +267,7 @@ visit_base_and_core :: proc() {
 		for found in workspace.list_packages(root) {
 			for path in workspace.list_package_files(found.directory, workspace.host_target()) {
 				names += len(sema.names_in(&resolver.session, snapshot.hold_file(&resolver.files, path), context.temp_allocator))
-				restart(resolver)
+				after_each_file(resolver)
 				free_all(context.temp_allocator)
 			}
 		}

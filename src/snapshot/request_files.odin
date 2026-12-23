@@ -12,10 +12,15 @@ begin_files :: proc(view: ^View, allocator := context.allocator) -> Request_File
 	return {view, make([dynamic]^syntax.File, allocator)}
 }
 
-end_files :: proc(files: ^Request_Files) {
+drop_files :: proc(files: ^Request_Files) {
 	for file in files.held {
 		workspace.return_source(files.view.sources, file)
 	}
+	clear(&files.held)
+}
+
+end_files :: proc(files: ^Request_Files) {
+	drop_files(files)
 	delete(files.held)
 	files.held = nil
 }

@@ -1,0 +1,105 @@
+package unit_tests
+
+import "../../src/sema"
+import "../../src/snapshot"
+import "../testkit"
+import "core:strings"
+import "core:testing"
+
+@(private = "file")
+PROJECT :: `
+=== main.odin
+package game
+
+import "render"
+import text "core:strings"
+
+Direction :: enum { North, South }
+Entity :: struct($T: typeid) { health: T }
+
+heal :: proc(target: ^Entity($T), amount: T) {
+	before := target.health
+	target.health += amount
+	_ = before
+	_ = Direction.South
+	_ = render.WIDTH
+	_ = text.trim
+}
+=== render/render.odin
+package render
+
+WIDTH :: 1
+`
+
+@(private = "file")
+open_project :: proc() -> (^testkit.Resolver, string) {
+	files, _ := testkit.parse_project(PROJECT)
+	directory := testkit.create_directory(files)
+	testkit.configure_odin_root(directory, ODIN_ROOT)
+	return testkit.open_resolver(directory), directory
+}
+
+@(private = "file")
+main_file :: proc(resolver: ^testkit.Resolver) -> (^snapshot.Request_Files, string) {
+	return &resolver.files, testkit.path_in(resolver.directory, "main.odin")
+}
+
+@(test)
+trimming_a_session_gives_back_files_and_packages :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	resolver, directory := open_project()
+	defer testkit.remove_directory(directory)
+	defer testkit.close_resolver(resolver)
+	resolver.sources.budget = 0
+	resolver.cache.budget = 0
+
+	for _ in 0 ..< 2 {
+		file := snapshot.hold_file(main_file(resolver))
+		names := sema.names_in(&resolver.session, file)
+		testing.expect(t, len(names) > 20)
+		testing.expect(t, len(resolver.sources.files) > 5)
+		sema.trim(&resolver.session)
+		testing.expect(t, len(resolver.sources.files) <= 1)
+		testing.expect_value(t, len(resolver.files.held), 0)
+	}
+}
+
+@(test)
+a_target_outlives_the_symbols_of_a_session :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	resolver, directory := open_project()
+	defer testkit.remove_directory(directory)
+	defer testkit.close_resolver(resolver)
+	resolver.sources.budget = 0
+	resolver.cache.budget = 0
+
+	for name in ([]string{"render", "text", "WIDTH", "trim", "Direction", "South", "Entity", "T", "health", "heal", "target", "amount", "before"}) {
+		file := snapshot.hold_file(main_file(resolver))
+		symbol := sema.symbol_at(&resolver.session, file, strings.last_index(file.text, name))
+		target, is_declared := sema.target_of(&resolver.session, symbol)
+		testing.expectf(t, is_declared, "%s has no target", name)
+
+		sema.trim(&resolver.session)
+		file = snapshot.hold_file(main_file(resolver))
+		found := sema.find_target(&resolver.session, target)
+		if !testing.expectf(t, found != nil, "%s is not found at its target", name) {
+			continue
+		}
+		testing.expectf(t, sema.is_target(&resolver.session, found, target), "%s is not declared at its target", name)
+		again := sema.symbol_at(&resolver.session, file, strings.last_index(file.text, name))
+		testing.expectf(t, sema.is_target(&resolver.session, again, target), "%s has another target after trimming", name)
+		other := sema.symbol_at(&resolver.session, file, strings.index(file.text, "before"))
+		testing.expectf(t, name == "before" || !sema.is_target(&resolver.session, other, target), "%s and before share a target", name)
+	}
+}
+
+@(test)
+an_unknown_symbol_has_no_target :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	resolver, directory := open_project()
+	defer testkit.remove_directory(directory)
+	defer testkit.close_resolver(resolver)
+	_, is_declared := sema.target_of(&resolver.session, nil)
+	testing.expect(t, !is_declared)
+	testing.expect(t, sema.find_target(&resolver.session, {}) == nil)
+}

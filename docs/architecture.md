@@ -68,7 +68,7 @@ A pool that several threads use needs an allocator that is safe for threads, nev
 - `request.file_at(ctx, path)` returns one file, open or from disk, and keeps it until the handler returns. Use it for a few files.
 - `request.visit_files(ctx, paths, &data, visit)` visits any number of files and releases each one after its callback. It returns `false` when the request was cancelled.
 - `request.package_files(ctx, directory)` lists a package for the current target, unsaved new files included. The listing is cached.
-- `ctx.files` owns the files of a request. A file that is held keeps its version until the request ends, for `file_at`, `visit_files` and the resolver alike. A file that was only visited may be newer on the next visit.
+- `ctx.files` owns the files of a request. A file that is held keeps its version until the request ends or calls `sema.trim`, for `file_at`, `visit_files` and the resolver alike. A file that was only visited may be newer on the next visit.
 - Disk files are checked for a new size, time or inode whenever they are used, even if no change was reported.
 - `workspace.Bulk_Reader` is for background work over whole collections. It has its own arenas, which are freed with the reader, and lets few large files in at once.
 
@@ -144,10 +144,13 @@ A method registered twice stops the server at startup, and so does registering o
 | Which procedures can this call mean? | `call_at(session, file, offset) -> Call` |
 | What does every name in a file mean? | `names_in(session, file) -> []Name` |
 | How is a type or value written? | `text_of_type`, `text_of_definition`, `text_of_value` |
+| How can I find a symbol again later? | `target_of(session, symbol) -> (Target, ok)`, `find_target(session, target)`, `is_target(session, symbol, target)` |
 
 - Results are allocated in `context.allocator`. Symbols and types belong to the session: use them until the handler returns, never store them.
 - A nil symbol or type means "not known". Half-typed code gives such holes, and so does a cancelled request.
 - `call.outcome` tells whether the compiler would choose `candidates[0]` (`.Selected`), several fit equally well (`.Ambiguous`) or none fits (`.None`). `candidates` always starts with the best fit.
+- A request that reads many files must call `sema.trim(session)` after each of them. Everything a session has read stays in memory until then: all of core takes 1.7 GB without it, and 290 MB with it.
+- After `trim`, no symbol, type, `Site` or file from `hold_file` may be used, except open documents. Keep a `Target`, which is a path and an offset, and ask `is_target` whether a new symbol is the same one.
 - Prefer `names_in` over many calls of `symbol_at` in one file.
 
 A session borrows a `Program` from `sema.Cache` when the first question is asked, so no two requests share one. A program loads packages on demand and remembers every answer.
