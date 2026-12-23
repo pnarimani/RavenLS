@@ -116,6 +116,29 @@ cases_offer_what_is_not_handled_yet :: proc(t: ^testing.T) {
 }
 
 @(test)
+cases_of_a_type_switch_can_name_a_package :: proc(t: ^testing.T) {
+	expect_completions(t, `
+=== main.odin
+package game
+
+import "shapes"
+
+main :: proc(shape: shapes.Shape) {
+	switch value in shape {
+	case shapes.Circle:
+	case sha<|>
+	}
+}
+=== shapes/shapes.odin
+package shapes
+
+Shape :: union { Circle, Square }
+Circle :: struct {}
+Square :: struct {}
+`, {"shapes", "shapes.Square"}, {"shapes.Circle", "shape"})
+}
+
+@(test)
 literals_offer_the_fields_that_are_not_set :: proc(t: ^testing.T) {
 	for code in ([]string{
 		"x := Entity{na<|>}",

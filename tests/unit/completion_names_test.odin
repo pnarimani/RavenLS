@@ -153,3 +153,12 @@ only_types_and_packages_are_offered_as_a_type :: proc(t: ^testing.T) {
 		expect_completions(t, testkit.join_source("package game\n\nimport \"core:strings\"\n\nEntity :: struct {}\nspeed := 1\nLIMIT :: 5\n\nmain :: proc() {\n\t", code, "\n}\n"), {"Entity", "int", "strings"}, {"speed", "main", "len", "nil", "LIMIT"})
 	}
 }
+
+@(test)
+parameters_without_a_name_are_types :: proc(t: ^testing.T) {
+	declarations := "package game\n\nEntity :: struct {}\nspeed := 1\n"
+	expect_completions(t, testkit.join_source(declarations, "Player :: struct { on_hit: proc(<|>) }\n"), {"Entity", "int"}, {"speed"})
+	expect_completions(t, testkit.join_source(declarations, "find :: proc(entities: []Entity, fits: proc(int, En<|>) -> bool) {}\n"), {"Entity"}, {"speed"})
+	expect_completions(t, testkit.join_source(declarations, "find :: proc(<|>) {}\n"), {"using"}, {"Entity", "speed"})
+	expect_completions(t, testkit.join_source(declarations, "Player :: struct { on_hit: proc(amount: int, <|>) }\n"), {"using"}, {"Entity", "speed"})
+}

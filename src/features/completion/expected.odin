@@ -247,9 +247,15 @@ offer_missing_variants :: proc(c: ^Completer) -> (are_values_excluded: bool) {
 		}
 	}
 	for variant, i in sema.variants_in(c.session, operand.type) {
-		name := type_text(c, variant)
+		name := type_in_code(c, variant)
 		if !slice.contains(handled[:], name) {
 			offer(c, {label = name, kind = kind_of_type(variant), order = i32(i)}, VARIANT_BONUS)
+		}
+	}
+	find_visible_names(c)
+	for visible in c.visible {
+		if visible.symbol.kind == .Import {
+			offer(c, {label = visible.symbol.name, kind = .Module, symbol = visible.symbol})
 		}
 	}
 	return true

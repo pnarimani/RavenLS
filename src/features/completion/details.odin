@@ -4,6 +4,7 @@ import "../../documentation"
 import "../../lsp"
 import "../../request"
 import "../../sema"
+import "../../workspace"
 import "core:encoding/json"
 import "core:fmt"
 import "core:odin/ast"
@@ -16,6 +17,29 @@ MAX_DETAIL_LENGTH :: 200
 @(private)
 type_text :: proc(c: ^Completer, type: ^sema.Type) -> string {
 	return sema.text_of_type(c.session, type)
+}
+
+@(private)
+type_in_code :: proc(c: ^Completer, type: ^sema.Type) -> string {
+	#partial switch variant in type.variant {
+	case sema.Pointer:
+		return strings.concatenate({"^", type_in_code(c, variant.element)})
+	case sema.Named:
+		symbol := variant.symbol
+		if symbol == nil || symbol.package_ == nil || symbol.package_.directory == workspace.directory_of(c.ctx.file.path) {
+			break
+		}
+		find_visible_names(c)
+		package_name := workspace.directory_of(symbol.package_.directory)
+		package_name = symbol.package_.directory[len(package_name) + 1:]
+		for visible in c.visible {
+			if visible.symbol.kind == .Import && visible.symbol.imported == symbol.package_ {
+				package_name = visible.symbol.name
+			}
+		}
+		return strings.concatenate({package_name, ".", type_text(c, type)})
+	}
+	return type_text(c, type)
 }
 
 @(private)

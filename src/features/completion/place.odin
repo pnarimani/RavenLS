@@ -218,7 +218,7 @@ slot_of_part :: proc(code: ^Code, kind: tokenizer.Token_Kind) -> Slot {
 	case .Cast, .Assertion, .Type, .Union, .Results:
 		return .Type
 	case .Parameters:
-		return .Parameter
+		return .Type if has_unnamed_parameters(code) else .Parameter
 	case .Struct:
 		return .Struct_Field
 	case .Literal:
@@ -235,6 +235,30 @@ slot_of_part :: proc(code: ^Code, kind: tokenizer.Token_Kind) -> Slot {
 		return .Case if level.is_case else .Expression
 	}
 	return .None
+}
+
+@(private = "file")
+has_unnamed_parameters :: proc(code: ^Code) -> bool {
+	level := innermost(code)
+	if level.has_named_parts {
+		return false
+	}
+	word := level.opening - 1
+	if kind_at(code, word) == .String {
+		word -= 1
+	}
+	if kind_at(code, word) != .Proc {
+		return false
+	}
+	#partial switch kind_at(code, word - 1) {
+	case .Colon:
+		return kind_at(code, word - 2) != .Colon
+	case .Close_Bracket, .Pointer:
+		return true
+	case .Ident:
+		return is_directive(code, word - 1) && text_of(code, code.lexemes[word - 1]) == "type"
+	}
+	return false
 }
 
 @(private = "file")

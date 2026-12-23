@@ -104,6 +104,14 @@ vectors_offer_their_components_and_swizzles :: proc(t: ^testing.T) {
 }
 
 @(test)
+fields_that_no_declaration_names_are_offered :: proc(t: ^testing.T) {
+	expect_after(t, "x: any; x.<|>", {"data", "id"})
+	expect_after(t, "list.<|>", {"allocator"}, {"data", "len"})
+	expect_after(t, "x: map[string]int; x.<|>", {"allocator"})
+	expect_after(t, "x: quaternion128; x.<|>", {"xyz"}, {"id"})
+}
+
+@(test)
 unions_offer_their_variants_as_assertions :: proc(t: ^testing.T) {
 	expect_after(t, "shape.<|>", {"(Vector)", "(Entity)"}, {"health", "?"})
 	expect_after(t, "handle.<|>", {"?", "(int)"})

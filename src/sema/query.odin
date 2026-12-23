@@ -724,7 +724,7 @@ extended_path :: proc(member: Member, allocator := context.allocator) -> []^Symb
 
 @(private = "file")
 collect_components :: proc(c: ^Program, type: ^Type, members: ^[dynamic]Member) {
-	for name in ([]string{"x", "y", "z", "w", "r", "g", "b", "a"}) {
+	for name in ([]string{"x", "y", "z", "w", "r", "g", "b", "a", "xyz", "allocator", "data", "id"}) {
 		if component := find_component(c, type, name); component != nil {
 			append(members, Member{symbol = component})
 		}
