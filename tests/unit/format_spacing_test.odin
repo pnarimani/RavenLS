@@ -237,3 +237,13 @@ formatting_leaves_the_words_of_assembly_alone :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+formatting_reads_a_directive_as_a_value_before_an_operator :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+-PATH :: #directory+ "game"
++PATH :: #directory + "game"
+`)
+}

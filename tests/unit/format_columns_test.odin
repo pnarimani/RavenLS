@@ -128,3 +128,56 @@ names := [?]Name{
 formatting_replaces_tabs_between_columns_by_spaces :: proc(t: ^testing.T) {
 	expect_formatting(t, "\n package game\n \n-A\t\t:: 1\n-LONG\t:: 2\n+A       :: 1\n+LONG    :: 2\n")
 }
+
+@(test)
+formatting_keeps_a_table_that_starts_with_padded_numbers :: proc(t: ^testing.T) {
+	expect_no_formatting(t, `
+package game
+
+prices := [?]Price{
+	.Stone = { 10,   7},
+	.Wood  = { 12, 300},
+}
+
+Turn :: enum {
+	Left  =  0,
+	Right = -1,
+}
+`)
+}
+
+@(test)
+formatting_finds_the_rest_of_a_column_a_few_lines_away :: proc(t: ^testing.T) {
+	expect_no_formatting(t, `
+package game
+
+NAME      :: 1
+a_very_long_name :: 2
+OTHER     :: 3
+`)
+}
+
+@(test)
+formatting_keeps_right_aligned_rows_of_numbers :: proc(t: ^testing.T) {
+	expect_no_formatting(t, `
+package game
+
+waves := [?]int{
+	  0,  758, 1517,
+	 71,  622, 1202,
+	573, 1325,  829,
+	 64,   38,    8,
+}
+`)
+}
+
+@(test)
+formatting_aligns_the_same_way_after_moving_lines :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+ KERNEL  :: 1
+-	OS_TYPE :: 1
++OS_TYPE :: 1
+`)
+}

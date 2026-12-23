@@ -6,9 +6,11 @@ import "core:strings"
 @(private)
 Line :: struct {
 	first_token:     i32,
+	is_table_row:    bool,
 	old_indentation: string,
 	indentation:     Indentation,
 	sibling:         i32,
+	next_sibling:    i32,
 	reached_token:   i32,
 	reached_column:  i32,
 }
@@ -24,6 +26,8 @@ begin_line :: proc(state: ^State, index: int, old_indentation: string) {
 	append(&state.lines, Line{first_token = i32(index), old_indentation = old_indentation})
 	line := &state.lines[len(state.lines) - 1]
 	line.indentation = indentation_of(state, index, old_indentation)
+	scope := &state.scopes[len(state.scopes) - 1]
+	line.is_table_row = scope.kind == .Literal && scope.is_at_start && !scope.hangs && line.indentation.rest == ""
 }
 
 @(private = "file")

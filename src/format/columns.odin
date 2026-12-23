@@ -2,21 +2,25 @@ package format
 
 import "core:odin/tokenizer"
 import "core:slice"
+import "core:strings"
 import "core:unicode/utf8"
 
 TAB_WIDTH :: 4
 
 @(private)
 Column_Side :: enum u8 {
+	Either,
 	Left,
 	Right,
 }
 
 @(private)
 Column :: struct {
-	side:         Column_Side,
-	old_position: i32,
-	last_member:  i32,
+	side:        Column_Side,
+	part:        Line_Part,
+	old_start:   i32,
+	old_end:     i32,
+	last_member: i32,
 }
 
 @(private = "file")
@@ -48,12 +52,14 @@ line_up :: proc(state: ^State) {
 	for &line, index in state.lines {
 		line.sibling = i32(sibling_above(state, &above, index))
 		if line.sibling >= 0 {
+			state.lines[line.sibling].next_sibling = i32(index)
 			link_lines(state, &members, int(line.sibling), index)
 		} else if index > 0 && continues_comment(state, index) {
 			line.indentation = state.lines[index - 1].indentation
-			link(state, &members, line.first_token - 1, line.first_token, index - 1, index, .Left, state.tokens[line.first_token].old_column)
+			link(state, &members, line.first_token - 1, line.first_token, index - 1, index, .Left)
 		}
 	}
+	link_distant_lines(state, &members)
 	place_columns(state, members[:])
 }
 
@@ -64,11 +70,13 @@ measure :: proc(state: ^State) {
 		is_ascii &&= character < utf8.RUNE_SELF
 	}
 	column: i32
+	line := -1
 	for &token, index in state.tokens {
 		if token.line_breaks > 0 || index == 0 {
-			column = 0
-			token.old_gap = 0
+			line += 1
+			token.old_gap = spaces_before_number(state, line, token)
 			token.gap = 0
+			column = token.old_gap
 		} else {
 			token.old_gap = expanded_width(state.code[state.tokens[index - 1].end:token.start], column)
 			column += token.old_gap
@@ -89,6 +97,24 @@ measure :: proc(state: ^State) {
 }
 
 @(private = "file")
+spaces_before_number :: proc(state: ^State, line: int, token: Token) -> i32 {
+	if !state.lines[line].is_table_row || state.space_unit > 0 || !starts_number(token.kind) {
+		return 0
+	}
+	indentation := state.lines[line].old_indentation
+	return i32(len(indentation) - len(strings.trim_right(indentation, " ")))
+}
+
+@(private = "file")
+starts_number :: proc(kind: tokenizer.Token_Kind) -> bool {
+	#partial switch kind {
+	case .Integer, .Float, .Sub:
+		return true
+	}
+	return false
+}
+
+@(private = "file")
 width_of :: proc(text: string, is_ascii: bool) -> i32 {
 	return i32(len(text)) if is_ascii else i32(utf8.rune_count_in_string(text))
 }
@@ -105,21 +131,26 @@ sibling_above :: proc(state: ^State, above: ^Lines_Above, index: int) -> int {
 	if is_closing(first.kind) || first.kind == .Comment || first.kind == .EOF {
 		return -1
 	}
-	depth := len(line.old_indentation)
+	depth := depth_of(line.indentation)
 	for len(above.stack) > 0 {
 		top := above.stack[len(above.stack) - 1]
-		top_indentation := state.lines[top].old_indentation
-		if len(top_indentation) < depth {
+		top_indentation := state.lines[top].indentation
+		if depth_of(top_indentation) < depth {
 			break
 		}
-		if len(top_indentation) == depth {
+		if depth_of(top_indentation) == depth {
 			above.stack[len(above.stack) - 1] = i32(index)
-			return int(top) if top_indentation == line.old_indentation else -1
+			return int(top) if top_indentation == line.indentation else -1
 		}
 		pop(&above.stack)
 	}
 	append(&above.stack, i32(index))
 	return -1
+}
+
+@(private = "file")
+depth_of :: proc(indentation: Indentation) -> int {
+	return indentation.levels * TAB_WIDTH + len(indentation.rest)
 }
 
 @(private = "file")
@@ -149,9 +180,14 @@ expanded_width :: proc(gap: string, start: i32) -> i32 {
 }
 
 @(private = "file")
+first_cell :: proc(state: ^State, line: int) -> i32 {
+	first := state.lines[line].first_token
+	return first if state.lines[line].is_table_row && starts_number(state.tokens[first].kind) else first + 1
+}
+
+@(private = "file")
 link_lines :: proc(state: ^State, members: ^[dynamic]Member, upper, lower: int) {
-	a := state.lines[upper].first_token + 1
-	b := state.lines[lower].first_token + 1
+	a, b := first_cell(state, upper), first_cell(state, lower)
 	a_end := end_of_line(state, upper)
 	b_end := end_of_line(state, lower)
 	for a < a_end && b < b_end {
@@ -162,15 +198,24 @@ link_lines :: proc(state: ^State, members: ^[dynamic]Member, upper, lower: int) 
 		} else if left.old_column > right.old_column {
 			b += 1
 		} else {
-			is_wide := left.old_gap > 1 || right.old_gap > 1 || left.column != 0 && state.columns[left.column].side == .Left && right.old_gap == 1
-			if is_wide && have_same_part(state, a, b) {
-				link(state, members, a, b, upper, lower, .Left, left.old_column)
+			if is_aligned_at(state, a, b) && have_same_part(state, a, b) {
+				link(state, members, a, b, upper, lower, .Left)
 			}
 			a += 1
 			b += 1
 		}
 	}
 	link_right_sides(state, members, upper, lower)
+}
+
+@(private = "file")
+is_aligned_at :: proc(state: ^State, a, b: i32) -> bool {
+	return is_wide_at(state, a) || is_wide_at(state, b) || state.tokens[a].column != 0 && could_line_up(state.tokens[b])
+}
+
+@(private = "file")
+could_line_up :: proc(token: Token) -> bool {
+	return token.old_gap == 1 || token.line_breaks > 0
 }
 
 @(private = "file")
@@ -199,18 +244,77 @@ part_of :: proc(kind: tokenizer.Token_Kind) -> Line_Part {
 }
 
 @(private = "file")
-separates_cells :: proc(kind: tokenizer.Token_Kind) -> bool {
-	#partial switch kind {
+is_wide_at :: proc(state: ^State, index: i32) -> bool {
+	token := state.tokens[index]
+	if token.line_breaks > 0 {
+		return token.old_gap > 0
+	}
+	return token.old_gap > 1 || token.old_gap > token.gap && state.tokens[index - 1].kind == .Open_Brace && !is_closing(token.kind)
+}
+
+@(private = "file")
+separates_cells :: proc(state: ^State, index: i32) -> bool {
+	#partial switch state.tokens[index - 1].kind {
 	case .Comma, .Open_Brace, .Open_Paren, .Open_Bracket:
 		return true
+	case .Eq, .Case:
+		#partial switch state.tokens[index].kind {
+		case .Integer, .Float, .Sub:
+			return true
+		}
+	}
+	return false
+}
+
+MAX_DISTANCE :: 8
+
+@(private = "file")
+link_distant_lines :: proc(state: ^State, members: ^[dynamic]Member) {
+	for line, number in state.lines {
+		for index in line.first_token + 1 ..< end_of_line(state, number) {
+			token := state.tokens[index]
+			if token.column != 0 || token.old_gap < 2 {
+				continue
+			}
+			above, below := line.sibling, line.next_sibling
+			for _ in 0 ..< MAX_DISTANCE {
+				if above >= 0 {
+					if link_to_line(state, members, index, number, int(above)) {
+						break
+					}
+					above = state.lines[above].sibling
+				}
+				if below > 0 {
+					if link_to_line(state, members, index, number, int(below)) {
+						break
+					}
+					below = state.lines[below].next_sibling
+				}
+			}
+		}
+	}
+}
+
+@(private = "file")
+link_to_line :: proc(state: ^State, members: ^[dynamic]Member, index: i32, line, other_line: int) -> bool {
+	token := state.tokens[index]
+	for other in state.lines[other_line].first_token + 1 ..< end_of_line(state, other_line) {
+		candidate := state.tokens[other]
+		if candidate.old_column < token.old_column {
+			continue
+		}
+		if candidate.old_column == token.old_column && have_same_part(state, other, index) {
+			link(state, members, other, index, other_line, line, .Left)
+			return state.tokens[index].column != 0
+		}
+		break
 	}
 	return false
 }
 
 @(private = "file")
 link_right_sides :: proc(state: ^State, members: ^[dynamic]Member, upper, lower: int) {
-	a := state.lines[upper].first_token + 1
-	b := state.lines[lower].first_token + 1
+	a, b := first_cell(state, upper), first_cell(state, lower)
 	a_end := end_of_line(state, upper)
 	b_end := end_of_line(state, lower)
 	for a < a_end && b < b_end {
@@ -221,12 +325,10 @@ link_right_sides :: proc(state: ^State, members: ^[dynamic]Member, upper, lower:
 		} else if upper_end > lower_end {
 			b = next_b
 		} else {
-			left := &state.tokens[a]
-			right := &state.tokens[b]
-			is_wide := left.old_gap > 1 || right.old_gap > 1
-			follow_separators := separates_cells(state.tokens[a - 1].kind) && separates_cells(state.tokens[b - 1].kind)
-			if left.old_column != right.old_column && is_wide && right.column == 0 && follow_separators {
-				link(state, members, a, b, upper, lower, .Right, upper_end)
+			starts_differ := state.tokens[a].old_column != state.tokens[b].old_column
+			follow_separators := separates_cells(state, a) && separates_cells(state, b)
+			if starts_differ && state.tokens[b].column == 0 && follow_separators && is_aligned_at(state, a, b) {
+				link(state, members, a, b, upper, lower, .Right)
 			}
 			a = next_a
 			b = next_b
@@ -259,22 +361,34 @@ cell_end :: proc(state: ^State, start, line_end: i32) -> (end: i32, next: i32) {
 }
 
 @(private = "file")
-link :: proc(state: ^State, members: ^[dynamic]Member, a, b: i32, upper, lower: int, side: Column_Side, position: i32) {
+cell_end_at :: proc(state: ^State, index: i32, line: int) -> i32 {
+	end, _ := cell_end(state, index, end_of_line(state, line))
+	return end
+}
+
+@(private = "file")
+link :: proc(state: ^State, members: ^[dynamic]Member, a, b: i32, upper, lower: int, wanted_side: Column_Side) {
 	left := &state.tokens[a]
 	right := &state.tokens[b]
-	if left.column != 0 && state.columns[left.column].side != side {
-		return
+	part := part_of(left.kind)
+	end := cell_end_at(state, a, upper)
+	side := wanted_side
+	if side == .Left && part == .Value && end == cell_end_at(state, b, lower) {
+		side = .Either
 	}
 	if left.column == 0 {
 		left.column = i32(len(state.columns))
-		append(&state.columns, Column{side, position, i32(len(members))})
+		append(&state.columns, Column{side, part, left.old_column, end, i32(len(members))})
 		append(members, Member{a, i32(upper), -1})
-		if side == .Left {
-			link_lines_above(state, members, left.column, upper)
-		}
+		link_lines_above(state, members, left.column, upper)
+	}
+	column := &state.columns[left.column]
+	if column.side == .Either {
+		column.side = side
+	} else if side != .Either && side != column.side {
+		return
 	}
 	right.column = left.column
-	column := &state.columns[left.column]
 	append(members, Member{b, i32(lower), column.last_member})
 	column.last_member = i32(len(members) - 1)
 }
@@ -282,18 +396,26 @@ link :: proc(state: ^State, members: ^[dynamic]Member, a, b: i32, upper, lower: 
 @(private = "file")
 link_lines_above :: proc(state: ^State, members: ^[dynamic]Member, id: i32, start: int) {
 	column := &state.columns[id]
-	part := part_of(state.tokens[members[column.last_member].token].kind)
 	for line := state.lines[start].sibling; line >= 0; line = state.lines[line].sibling {
 		found := false
-		for index in state.lines[line].first_token + 1 ..< end_of_line(state, int(line)) {
+		for index in first_cell(state, int(line)) ..< end_of_line(state, int(line)) {
 			token := &state.tokens[index]
-			if token.old_column == column.old_position && token.old_gap == 1 && token.column == 0 && part_of(token.kind) == part {
+			if token.old_column > max(column.old_start, column.old_end) {
+				break
+			}
+			if !could_line_up(token^) || token.column != 0 || part_of(token.kind) != column.part {
+				continue
+			}
+			starts_there := column.side != .Right && token.old_column == column.old_start
+			ends_there := column.side != .Left && column.part == .Value && separates_cells(state, index) && cell_end_at(state, index, int(line)) == column.old_end
+			if starts_there || ends_there {
+				if column.side == .Either && starts_there != ends_there {
+					column.side = .Left if starts_there else .Right
+				}
 				token.column = id
 				append(members, Member{index, line, column.last_member})
 				column.last_member = i32(len(members) - 1)
 				found = true
-			}
-			if token.old_column >= column.old_position {
 				break
 			}
 		}
@@ -304,8 +426,8 @@ link_lines_above :: proc(state: ^State, members: ^[dynamic]Member, id: i32, star
 }
 
 @(private = "file")
-cell_width :: proc(state: ^State, member: Member, side: Column_Side, old_end: i32) -> i32 {
-	if side == .Left {
+cell_width :: proc(state: ^State, member: Member, column: Column) -> i32 {
+	if column.side != .Right {
 		return 0
 	}
 	width: i32
@@ -314,11 +436,16 @@ cell_width :: proc(state: ^State, member: Member, side: Column_Side, old_end: i3
 			width += token.gap
 		}
 		width += token.width
-		if token.old_column + token.width >= old_end {
+		if token.old_column + token.width >= column.old_end {
 			break
 		}
 	}
 	return width
+}
+
+@(private = "file")
+order_of :: proc(column: Column) -> i32 {
+	return column.old_end if column.side == .Right else column.old_start
 }
 
 @(private = "file")
@@ -331,22 +458,21 @@ place_columns :: proc(state: ^State, members: []Member) {
 	context.user_ptr = &columns
 	slice.sort_by(order, proc(a, b: i32) -> bool {
 		columns := (^[]Column)(context.user_ptr)^
-		return columns[a].old_position < columns[b].old_position
+		return order_of(columns[a]) < order_of(columns[b])
 	})
 	for id in order {
 		column := columns[id]
 		furthest, smallest_gap := i32(0), max(i32)
 		for at := column.last_member; at >= 0; at = members[at].previous {
 			member := members[at]
-			end := position_before(state, member) + cell_width(state, member, column.side, column.old_position)
-			furthest = max(furthest, end)
-			smallest_gap = min(smallest_gap, state.tokens[member.token].old_gap)
+			token := state.tokens[member.token]
+			starts_line := member.token == state.lines[member.line].first_token && token.kind != .Comment
+			furthest = max(furthest, position_before(state, member) + cell_width(state, member, column))
+			smallest_gap = min(smallest_gap, 0 if starts_line else token.old_gap)
 		}
 		for at := column.last_member; at >= 0; at = members[at].previous {
 			member := members[at]
-			token := &state.tokens[member.token]
-			end := position_before(state, member) + cell_width(state, member, column.side, column.old_position)
-			token.gap = furthest + smallest_gap - end
+			state.tokens[member.token].gap = furthest + smallest_gap - position_before(state, member) - cell_width(state, member, column)
 		}
 	}
 }
@@ -354,8 +480,9 @@ place_columns :: proc(state: ^State, members: []Member) {
 @(private = "file")
 position_before :: proc(state: ^State, member: Member) -> i32 {
 	line := &state.lines[member.line]
-	if line.reached_token == 0 {
+	if line.reached_token == 0 || line.reached_token > member.token {
 		line.reached_token = line.first_token
+		line.reached_column = 0
 	}
 	for line.reached_token < member.token {
 		token := state.tokens[line.reached_token]
