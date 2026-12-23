@@ -60,6 +60,36 @@ explanation_of :: proc(kind: Word_Kind, name: string) -> string {
 	return ""
 }
 
+parameters_of_directive :: proc(name: string) -> []string {
+	for directive in DIRECTIVE_CALLS {
+		if directive.name == name {
+			return directive.parameters
+		}
+	}
+	return nil
+}
+
+@(private = "file")
+Directive_Call :: struct {
+	name:       string,
+	parameters: []string,
+}
+
+@(private = "file")
+DIRECTIVE_CALLS := []Directive_Call {
+	{"assert", {"condition", `message = ""`}},
+	{"caller_expression", {"parameter"}},
+	{"config", {"name", "default"}},
+	{"defined", {"name"}},
+	{"exists", {"path"}},
+	{"hash", {"text", "algorithm"}},
+	{"load", {"path", "type = []byte"}},
+	{"load_directory", {"path"}},
+	{"load_hash", {"path", "algorithm"}},
+	{"location", {"name"}},
+	{"panic", {"message"}},
+}
+
 @(private = "file", rodata)
 KEYWORDS := []Word {
 	{"asm", "Declares a procedure whose body is written in assembly."},

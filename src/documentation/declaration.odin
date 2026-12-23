@@ -167,6 +167,20 @@ write_field :: proc(b: ^strings.Builder, symbol: ^sema.Symbol, field: ^ast.Field
 	}
 }
 
+value_of :: proc(symbol: ^sema.Symbol) -> ^ast.Expr {
+	if symbol == nil || symbol.node == nil {
+		return nil
+	}
+	declaration, is_declaration := symbol.node.derived.(^ast.Value_Decl)
+	return declaration.values[symbol.index] if is_declaration && symbol.index < len(declaration.values) else nil
+}
+
+results_of :: proc(file: ^syntax.File, type: ^ast.Proc_Type) -> string {
+	start := type.params.end.offset
+	arrow := strings.index(file.text[start:type.end.offset], "->")
+	return strings.concatenate({" ", file.text[start + arrow:type.end.offset]}) if arrow >= 0 else ""
+}
+
 @(private = "file")
 shortened :: proc(declaration: string, allocator := context.allocator) -> string {
 	count := strings.count(declaration, "\n") + 1

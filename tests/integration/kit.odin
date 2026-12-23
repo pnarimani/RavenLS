@@ -12,6 +12,9 @@ expect_no_completions :: testkit.expect_no_completions
 expect_no_definition :: testkit.expect_no_definition
 expect_no_hover :: testkit.expect_no_hover
 expect_no_hover_text :: testkit.expect_no_hover_text
+expect_signatures :: testkit.expect_signatures
+expect_no_signatures :: testkit.expect_no_signatures
+expect_signature_documentation :: testkit.expect_signature_documentation
 expect_no_references :: testkit.expect_no_references
 expect_quick_fix :: testkit.expect_quick_fix
 expect_refactoring :: testkit.expect_refactoring

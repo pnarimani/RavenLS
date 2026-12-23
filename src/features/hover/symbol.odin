@@ -60,7 +60,7 @@ explain_universal :: proc(sheet: ^Sheet, subject: ^Subject) {
 	#partial switch symbol.kind {
 	case .Builtin:
 		sheet.text = documentation.explanation_of(.Builtin, symbol.name)
-		if documented := documented_symbol(subject); documented != nil {
+		if documented := documentation.symbol_of_builtin(session, symbol); documented != nil {
 			append(&sheet.code, documentation.declaration_of(session, documented))
 			if comment := documentation.comment_of(documented); comment != "" {
 				sheet.text = comment
@@ -72,7 +72,7 @@ explain_universal :: proc(sheet: ^Sheet, subject: ^Subject) {
 	case .Constant:
 		append(&sheet.code, documentation.typed_name(session, symbol))
 		add_value(sheet, subject)
-		if documented := documented_symbol(subject); documented != nil {
+		if documented := documentation.symbol_of_builtin(session, symbol); documented != nil {
 			sheet.text = documentation.comment_of(documented)
 		}
 	case .Nil:
@@ -88,17 +88,6 @@ explain_universal :: proc(sheet: ^Sheet, subject: ^Subject) {
 		append(&sheet.code, documentation.typed_name(session, symbol))
 		add_exposure(sheet, subject)
 	}
-}
-
-@(private = "file")
-documented_symbol :: proc(subject: ^Subject) -> ^sema.Symbol {
-	session := &subject.ctx.resolver
-	site, is_declared := sema.declaration_of(session, subject.symbol)
-	if !is_declared {
-		return nil
-	}
-	documented := sema.symbol_at(session, site.file, site.start)
-	return documented if documented != nil && documented.node != nil else nil
 }
 
 @(private = "file")
