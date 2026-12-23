@@ -71,7 +71,7 @@ Completion_Item :: struct {
 	label_details:         Maybe(Completion_Label_Details) `json:"labelDetails,omitempty"`,
 	kind:                  Maybe(Completion_Item_Kind) `json:"kind,omitempty"`,
 	detail:                string `json:"detail,omitempty"`,
-	is_deprecated:         bool `json:"deprecated,omitempty"`,
+	is_deprecated:         Maybe(bool) `json:"deprecated,omitempty"`,
 	tags:                  []Completion_Item_Tag `json:"tags,omitempty"`,
 	documentation:         Maybe(Markup_Content) `json:"documentation,omitempty"`,
 	sort_text:             string `json:"sortText,omitempty"`,

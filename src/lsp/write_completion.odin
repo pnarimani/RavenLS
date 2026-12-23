@@ -33,8 +33,8 @@ write_completion_item :: proc(output: ^strings.Builder, item: Completion_Item) -
 		strings.write_int(output, int(kind))
 	}
 	write_optional_text(output, `,"detail":`, item.detail)
-	if item.is_deprecated {
-		strings.write_string(output, `,"deprecated":true`)
+	if is_deprecated, is_set := item.is_deprecated.?; is_set {
+		strings.write_string(output, `,"deprecated":true` if is_deprecated else `,"deprecated":false`)
 	}
 	for tag, i in item.tags {
 		strings.write_string(output, `,"tags":[` if i == 0 else `,`)
