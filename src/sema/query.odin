@@ -200,6 +200,49 @@ members_of :: proc(session: ^Session, type: ^Type, allocator := context.allocato
 	return members[:]
 }
 
+Agreement :: enum u8 {
+	None,
+	Converted,
+	Same,
+}
+
+agreement_of :: proc(session: ^Session, symbol: ^Symbol, target: ^Type) -> Agreement {
+	c := program_of(session)
+	type := type_of_symbol(c, symbol)
+	if type == nil || !is_known(target) || is_basic(target, .Any) || is_generic(target) {
+		return .None
+	}
+	#partial switch symbol.kind {
+	case .Procedure:
+		procedure := variant_of(type, Procedure)
+		if procedure == nil || is(target, Procedure) {
+			break
+		}
+		results := result_types_of(c, procedure)
+		return agreement_of_value(c, results[0], target) if len(results) > 0 else .None
+	case .Type:
+		return .Same if are_identical(c, type, target) else .None
+	case .Constant, .Variable, .Parameter, .Field:
+	case:
+		return .None
+	}
+	return agreement_of_value(c, type, target, symbol.value)
+}
+
+@(private = "file")
+agreement_of_value :: proc(c: ^Program, type, target: ^Type, value: Value = nil) -> Agreement {
+	if !is_known(type) || is_generic(type) {
+		return .None
+	}
+	switch distance := distance_to(c, {mode = .Constant if value != nil else .Value, type = type, value = value}, target); distance {
+	case 0, 1:
+		return .Same
+	case 2 ..< UNKNOWN_DISTANCE:
+		return .Converted
+	}
+	return .None
+}
+
 variants_in :: proc(session: ^Session, type: ^Type) -> []^Type {
 	found := variant_of(type, Union)
 	return variants_of(program_of(session), found) if found != nil else nil
