@@ -728,3 +728,33 @@ rename_ignores_excluded_folders_that_cannot_use_the_name :: proc(t: ^testing.T) 
  show :: proc() { print(missing.shape().area) }
 `)
 }
+
+@(test)
+rename_is_refused_when_unknown_names_could_hide_the_name :: proc(t: ^testing.T) {
+	expect_refused_rename(t, "total", "it is unknown whether \"count\" in main.odin:7 is this one", `
+package game
+
+main :: proc() {
+	co<|>unt := 1
+	{
+		using missing
+		_ = count
+	}
+}
+`)
+	expect_rename(t, "total", `
+ package game
+
+ Known :: struct { size: int }
+
+ main :: proc(using known: Known) {
+-	co<|>unt := 1
++	total := 1
+ 	{
+-		_ = count
++		_ = total
+ 		using missing
+ 	}
+ }
+`)
+}
