@@ -9,6 +9,8 @@ Search_Query :: struct {
 	from:                 string,
 	is_only_in_workspace: bool,
 	leaves_out_private:   bool,
+	leaves_out:           Flags,
+	kinds:                bit_set[Kind;u16],
 }
 
 @(private = "file")
@@ -23,6 +25,9 @@ search :: proc(snapshot: ^Snapshot, query: Search_Query, token: ^cancellation.To
 	package_pattern := query.text[:max(dot, 0)]
 	pattern := strings.trim_space(query.text[dot + 1:])
 	query.is_only_in_workspace ||= query.text == ""
+	if query.kinds == {} {
+		query.kinds = ~{}
+	}
 	letters := letters_in(pattern)
 	places := letters_of_pattern(pattern)
 
@@ -55,6 +60,9 @@ search :: proc(snapshot: ^Snapshot, query: Search_Query, token: ^cancellation.To
 			}
 			for id in segment.first_symbols[rank_of_name] ..< segment.first_symbols[rank_of_name + 1] {
 				symbol := segment.symbols[id]
+				if symbol.kind not_in query.kinds || symbol.flags & query.leaves_out != {} {
+					continue
+				}
 				pkg := segment.files[symbol.file].pkg
 				if !accepted[pkg] || is_hidden(part, symbol.file) || query.leaves_out_private && !is_visible_from(segment, symbol, query.from) {
 					continue

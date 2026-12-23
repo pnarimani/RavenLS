@@ -80,6 +80,15 @@ a_search_can_be_narrowed :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_search_can_ask_for_kinds_and_leave_out_flags :: proc(t: ^testing.T) {
+	source := "\npackage main\n\nHealer :: struct {}\nheal :: proc() {}\n@(test)\nheal_test :: proc() {}\n"
+	expect_found(t, source, {text = "heal"}, {"heal", "heal_test", "Healer"})
+	expect_found(t, source, {text = "heal", kinds = {.Struct}}, {"Healer"})
+	expect_found(t, source, {text = "heal", leaves_out = {.Test}}, {"heal", "Healer"})
+	expect_found(t, source, {text = "heal", limit = 1, kinds = {.Struct}}, {"Healer"})
+}
+
+@(test)
 an_empty_search_lists_the_workspace :: proc(t: ^testing.T) {
 	expect_found(t, LIBRARIES, {text = ""}, {"split_screen", "split_secret"})
 }
