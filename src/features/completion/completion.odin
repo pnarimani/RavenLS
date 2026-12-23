@@ -4,7 +4,7 @@ import "../../lsp"
 import "../../request"
 
 FEATURE := request.Feature {
-	completion = {complete = complete, trigger_characters = {"."}},
+	completion = {complete = complete, trigger_characters = {".", ">"}},
 }
 
 @(private)
@@ -18,7 +18,9 @@ complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> lsp.Co
 	switch c.slot {
 	case .Statement, .Expression, .Definition, .Type, .Literal, .Argument, .Case, .Procedure_Name:
 		offer_names(&c)
-	case .None, .Top_Level, .Else, .Operator, .Struct_Field, .Parameter, .Foreign, .Break, .Continue, .Member, .Method, .Selector, .Directive, .Attribute, .Text:
+	case .Member, .Method:
+		offer_members(&c)
+	case .None, .Top_Level, .Else, .Operator, .Struct_Field, .Parameter, .Foreign, .Break, .Continue, .Selector, .Directive, .Attribute, .Text:
 	}
 	return finish(&c)
 }

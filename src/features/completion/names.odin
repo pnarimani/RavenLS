@@ -14,6 +14,7 @@ BONUS_OF_ORIGIN := [sema.Origin]i32 {
 
 @(private)
 offer_names :: proc(c: ^Completer) {
+	c.purpose = c.slot
 	for visible in sema.visible_names(c.session, c.ctx.file, c.start, context.temp_allocator) {
 		symbol := visible.symbol
 		if _, is_match := score_of(c, symbol.name); !is_match || is_being_declared(c, symbol) {
@@ -58,9 +59,9 @@ start_of_statement :: proc(c: ^Completer) -> int {
 	return 0
 }
 
-@(private = "file")
+@(private)
 fits_slot :: proc(c: ^Completer, symbol: ^sema.Symbol) -> bool {
-	if c.slot == .Type {
+	if c.purpose == .Type {
 		return symbol.kind == .Type || symbol.kind == .Import
 	}
 	return true

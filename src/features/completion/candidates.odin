@@ -25,6 +25,7 @@ Completer :: struct {
 	using place:   Place,
 	ctx:           ^request.Context,
 	session:       ^sema.Session,
+	purpose:       Slot,
 	candidates:    [dynamic]Candidate,
 	is_incomplete: bool,
 }

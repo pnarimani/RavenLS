@@ -127,6 +127,16 @@ slot_after :: proc(code: ^Code, last: int) -> Slot {
 	return .Expression if is_operator else .None
 }
 
+@(private)
+slot_before :: proc(code: ^Code, offset: int) -> Slot {
+	#reverse for lexeme, i in code.lexemes {
+		if lexeme.start == offset {
+			return slot_after(code, i - 1)
+		}
+	}
+	return .Expression
+}
+
 @(private = "file")
 is_after_parameters :: proc(code: ^Code, last: int) -> bool {
 	return kind_at(code, last) == .Close_Paren && code.lexemes[last].bracket == .Parameters
