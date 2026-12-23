@@ -1,0 +1,192 @@
+package unit_tests
+
+import "core:testing"
+
+@(test)
+highlights_tell_reads_from_writes :: proc(t: ^testing.T) {
+	expect_highlights(t, `
+package game
+
+main :: proc() {
+	<write|score|> := 1
+	<write|score|> = 2
+	<write|score|> += <read|sc<|>ore|> * 2
+	print(<read|score|>)
+	change(&<write|score|>)
+}
+`)
+}
+
+@(test)
+highlights_follow_assignments_into_members_and_elements :: proc(t: ^testing.T) {
+	expect_highlights(t, `
+package game
+
+Player :: struct { <write|health|>: int }
+
+main :: proc(player: ^Player) {
+	player.<write|hea<|>lth|> = 1
+	other := Player{<write|health|> = player.<read|health|>}
+}
+`)
+	expect_highlights(t, `
+package game
+
+Player :: struct { health: int }
+
+main :: proc(<write|pla<|>yer|>: ^Player) {
+	<read|player|>.health = 1
+	<read|player|>^ = {}
+}
+`)
+	expect_highlights(t, `
+package game
+
+main :: proc() {
+	<write|counts|>: [4]int
+	<write|cou<|>nts|>[0] = <read|counts|>[1]
+}
+`)
+}
+
+@(test)
+highlights_ignore_other_names_with_the_same_text :: proc(t: ^testing.T) {
+	expect_highlights(t, `
+package game
+
+amount := 1
+
+heal :: proc(<write|amo<|>unt|>: int) {
+	// amount
+	text := "amount"
+	print(<read|amount|>)
+	{
+		amount := 3
+		print(amount)
+	}
+}
+
+main :: proc() {
+	heal(<write|amount|> = amount)
+}
+`)
+}
+
+@(test)
+highlights_mark_types_and_procedures_as_text :: proc(t: ^testing.T) {
+	expect_highlights(t, `
+package game
+
+<text|Player|> :: struct { next: ^<text|Player|> }
+
+create :: proc() -> <text|Pla<|>yer|> { return <text|Player|>{} }
+`)
+	expect_highlights(t, `
+package game
+
+import "core:<text|strings|>"
+
+main :: proc() {
+	<text|str<|>ings|>.to_upper("a")
+	<text|strings|>.to_lower("strings")
+}
+`)
+}
+
+@(test)
+highlights_start_from_an_import :: proc(t: ^testing.T) {
+	expect_highlights(t, `
+package game
+
+import "core:<text|str<|>ings|>"
+
+main :: proc() { <text|strings|>.to_upper("a") }
+`)
+	expect_highlights(t, `
+package game
+
+import <text|text|> "core:strings"
+
+main :: proc() { <text|te<|>xt|>.to_upper("a") }
+`)
+}
+
+@(test)
+highlights_join_the_calls_of_a_group :: proc(t: ^testing.T) {
+	expect_highlights(t, `
+package game
+
+area_circle :: proc(radius: f32) {}
+area_rect :: proc(width, height: int) {}
+<text|area|> :: proc{area_circle, area_rect}
+
+main :: proc() {
+	<text|area|>(2.5)
+	<text|ar<|>ea|>(2, 3)
+}
+`)
+	expect_highlights(t, `
+package game
+
+area_circle :: proc(radius: f32) {}
+<text|area_<|>rect|> :: proc(width, height: int) {}
+area :: proc{area_circle, <text|area_rect|>}
+
+main :: proc() { area(2, 3) }
+`)
+}
+
+@(test)
+highlights_follow_loop_variables_labels_and_results :: proc(t: ^testing.T) {
+	expect_highlights(t, `
+package game
+
+main :: proc(items: []int) {
+	for <write|item|> in items { print(<read|it<|>em|>) }
+}
+`)
+	expect_highlights(t, `
+package game
+
+main :: proc() {
+	<text|outer|>: for { for { break <text|out<|>er|> } }
+}
+`)
+	expect_highlights(t, `
+package game
+
+find :: proc() -> (<write|ok|>: bool) {
+	<write|o<|>k|> = true
+	return <read|ok|>
+}
+`)
+}
+
+@(test)
+highlights_follow_names_from_using :: proc(t: ^testing.T) {
+	expect_highlights(t, `
+package game
+
+Entity :: struct { <write|health|>: int }
+Player :: struct { using entity: Entity }
+
+main :: proc(using player: ^Player) {
+	<write|hea<|>lth|> -= 1
+	print(player.<read|health|>, player.entity.<read|health|>)
+}
+`)
+}
+
+@(test)
+highlights_need_a_name :: proc(t: ^testing.T) {
+	expect_highlights(t, `
+package game
+
+main :: proc() { print(1<|>2) }
+`)
+	expect_highlights(t, `
+package game
+
+main :: proc() { print(unkn<|>own, unknown) }
+`)
+}
