@@ -51,11 +51,28 @@ Insert_Text_Format :: enum {
 	Snippet    = 2,
 }
 
+Completion_Item_Tag :: enum {
+	Deprecated = 1,
+}
+
+Completion_Item_Support :: struct {
+	snippets:             bool `json:"snippetSupport"`,
+	commit_characters:    bool `json:"commitCharactersSupport"`,
+	deprecated:           bool `json:"deprecatedSupport"`,
+	label_details:        bool `json:"labelDetailsSupport"`,
+	documentation_format: []string `json:"documentationFormat"`,
+	tags:                 struct {
+		value_set: []Completion_Item_Tag `json:"valueSet"`,
+	} `json:"tagSupport"`,
+}
+
 Completion_Item :: struct {
 	label:                 string,
 	label_details:         Maybe(Completion_Label_Details) `json:"labelDetails,omitempty"`,
 	kind:                  Maybe(Completion_Item_Kind) `json:"kind,omitempty"`,
 	detail:                string `json:"detail,omitempty"`,
+	is_deprecated:         bool `json:"deprecated,omitempty"`,
+	tags:                  []Completion_Item_Tag `json:"tags,omitempty"`,
 	documentation:         Maybe(Markup_Content) `json:"documentation,omitempty"`,
 	sort_text:             string `json:"sortText,omitempty"`,
 	filter_text:           string `json:"filterText,omitempty"`,
@@ -63,6 +80,7 @@ Completion_Item :: struct {
 	insert_text_format:    Maybe(Insert_Text_Format) `json:"insertTextFormat,omitempty"`,
 	text_edit:             Maybe(Text_Edit) `json:"textEdit,omitempty"`,
 	additional_text_edits: []Text_Edit `json:"additionalTextEdits,omitempty"`,
+	commit_characters:     []string `json:"commitCharacters,omitempty"`,
 	data:                  json.Value `json:"data,omitempty"`,
 	provider:              Maybe(int) `json:"-"`,
 }

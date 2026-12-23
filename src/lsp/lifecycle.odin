@@ -34,9 +34,7 @@ Client_Capabilities :: struct {
 	},
 	text_document: struct {
 		completion:      struct {
-			completion_item: struct {
-				snippet_support: bool `json:"snippetSupport"`,
-			} `json:"completionItem"`,
+			completion_item: Completion_Item_Support `json:"completionItem"`,
 		},
 		document_symbol: struct {
 			hierarchical: bool `json:"hierarchicalDocumentSymbolSupport"`,
