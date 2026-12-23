@@ -51,6 +51,23 @@ symbol_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> ^Symbol
 	return symbol_of_node(place.v.c, place.file, ident)
 }
 
+meanings_at :: proc(session: ^Session, file: ^syntax.File, offset: int, allocator := context.allocator) -> []^Symbol {
+	symbol := symbol_at(session, file, offset)
+	if symbol == nil {
+		return nil
+	}
+	meanings := make([dynamic]^Symbol, allocator)
+	if symbol.kind == .Group {
+		for candidate in equally_good_candidates(session, file, offset) {
+			append(&meanings, candidate.symbol)
+		}
+	}
+	if len(meanings) == 0 {
+		append(&meanings, symbol)
+	}
+	return meanings[:]
+}
+
 type_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> ^Type {
 	finding, is_found := finding_between(session, file, start, end)
 	if !is_found {
@@ -222,6 +239,21 @@ declaration_of :: proc(session: ^Session, symbol: ^Symbol) -> (site: Site, ok: b
 	return {documented.file, documented.ident.pos.offset, documented.ident.end.offset}, true
 }
 
+package_site :: proc(session: ^Session, package_: ^Package) -> (site: Site, ok: bool) {
+	if package_ == nil {
+		return
+	}
+	c := program_of(session)
+	load_package(c, package_)
+	if len(package_.files) == 0 {
+		return
+	}
+	file := package_.files[0].file
+	tree := syntax.tree(file)
+	name_start := tree.pkg_token.pos.offset + strings.index(file.text[tree.pkg_token.pos.offset:], tree.pkg_name)
+	return {file, name_start, name_start + len(tree.pkg_name)}, true
+}
+
 call_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> Call {
 	place, is_found := visit_place(session, file, offset)
 	if !is_found {
@@ -293,6 +325,28 @@ text_of_origin :: proc(origin: Origin) -> string {
 		return "Universe"
 	}
 	return ""
+}
+
+@(private = "file")
+equally_good_candidates :: proc(session: ^Session, file: ^syntax.File, offset: int) -> []Candidate {
+	package_ := file_in_program(session.program, file).package_
+	path := syntax.path_at(file, offset, context.temp_allocator)
+	#reverse for node in path {
+		call := node_as(node, ^ast.Call_Expr) or_continue
+		resolution, is_resolved := package_.calls[call]
+		if !is_resolved || offset > call.open.offset || resolution.outcome != .Ambiguous {
+			return nil
+		}
+		count := 0
+		for candidate in resolution.candidates {
+			if candidate.fit != resolution.candidates[0].fit || candidate.suitability != resolution.candidates[0].suitability {
+				break
+			}
+			count += 1
+		}
+		return resolution.candidates[:count]
+	}
+	return nil
 }
 
 @(private = "file")

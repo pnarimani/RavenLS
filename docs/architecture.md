@@ -133,7 +133,8 @@ A method registered twice stops the server at startup, and so does registering o
 | Question | Procedure |
 | --- | --- |
 | What does the name under the cursor mean? | `symbol_at(session, file, offset) -> ^Symbol`, nil if nothing |
-| Where is it declared? | `declaration_of(session, symbol) -> (Site, ok)` |
+| Which symbols can it mean, if a call is ambiguous? | `meanings_at(session, file, offset) -> []^Symbol` |
+| Where is it declared? | `declaration_of(session, symbol) -> (Site, ok)`, `package_site(session, package)` |
 | Of what type is a symbol, or the code in a range? | `type_of(session, symbol)`, `type_between(session, file, start, end)` |
 | Which constant is it? | `value_between(session, file, start, end)`, or `symbol.value` |
 | Which type is expected at the cursor? | `expected_type_at(session, file, offset)`, nil if any type is fine |
