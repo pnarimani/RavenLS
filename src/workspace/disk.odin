@@ -24,7 +24,6 @@ canonical_path :: proc(path: string, allocator := context.allocator) -> string {
 	return joined
 }
 
-@(private)
 read_from_disk :: proc(pool: ^arenas.Pool, path, uri: string) -> ^syntax.File {
 	handle, open_error := os.open(path)
 	if open_error != nil {

@@ -25,7 +25,7 @@ a_limit_returns_the_first_of_all_results :: proc(t: ^testing.T) {
 	for pattern in ([]string{"a", "b", "ab", "abc", "Bc", "a_b", "ab1", "cab2"}) {
 		all := index.search(indexed.snapshot, {text = pattern})
 		first := index.search(indexed.snapshot, {text = pattern, limit = 20})
-		testing.expect(t, len(all) > 20)
+		testing.expect_value(t, len(first), min(20, len(all)))
 		for found, i in first {
 			testing.expectf(t, found.name == all[i].name, "%s: number %d is %s instead of %s", pattern, i, found.name, all[i].name)
 		}
