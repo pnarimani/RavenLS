@@ -122,17 +122,17 @@ check_node :: proc(c: ^Program, scope: ^Scope, expression: ^ast.Expr, hint: ^Typ
 		target := resolve_type(c, scope, node.type)
 		operand := check_value(c, scope, node.expr, target)
 		if operand.mode == .Constant && node.tok.kind == .Cast && is(target, Basic) || operand.mode == .Constant && is(target, Enum) {
-			return {mode = .Constant, type = target, value = convert_constant(operand.value, target)}
+			return {mode = .Constant, type = target, value = convert_constant(c, operand.value, target)}
 		}
 		if bits, is_whole := operand.value.(i128); is_whole && node.tok.kind == .Transmute && holds_bits(operand.type) && holds_bits(target) {
-			return {mode = .Constant, type = target, value = truncated(bits, target)}
+			return {mode = .Constant, type = target, value = truncated(c, bits, target)}
 		}
 		return {mode = .Value, type = target}
 	case ^ast.Auto_Cast:
 		operand := check_value(c, scope, node.expr, hint)
 		target := hint if hint != nil else operand.type
 		if operand.mode == .Constant && (is(target, Basic) || is(target, Enum)) {
-			return {mode = .Constant, type = target, value = convert_constant(operand.value, target)}
+			return {mode = .Constant, type = target, value = convert_constant(c, operand.value, target)}
 		}
 		return {mode = .Value, type = target}
 	case ^ast.Proc_Group:
@@ -361,7 +361,7 @@ check_unary :: proc(c: ^Program, scope: ^Scope, node: ^ast.Unary_Expr, hint: ^Ty
 				return {mode = .Constant, type = operand.type, value = complement_of_set(c, set, bits)}
 			}
 		} else if operand.mode == .Constant {
-			return {mode = .Constant, type = operand.type, value = fold_unary(node.op.kind, operand.value, operand.type)}
+			return {mode = .Constant, type = operand.type, value = fold_unary(c, node.op.kind, operand.value, operand.type)}
 		}
 	}
 	return {mode = .Value, type = operand.type}

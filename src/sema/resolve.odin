@@ -182,7 +182,7 @@ resolve_constant :: proc(c: ^Program, symbol: ^Symbol, node: ^ast.Value_Decl) {
 		symbol.value = operand.value
 		if declared != nil {
 			symbol.type = declared
-			symbol.value = convert_constant(operand.value, declared)
+			symbol.value = convert_constant(c, operand.value, declared)
 		}
 	}
 	if symbol.kind == .Constant {

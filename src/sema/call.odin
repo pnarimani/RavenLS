@@ -144,7 +144,7 @@ check_conversion :: proc(c: ^Program, scope: ^Scope, node: ^ast.Call_Expr, targe
 		operand = check_value(c, scope, argument, target)
 	}
 	if operand.mode == .Constant && !is(target, Union) {
-		return {mode = .Constant, type = target, value = convert_constant(operand.value, target)}
+		return {mode = .Constant, type = target, value = convert_constant(c, operand.value, target)}
 	}
 	return {mode = .Value, type = target}
 }
@@ -475,7 +475,7 @@ distance_to :: proc(c: ^Program, operand: Operand, target: ^Type, depth := 0) ->
 			return 10
 		}
 		if _, is_basic_target := destination.variant.(Basic); is_basic_target {
-			return untyped_distance(operand, source, destination) if !are_identical(c, default_type(source), destination) else 1
+			return untyped_distance(c, operand, source, destination) if !are_identical(c, default_type(source), destination) else 1
 		}
 		if enumeration, is_enum := destination.variant.(Enum); is_enum {
 			_ = enumeration
@@ -532,9 +532,9 @@ is_simd :: proc(type: ^Type) -> bool {
 }
 
 @(private = "file")
-untyped_distance :: proc(operand: Operand, source, destination: ^Type) -> int {
+untyped_distance :: proc(c: ^Program, operand: Operand, source, destination: ^Type) -> int {
 	target := families_of(destination)
-	if operand.mode == .Constant && operand.value != nil && !is_representable(operand.value, destination) {
+	if operand.mode == .Constant && operand.value != nil && !is_representable(c, operand.value, destination) {
 		return -1
 	}
 	is_constant := operand.mode == .Constant

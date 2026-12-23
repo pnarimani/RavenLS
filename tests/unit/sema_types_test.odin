@@ -598,3 +598,18 @@ main :: proc() {
 }
 `)
 }
+
+@(test)
+integers_are_as_wide_as_a_pointer_of_the_target :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+=== odinls.json
+{"target": "js_wasm32"}
+=== main.odin
+package game
+
+main :: proc() {
+	mask := <value: 2147483647|~(uint(1) << 31)|>
+	small := <value: 4294967295|max(uint)|>
+}
+`)
+}

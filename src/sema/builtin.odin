@@ -305,7 +305,7 @@ check_extremum :: proc(c: ^Program, builtin: Builtin, operands: []Operand) -> Op
 			return {mode = .Value, type = component}
 		}
 		if is_negative, _ := fold_binary(.Lt, value, i128(0), best.type).(bool); is_negative {
-			value = fold_unary(.Sub, value, best.type)
+			value = fold_unary(c, .Sub, value, best.type)
 		}
 	case .Min, .Max:
 		for operand in operands[1:] {
@@ -322,7 +322,7 @@ check_extremum :: proc(c: ^Program, builtin: Builtin, operands: []Operand) -> Op
 			}
 		}
 	}
-	return {mode = .Constant, type = best.type, value = convert_constant(value, best.type)}
+	return {mode = .Constant, type = best.type, value = convert_constant(c, value, best.type)}
 }
 
 @(private = "file")

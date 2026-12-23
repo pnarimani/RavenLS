@@ -368,7 +368,7 @@ resolve_generic_argument :: proc(c: ^Program, scope: ^Scope, parameter: ^Symbol,
 		}
 		return {parameter.name, operand.type, new_clone(Compound{expression, scope}, c.owner.allocator)}
 	}
-	return {parameter.name, parameter.type, convert_constant(operand.value, parameter.type)}
+	return {parameter.name, parameter.type, convert_constant(c, operand.value, parameter.type)}
 }
 
 @(private = "file")

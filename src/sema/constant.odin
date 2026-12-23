@@ -58,7 +58,7 @@ parse_text :: proc(c: ^Program, text: string) -> Value {
 }
 
 @(private)
-fold_unary :: proc(kind: tokenizer.Token_Kind, value: Value, type: ^Type) -> Value {
+fold_unary :: proc(c: ^Program, kind: tokenizer.Token_Kind, value: Value, type: ^Type) -> Value {
 	#partial switch number in value {
 	case i128:
 		#partial switch kind {
@@ -67,7 +67,7 @@ fold_unary :: proc(kind: tokenizer.Token_Kind, value: Value, type: ^Type) -> Val
 		case .Add:
 			return number
 		case .Xor:
-			return truncated(~number, type)
+			return truncated(c, ~number, type)
 		}
 	case f64:
 		return -number if kind == .Sub else number
@@ -76,9 +76,9 @@ fold_unary :: proc(kind: tokenizer.Token_Kind, value: Value, type: ^Type) -> Val
 }
 
 @(private)
-truncated :: proc(number: i128, type: ^Type) -> i128 {
+truncated :: proc(c: ^Program, number: i128, type: ^Type) -> i128 {
 	families := families_of(type)
-	size := size_in_bytes_of_basic(type)
+	size := size_in_bytes_of_basic(c, type)
 	if size <= 0 || size >= 16 {
 		return number
 	}
@@ -91,14 +91,15 @@ truncated :: proc(number: i128, type: ^Type) -> i128 {
 }
 
 @(private = "file")
-size_in_bytes_of_basic :: proc(type: ^Type) -> int {
+size_in_bytes_of_basic :: proc(c: ^Program, type: ^Type) -> int {
 	found := core_type(type)
 	if found == nil {
 		return 0
 	}
 	#partial switch variant in found.variant {
 	case Basic:
-		return 8 if variant.size == POINTER_SIZED else variant.size
+		size, _ := size_of_type(c, found)
+		return int(size) if variant.size == POINTER_SIZED else variant.size
 	}
 	return 0
 }
@@ -243,26 +244,26 @@ fold_integers :: proc(kind: tokenizer.Token_Kind, a, b: i128) -> Value {
 }
 
 @(private)
-convert_constant :: proc(value: Value, target: ^Type) -> Value {
+convert_constant :: proc(c: ^Program, value: Value, target: ^Type) -> Value {
 	families := families_of(target)
 	#partial switch number in value {
 	case f64:
 		if .Integer in families && number == math.trunc(number) && abs(number) < 1e30 {
-			return truncated(i128(number), target)
+			return truncated(c, i128(number), target)
 		}
 	case i128:
 		if .Float in families {
 			return f64(number)
 		}
 		if .Integer in families {
-			return truncated(number, target)
+			return truncated(c, number, target)
 		}
 	}
 	return value
 }
 
 @(private)
-is_representable :: proc(value: Value, target: ^Type) -> bool {
+is_representable :: proc(c: ^Program, value: Value, target: ^Type) -> bool {
 	families := families_of(target)
 	#partial switch number in value {
 	case bool:
@@ -271,12 +272,12 @@ is_representable :: proc(value: Value, target: ^Type) -> bool {
 		return .String in families
 	case i128:
 		if .Integer in families {
-			return .Untyped in families || truncated(number, target) == number
+			return .Untyped in families || truncated(c, number, target) == number
 		}
 		return families & {.Float, .Complex, .Quaternion} != {}
 	case f64:
 		if .Integer in families {
-			return number == math.trunc(number) && abs(number) < 1e30 && truncated(i128(number), target) == i128(number)
+			return number == math.trunc(number) && abs(number) < 1e30 && truncated(c, i128(number), target) == i128(number)
 		}
 		return families & {.Float, .Complex, .Quaternion} != {}
 	}
