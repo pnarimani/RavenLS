@@ -14,13 +14,13 @@ A package may import only the packages listed next to it, plus `base` and `core`
 | `src/syntax` | Immutable file versions, lazy parsing, nodes at an offset | `arenas`, `text`, `syntax/parser` |
 | `src/syntax/parser` | Altered copy of `core:odin/parser` that produces the same `core:odin/ast` | |
 | `src/workspace` | Config, Odin root, collections, targets, package listing, disk files, reading in bulk | `arenas`, `cancellation`, `syntax` |
-| `src/index` | The immutable symbol index | `arenas` |
+| `src/index` | The immutable symbol index: reading declarations from a file, versions, queries | `arenas`, `cancellation`, `syntax`, `text`, `workspace` |
 | `src/snapshot` | The `View`: settings, open files, disk files, listings and index at one moment | `index`, `syntax`, `workspace` |
 | `src/sema` | The resolver: a session per request and a cache shared by all of them | `arenas`, `cancellation`, `index`, `snapshot`, `syntax`, `workspace` |
 | `src/request` | What a handler sees: the context, method and provider registration | everything above, except `arenas`, `tasks` and `threads` |
 | `src/features/<name>` | One editor feature | everything above, except `arenas`, `tasks` and `threads` |
 | `src/features` | The table of all features | `request`, `features/<name>` |
-| `src/service` | The contract of a background service | `arenas`, `cancellation`, `index`, `lsp`, `snapshot`, `syntax`, `workspace` |
+| `src/service` | The contract of a background service | `arenas`, `cancellation`, `index`, `lsp`, `snapshot`, `syntax`, `threads`, `workspace` |
 | `src/services/<name>` | One background service | `service` and what it may import |
 | `src/services` | The table of all services | `service`, `services/<name>` |
 | `src/server` | Threads, lifecycle, document sync, running requests and services | everything above, except `features` and `services` |
@@ -34,7 +34,7 @@ Features and services never import each other or `server`. A feature sees the wo
 - **Workers** run handlers on a `View`, an immutable snapshot of the settings, open files, listings and index. An edit creates a new view, and old requests keep theirs.
 - Slow requests take at most half of the workers, and slow requests and background work together always leave one worker for quick requests. Register references, rename, workspace symbols and the like with `speed = .Slow`.
 - Tasks must not start threads or wait for other tasks.
-- On macOS, the owner, the reader and workers with quick requests run at the user-interactive quality of service. Slow requests run one class lower, and background work at utility. Waiting workers are always at the highest class so that they wake up quickly. Use `src/threads`, because macOS ignores these classes for threads made by `core:thread`.
+- On macOS, the owner, the reader and workers with quick requests run at the user-interactive quality of service. Slow requests run one class lower, and background work at utility. Only the index asks for the class of slow requests: its build because search and auto import are empty until then, and its updates because completion needs the names that were just typed. A task that needs this passes the urgency when it is submitted. If it raised itself, it would first wait for a core at the low class. Waiting workers are always at the highest class so that they wake up quickly. Use `src/threads`, because macOS ignores these classes for threads made by `core:thread`.
 - A handler runs on one worker. Long loops should call `request.is_cancelled` and return early; the server discards the result.
 - An edit cancels running requests about that file with `ContentModified`. Register a method with `stale = .Answer` to opt out.
 
@@ -46,6 +46,7 @@ Features and services never import each other or `server`. A feature sees the wo
 | `workspace.Settings` | Reference count | The last view releases it |
 | `snapshot.View` | Reference count | The next edit, once running requests finish |
 | `index.Snapshot` | Reference count | A newer one is published and the last view releases it |
+| `index.Segment` | Reference count | The last snapshot that shares it is released |
 | Disk files in `workspace.Sources` | Least-recently-used cache, 96 MB of arenas including trees | Evicted, or changed on disk |
 | `workspace.Listings` | Reference count | A document opens or closes, a file or the configuration changes |
 | `sema` scopes | Least-recently-used cache, and the sessions that use them | Evicted, once the sessions end |
@@ -70,6 +71,61 @@ A pool that several threads use needs an allocator that is safe for threads, nev
 - `ctx.files` owns the files of a request. A file that is held keeps its version until the request ends, for `file_at`, `visit_files` and the resolver alike. A file that was only visited may be newer on the next visit.
 - Disk files are checked for a new size, time or inode whenever they are used, even if no change was reported.
 - `workspace.Bulk_Reader` is for background work over whole collections. It has its own arenas, which are freed with the reader, and lets few large files in at once.
+
+- `syntax.outline(file)` parses without procedure bodies and table contents, at half the time and memory. It fills the same tree as `syntax.tree`, so use it only for a file that nobody else holds.
+
+## Finding names in all code
+`ctx.view.index` knows every top-level declaration for the current target in the workspace and all collections. It is nil for a moment after the start, then holds the workspace, and is complete when `is_complete` is true.
+Queries never touch the disk. The strings they return live as long as the view, so a handler can put them into its answer.
+
+| Query | Answers |
+| --- | --- |
+| `index.search(snapshot, {text, limit, ...}, &ctx.cancellation)` | The best fuzzy matches, best first. `strings.up` only looks into packages whose name, last folder or import path starts with `strings`. An empty text lists the workspace |
+| `index.exported(snapshot, {name, is_prefix, from, limit, leaves_out_builtin})` | Declarations with this name, or starting with it in any case, in every package |
+| `index.packages(snapshot, prefix)` | Packages whose import path, name or last folder starts with the prefix |
+| `index.find_package(snapshot, directory)` | One package |
+| `index.declarations_in_package(snapshot, directory)` | Everything a package declares, private names included |
+| `index.procedures_accepting(snapshot, {type, name_prefix, from, limit}, &ctx.cancellation)` | Procedures and procedure groups that take the type first |
+| `snapshot.files_mentioning(ctx.view, name)` | Workspace files that may contain a word, and `is_complete`. Files without it are never needed; a few extra files are possible |
+
+- `files_mentioning` reads open files from the view, so it knows the last keystroke. As long as `is_complete` is false, files are missing: a rename must be refused with an error then, and usages are only a part. Do not call `index.files_mentioning`, which only knows the text of the last update.
+- `from` is the path of the asking file. Private names are only returned where they are visible, so without `from` there are none. `search` returns them unless `leaves_out_private` is set.
+- A `Declaration` has the name, kind, flags, one-line signature, package, path and offsets. `index.name_range` gives its range in the client's encoding, and `workspace.uri_in_editor(ctx.view.sources.aliases, path)` the URI.
+- `pkg.import_path` is what an `import` needs, such as `core:encoding/json`, or `engine:.` for the root of a collection. It is empty for a workspace package outside of every collection, which needs a relative path.
+- `pkg.import_name` is the name that code uses after the import: `json`, although the file says `package encoding_json`. It is empty if the folder is no valid name, and the import must then give one.
+- `pkg.is_for_target` is false if all files of the package are for other targets, such as `core:sys/windows` on macOS. Do not offer to import it.
+- The flag `Conditional` marks a name behind a `when` that only the compiler can decide. `Builtin` marks names that need no import; auto import sets `leaves_out_builtin`. The names in `base:intrinsics` need one and are not marked. `Renames` marks another name for `type`.
+- The index follows unsaved text within milliseconds, but a request may still see the version before the last keystroke. Take the open file itself from `ctx.file`.
+
+### How types are written
+`Declaration.type` is the first parameter of a procedure, what a type stands for, or the written type of a variable or constant. It is empty if only the compiler can tell. Equal types always have equal text:
+
+| Type | Text |
+| --- | --- |
+| Predeclared | `int`, `string`, `rawptr`, `Maybe(T)`; `byte` is `u8`. A package that declares its own `int`, such as `core:c`, has it as a named type |
+| Named | `"/odin/core/strings".Builder`, with the canonical directory of the package that declares it |
+| Named and generic | `"/work/game".Pool(int,4)` |
+| Pointers | `^T`, `[^]T` |
+| Arrays | `[]T`, `[3]T` with a decimal length, `[dynamic]T`, `[dynamic;8]T`, `#soa[]T`, `#simd[4]T` |
+| Others | `map[K]V`, `matrix[4,4]f32`, `bit_set[T]`, `proc`, `typeid`, `any`, and `struct`, `union`, `enum` or `bit_field` without contents |
+| Anything generic | `$`, also for a length that is not a plain number: `^[dynamic]$`, `map[$]$`, `[$]f32`. A specialization such as `$T/[]$E` is written as `[]$` |
+| `#any_int` parameter | `#any_int` |
+| Variadic parameter | The type of one element |
+
+There are no spaces, and `distinct` is left out: it is the flag `Distinct` of the declaration.
+
+To find fake methods, write the type of the value this way and pass it to `procedures_accepting`. The query itself also tries `&x`, `x^` and `x[:]`, other names of the type and of its parts, fields with `using` or `#subtype`, and the shape behind a `distinct` type for generic procedures. Other names of a procedure (`enqueue :: push_back`) are found too.
+Each match tells the `adjustment` that the value needs, the type it `accepts`, and how well it fits: `Exact`, `Promoted` through a field, `Generic`, `Converted` or `Anything` for `any`.
+- `Generic` matches are only candidates. The resolver has to check `where` clauses, repeated `$T`, and types without a name: the index only knows that something is a `proc` or a `struct`, not its parameters or fields.
+- `Converted` means that the compiler converts the value silently: a pointer to `rawptr`, between `^T` and `[^]T`, and a value to `Maybe(T)` or a union with that variant.
+
+### How it is stored
+A `Snapshot` is a short list of `Segment`s, each with a set of hidden files. A segment is immutable and flat: every string is stored once and referred to by a 4-byte number, names are sorted, and a declaration takes 44 bytes.
+An edit builds a segment for that file and hides the file in the segment that had it. Everything else is shared with the old version. Small segments of similar size are merged, so their number stays low.
+
+`src/services/indexing` builds the index in segments of about 1 MB of code and publishes the workspace first. A package is never split over two segments. Changes wait until a running build or update is done, so an older result never replaces a newer one. A worker reads the changes and creates the next version; the owner only swaps the pointer. More than 128 changed files start a new build, which all workers share. New settings only cause a build if the roots or collections differ, or anything that decides a `when`: the target, the defines, and flags such as `-debug`.
+
+If an edit makes a package declare its own `int`, or stop doing so, its other files keep their old reading until they change too.
 
 ## Adding a feature
 1. Create `src/features/hover/hover.odin`:
@@ -147,7 +203,7 @@ Callbacks run on the owner thread and must return quickly. The `owner` argument 
 - `service.publish_index(owner, snapshot)` puts a new index into every later view. It takes over the caller's reference. Create the snapshot in `host.index_pool`, which outlives every service.
 
 The host works on any thread:
-- `service.submit(host, run, data, discard)` runs `run(data, stop)` in the background. Check `stop` with `cancellation.is_cancelled` in long loops.
+- `service.submit(host, run, data, discard)` runs `run(data, stop)` in the background. Check `stop` with `cancellation.is_cancelled` in long loops. A last argument such as `.Requested` makes it more urgent than other background work.
 - `service.post_to_owner(host, run, data, discard)` runs `run(data, owner)` on the owner thread.
 - `service.notify(host, method, params)` sends a notification to the editor.
 

@@ -49,6 +49,7 @@ Parser :: struct {
 
 	depth: int,
 	is_given_up: bool,
+	is_outline: bool,
 
 	node_memory: []byte,
 }
@@ -1822,7 +1823,8 @@ parse_body :: proc(p: ^Parser, header := tokenizer.Pos{}) -> ^ast.Block_Stmt {
 
 	p.expr_level = 0
 	open := p.curr_tok
-	if !allow_token(p, .Open_Brace) {
+	is_skipped := p.curr_proc != nil && skip_to_closing_brace(p)
+	if !is_skipped && !allow_token(p, .Open_Brace) {
 		error(p, p.curr_tok.pos, "expected '{{', got '%s'", tokenizer.token_to_string(p.curr_tok))
 
 		next := p.curr_tok
@@ -3364,7 +3366,7 @@ is_literal_missing_open_brace :: proc(p: ^Parser, type: ^ast.Expr) -> bool {
 parse_literal_value :: proc(p: ^Parser, type: ^ast.Expr) -> ^ast.Comp_Lit {
 	elems: []^ast.Expr
 	open := p.curr_tok
-	if !allow_token(p, .Open_Brace) {
+	if !skip_to_closing_brace(p) && !allow_token(p, .Open_Brace) {
 		error(p, p.curr_tok.pos, "expected '{{', got '%s'", tokenizer.token_to_string(p.curr_tok))
 		skip_possible_newline(p)
 	}

@@ -16,6 +16,7 @@ Task :: struct {
 	run:     proc(data: rawptr),
 	discard: proc(data: rawptr),
 	data:    rawptr,
+	urgency: threads.Urgency,
 }
 
 Pool :: struct {
@@ -63,8 +64,8 @@ stop :: proc(pool: ^Pool) {
 	}
 }
 
-submit :: proc(pool: ^Pool, lane: Lane, run: proc(data: rawptr), data: rawptr, discard: proc(data: rawptr) = nil) {
-	if !enqueue(pool, lane, {run, discard, data}) {
+submit :: proc(pool: ^Pool, lane: Lane, run: proc(data: rawptr), data: rawptr, discard: proc(data: rawptr) = nil, urgency := threads.Urgency.Unspecified) {
+	if !enqueue(pool, lane, {run, discard, data, urgency}) {
 		if discard != nil {
 			discard(data)
 		}
@@ -98,7 +99,7 @@ run_worker :: proc(pool: ^Pool) {
 		if lane == .Interactive {
 			task.run(task.data)
 		} else {
-			threads.set_urgency(urgencies[lane])
+			threads.set_urgency(urgencies[lane] if task.urgency == .Unspecified else task.urgency)
 			task.run(task.data)
 			threads.set_urgency(.Interactive)
 		}

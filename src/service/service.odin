@@ -6,6 +6,7 @@ import "../index"
 import "../lsp"
 import "../snapshot"
 import "../syntax"
+import "../threads"
 import "../workspace"
 import "base:runtime"
 
@@ -29,6 +30,7 @@ Host :: struct {
 
 Host_Procedures :: struct {
 	submit:        proc(host: ^Host, run: proc(data: rawptr, stop: ^cancellation.Token), data: rawptr, discard: proc(data: rawptr)),
+	submit_urgent: proc(host: ^Host, run: proc(data: rawptr, stop: ^cancellation.Token), data: rawptr, discard: proc(data: rawptr), urgency: threads.Urgency),
 	notify:        proc(host: ^Host, method: string, params: any),
 	post_to_owner: proc(host: ^Host, run: proc(data: rawptr, owner: ^Owner), data: rawptr, discard: proc(data: rawptr)),
 }
@@ -43,9 +45,13 @@ Owner_Procedures :: struct {
 	publish_index: proc(owner: ^Owner, new_index: ^index.Snapshot),
 }
 
-submit :: proc(host: ^Host, run: proc(data: ^$T, stop: ^cancellation.Token), data: ^T, discard: proc(data: ^T)) {
+submit :: proc(host: ^Host, run: proc(data: ^$T, stop: ^cancellation.Token), data: ^T, discard: proc(data: ^T), urgency := threads.Urgency.Background) {
 	assert(discard != nil, "background work needs a discard procedure")
-	host.procedures.submit(host, auto_cast run, data, auto_cast discard)
+	if urgency == .Background {
+		host.procedures.submit(host, auto_cast run, data, auto_cast discard)
+	} else {
+		host.procedures.submit_urgent(host, auto_cast run, data, auto_cast discard, urgency)
+	}
 }
 
 notify :: proc(host: ^Host, method: string, params: any) {

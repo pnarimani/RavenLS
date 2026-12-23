@@ -1,12 +1,11 @@
 package unit_tests
 
-import "../../src/arenas"
 import "../../src/cancellation"
 import "../../src/index"
 import "../../src/lsp"
 import "../../src/request"
 import "../../src/service"
-import "../../src/services"
+import "../../src/services/indexing"
 import "../../src/snapshot"
 import "../../src/syntax"
 import "../../src/workspace"
@@ -20,7 +19,6 @@ import "core:strings"
 import "core:sync"
 import "core:testing"
 import "core:thread"
-import "core:time"
 
 tell :: proc(host: ^service.Host, event, detail: string) {
 	service.notify(host, "test/event", strings.concatenate({event, " ", detail}, context.temp_allocator))
@@ -193,39 +191,6 @@ endless_background_work_neither_blocks_requests_nor_outlives_the_server :: proc(
 	testing.expect_value(t, len(tracker.bad_free_array), 0)
 }
 
-@(private = "file")
-indexed_packages :: proc(ctx: ^request.Context, params: struct {}) -> []index.Package {
-	return ctx.view.index.packages if ctx.view.index != nil else nil
-}
-
-@(private = "file")
-INDEX_READERS := []request.Method{request.method("test/indexedPackages", indexed_packages)}
-
-@(private = "file")
-wait_for_package :: proc(client: ^testkit.Client, collection, name: string, loc := #caller_location) {
-	started := time.tick_now()
-	for time.tick_since(started) < testkit.ANSWER_TIMEOUT {
-		packages, _ := testkit.request_result(client, "test/indexedPackages", struct {}{}, []index.Package, loc)
-		for found in packages {
-			if found.collection == collection && found.name == name {
-				return
-			}
-		}
-		time.sleep(time.Millisecond)
-	}
-	testing.expectf(client.t, false, "%s:%s was never indexed", collection, name, loc = loc)
-}
-
-@(test)
-a_published_index_reaches_the_next_request :: proc(t: ^testing.T) {
-	client := connect(t, "\n=== main.odin\npackage main\n=== game/player.odin\npackage game\n=== libs/engine/render/render.odin\npackage render\n", service_options(services.ALL, {{methods = INDEX_READERS}}))
-	defer testkit.disconnect(client)
-	wait_for_package(client, "", "game")
-	wait_for_package(client, "core", "encoding/json")
-	testkit.change_on_disk(client, "odinls.json", fmt.tprintf(`{{"odin_root": %q, "collections": {{"engine": "libs/engine"}}}}`, testkit.fixture_root(context.temp_allocator)))
-	wait_for_package(client, "engine", "render")
-}
-
 @(test)
 notifications_carry_any_parameters :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
@@ -261,7 +226,7 @@ view_keeper := service.Service {
 	stop = proc(data: rawptr) {
 		kept := (^Kept_View)(data)
 		if kept.view != nil {
-			assert(len(kept.view.index.packages) > 0)
+			assert(len(index.packages(kept.view.index, "", context.temp_allocator)) > 0)
 			snapshot.end_files(&kept.files)
 			snapshot.release(kept.view)
 		}
@@ -271,9 +236,9 @@ view_keeper := service.Service {
 
 @(test)
 a_service_may_keep_a_view_until_it_stops :: proc(t: ^testing.T) {
-	client := connect(t, "\n=== main.odin\npackage game\n=== player.odin\npackage game\n", service_options({services.ALL[0], view_keeper}, {{methods = INDEX_READERS}}))
+	client := connect(t, "\n=== main.odin\npackage game\n=== player.odin\npackage game\n", service_options({indexing.SERVICE, view_keeper}, {{methods = INDEX_READERS}}))
 	defer testkit.disconnect(client)
-	wait_for_package(client, "", "")
+	expect_indexed(client, "game")
 	testkit.open_document(client, "main.odin", "package game\n")
 	expect_event(client, "kept ")
 }
@@ -382,22 +347,6 @@ tests_start_no_service_that_they_did_not_name :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(testkit.default_options().services), 0)
 }
 
-@(test)
-the_fixture_root_replaces_the_installed_libraries :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	client := connect(t, "package game\n", service_options(services.ALL, {{methods = INDEX_READERS}}))
-	defer testkit.disconnect(client)
-	wait_for_package(client, "core", "strings")
-	packages, _ := testkit.request_result(client, "test/indexedPackages", struct {}{}, []index.Package)
-	names := make([]string, len(packages))
-	for found, i in packages {
-		names[i] = strings.concatenate({found.collection, ":", found.name})
-	}
-	slice.sort(names)
-	expected := []string{":", "base:builtin", "base:runtime", "core:encoding/json", "core:fmt", "core:strings", "vendor:raylib"}
-	testing.expectf(t, slice.equal(names, expected), "got %q", names)
-}
-
 @(private = "file")
 wasteful := service.Service {
 	name = "wasteful",
@@ -460,64 +409,73 @@ a_call_posted_right_behind_exit_is_discarded :: proc(t: ^testing.T) {
 	expect_event(client, "discarded behind exit")
 }
 
-@(private = "file")
-Recorded_Work :: struct {
-	run:  proc(data: rawptr, stop: ^cancellation.Token),
-	data: rawptr,
+@(test)
+services_only_hear_about_folders_and_code_on_disk :: proc(t: ^testing.T) {
+	client := connect(t, "\n=== main.odin\npackage game\n=== art/notes.txt\nnothing\n=== .git/refs/head\nnothing\n", service_options({reporter}))
+	defer testkit.disconnect(client)
+	paths := []string{"art/notes.txt", ".git/refs", ".git/gone", "art", "gone"}
+	events := make([]lsp.File_Event, len(paths), context.temp_allocator)
+	for path, i in paths {
+		events[i] = {testkit.uri_in(client, path), .Deleted if strings.has_suffix(path, "gone") else .Created}
+	}
+	testkit.notify(client, "workspace/didChangeWatchedFiles", lsp.Did_Change_Watched_Files_Params{events})
+	for expected in ([]string{"file art", "file gone"}) {
+		for {
+			event, arrived := testkit.wait_for_call(client, .Notification, "test/event")
+			text: string
+			lsp.decode(event.params, &text, client.allocator)
+			if !arrived || strings.has_prefix(text, "file ") {
+				testing.expect_value(t, text, expected)
+				break
+			}
+		}
+	}
 }
 
 @(private = "file")
-Fake_Server :: struct {
-	submitted: [dynamic]Recorded_Work,
-	published: [dynamic]string,
+stranger := service.Service {
+	name = "stranger",
+	start = proc(host: ^service.Host) -> rawptr {
+		return host
+	},
+	settings_changed = proc(data: rawptr, owner: ^service.Owner, settings: ^workspace.Settings) {
+		tell((^service.Host)(data), "stranger", settings.target.name)
+	},
+	stop = proc(data: rawptr) {},
 }
 
 @(test)
-an_index_of_old_settings_never_replaces_a_newer_one :: proc(t: ^testing.T) {
-	context.allocator = runtime.heap_allocator()
-	fake: Fake_Server
-	defer delete(fake.submitted)
-	defer delete(fake.published)
-	index_pool, settings_pool: arenas.Pool
-	arenas.init(&index_pool, index.ARENA_LIMITS)
-	defer arenas.destroy(&index_pool)
-	arenas.init(&settings_pool, workspace.SETTINGS_ARENA_LIMITS)
-	defer arenas.destroy(&settings_pool)
-	host := service.Host {
-		allocator = context.allocator,
-		index_pool = &index_pool,
-		server = &fake,
-		procedures = {
-			submit = proc(host: ^service.Host, run: proc(data: rawptr, stop: ^cancellation.Token), data: rawptr, discard: proc(data: rawptr)) {
-				append(&(^Fake_Server)(host.server).submitted, Recorded_Work{run, data})
-			},
-			post_to_owner = proc(host: ^service.Host, run: proc(data: rawptr, owner: ^service.Owner), data: rawptr, discard: proc(data: rawptr)) {
-				owner := service.Owner {
-					server = host.server,
-					procedures = {publish_index = proc(owner: ^service.Owner, new_index: ^index.Snapshot) {
-						append(&(^Fake_Server)(owner.server).published, "nothing" if len(new_index.packages) == 0 else "packages")
-						index.release(new_index)
-					}},
-				}
-				run(data, &owner)
-			},
-		},
+the_server_keeps_its_own_copy_of_every_list_in_its_options :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> lsp.Completion_List {
+		return {}
 	}
-	old := workspace.load_settings(&settings_pool, nil)
-	defer workspace.release_settings(old)
-	latest := workspace.load_settings(&settings_pool, nil)
-	defer workspace.release_settings(latest)
-	latest.collections = nil
+	offer :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> []lsp.Code_Action {
+		return nil
+	}
+	services := []service.Service{reporter}
+	methods := []request.Method{READERS[0]}
+	triggers := []string{"."}
+	kinds := []string{lsp.QUICK_FIX}
+	features := []request.Feature{{methods = methods, completion = {complete = complete, trigger_characters = triggers}, code_actions = {offer = offer, kinds = kinds}}}
+	options := service_options(services, features)
+	files, _ := testkit.parse_project("package game\n")
+	client := testkit.connect_in_process(t, files, options)
+	defer testkit.disconnect(client)
 
-	indexing := services.ALL[0]
-	state := indexing.start(&host)
-	owner: service.Owner
-	indexing.settings_changed(state, &owner, old)
-	indexing.settings_changed(state, &owner, latest)
-	stop: cancellation.Token
-	fake.submitted[1].run(fake.submitted[1].data, &stop)
-	fake.submitted[0].run(fake.submitted[0].data, &stop)
-	indexing.stop(state)
-	testing.expectf(t, slice.equal(fake.published[:], []string{"nothing"}), "got %q", fake.published)
-	testing.expect_value(t, arenas.live_count(&index_pool), 0)
+	services[0] = stranger
+	features[0] = {}
+	methods[0] = {}
+	triggers[0] = "!"
+	kinds[0] = lsp.REFACTOR_REWRITE
+
+	testkit.initialize(client, options)
+	event, _ := testkit.wait_for_call(client, .Notification, "test/event")
+	testing.expectf(t, !strings.contains(event.params, "stranger"), "a list that changed after the start decides which service runs: %s", event.params)
+	completion, _ := client.capabilities.completion_provider.?
+	testing.expectf(t, slice.equal(completion.trigger_characters, []string{"."}), "got %q", completion.trigger_characters)
+	code_action, _ := client.capabilities.code_action_provider.?
+	testing.expectf(t, slice.equal(code_action.code_action_kinds, []string{lsp.QUICK_FIX}), "got %q", code_action.code_action_kinds)
+	answer, answered := testkit.wait_for_answer(client, testkit.send_request(client, READERS[0].name, struct {}{}))
+	testing.expect(t, answered && testkit.error_code_of(answer) != .Method_Not_Found)
 }
