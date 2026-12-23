@@ -1,6 +1,7 @@
 package workspace
 
 import "../arenas"
+import "../format"
 import "core:encoding/json"
 import "core:fmt"
 import "core:mem/virtual"
@@ -34,6 +35,7 @@ Settings :: struct {
 	target:          Target,
 	defines:         []Define,
 	check_flags:     []string,
+	style:           format.Style,
 	problems:        []string,
 	is_readable:     bool,
 	arena:           ^virtual.Arena,
@@ -48,6 +50,7 @@ Config_File :: struct {
 	target:      string,
 	defines:     map[string]json.Value,
 	check_flags: []string,
+	format:      Format_Config,
 }
 
 load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
@@ -95,6 +98,7 @@ load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
 	settings.collections = list_collections(settings.odin_root, config_directory, config.collections)
 	settings.defines = list_defines(config.defines, &problems)
 	settings.check_flags = config.check_flags
+	settings.style = read_style(config.format, &problems)
 	settings.problems = problems[:]
 	return settings
 }

@@ -122,6 +122,8 @@ mistakes_in_the_configuration_are_explained :: proc(t: ^testing.T) {
 		{`{"odin_root": "/no/such/odin"}`, `"/no/such/odin" is not an Odin installation`},
 		{`{"defines": {"A": [1]}}`, `define "A" must be a number, a boolean or a string`},
 		{`{"colections": {}}`, `unknown setting "colections"`},
+		{`{"format": {"indentation": "dots"}}`, `format setting "indentation" must be one of ["tabs", "spaces"]`},
+		{`{"format": {"tab_width": 99}}`, `format setting "tab_width" must be between 1 and 16`},
 	}
 	for c in cases {
 		project: Project

@@ -16,7 +16,7 @@ METHODS := []request.Method{request.method("textDocument/formatting", format_doc
 
 @(private)
 format_document :: proc(ctx: ^request.Context, params: lsp.Document_Formatting_Params) -> []lsp.Text_Edit {
-	return in_client_encoding(ctx, format.edits_of(ctx.file.text))
+	return in_client_encoding(ctx, format.edits_of(ctx.file.text, ctx.view.settings.style))
 }
 
 @(private)

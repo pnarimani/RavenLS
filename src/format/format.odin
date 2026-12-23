@@ -10,6 +10,7 @@ Edit :: struct {
 @(private)
 State :: struct {
 	code:            string,
+	style:           Style,
 	tokens:          []Token,
 	lines:           [dynamic]Line,
 	columns:         [dynamic]Column,
@@ -20,10 +21,11 @@ State :: struct {
 	space_unit:      int,
 }
 
-edits_of :: proc(code: string, allocator := context.allocator) -> []Edit {
+edits_of :: proc(code: string, style := DEFAULT_STYLE, allocator := context.allocator) -> []Edit {
 	context.allocator = allocator
 	state := State {
 		code   = code,
+		style  = style,
 		tokens = scan(code),
 	}
 	if len(state.tokens) == 1 {
@@ -106,8 +108,28 @@ gap_before :: proc(state: ^State, index: int, old_gap: string, indentation: Inde
 	if token.kind == .EOF {
 		return line_break
 	}
-	line_breaks := strings.repeat(line_break, int(token.line_breaks))
-	return strings.concatenate({line_breaks, strings.repeat("\t", indentation.levels), indentation.rest, spaces})
+	line_breaks := strings.repeat(line_break, line_breaks_before(state, index))
+	unit := strings.repeat(" ", state.style.tab_width) if state.style.indents_with_spaces else "\t"
+	return strings.concatenate({line_breaks, strings.repeat(unit, indentation.levels), indentation.rest, spaces})
+}
+
+@(private = "file")
+line_breaks_before :: proc(state: ^State, index: int) -> int {
+	token := state.tokens[index]
+	if index == 0 {
+		return 0
+	}
+	before := state.tokens[index - 1]
+	if before.kind == .Comment && before.line_breaks == 0 && index > 1 {
+		before = state.tokens[index - 2]
+	}
+	limit := state.style.max_blank_lines + 1
+	if is_opening(before.kind) || is_closing(token.kind) {
+		limit = 1
+	} else if token.kind == .Open_Brace || token.kind == .Else || token.kind == .Where {
+		limit = max(limit, 2)
+	}
+	return min(limit, int(token.line_breaks))
 }
 
 @(private = "file")

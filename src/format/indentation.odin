@@ -161,3 +161,12 @@ is_closing :: proc(kind: tokenizer.Token_Kind) -> bool {
 	}
 	return false
 }
+
+@(private)
+is_opening :: proc(kind: tokenizer.Token_Kind) -> bool {
+	#partial switch kind {
+	case .Open_Brace, .Open_Paren, .Open_Bracket:
+		return true
+	}
+	return false
+}

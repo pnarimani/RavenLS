@@ -5,8 +5,6 @@ import "core:slice"
 import "core:strings"
 import "core:unicode/utf8"
 
-TAB_WIDTH :: 4
-
 @(private)
 Column_Side :: enum u8 {
 	Either,
@@ -78,7 +76,7 @@ measure :: proc(state: ^State) {
 			token.gap = 0
 			column = token.old_gap
 		} else {
-			token.old_gap = expanded_width(state.code[state.tokens[index - 1].end:token.start], column)
+			token.old_gap = expanded_width(state, state.code[state.tokens[index - 1].end:token.start], column)
 			column += token.old_gap
 			switch token.space {
 			case .None:
@@ -131,14 +129,14 @@ sibling_above :: proc(state: ^State, above: ^Lines_Above, index: int) -> int {
 	if is_closing(first.kind) || first.kind == .Comment || first.kind == .EOF {
 		return -1
 	}
-	depth := depth_of(line.indentation)
+	depth := depth_of(state, line.indentation)
 	for len(above.stack) > 0 {
 		top := above.stack[len(above.stack) - 1]
 		top_indentation := state.lines[top].indentation
-		if depth_of(top_indentation) < depth {
+		if depth_of(state, top_indentation) < depth {
 			break
 		}
-		if depth_of(top_indentation) == depth {
+		if depth_of(state, top_indentation) == depth {
 			above.stack[len(above.stack) - 1] = i32(index)
 			return int(top) if top_indentation == line.indentation else -1
 		}
@@ -149,8 +147,8 @@ sibling_above :: proc(state: ^State, above: ^Lines_Above, index: int) -> int {
 }
 
 @(private = "file")
-depth_of :: proc(indentation: Indentation) -> int {
-	return indentation.levels * TAB_WIDTH + len(indentation.rest)
+depth_of :: proc(state: ^State, indentation: Indentation) -> int {
+	return indentation.levels * state.style.tab_width + len(indentation.rest)
 }
 
 @(private = "file")
@@ -161,7 +159,7 @@ continues_comment :: proc(state: ^State, index: int) -> bool {
 	if token.kind != .Comment || above.kind != .Comment || token.line_breaks > 1 || above.old_column == 0 {
 		return false
 	}
-	position := expanded_width(line.old_indentation, 0) - expanded_width(state.lines[index - 1].old_indentation, 0)
+	position := expanded_width(state, line.old_indentation, 0) - expanded_width(state, state.lines[index - 1].old_indentation, 0)
 	if position != above.old_column {
 		return false
 	}
@@ -171,10 +169,11 @@ continues_comment :: proc(state: ^State, index: int) -> bool {
 }
 
 @(private = "file")
-expanded_width :: proc(gap: string, start: i32) -> i32 {
+expanded_width :: proc(state: ^State, gap: string, start: i32) -> i32 {
+	tab_width := i32(state.style.tab_width)
 	column := start
 	for character in transmute([]byte)gap {
-		column += TAB_WIDTH - column % TAB_WIDTH if character == '\t' else 1
+		column += tab_width - column % tab_width if character == '\t' else 1
 	}
 	return column - start
 }
