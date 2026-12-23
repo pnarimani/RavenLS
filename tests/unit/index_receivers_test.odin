@@ -299,7 +299,7 @@ list :: proc(values: []int) {}
 @(test)
 an_edited_file_knows_the_types_of_its_package :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
-	indexed := start_index(t, "\n=== game/types.odin\npackage game\n\nint :: i32\n=== game/player.odin\npackage game\n")
+	indexed := start_index(t, "\n=== game/types.odin\npackage game\n\nint :: i32\n=== game/player.odin\npackage game\n=== game/other.odin\npackage game\n")
 	defer stop_index(indexed)
 	change_in_index(indexed, "game/player.odin", "package game\n\nheal :: proc(amount: int) {}\n")
 	testing.expect_value(t, len(index.procedures_accepting(indexed.snapshot, {type = "int"})), 0)
@@ -385,4 +385,31 @@ B :: struct { using a: ^A }
 C :: D
 D :: C
 `, {type = `^"/work".B`}, {"heal promoted"})
+	expect_methods(t, "package game\n\nopen :: proc(c: C) {}\nC :: D\nD :: C\n", {type = `"/work".C`}, {"open"})
+}
+
+@(test)
+merged_edits_keep_what_is_known_about_types :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	indexed := start_index(t, "package main\n")
+	defer stop_index(indexed)
+	change_in_index(indexed, "game/types.odin", "package game\n\nint :: i32\nPlayer :: struct {}\nTarget :: union { Player }\n")
+	change_in_index(indexed, "game/open.odin", "package game\n\nopen :: proc(target: Target) {}\n")
+	for i in 0 ..< 4 {
+		change_in_index(indexed, "game/player.odin", fmt.tprintf("package game\n\nheal :: proc(amount: int) {{}}\nedit :: %d\n", i))
+	}
+	testing.expect_value(t, len(index.procedures_accepting(indexed.snapshot, {type = `"/work/game".Player`})), 1)
+	testing.expect_value(t, len(index.procedures_accepting(indexed.snapshot, {type = "i32"})), 1)
+	testing.expect_value(t, len(index.procedures_accepting(indexed.snapshot, {type = "int"})), 0)
+}
+
+@(test)
+another_name_leads_to_its_latest_type :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	indexed := start_index(t, "\n=== main.odin\npackage main\n\nA :: struct {}\nB :: struct {}\ntake_a :: proc(a: A) {}\ntake_b :: proc(b: B) {}\n=== name.odin\npackage main\n\nName :: A\n")
+	defer stop_index(indexed)
+	change_in_index(indexed, "name.odin", "package main\n\nName :: B\n")
+	found := index.procedures_accepting(indexed.snapshot, {type = `"/work".Name`})
+	testing.expect_value(t, len(found), 1)
+	testing.expect_value(t, found[0].name, "take_b")
 }

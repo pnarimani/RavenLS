@@ -103,6 +103,7 @@ package game
 when ODIN_DEBUG { debug :: 1 } else { release :: 1 }
 when size_of(rawptr) == 8 { wide_pointer :: 1 } else { narrow_pointer :: 1 }
 when size_of(int) == 4 { narrow_int :: 1 }
+when size_of(builtin.u16) != 2 { odd_number :: 1 }
 when ODIN_ENDIAN == .Big || ODIN_ENDIAN_STRING != "little" { big :: 1 }
 when ODIN_DEFAULT_TO_NIL_ALLOCATOR { no_memory :: 1 }
 when ODIN_PLATFORM_SUBTARGET_IOS { phone :: 1 }

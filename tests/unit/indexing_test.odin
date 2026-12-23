@@ -618,7 +618,7 @@ a_change_of_many_files_is_shared_by_all_workers :: proc(t: ^testing.T) {
 		fake.view.open_files = slice.clone([]^syntax.File{open})
 		indexing.SERVICE.document_changed(fake.service, &fake.owner, open)
 		for i in 0 ..< 500 {
-			path := fmt.tprintf("many/file_%d.odin", i)
+			path := fmt.tprintf("many/%d/file_%d.odin", i % 5, i)
 			testkit.write_file(project, path, fmt.tprintf("package many\n\nname_%d :: 1\n", i))
 			if !tells_folder {
 				indexing.SERVICE.file_changed(fake.service, &fake.owner, testkit.path_in(root, path))
@@ -627,9 +627,10 @@ a_change_of_many_files_is_shared_by_all_workers :: proc(t: ^testing.T) {
 		if tells_folder {
 			indexing.SERVICE.file_changed(fake.service, &fake.owner, testkit.path_in(root, "many"))
 		}
-		run_work(fake, 0)
-		run_work(fake, 0)
-		testing.expectf(t, len(fake.submitted) > 0, "one task read all files (folder: %v)", tells_folder)
+		for len(fake.submitted) == 1 {
+			run_work(fake, 0)
+		}
+		testing.expectf(t, len(fake.submitted) > 2, "one task read all files (folder: %v)", tells_folder)
 		for _ in 0 ..< 20 {
 			if len(fake.submitted) > 0 {
 				run_work(fake, 0)

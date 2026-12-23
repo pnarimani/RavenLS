@@ -25,7 +25,7 @@ NAMES := []string{"alpha", "beta", "gamma", "Delta", "Epsilon"}
 @(private = "file")
 FOLDERS := []string{"", "a", "a/b", "a/b/c", "d", "lib", "lib/x", ".hidden"}
 @(private = "file")
-FILES := []string{"one.odin", "two.odin", "three_windows.odin"}
+FILES := []string{"one.odin", "two.odin", "three_windows.odin", ".copy.odin"}
 @(private = "file")
 SETTINGS := []string {
 	`{{"odin_root": %q}}`,
