@@ -711,7 +711,7 @@ visit_procedure :: proc(v: ^Visit, scope: ^Scope, node: ^ast.Proc_Lit) {
 		return
 	}
 	v.innermost = procedure.scope
-	visit_statement(v, procedure.scope, node.body)
+	visit_statement(v, procedure.scope, body_of(scope.file.package_, scope.file.file, node))
 }
 
 @(private = "file")

@@ -135,7 +135,7 @@ find_receivers :: proc(file: ^syntax.File) -> []Receiver {
 		visit = visit_block,
 	}
 	for declaration in syntax.tree(file).decls {
-		ast.walk(&visitor, declaration)
+		syntax.walk_with_bodies(&visitor, file, declaration, syntax.PARSE_AGAIN)
 	}
 	return found[:]
 }

@@ -72,6 +72,7 @@ load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
 	if file == nil {
 		return nil
 	}
+	syntax.skip_bodies(file)
 
 	sync.guard(&sources.mutex)
 	if winner := find_current(sources, path, stamp); winner != nil {

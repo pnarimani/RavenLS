@@ -85,6 +85,8 @@ Package :: struct {
 	scopes:       map[^ast.Node]^Scope,
 	calls:        map[^ast.Node]^Call_Resolution,
 	instances:    map[^Symbol][dynamic]^Instance,
+	bodies:       map[^ast.Proc_Lit]^ast.Stmt,
+	body_memory:  syntax.Body_Memory,
 	last_used:    int,
 	sources:      []^syntax.File,
 	checked_at:   time.Tick,
@@ -301,6 +303,7 @@ resolved_memory :: proc(package_: ^Package) -> int {
 	maps += runtime.map_total_allocation_size_from_value(package_.scopes)
 	maps += runtime.map_total_allocation_size_from_value(package_.calls)
 	maps += runtime.map_total_allocation_size_from_value(package_.instances)
+	maps += runtime.map_total_allocation_size_from_value(package_.bodies)
 	return int(virtual.arena_total_used(package_.arena)) + int(maps)
 }
 
@@ -326,10 +329,31 @@ unload_package :: proc(c: ^Program, package_: ^Package) {
 	delete(package_.scopes)
 	delete(package_.calls)
 	delete(package_.instances)
+	delete(package_.bodies)
 	arenas.release(c.pool, package_.arena)
 	package_^ = {
 		directory = package_.directory,
 	}
+}
+
+@(private)
+body_of :: proc(package_: ^Package, file: ^syntax.File, literal: ^ast.Proc_Lit) -> ^ast.Stmt {
+	if !syntax.is_body_skipped(file, literal) {
+		return literal.body
+	}
+	if body, is_known := package_.bodies[literal]; is_known {
+		return body
+	}
+	body := syntax.parse_body(file, literal, &package_.body_memory, package_.allocator)
+	package_.bodies[literal] = body
+	return body
+}
+
+@(private)
+bodies_of :: proc(package_: ^Package) -> syntax.Body_Finder {
+	return {package_, proc(data: rawptr, file: ^syntax.File, literal: ^ast.Proc_Lit) -> ^ast.Stmt {
+		return body_of((^Package)(data), file, literal)
+	}}
 }
 
 @(private)
@@ -361,6 +385,7 @@ load_package :: proc(c: ^Program, package_: ^Package) {
 	package_.scopes = make(map[^ast.Node]^Scope, c.heap)
 	package_.calls = make(map[^ast.Node]^Call_Resolution, c.heap)
 	package_.instances = make(map[^Symbol][dynamic]^Instance, c.heap)
+	package_.bodies = make(map[^ast.Proc_Lit]^ast.Stmt, c.heap)
 
 	files := make([dynamic]Package_File)
 	for path in snapshot.package_files(c.session.files.view, package_.directory) {

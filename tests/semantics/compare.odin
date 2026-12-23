@@ -158,7 +158,7 @@ generic_procedures :: proc(file: ^syntax.File) -> []Extent {
 		return (^syntax.File)(context.user_ptr).text
 	}
 	for declaration in syntax.tree(file).decls {
-		ast.walk(&visitor, declaration)
+		syntax.walk_with_bodies(&visitor, file, declaration, syntax.PARSE_AGAIN)
 	}
 	return extents[:]
 }

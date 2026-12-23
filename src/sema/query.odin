@@ -44,7 +44,7 @@ symbol_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> ^Symbol
 	if !is_found {
 		return nil
 	}
-	ident := syntax.ident_at(file, offset)
+	ident := syntax.ident_of_path(place.path)
 	if ident == nil {
 		return import_at(place.v.c, place.file, offset)
 	}
@@ -311,7 +311,7 @@ names_in :: proc(session: ^Session, file: ^syntax.File, allocator := context.all
 		},
 	}
 	for declaration in syntax.tree(file).decls {
-		ast.walk(&visitor, declaration)
+		syntax.walk_with_bodies(&visitor, file, declaration, bodies_of(in_program.package_))
 	}
 	return collected.names[:]
 }
@@ -335,7 +335,7 @@ text_of_origin :: proc(origin: Origin) -> string {
 @(private = "file")
 equally_good_candidates :: proc(session: ^Session, file: ^syntax.File, offset: int) -> []Candidate {
 	package_ := file_in_program(session.program, file).package_
-	path := syntax.path_at(file, offset, context.temp_allocator)
+	path := syntax.path_at(file, offset, context.temp_allocator, bodies_of(package_))
 	#reverse for node in path {
 		call := node_as(node, ^ast.Call_Expr) or_continue
 		resolution, is_resolved := package_.calls[call]
@@ -376,7 +376,7 @@ visit_range :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> (
 	c.owner = place.file.package_
 	place.v = {c, {start, end}, place.file.scope}
 	visit_declarations(&place.v, place.file, syntax.tree(file).decls[:])
-	place.path = syntax.path_at(file, start, context.temp_allocator)
+	place.path = syntax.path_at(file, start, context.temp_allocator, bodies_of(place.file.package_))
 	return place, !c.is_aborted
 }
 
