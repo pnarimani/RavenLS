@@ -23,6 +23,56 @@ open_checked :: proc(t: ^testing.T, source: string, encodings := []string{"utf-8
 }
 
 @(test)
+checks_follow_the_folders_that_are_open :: proc(t: ^testing.T) {
+	client := open_checked(t, `
+=== game/main.odin
+package game
+
+import "engine:render"
+
+main :: proc() { render.draw() }
+=== game/libraries/engine/render/render.odin
+package render
+
+draw :: proc() {}
+=== game/odinls.json
+{"collections": {"engine": "libraries/engine"}}
+`)
+	defer testkit.disconnect(client)
+	type_in_editor(client, `
+=== game/main.odin
+ package game
+ 
+ import "engine:render"
+ 
+-main :: proc() { render.draw() }
++main :: proc() { render.draw(5) }
+`)
+	expect_diagnostics(client, UNKNOWN_ENGINE)
+	testkit.change_folders(client, added = {"game"})
+	expect_diagnostics(client, `
+=== game/main.odin
+package game
+
+import "engine:render"
+
+main :: proc() { <error: Too many arguments|render.draw(5)|> }
+`)
+	testkit.change_folders(client, removed = {"game"})
+	expect_diagnostics(client, UNKNOWN_ENGINE)
+}
+
+@(private = "file")
+UNKNOWN_ENGINE :: `
+=== game/main.odin
+package game
+
+<error: Unknown library collection|import "engine:render"|>
+
+main :: proc() { render.draw(5) }
+`
+
+@(test)
 an_edit_shows_errors_in_packages_that_use_the_code :: proc(t: ^testing.T) {
 	client := open_checked(t, `
 === game/player.odin

@@ -93,7 +93,7 @@ Queries never touch the disk. The strings they return live as long as the view, 
 
 - `files_mentioning` reads open files from the view, so it knows the last keystroke. As long as `is_complete` is false, files are missing: a rename must be refused with an error then, and usages are only a part. Do not call `index.files_mentioning`, which only knows the text of the last update.
 - `from` is the path of the asking file. Private names are only returned where they are visible, so without `from` there are none. `search` returns them unless `leaves_out_private` is set.
-- A `Declaration` has the name, kind, flags, one-line signature, package, path and offsets. `index.name_range` gives its range in the client's encoding, and `workspace.uri_in_editor(ctx.view.sources.aliases, path)` the URI.
+- A `Declaration` has the name, kind, flags, one-line signature, package, path and offsets. `index.name_range` gives its range in the client's encoding, and `workspace.uri_in_editor(ctx.view.sources, path)` the URI.
 - `pkg.import_path` is what an `import` needs, such as `core:encoding/json`, or `engine:.` for the root of a collection. It is empty for a workspace package outside of every collection, which needs a relative path.
 - `pkg.import_name` is the name that code uses after the import: `json`, although the file says `package encoding_json`. It is empty if the folder is no valid name, and the import must then give one.
 - `pkg.is_for_target` is false if all files of the package are for other targets, such as `core:sys/windows` on macOS. Do not offer to import it.
@@ -264,7 +264,7 @@ The user gets one message for each kind of failure until the settings change. Sy
 | Refused the command line | Its errors are cleared, and the message quotes the reason |
 
 ## Configuration
-`odinls.json` in the workspace folder. Comments and trailing commas are allowed, and changes apply at once.
+`odinls.json` in the workspace folder. With several folders, the first one that has the file decides for all. Comments and trailing commas are allowed. Changes apply at once, as do folders that the editor adds or removes.
 
 ```json5
 {

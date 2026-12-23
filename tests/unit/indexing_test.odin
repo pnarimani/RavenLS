@@ -101,6 +101,25 @@ a_new_collection_or_target_builds_the_index_again :: proc(t: ^testing.T) {
 	expect_indexed(client, "fly")
 }
 
+@(test)
+the_index_follows_the_folders_that_are_open :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := connect_with_index(t, "\n=== first/main.odin\npackage first\n\none :: 1\n=== second/main.odin\npackage second\n\ntwo :: 1\n=== second/libs/engine/engine.odin\npackage engine\n\ndraw :: 1\n")
+	defer testkit.disconnect(client)
+	expect_indexed(client, "two")
+	testkit.change_folders(client, added = {"first"}, removed = {""})
+	expect_forgotten(client, "two")
+	expect_indexed(client, "one")
+
+	testkit.write_file(client.directory, "second/odinls.json", fmt.tprintf(`{{"odin_root": %q, "collections": {{"engine": "libs/engine"}}}}`, testkit.fixture_root()))
+	testkit.open_document(client, "second/main.odin", "package second\n\ntwo_unsaved :: 1\n")
+	testkit.change_folders(client, added = {"second"}, removed = {"first"})
+	expect_indexed(client, "two_unsaved")
+	expect_indexed(client, "engine:..draw")
+	expect_forgotten(client, "one")
+	expect_forgotten(client, "two")
+}
+
 @(private = "file")
 EXCLUDING :: `{{"odin_root": %q, "exclude": ["build", "vendored/old"], "collections": {{"engine": "build/engine"}}}}`
 

@@ -11,6 +11,13 @@ Workspace_Folder :: struct {
 	name: string,
 }
 
+Did_Change_Workspace_Folders_Params :: struct {
+	event: struct {
+		added:   []Workspace_Folder,
+		removed: []Workspace_Folder,
+	},
+}
+
 Initialize_Result :: struct {
 	capabilities: Server_Capabilities,
 	server_info:  Server_Info `json:"serverInfo"`,
@@ -66,7 +73,15 @@ Text_Document_Sync_Options :: struct {
 	save:       bool,
 }
 
+Workspace_Folders_Options :: struct {
+	supported:            bool,
+	change_notifications: bool `json:"changeNotifications"`,
+}
+
 Server_Capabilities :: struct {
+	workspace:                   struct {
+		workspace_folders: Workspace_Folders_Options `json:"workspaceFolders"`,
+	},
 	position_encoding:           string `json:"positionEncoding"`,
 	text_document_sync:          Text_Document_Sync_Options `json:"textDocumentSync"`,
 	completion_provider:         Maybe(Completion_Options) `json:"completionProvider,omitempty"`,
