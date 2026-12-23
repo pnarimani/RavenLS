@@ -17,7 +17,7 @@ LIMITS :: checking.Process_Limits{10 * time.Second, 4 << 20}
 
 @(private = "file")
 run_script :: proc(slot: ^checking.Process_Slot, script: string, limits := LIMITS) -> checking.Outcome {
-	return checking.run_program(slot, {command = {"/bin/sh", "-c", script}, directory = "/", odin_root = "/some odin"}, limits, context.temp_allocator)
+	return checking.run_program(slot, {command = {"/bin/bash", "-c", script}, directory = "/", odin_root = "/some odin"}, limits, context.temp_allocator)
 }
 
 @(private = "file")
