@@ -24,7 +24,13 @@ complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> lsp.Co
 			offer_names(&c)
 		}
 	case .Case:
-		if !offer_missing_variants(&c) {
+		switch {
+		case !is_in_type_switch(&c):
+			offer_names(&c)
+		case offer_missing_variants(&c):
+			c.slot = .None
+		case:
+			c.slot = .Type
 			offer_names(&c)
 		}
 	case .Argument:

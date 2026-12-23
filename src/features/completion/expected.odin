@@ -227,20 +227,36 @@ named_value :: proc(c: ^Completer, name: string) -> string {
 @(private = "file")
 enclosing_switch :: proc(c: ^Completer) -> ^ast.Node {
 	#reverse for node in syntax.path_at(c.ctx.file, c.start, context.temp_allocator) {
-		if statement, is_type_switch := node.derived.(^ast.Type_Switch_Stmt); is_type_switch {
-			if tag, is_tag := statement.tag.derived.(^ast.Assign_Stmt); is_tag && len(tag.rhs) > 0 {
-				subject = tag.rhs[0]
-			}
-			break
-		}
-		if _, is_switch := node.derived.(^ast.Switch_Stmt); is_switch {
-			break
+		#partial switch _ in node.derived {
+		case ^ast.Switch_Stmt, ^ast.Type_Switch_Stmt:
+			return node
 		}
 	}
-	if subject == nil {
+	return nil
+}
+
+@(private)
+is_in_type_switch :: proc(c: ^Completer) -> bool {
+	statement := enclosing_switch(c)
+	if statement == nil {
 		return false
 	}
-	operand, _ := sema.operand_between(c.session, c.ctx.file, subject.pos.offset, subject.end.offset)
+	_, is_type_switch := statement.derived.(^ast.Type_Switch_Stmt)
+	return is_type_switch
+}
+
+@(private)
+offer_missing_variants :: proc(c: ^Completer) -> (has_variants: bool) {
+	statement := enclosing_switch(c).derived.(^ast.Type_Switch_Stmt)
+	tag, is_tag := statement.tag.derived.(^ast.Assign_Stmt)
+	if !is_tag || len(tag.rhs) == 0 {
+		return false
+	}
+	operand, _ := sema.operand_between(c.session, c.ctx.file, tag.rhs[0].pos.offset, tag.rhs[0].end.offset)
+	variants := sema.variants_in(c.session, operand.type)
+	if len(variants) == 0 {
+		return false
+	}
 	handled := make([dynamic]string, context.temp_allocator)
 	for clause in enclosing_cases(c) {
 		for expression in clause.list {
@@ -249,7 +265,7 @@ enclosing_switch :: proc(c: ^Completer) -> ^ast.Node {
 			}
 		}
 	}
-	for variant, i in sema.variants_in(c.session, operand.type) {
+	for variant, i in variants {
 		name := type_in_code(c, variant)
 		if !slice.contains(handled[:], name) {
 			offer(c, {label = name, kind = kind_of_type(variant), order = i32(i)}, VARIANT_BONUS)
