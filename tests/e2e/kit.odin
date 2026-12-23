@@ -1,6 +1,8 @@
 package e2e_tests
 
 import "../testkit"
+import "core:testing"
+import "core:time"
 
 expect_completion_edit :: testkit.expect_completion_edit
 expect_completions :: testkit.expect_completions
@@ -9,6 +11,7 @@ expect_definition_in_library :: testkit.expect_definition_in_library
 expect_diagnostics :: testkit.expect_diagnostics
 expect_hover :: testkit.expect_hover
 expect_no_completions :: testkit.expect_no_completions
+expect_no_diagnostics :: testkit.expect_no_diagnostics
 expect_no_definition :: testkit.expect_no_definition
 expect_no_hover :: testkit.expect_no_hover
 expect_no_references :: testkit.expect_no_references
@@ -21,3 +24,11 @@ expect_type_definition :: testkit.expect_type_definition
 start_server :: testkit.start_server
 stop_server :: testkit.stop_server
 type_in_editor :: testkit.type_in_editor
+
+expect_ended :: proc(client: ^testkit.Client, loc := #caller_location) {
+	started := time.tick_now()
+	for !testkit.has_ended(client) && time.tick_since(started) < testkit.ANSWER_TIMEOUT {
+		time.sleep(time.Millisecond)
+	}
+	testing.expect(client.t, testkit.has_ended(client), "the server is still running", loc = loc)
+}

@@ -35,6 +35,7 @@ Features and services never import each other or `server`. A feature sees the wo
 - Slow requests take at most half of the workers, and slow requests and background work together always leave one worker for quick requests. Register references, rename, workspace symbols and the like with `speed = .Slow`.
 - Tasks must not start threads or wait for other tasks.
 - On macOS, the owner, the reader and workers with quick requests run at the user-interactive quality of service. Slow requests run one class lower, and background work at utility. Only the index asks for the class of slow requests: its build because search and auto import are empty until then, and its updates because completion needs the names that were just typed. A task that needs this passes the urgency when it is submitted. If it raised itself, it would first wait for a core at the low class. Waiting workers are always at the highest class so that they wake up quickly. Use `src/threads`, because macOS ignores these classes for threads made by `core:thread`.
+- The **checking** service has two threads of its own, so that indexing cannot delay errors: the publisher merges and sends diagnostics, and the runner starts the compiler.
 - A handler runs on one worker. Long loops should call `request.is_cancelled` and return early; the server discards the result.
 - An edit cancels running requests about that file with `ContentModified`. Register a method with `stale = .Answer` to opt out.
 
@@ -47,10 +48,13 @@ Features and services never import each other or `server`. A feature sees the wo
 | `snapshot.View` | Reference count | The next edit, once running requests finish |
 | `index.Snapshot` | Reference count | A newer one is published and the last view releases it |
 | `index.Segment` | Reference count | The last snapshot that shares it is released |
-| Disk files in `workspace.Sources` | Least-recently-used cache, 96 MB of arenas including trees | Evicted, or changed on disk |
+| Disk files in `workspace.Sources` | Least-recently-used cache, 64 MB of arenas including trees | Evicted, or changed on disk. Files that something else holds are never evicted: it would free nothing |
 | `workspace.Listings` | Reference count | A document opens or closes, a file or the configuration changes |
-| `sema` scopes | Least-recently-used cache, and the sessions that use them | Evicted, once the sessions end |
+| `sema` declaration tables | Least-recently-used cache of 16 MB, and the programs that use them | Evicted, once no program uses them |
+| `sema` programs: symbols, types, resolved code | The session, and two idle ones in the cache. Each keeps what its last request used, and other packages up to 128 MB with their files. Resolved code alone, with the bodies that were parsed for it, may take a fifth of that. A request that needs room gives up idle programs, then packages that it does not use. Idle programs share one budget, in which a file that several hold counts once | A file or dependency changes, the settings change, or the budget is exceeded |
 | Files in a `workspace.Bulk_Reader` | The callback | The callback returns |
+| Diagnostics of a file | The publisher thread of `checking`, in recycled arenas | The file is checked or parsed again, or it closes without problems |
+| Unsaved text for the compiler | The runner thread of `checking`, in one private temporary directory | The text is saved or closed, or the server stops. The next server removes what a killed one left behind |
 | Edit buffers | The owner thread | The document closes |
 
 Handlers free nothing. Files from `ctx.file` and `request.file_at` stay valid until the handler returns.
@@ -68,11 +72,13 @@ A pool that several threads use needs an allocator that is safe for threads, nev
 - `request.file_at(ctx, path)` returns one file, open or from disk, and keeps it until the handler returns. Use it for a few files.
 - `request.visit_files(ctx, paths, &data, visit)` visits any number of files and releases each one after its callback. It returns `false` when the request was cancelled.
 - `request.package_files(ctx, directory)` lists a package for the current target, unsaved new files included. The listing is cached.
-- `ctx.files` owns the files of a request. A file that is held keeps its version until the request ends, for `file_at`, `visit_files` and the resolver alike. A file that was only visited may be newer on the next visit.
+- `ctx.files` owns the files of a request. A file that is held keeps its version until the request ends or calls `sema.trim`, for `file_at`, `visit_files` and the resolver alike. A file that was only visited may be newer on the next visit.
 - Disk files are checked for a new size, time or inode whenever they are used, even if no change was reported.
 - `workspace.Bulk_Reader` is for background work over whole collections. It has its own arenas, which are freed with the reader, and lets few large files in at once.
 
 - `syntax.outline(file)` parses without procedure bodies and table contents, at half the time and memory. It fills the same tree as `syntax.tree`, so use it only for a file that nobody else holds.
+- Files from disk have the bodies of their procedures left out, because most of them are never looked at. `syntax.tree` then ends at an empty block, and `syntax.errors` knows nothing about the body. Walk such a file with `syntax.walk_with_bodies`, or ask for one body with `syntax.parse_body`. `syntax.path_at` does so itself. Open documents are always complete. A body that never ends is parsed at once, so it cannot hide what follows. After heavier damage the two ways of parsing can still disagree about what is at the top level: of 4,500 library files with up to four random edits, 67 lost a name until they were opened.
+- `parse_body` never changes the file. Its nodes live in memory of the caller: the resolver keeps them with the package they belong to, and `syntax.PARSE_AGAIN` puts them into `context.allocator`.
 
 ## Finding names in all code
 `ctx.view.index` knows every top-level declaration for the current target in the workspace and all collections. It is nil for a moment after the start, then holds the workspace, and is complete when `is_complete` is true.
@@ -90,7 +96,7 @@ Queries never touch the disk. The strings they return live as long as the view, 
 
 - `files_mentioning` reads open files from the view, so it knows the last keystroke. As long as `is_complete` is false, files are missing: a rename must be refused with an error then, and usages are only a part. Do not call `index.files_mentioning`, which only knows the text of the last update.
 - `from` is the path of the asking file. Private names are only returned where they are visible, so without `from` there are none. `search` returns them unless `leaves_out_private` is set.
-- A `Declaration` has the name, kind, flags, one-line signature, package, path and offsets. `index.name_range` gives its range in the client's encoding, and `workspace.uri_in_editor(ctx.view.sources.aliases, path)` the URI.
+- A `Declaration` has the name, kind, flags, one-line signature, package, path and offsets. `index.name_range` gives its range in the client's encoding, and `workspace.uri_in_editor(ctx.view.sources, path)` the URI.
 - `pkg.import_path` is what an `import` needs, such as `core:encoding/json`, or `engine:.` for the root of a collection. It is empty for a workspace package outside of every collection, which needs a relative path.
 - `pkg.import_name` is the name that code uses after the import: `json`, although the file says `package encoding_json`. It is empty if the folder is no valid name, and the import must then give one.
 - `pkg.is_for_target` is false if all files of the package are for other targets, such as `core:sys/windows` on macOS. Do not offer to import it.
@@ -183,8 +189,41 @@ Resolve requests name no document, so `ctx.file` is nil: put the path into `data
 A method registered twice stops the server at startup, and so does registering one of these four shared methods directly.
 
 ### Resolving names
-`&ctx.resolver` is the `sema.Session` of the request. It reads files with `snapshot.hold_file(session.files, path)` or `snapshot.visit_file`, never from `workspace.Sources`, so it sees the same versions as the handler.
-It holds everything it uses until the request ends and shares results through `sema.Cache`, whose keys are file ids.
+`&ctx.resolver` is the `sema.Session` of the request. Every question takes it first:
+
+| Question | Procedure |
+| --- | --- |
+| What does the name under the cursor mean? | `symbol_at(session, file, offset) -> ^Symbol`, nil if nothing |
+| Which symbols can it mean, if a call is ambiguous? | `meanings_at(session, file, offset) -> []^Symbol` |
+| Where is it declared? | `declaration_of(session, symbol) -> (Site, ok)`, `package_site(session, package)` |
+| Of what type is a symbol, or the code in a range? | `type_of(session, symbol)`, `type_between(session, file, start, end)` |
+| Which constant is it? | `value_between(session, file, start, end)`, or `symbol.value` |
+| Which type is expected at the cursor? | `expected_type_at(session, file, offset)`, nil if any type is fine |
+| Which names are visible, and why? | `visible_names(session, file, offset) -> []Visible_Name` |
+| What can follow a dot? | `members_of(session, type) -> []Member`, whose `path` lists the `using` fields on the way |
+| What does a package export? | `names_in_package(session, package)`, with `symbol.imported` or `package_in(session, directory)` |
+| Which procedures can this call mean? | `call_at(session, file, offset) -> Call` |
+| What does every name in a file mean? | `names_in(session, file) -> []Name` |
+| How is a type or value written? | `text_of_type`, `text_of_definition`, `text_of_value` |
+| How is a procedure called? | `signature_of(session, type) -> (Signature, ok)`: the text with names and default values, and where each parameter stands in it. `candidate.type` works too |
+| How can I find a symbol again later? | `target_of(session, symbol) -> (Target, ok)`, `find_target(session, target)`, `is_target(session, symbol, target)` |
+
+- Results are allocated in `context.allocator`. Symbols and types belong to the session: use them until the handler returns, never store them.
+- A nil symbol or type means "not known". Half-typed code gives such holes, and so does a cancelled request.
+- `call.outcome` tells whether the compiler would choose `candidates[0]` (`.Selected`), several fit equally well (`.Ambiguous`) or none fits (`.None`). `candidates` always starts with the best fit.
+- A request that reads many files must call `sema.trim(session)` after each of them. Everything a session has read stays in memory until then: all of core takes 1.7 GB without it, and 272 MB with it.
+- After `trim`, no symbol, type, `Site` or file from `hold_file` may be used, except open documents. Keep a `Target`, which is a path and an offset, and ask `is_target` whether a new symbol is the same one.
+- Prefer `names_in` over many calls of `symbol_at` in one file.
+
+A session borrows a `Program` from `sema.Cache` when the first question is asked, so no two requests share one. A program loads packages on demand and remembers every answer.
+The next request keeps what is still valid: a package is dropped when one of its files has another id, or when a package it depends on was dropped.
+Tables of the declarations in each file are shared by all programs.
+
+- Libraries that have no open file are only checked for changes every five seconds (`cache.library_interval`), and at once when a changed file in them is reported. Packages of the project are checked for every request.
+- Everything a program remembers belongs to a package, `c.owner`, and dies with it. A package may only point to its own memory and to packages it depends on. Set `c.owner` before you allocate something that is remembered. Debug builds walk all remembered things after each request and stop at the first one that breaks the rule.
+- An answer that was cut off is never remembered, whether the request was cancelled, took too many steps (`MAX_STEPS`) or nested too deeply (`MAX_DEPTH`). Constants and types that refer to each other in long chains are resolved from the far end instead.
+
+The resolver reads files with `snapshot.hold_file(session.files, path)`, never from `workspace.Sources`, so it sees the same versions as the handler.
 
 ## Adding a background service
 Create `src/services/<name>/<name>.odin` with a `SERVICE`, and add it to `ALL` in `src/services/services.odin`. All callbacks except `start` and `stop` are optional.
@@ -208,8 +247,83 @@ The host works on any thread:
 - `service.notify(host, method, params)` sends a notification to the editor.
 
 Exactly one of `run` and `discard` is called, and it has to free `data`. When the server stops, waiting work is discarded, `stop` is signalled, and posted calls that did not run are discarded.
+
+TERM, HUP, INT and an editor that stops reading end the server in the same way. At the end the reader is woken and joined, even if the editor keeps its side of the input open. A second signal kills it at once.
 `src/services/indexing` shows the whole cycle.
-The compiler checks belong here too, in `src/services/<name>`. They run `odin check` in the background and send the diagnostics with `service.notify`.
+
+## Checking
+`src/services/checking` shows the errors of our parser at once and those of `odin check` after a pause.
+
+| File | Responsibility |
+| --- | --- |
+| `checking.odin` | The callbacks, the requests to the runner and the events to the publisher |
+| `runner.odin` | One request after another: find the compiler, write unsaved text, plan, run, read the report |
+| `graph.odin`, `plan.odin`, `header.odin` | Which packages import which, what a change affects, and what to check next |
+| `command.odin`, `process*.odin` | The command line, and a child process that can be killed at any time |
+| `overlay.odin`, `leftovers.odin`, `directory_*.odin` | Unsaved text as files that only the user can read, written only when it changed |
+| `report.odin`, `problem.odin` | The compiler's report as problems with exact ranges, and moving them along with edits |
+| `board.odin` | The problems of every file, and what the editor has been told |
+| `failure.odin` | What the user reads when the compiler cannot be used |
+
+### From an edit to diagnostics
+1. The owner sends the new file to the publisher and a request to the runner, and kills the running compiler. It never waits.
+2. The publisher moves the compiler's known problems along with the edit and drops those whose text was touched. It publishes at once if the parser found other errors than before.
+3. The runner waits 150 ms after the last edit, or 20 ms after opening, saving and other events. It prepares the check in the last 3 ms.
+4. It checks until no package is left, one process at a time: open packages first, then broken ones, single files, and last the packages that import a changed one.
+5. Only then it walks the rest of the workspace to find more importers, and checks those. Any newer request interrupts the walk, which continues later where it stopped.
+6. The publisher replaces the problems of the checked packages and publishes the files whose diagnostics changed.
+
+| State of a package | Next |
+| --- | --- |
+| `Unchecked` | `Wanted` once one of its files is open, or something it imports changed |
+| `Wanted` | `Checked` when a check of exactly this text finished. An interrupted or failed check leaves it `Wanted` |
+| `Checked` | `Wanted` after a change in it or in something it imports, `Unchecked` when no open file is connected to it any more |
+
+An edit during a check cancels it, so a result always belongs to the text it was made from. Files on disk are compared before and after the run, and the check is repeated if one changed.
+
+### Which errors are shown
+- Syntax errors of our parser give way to the compiler's once it has read the same text. Until then, a compiler syntax error on the same line as one of ours is hidden.
+- The compiler skips type checking when any file has a syntax error. Type errors that are already known then stay, and broken packages are checked apart from healthy ones. It reports only one of several missing imports, so open packages without an error of their own are then checked alone.
+- Packages in a collection or the Odin installation are never checked on their own, unless they are inside a workspace folder. Only syntax errors appear when such a file is opened.
+- Files that the target or `#+build` excludes only show syntax errors.
+- Every folder is first checked as one package. Only if the compiler then reports a second `main` or mixed package names, and the saved files already looked like separate programs when the folder was first checked, it is checked file by file, and only the open ones.
+- Files without `main` are fine: `-no-entry-point` is always set.
+
+### When the compiler cannot be used
+The user gets one message for each kind of failure until the settings change. Syntax errors keep working. The compiler is looked for again at every check.
+
+| Failure | What happens |
+| --- | --- |
+| Not found, or without `-json-errors` | Only syntax errors |
+| Without `-overlay`, or the temporary directory is not writable | Saved code is checked. Errors keep their place in unsaved text |
+| Crashed, ran for 2 minutes, wrote 64 MB or something unreadable | The last errors stay until the next change |
+| Refused the command line | Its errors are cleared, and the message quotes the reason |
+
+## Configuration
+`odinls.json` in the workspace folder. With several folders, the first one that has the file decides for all. Comments and trailing commas are allowed. Changes apply at once, as do folders that the editor adds or removes.
+
+```json5
+{
+	"odin_root": "../odin",
+	"collections": {"engine": "libraries/engine"},
+	"target": "windows_amd64",
+	"defines": {"VOLUME": 7},
+	"check_flags": ["-vet", "-strict-style", "-max-error-count:200"],
+	"exclude": ["build", "vendored/old"],
+}
+```
+
+| Setting | Meaning | Without it |
+| --- | --- | --- |
+| `odin_root` | The Odin installation | `ODIN_ROOT`, or what `odin root` says |
+| `collections` | Directories by collection name. `base`, `core` and `vendor` always come from the installation when code is checked | Only those three |
+| `target` | The target to list files for and to check | The computer's own |
+| `defines` | Values for `#config` | The defaults in the code |
+| `check_flags` | Further flags for `odin check` | Nothing is vetted, and at most 1,000 errors are shown |
+| `exclude` | Folders in a workspace folder that are neither indexed nor searched for packages that import an edited one: a name anywhere, or a path from this file. Collections inside them are still indexed | Only hidden folders are skipped |
+
+The compiler is `odin` in the installation, or else the one on the `PATH`. These flags are ignored in `check_flags`, with a message, because they would change what is checked or break the report:
+`-help`, `-json-errors`, `-overlay`, `-no-entry-point`, `-file`, `-workspace`, `-target`, `-error-pos-style`, `-show-*`, `-export-*`, and `-collection` for `base`, `core` and `vendor`.
 
 ## Writing a test
 Tests live in `tests/unit`, `tests/integration` and `tests/e2e`. `kit.odin` in each makes the helpers available:
@@ -229,7 +343,7 @@ main :: proc() { he<|>al() }
 
 - `=== path` starts a file. The file with the cursor or selection is opened in the editor; the others are only on disk.
 - Every `expect_*` helper takes `t`, which starts an in-process server, or a `^Client` from `start_server`, which runs the real binary.
-- Checks reject unknown markers and empty expectations. Use `expect_no_definition`, `expect_no_references`, `expect_no_hover` and `expect_no_completions` when nothing should be found.
+- Checks reject unknown markers and empty expectations. Use `expect_no_diagnostics`, `expect_no_definition`, `expect_no_references`, `expect_no_hover` and `expect_no_completions` when nothing should be found.
 - A quick fix must have the kind `quickfix`, and a refactoring `refactor` or a kind below it.
 - In-process servers start no background service. A test that needs one names it, and uses the small libraries in `tests/fixtures/odin` instead of the installed ones:
 
@@ -240,6 +354,8 @@ options.odin_root = testkit.fixture_root(context.temp_allocator)
 client := testkit.start_in_process_server(t, files, options)
 ```
 
+- `expect_diagnostics` waits until the marked diagnostics are there for the current version, and their messages contain the text in the markers. `expect_no_diagnostics` also waits a moment longer, so that a late error is noticed.
+- `testkit.install_fake_compiler` replaces the compiler with a shell script, for crashes, old versions and slow checks.
 - `includes` and `excludes` check completion labels exactly. `expect_hover` checks for contained text.
 - A refactoring that takes a `name` must return the command `odinls.rename` with one `{textDocument, position}` argument. The kit then renames the new symbol as an editor would.
 
@@ -247,6 +363,22 @@ Run `make unit ONLY=unit_tests.some_test` for one test, `make test` for all thre
 
 `make tsan` ignores races inside `posix.errno`, listed in `tests/tsan_suppressions.txt`: errno belongs to one thread, but its address is reused when threads end. It also leaves out tests that expect an assertion, because the test runner abandons their thread and that is reported as a leak.
 
+### Comparing with the compiler
+`make semantics` compares what every name means to us and to the compiler: its declaration, kind, type and constant value. It covers all of base, core and vendor, except the packages that the compiler refuses to check on their own: `base:runtime`, `base:builtin` and `base:intrinsics`.
+
+- `make semantics PACKAGES="core:strings vendor:raylib"` compares some packages, `TARGET=linux_amd64` another target.
+- `tests/semantics/accepted.odin` lists the differences that we accept, each with its reason. Add one only if the compiler's answer is less useful than ours, or missing.
+- A name whose type the compiler does not export counts as not verified, neither as agreed nor as accepted.
+- The integration test compares the packages in `RECORDED`. It fails when there are more differences, more names that could not be verified, or more accepted differences of any one reason than recorded. When agreement improves, lower the numbers there.
+- `type_predicates_agree_with_the_compiler` asks both about every `intrinsics.type_is_*` for many kinds of types.
+
+### Broken and changing code
+Two tests type into code the way an editor does. Their probes in `tests/probes` run longer:
+
+- `insert_half_typed <samples> <file>...` inserts unfinished lines before statements and asks for the type of the receiver there, and in the statement after it. The integration test allows no loss.
+- `edit_randomly <edits> <seed>` edits three packages that use each other, and compares what every name means with the answers of a resolver that starts from nothing. Build it with `-sanitize:address` too. A failure prints the seed and the edit.
+
+### Benchmarks
 `make bench` runs five rounds and prints them all. The median round must stay within the limit, so one busy moment does not fail the build and one lucky round does not pass it.
 
-To add a benchmark, create one file in `bench` with a `Benchmark` constant, and add it to `ALL` in `bench/benchmarks.odin`. `Latency` measures many runs of one action, and `Memory` the peak of a fresh process.
+To add a benchmark, create one file in `bench` with a `Benchmark` constant, and add it to `ALL` in `bench/benchmarks.odin`. `Latency` measures many runs of one action, and `Memory` the peak of a fresh process. The two benchmarks that resolve all of base and core are limited to 275 MB, because the index needs another 25 MB within the 300 MB for the whole server.

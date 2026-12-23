@@ -41,7 +41,7 @@ start_job :: proc(server: ^Server, method: request.Method, message: lsp.Message,
 	if method.needs_document {
 		job.path = document_path_in(server, message.params)
 	}
-	request.begin(&job.ctx, &server.state.client, snapshot.retain(current_view(server)), &server.scopes, &server.providers)
+	request.begin(&job.ctx, &server.state.client, snapshot.retain(current_view(server)), &server.semantics, &server.providers)
 
 	{
 		sync.guard(&server.running.mutex)

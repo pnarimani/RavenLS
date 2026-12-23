@@ -45,7 +45,7 @@ Server :: struct {
 	listings:     arenas.Pool,
 	indexes:      arenas.Pool,
 	sources:      workspace.Sources,
-	scopes:       sema.Cache,
+	semantics:    sema.Cache,
 	host:         service.Host,
 	services:     []Running_Service,
 	workers:      tasks.Pool,
@@ -71,7 +71,7 @@ start :: proc(options: Options, allocator := context.allocator) -> ^Server {
 	arenas.init(&server.listings, workspace.LISTINGS_ARENA_LIMITS)
 	arenas.init(&server.indexes, index.ARENA_LIMITS)
 	workspace.init_sources(&server.sources, &server.files)
-	sema.init_cache(&server.scopes)
+	sema.init_cache(&server.semantics)
 	tasks.start(&server.workers, options.worker_count)
 	init_inbox(&server.inbox)
 	server.running.jobs = make([dynamic]^Job)

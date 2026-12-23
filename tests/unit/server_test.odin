@@ -123,8 +123,8 @@ package_uris :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) ->
 @(private = "file")
 knows_declaration :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> []string {
 	names := make([dynamic]string)
-	for name in sema.file_scope(&ctx.resolver, ctx.file).declarations {
-		append(&names, name)
+	for symbol in sema.names_in_package(&ctx.resolver, sema.package_in(&ctx.resolver, os.dir(ctx.file.path))) {
+		append(&names, symbol.name)
 	}
 	slice.sort(names[:])
 	return names[:]
@@ -467,6 +467,43 @@ changing_the_configuration_takes_effect_without_a_restart :: proc(t: ^testing.T)
 	testing.expect_value(t, target, "windows_amd64")
 }
 
+@(private = "file")
+expect_target :: proc(client: ^testkit.Client, expected: string, loc := #caller_location) {
+	target, _ := testkit.request_result(client, "test/targetName", struct {}{}, string, loc)
+	testing.expect_value(client.t, target, expected, loc = loc)
+}
+
+@(test)
+settings_follow_the_folders_that_are_open :: proc(t: ^testing.T) {
+	client := connect(t, "\n=== first/odinls.json\n{\"target\": \"linux_arm64\"}\n=== second/odinls.json\n{\"target\": \"windows_amd64\"}\n=== second/main.odin\npackage saved\n", test_options())
+	defer testkit.disconnect(client)
+	testing.expect(t, client.capabilities.workspace.workspace_folders.supported)
+	testing.expect(t, client.capabilities.workspace.workspace_folders.change_notifications)
+	own_target := workspace.host_target().name
+	expect_target(client, own_target)
+
+	testkit.change_folders(client, added = {"second"})
+	expect_target(client, "windows_amd64")
+	testkit.open_document(client, "second/main.odin", "package unsaved\n")
+	testkit.change_folders(client, added = {"first"}, removed = {"second"})
+	expect_target(client, "linux_arm64")
+	expect_document(client, "second/main.odin", "package unsaved\n")
+	testkit.change_folders(client, removed = {"first", "never_added"})
+	expect_target(client, own_target)
+}
+
+@(test)
+a_new_folder_counts_even_if_its_configuration_is_broken :: proc(t: ^testing.T) {
+	client := connect(t, "\n=== odinls.json\n{\"target\": \"linux_arm64\"}\n=== broken/odinls.json\n{\"target\":\n", test_options())
+	defer testkit.disconnect(client)
+	expect_target(client, "linux_arm64")
+	testkit.change_folders(client, added = {"broken"}, removed = {""})
+	expect_target(client, workspace.host_target().name)
+	message, shown := testkit.wait_for_call(client, .Notification, "window/showMessage")
+	testing.expect(t, shown)
+	testing.expect(t, strings.contains(message.params, "odinls.json is not valid JSON"))
+}
+
 @(test)
 file_watching_is_requested_when_the_editor_supports_it :: proc(t: ^testing.T) {
 	options := test_options()
@@ -475,8 +512,8 @@ file_watching_is_requested_when_the_editor_supports_it :: proc(t: ^testing.T) {
 	defer testkit.disconnect(client)
 	call, asked := testkit.wait_for_call(client, .Request, "client/registerCapability")
 	testing.expect(t, asked)
-	testing.expect(t, strings.contains(call.params, "**/*.odin"))
-	testing.expect(t, strings.contains(call.params, "**/odinls.json"))
+	testing.expect(t, strings.contains(call.params, `{"globPattern":"**/*.odin"}`), "the editor would not report every change")
+	testing.expect(t, strings.contains(call.params, `{"globPattern":"**/odinls.json"}`), "the editor would not report every change")
 	testing.expect(t, strings.contains(call.params, `{"globPattern":"**/*","kind":5}`), "nobody would tell us that a folder is gone")
 	testkit.send_raw(client, `{"jsonrpc":"2.0","id":"odinls/watch","result":null}`)
 	expect_document(client, "main.odin", "package game\n")
@@ -513,6 +550,7 @@ nothing_outlives_the_server :: proc(t: ^testing.T) {
 		}
 		if i % 20 == 0 {
 			testkit.change_on_disk(client, "player.odin", "package game\nlives := 3\n")
+			testkit.change_folders(client, added = {"extra"} if i % 40 == 0 else nil, removed = {"extra"} if i % 40 != 0 else nil)
 		}
 	}
 	testkit.disconnect(client)
@@ -759,6 +797,35 @@ a_linked_workspace_keeps_the_name_the_editor_gave_it :: proc(t: ^testing.T) {
 
 	content, _ := testkit.request_result(client, "test/readPath", Path_Params{testkit.path_in(directory, "main.odin")}, string)
 	testing.expect_value(t, content, "package unsaved\n")
+}
+
+@(test)
+files_are_named_after_the_folders_that_are_open_now :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := connect(t, "\n=== real/main.odin\npackage game\n=== real/player.odin\npackage game\n", test_options())
+	defer testkit.disconnect(client)
+	testing.expect(t, os.symlink(testkit.path_in(client.directory, "real"), testkit.path_in(client.directory, "link")) == nil)
+	real := []string{testkit.uri_in(client, "real/main.odin"), testkit.uri_in(client, "real/player.odin")}
+	linked := []string{testkit.uri_in(client, "link/main.odin"), testkit.uri_in(client, "link/player.odin")}
+
+	for _ in 0 ..< 20 {
+		expect_package_uris(client, real)
+		for _ in 0 ..< 5 {
+			testkit.send_request(client, "test/packageUris", document_params(client, "real/main.odin"))
+		}
+		testkit.change_folders(client, added = {"link"})
+		expect_package_uris(client, linked)
+		for _ in 0 ..< 5 {
+			testkit.send_request(client, "test/packageUris", document_params(client, "real/main.odin"))
+		}
+		testkit.change_folders(client, removed = {"link"})
+	}
+}
+
+@(private = "file")
+expect_package_uris :: proc(client: ^testkit.Client, expected: []string, loc := #caller_location) {
+	uris, _ := testkit.request_result(client, "test/packageUris", document_params(client, "real/main.odin"), []string, loc)
+	testing.expectf(client.t, slice.equal(uris, expected), "expected %q, got %q", expected, uris, loc = loc)
 }
 
 @(test)

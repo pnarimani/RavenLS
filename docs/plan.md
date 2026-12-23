@@ -41,7 +41,7 @@
 7. **Extras, in parallel:** semantic tokens, inlay hints, call hierarchy, folding, selection ranges, document links, and code actions (add or remove imports, fill struct fields, fill switch cases).
 8. **Formatter:** our own, since core no longer ships one. Whole file, selection and on-type, with style options in `odinls.json`.
    Tests format all of base, core and vendor: tokens and comments must survive, and a second run must change nothing.
-9. **Finish:** Neovim setup, small VS Code extension, README, and a check that Linux and Windows targets compile.
+9. **Finish:** Neovim setup, small VS Code extension, small plugin for JetBrains IDEs (Rider, IntelliJ IDEA and others with JetBrains' own LSP support), README, and a check that Linux and Windows targets compile.
 
 ## How the work runs
 - I only coordinate. Opus 5.6 agents on medium effort implement, each owning separate folders so they don't collide.
@@ -277,4 +277,5 @@ score: int = <error: Cannot convert|"one"|>
 
 ## Speed targets (benchmarks fail if missed)
 - Re-parse after a keystroke under 2 ms for a 5,000-line file; completion, hover and definition under 10 ms at p99.
+- Compiler errors for a small package under 300 ms after an edit at p99, including the pause after typing.
 - Library index ready in under 300 ms; workspace symbol search under 10 ms; memory under 300 MB.

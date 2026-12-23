@@ -41,9 +41,10 @@ list_packages :: proc(root: string, stop: ^cancellation.Token = nil, allocator :
 	return packages
 }
 
-survey_packages :: proc(root: string, stop: ^cancellation.Token = nil, allocator := context.allocator) -> []Surveyed_Package {
+survey_packages :: proc(root: string, stop: ^cancellation.Token = nil, allocator := context.allocator, excluded: []string = nil) -> []Surveyed_Package {
 	search := Package_Search {
 		stop     = stop,
+		excluded = excluded,
 		packages = make([dynamic]Surveyed_Package, allocator),
 		visited  = make(map[string]bool, context.temp_allocator),
 	}
@@ -54,6 +55,7 @@ survey_packages :: proc(root: string, stop: ^cancellation.Token = nil, allocator
 @(private = "file")
 Package_Search :: struct {
 	stop:     ^cancellation.Token,
+	excluded: []string,
 	packages: [dynamic]Surveyed_Package,
 	visited:  map[string]bool,
 }
@@ -82,12 +84,16 @@ collect_packages :: proc(search: ^Package_Search, directory, name: string) {
 		if strings.has_prefix(entry.name, ".") || type_of_entry(directory, entry) != .Directory {
 			continue
 		}
+		path := path_of_entry(directory, entry, context.temp_allocator)
+		if is_excluded_folder(search.excluded, entry.name, path) {
+			continue
+		}
 		inner_name := entry.name if name == "" else strings.concatenate({name, "/", entry.name}, context.temp_allocator)
-		collect_packages(search, path_of_entry(directory, entry, context.temp_allocator), inner_name)
+		collect_packages(search, path, inner_name)
 	}
 }
 
-@(private = "file")
+@(private)
 type_of_entry :: proc(directory: string, entry: os.File_Info) -> os.File_Type {
 	if entry.type != .Symlink {
 		return entry.type
@@ -96,13 +102,13 @@ type_of_entry :: proc(directory: string, entry: os.File_Info) -> os.File_Type {
 	return .Undetermined if error != nil else followed.type
 }
 
-@(private = "file")
+@(private)
 path_of_entry :: proc(directory: string, entry: os.File_Info, allocator := context.allocator) -> string {
 	path := join(directory, entry.name, allocator)
 	return canonical_path(path, allocator) if entry.type == .Symlink else path
 }
 
-@(private = "file")
+@(private)
 read_directory :: proc(directory: string) -> []os.File_Info {
 	entries, _ := os.read_all_directory_by_path(directory, context.temp_allocator)
 	return entries

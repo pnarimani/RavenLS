@@ -108,7 +108,7 @@ find_sources :: proc(build: ^Build, stop: ^cancellation.Token) -> []Source {
 		return len(a.path) > len(b.path)
 	})
 	for collection in collections {
-		for pkg in workspace.survey_packages(collection.path, stop, allocator) {
+		for pkg in workspace.survey_packages(collection.path, stop, allocator, excluded_below(build.settings, collection.path)) {
 			if pkg.directory not_in places {
 				places[pkg.directory] = {pkg.directory, import_path_of(collection.name, pkg.name, allocator), false, false}
 				append(&surveyed, pkg)
@@ -116,7 +116,7 @@ find_sources :: proc(build: ^Build, stop: ^cancellation.Token) -> []Source {
 		}
 	}
 	for root in build.settings.roots {
-		for pkg in workspace.survey_packages(root, stop, allocator) {
+		for pkg in workspace.survey_packages(root, stop, allocator, build.settings.excluded) {
 			if pkg.directory in places {
 				place := &places[pkg.directory]
 				place.is_in_workspace = true
