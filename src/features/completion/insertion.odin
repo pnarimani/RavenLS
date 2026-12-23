@@ -13,7 +13,7 @@ write_insertion :: proc(c: ^Completer, item: ^lsp.Completion_Item, candidate: ^C
 	if candidate.snippet {
 		item.insert_text_format = .Snippet
 	}
-	if support.snippets && candidate.symbol != nil && is_callable(candidate.symbol) && takes_call(c, candidate) {
+	if support.snippets && is_callable(candidate) && takes_call(c, candidate) {
 		snippet, has_stops := call_snippet(c, candidate)
 		text = strings.concatenate({text, snippet})
 		is_call = true
@@ -28,8 +28,12 @@ write_insertion :: proc(c: ^Completer, item: ^lsp.Completion_Item, candidate: ^C
 }
 
 @(private = "file")
-is_callable :: proc(symbol: ^sema.Symbol) -> bool {
-	return symbol.kind == .Procedure || symbol.kind == .Group || symbol.kind == .Builtin
+is_callable :: proc(candidate: ^Candidate) -> bool {
+	if candidate.declaration != nil {
+		return candidate.kind == .Function
+	}
+	symbol := candidate.symbol
+	return symbol != nil && (symbol.kind == .Procedure || symbol.kind == .Group || symbol.kind == .Builtin)
 }
 
 @(private = "file")
@@ -46,6 +50,10 @@ takes_call :: proc(c: ^Completer, candidate: ^Candidate) -> bool {
 
 @(private = "file")
 call_snippet :: proc(c: ^Completer, candidate: ^Candidate) -> (snippet: string, has_stops: bool) {
+	if candidate.declaration != nil {
+		names, has_parameters := required_parameters(candidate.declaration.signature)
+		return snippet_with(names) if has_parameters else "()", has_parameters
+	}
 	symbol := candidate.symbol
 	base := sema.base_type(sema.type_of(c.session, symbol))
 	if symbol.kind != .Procedure || base == nil {
@@ -62,21 +70,76 @@ call_snippet :: proc(c: ^Completer, candidate: ^Candidate) -> (snippet: string, 
 	if len(parameters) == 0 {
 		return "()", false
 	}
+	required := make([dynamic]string, context.temp_allocator)
+	for parameter in parameters {
+		if .Has_Default not_in parameter.flags && .Variadic not_in parameter.flags {
+			append(&required, parameter.name)
+		}
+	}
+	return snippet_with(required[:]), true
+}
+
+@(private = "file")
+snippet_with :: proc(names: []string) -> string {
+	if len(names) == 0 {
+		return "($1)$0"
+	}
 	b := strings.builder_make()
 	strings.write_byte(&b, '(')
-	count := 0
-	for parameter in parameters {
-		if .Has_Default in parameter.flags || .Variadic in parameter.flags {
-			continue
-		}
-		count += 1
-		fmt.sbprintf(&b, "%s${{%d:%s}}", ", " if count > 1 else "", count, parameter.name)
-	}
-	if count == 0 {
-		strings.write_string(&b, "$1")
+	for name, i in names {
+		fmt.sbprintf(&b, "%s${{%d:%s}}", ", " if i > 0 else "", i + 1, name)
 	}
 	strings.write_string(&b, ")$0")
-	return strings.to_string(b), true
+	return strings.to_string(b)
+}
+
+@(private = "file")
+required_parameters :: proc(signature: string) -> (names: []string, has_parameters: bool) {
+	open := strings.index_byte(signature, '(')
+	if open < 0 {
+		return nil, true
+	}
+	found := make([dynamic]string, context.temp_allocator)
+	untyped := 0
+	depth := 0
+	start := open + 1
+	scan: for i in open ..< len(signature) {
+		switch signature[i] {
+		case '(', '[', '{':
+			depth += 1
+		case ')', ']', '}':
+			depth -= 1
+		case ',':
+		case:
+			continue
+		}
+		if depth > 1 || depth == 1 && signature[i] != ',' {
+			continue
+		}
+		part := strings.trim_space(signature[start:i])
+		start = i + 1
+		if part != "" {
+			has_parameters = true
+			name, colon, rest := strings.partition(part, ":")
+			if last_word := strings.last_index_byte(name, ' '); last_word >= 0 {
+				name = name[last_word + 1:]
+			}
+			append(&found, strings.trim_left(name, "$"))
+			switch {
+			case colon == "":
+				untyped += 1
+			case strings.contains_rune(rest, '=') || strings.has_prefix(strings.trim_space(rest), ".."):
+				resize(&found, len(found) - 1 - untyped)
+				untyped = 0
+			case:
+				untyped = 0
+			}
+		}
+		if depth == 0 {
+			break scan
+		}
+	}
+	return found[:] if untyped == 0 else nil, has_parameters
 }
 
 @(private = "file")

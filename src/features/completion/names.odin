@@ -39,7 +39,8 @@ offer_names :: proc(c: ^Completer) {
 	c.purpose = c.slot
 	c.expected = expected_type(c, len(c.lexemes) - 1, c.start) if c.slot != .Type else nil
 	offer_expected_values(c, c.start)
-	for visible in sema.visible_names(c.session, c.ctx.file, c.start, context.temp_allocator) {
+	find_visible_names(c)
+	for visible in c.visible {
 		symbol := visible.symbol
 		if _, is_match := score_of(c, symbol.name); !is_match || is_being_declared(c, symbol) {
 			continue
@@ -49,6 +50,13 @@ offer_names :: proc(c: ^Completer) {
 			continue
 		}
 		offer(c, {label = symbol.name, kind = kind_of(symbol), symbol = symbol}, BONUS_OF_ORIGIN[visible.origin] + bonus_of_type(c, symbol))
+	}
+}
+
+@(private)
+find_visible_names :: proc(c: ^Completer) {
+	if c.visible == nil {
+		c.visible = sema.visible_names(c.session, c.ctx.file, c.start, context.temp_allocator)
 	}
 }
 

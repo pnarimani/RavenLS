@@ -35,6 +35,27 @@ describe :: proc(c: ^Completer, item: ^lsp.Completion_Item, symbol: ^sema.Symbol
 }
 
 @(private)
+describe_declaration :: proc(c: ^Completer, item: ^lsp.Completion_Item, candidate: ^Candidate) {
+	declaration := candidate.declaration
+	support := &c.ctx.client.capabilities.text_document.completion.completion_item
+	detail := declaration.signature if declaration.signature != "" else declaration.type
+	switch {
+	case support.label_details:
+		is_procedure := strings.has_prefix(detail, "proc")
+		item.label_details = lsp.Completion_Label_Details{detail[len("proc"):] if is_procedure else "", candidate.detail}
+		item.detail = detail
+	case detail == "":
+		item.detail = strings.concatenate({"from ", candidate.detail})
+	case:
+		item.detail = strings.concatenate({detail, " from ", candidate.detail})
+	}
+	if .Deprecated in declaration.flags {
+		mark_deprecated(c, item)
+	}
+	item.data = json.String(fmt.aprintf("%d:%s", declaration.name_start, declaration.path))
+}
+
+@(private)
 is_deprecated :: proc(symbol: ^sema.Symbol) -> bool {
 	_, is_set := sema.attribute_of(symbol, "deprecated")
 	return is_set

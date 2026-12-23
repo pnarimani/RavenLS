@@ -10,20 +10,22 @@ import "core:slice"
 @(private)
 MAX_ITEMS :: 1_000
 
-@(private = "file")
+@(private)
 DEPRECATED_PENALTY :: 40
 
 @(private)
 Candidate :: struct {
-	label:  string,
-	filter: string,
-	insert: string,
-	kind:   lsp.Completion_Item_Kind,
-	symbol: ^sema.Symbol,
-	detail: string,
-	snippet: bool,
-	score:  i32,
-	order:  i32,
+	label:       string,
+	filter:      string,
+	insert:      string,
+	kind:        lsp.Completion_Item_Kind,
+	symbol:      ^sema.Symbol,
+	declaration: ^index.Declaration,
+	needed:      Import,
+	detail:      string,
+	snippet:     bool,
+	score:       i32,
+	order:       i32,
 }
 
 @(private)
@@ -35,6 +37,8 @@ Completer :: struct {
 	expected:      ^sema.Type,
 	is_key:        bool,
 	candidates:    [dynamic]Candidate,
+	visible:       []sema.Visible_Name,
+	import_edits:  map[string][]lsp.Text_Edit,
 	is_incomplete: bool,
 }
 
@@ -86,6 +90,12 @@ item_of :: proc(c: ^Completer, candidate: ^Candidate, range: lsp.Range) -> (item
 	}
 	if candidate.symbol != nil {
 		describe(c, &item, candidate.symbol)
+	}
+	if candidate.declaration != nil {
+		describe_declaration(c, &item, candidate)
+	}
+	if candidate.needed.path != "" {
+		item.additional_text_edits = import_edit(c, candidate.needed)
 	}
 	write_insertion(c, &item, candidate, range)
 	return

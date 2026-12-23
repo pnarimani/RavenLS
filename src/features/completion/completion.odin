@@ -47,6 +47,10 @@ complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> lsp.Co
 	case .Text:
 		offer_texts(&c)
 	}
+	#partial switch c.slot {
+	case .Statement, .Expression, .Definition, .Type, .Literal, .Argument, .Case, .Procedure_Name:
+		offer_other_packages(&c)
+	}
 	offer_keywords(&c)
 	return finish(&c)
 }

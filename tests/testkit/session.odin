@@ -136,7 +136,6 @@ selection_in :: proc(source: Marked_Source) -> (start, end: int, ok: bool) {
 	return
 }
 
-@(private)
 render_project :: proc(files: []Project_File) -> string {
 	output := strings.builder_make()
 	for file in files {

@@ -1,5 +1,6 @@
 package testkit
 
+import "../../src/lsp"
 import "../../src/request"
 import "../../src/service"
 import "../../src/services/indexing"
@@ -27,13 +28,14 @@ SERVICES := []service.Service{indexing.SERVICE}
 @(private = "file")
 PROBES := []request.Feature{{methods = index_methods.METHODS}}
 
-start_indexed_server :: proc(t: ^testing.T, source: string, settings := "", odin_root := "", loc := #caller_location) -> ^Client {
+start_indexed_server :: proc(t: ^testing.T, source: string, settings := "", odin_root := "", support := lsp.Completion_Item_Support{}, loc := #caller_location) -> ^Client {
 	context.allocator = context.temp_allocator
 	options := default_options()
 	options.features = slice.concatenate([][]request.Feature{options.features, PROBES})
 	options.services = SERVICES
 	options.odin_root = odin_root if odin_root != "" else fixture_root()
 	options.settings = settings
+	options.completion_items = support
 	client := start_in_process_server(t, parse_or_report(t, source, loc), options, loc)
 	wait_for_index(client, loc)
 	return client
