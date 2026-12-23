@@ -1,0 +1,4 @@
+/bin/
+/.worktrees/
+.DS_Store
+*.dSYM/
