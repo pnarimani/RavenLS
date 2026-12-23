@@ -32,10 +32,25 @@ vim.lsp.enable('odinls')
 require('odinls.suggested')
 ```
 
-- The second line is not needed if `odinls` is on your `PATH`.
-- The project is the closest folder above the file that has an `odinls.json`, or else a `.git`.
-- The last line is optional. It turns on completion while you type and maps `gd` to go to definition, `gW` to find a symbol in the workspace and `<leader>f` to format. Each one appears once the server supports it. Copy what you like from [suggested.lua](editors/nvim/lua/odinls/suggested.lua) instead.
+With [lazy.nvim](https://lazy.folke.io), the first line has no lasting effect, because lazy.nvim resets the runtime path. Add this to your plugins instead:
+
+```lua
+{
+  dir = '~/odinls/editors/nvim',
+  lazy = false,
+  config = function()
+    vim.lsp.config('odinls', { cmd = { vim.fn.expand('~/odinls/bin/odinls') } })
+    vim.lsp.enable('odinls')
+    require('odinls.suggested')
+  end,
+}
+```
+
+- The line with `vim.lsp.config` is not needed if `odinls` is on your `PATH`.
+- The project is the closest folder above the file that has an `odinls.json`, or else a `.git`. Files of the Odin installation, and files without a project, use the server that is already running.
+- The line with `odinls.suggested` is optional. It turns on completion while you type and maps `gd` to go to definition, `gW` to find a symbol in the workspace and `<leader>f` to format. Each one appears once the server supports it. Copy what you like from [suggested.lua](editors/nvim/lua/odinls/suggested.lua) instead.
 - Neovim has more mappings of its own, such as `K` and `grn`. See `:help lsp-defaults`.
+- `:lsp restart odinls` restarts the server.
 - If nothing happens, run `:checkhealth vim.lsp`. It says so if the program was not found.
 
 ## VS Code
