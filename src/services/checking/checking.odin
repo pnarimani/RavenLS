@@ -287,6 +287,7 @@ Event :: struct {
 	path:          string,
 	result:        Result,
 	keeps_library: bool,
+	newest_seen:   syntax.File_Id,
 }
 
 @(private)
@@ -373,7 +374,7 @@ handle_event :: proc(board: ^Board, event: Event) {
 	case .Forgotten:
 		forget_findings(board)
 	case .Settled:
-		settle(board)
+		settle(board, event.newest_seen)
 	}
 }
 

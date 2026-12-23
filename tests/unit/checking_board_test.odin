@@ -144,7 +144,7 @@ a_clean_document_is_confirmed_once_it_was_checked :: proc(t: ^testing.T) {
 	type_version(&trial, 1, "package game\n")
 	compile(&trial, "package game\n")
 	expect_published(&trial, "/game/main.odin version 1: package game\n")
-	checking.settle(&trial.board)
+	checking.settle(&trial.board, max(syntax.File_Id))
 	compile(&trial, "package game\n")
 	expect_published(&trial)
 }
@@ -155,7 +155,7 @@ a_document_that_is_never_compiled_is_confirmed_at_the_end :: proc(t: ^testing.T)
 	begin_board(&trial, t)
 	defer end_board(&trial)
 	type_version(&trial, 1, "package fmt\n", "/odin/core/fmt/fmt.odin")
-	checking.settle(&trial.board)
+	checking.settle(&trial.board, max(syntax.File_Id))
 	expect_published(&trial, "/odin/core/fmt/fmt.odin version 1: package fmt\n")
 }
 
@@ -350,13 +350,13 @@ related_locations_follow_edits_of_their_file :: proc(t: ^testing.T) {
 
 	type_version(&trial, 2, "package game\n\nheal :: proc() {}\n", "/game/player.odin")
 	type_version(&trial, 2, "package game\nheal :: proc() {}\n")
-	checking.settle(&trial.board)
+	checking.settle(&trial.board, max(syntax.File_Id))
 	checking.show_document(&trial.board, trial.current["/game/main.odin"])
 	testing.expect_value(t, related_name(&trial, trial.current["/game/player.odin"]), "heal")
 
 	type_version(&trial, 3, "package game\n\nrestore :: proc() {}\n", "/game/player.odin")
 	type_version(&trial, 3, "package game\nheal :: proc() {}\n")
-	checking.settle(&trial.board)
+	checking.settle(&trial.board, max(syntax.File_Id))
 	testing.expect_value(t, related_name(&trial, trial.current["/game/player.odin"]), "nothing")
 
 	late_place := []checking.Related{{path = "/game/player.odin", start = start, end = start + 4, message = "here", location = {uri = "file:///game/player.odin"}, version = outdated}}
@@ -390,7 +390,7 @@ code_the_compiler_accepted_stays_accepted_after_an_undo :: proc(t: ^testing.T) {
 	compile(&trial, "package game\nx := )\n")
 	clear(&trial.published)
 	type_version(&trial, 2, "package game\nx := )\n")
-	checking.settle(&trial.board)
+	checking.settle(&trial.board, max(syntax.File_Id))
 	expect_published(&trial, "/game/main.odin version 2: package game\nx := )\n")
 }
 
@@ -406,4 +406,18 @@ the_compiler_may_accept_a_text_after_it_was_typed_again :: proc(t: ^testing.T) {
 	clear(&trial.published)
 	compile_file(&trial, checked, "package game\nx := )\n")
 	expect_published(&trial, "/game/main.odin version 2: package game\nx := )\n")
+}
+
+@(test)
+a_finished_request_confirms_only_what_it_has_seen :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	type_version(&trial, 1, "package game\n")
+	seen := trial.current["/game/main.odin"].id
+	type_version(&trial, 2, "package game\nx := 1\n")
+	checking.settle(&trial.board, seen)
+	expect_published(&trial)
+	checking.settle(&trial.board, trial.current["/game/main.odin"].id)
+	expect_published(&trial, "/game/main.odin version 2: package game\nx := 1\n")
 }

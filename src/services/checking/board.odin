@@ -171,10 +171,10 @@ apply_result :: proc(board: ^Board, result: Result) {
 	}
 }
 
-settle :: proc(board: ^Board) {
+settle :: proc(board: ^Board, newest_seen: syntax.File_Id) {
 	unconfirmed := make([dynamic]^Entry, context.temp_allocator)
 	for _, entry in board.entries {
-		if entry.is_unconfirmed {
+		if entry.is_unconfirmed && entry.file.id <= newest_seen {
 			append(&unconfirmed, entry)
 		}
 	}

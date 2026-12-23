@@ -62,7 +62,7 @@ run_requests :: proc(checking: ^Checking) {
 	for {
 		request := take_request(checking) or_break
 		if run_request(runner, request) == .Failed {
-			post_event(checking, {kind = .Settled})
+			post_event(checking, {kind = .Settled, newest_seen = newest_open_file(request.view)})
 		}
 		destroy_request(request)
 		free_all(context.temp_allocator)
@@ -132,7 +132,7 @@ run_request :: proc(runner: ^Runner, request: Request) -> Progress {
 	for {
 		check, has_work := next_check(&runner.graph, view, runner.compiler.abilities)
 		if !has_work {
-			post_event(checking, {kind = .Settled})
+			post_event(checking, {kind = .Settled, newest_seen = newest_open_file(request.view)})
 			if runner.graph.is_complete {
 				return .Done
 			}
@@ -152,6 +152,14 @@ run_request :: proc(runner: ^Runner, request: Request) -> Progress {
 			return progress
 		}
 	}
+}
+
+@(private = "file")
+newest_open_file :: proc(view: ^snapshot.View) -> (newest: syntax.File_Id) {
+	for file in view.open_files {
+		newest = max(newest, file.id)
+	}
+	return
 }
 
 @(private = "file")
