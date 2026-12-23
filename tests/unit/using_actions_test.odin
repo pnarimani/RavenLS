@@ -1,6 +1,8 @@
 package unit_tests
 
+import "../../src/lsp"
 import "../testkit"
+import "core:strings"
 import "core:testing"
 
 ENABLE :: "Enable 'using' statements in this file"
@@ -454,4 +456,44 @@ rewrite_removes_the_whole_line_in_a_file_with_windows_line_ends :: proc(t: ^test
 	source := "package game\r\n\r\nPoint :: struct { x: int }\r\n\r\nfirst :: proc(p: Point) -> int {\r\n\tus<|>ing p\r\n\treturn x\r\n}\r\n"
 	expected := "package game\r\n\r\nPoint :: struct { x: int }\r\n\r\nfirst :: proc(p: Point) -> int {\r\n\treturn p.x\r\n}\r\n"
 	testing.expect_value(t, testkit.code_after_refactoring(t, EXPLICIT, source), expected)
+}
+
+@(test)
+quick_fix_keeps_the_mark_and_the_line_ends_of_windows_files :: proc(t: ^testing.T) {
+	code := "package game\r\n\r\nPoint :: struct { x: int }\r\n\r\nfirst :: proc(p: Point) -> int { us<|>ing p; return x }\r\n"
+	result := testkit.code_after_code_action(t, lsp.QUICK_FIX, ENABLE, testkit.join_source("\ufeff", code, ""))
+	testing.expectf(t, strings.has_prefix(result, "\ufeff#+feature using-stmt\r\npackage game\r\n"), "%q", result)
+}
+
+@(test)
+rewrite_follows_a_path_through_a_pointer :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = EXPLICIT, diff = `
+ package game
+ 
+ Point :: struct { x: int }
+ Player :: struct { place: Point }
+ 
+ main :: proc(p: ^Player) -> int {
+-	us<|>ing p^.place
+-	return x
++	return p^.place.x
+ }
+`)
+}
+
+@(test)
+rewrite_leaves_nested_procedures_that_see_a_global_alone :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = EXPLICIT, diff = `
+ package game
+ 
+ x := 1
+ Point :: struct { x: int }
+ 
+ main :: proc(p: Point) -> int {
+-	us<|>ing p
+ 	inner :: proc() -> int { return x }
+-	return x + inner()
++	return p.x + inner()
+ }
+`)
 }

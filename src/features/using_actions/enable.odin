@@ -12,12 +12,17 @@ FEATURE_TAG :: "#+feature"
 FEATURE_NAME :: "using-stmt"
 
 @(private = "file")
+BYTE_ORDER_MARK :: "\ufeff"
+
+@(private = "file")
 DISALLOWED :: "'using' has been disallowed"
 
 @(private)
 enable_using :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> (action: lsp.Code_Action, is_needed: bool) {
-	insertion := FEATURE_TAG + " " + FEATURE_NAME + "\n"
-	at := 0
+	text := ctx.file.text
+	first_line, _, _ := strings.partition(text, "\n")
+	insertion := FEATURE_TAG + " " + FEATURE_NAME + "\r\n" if strings.has_suffix(first_line, "\r") else FEATURE_TAG + " " + FEATURE_NAME + "\n"
+	at := len(BYTE_ORDER_MARK) if strings.has_prefix(text, BYTE_ORDER_MARK) else 0
 	for tag in syntax.tree(ctx.file).tags {
 		words := strings.fields(tag.text)
 		if len(words) == 0 || words[0] != FEATURE_TAG {

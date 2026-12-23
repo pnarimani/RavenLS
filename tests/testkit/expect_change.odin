@@ -93,13 +93,17 @@ expect_refused_refactoring :: proc(target: Target, title: string, reason: string
 }
 
 code_after_refactoring :: proc(target: Target, title, source: string, loc := #caller_location) -> string {
+	return code_after_code_action(target, lsp.REFACTOR, title, source, loc)
+}
+
+code_after_code_action :: proc(target: Target, kind, title, source: string, loc := #caller_location) -> string {
 	context.allocator = context.temp_allocator
 	session, ok := begin_session(target, parse_or_report(tester_of(target), source, loc), loc)
 	defer end_session(session)
 	if !ok {
 		return ""
 	}
-	action, is_offered := request_code_action(&session, lsp.REFACTOR, title, loc)
+	action, is_offered := request_code_action(&session, kind, title, loc)
 	result := make(map[string]string)
 	if is_offered && apply_workspace_edit(&session, &result, action.edit.? or_else {}, loc) {
 		return strings.clone(result[session.main.path])

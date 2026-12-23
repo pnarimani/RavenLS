@@ -482,3 +482,35 @@ hover_shortens_large_declarations :: proc(t: ^testing.T) {
 	expect_hover(t, source, "Size 4000 bytes, alignment 8")
 	expect_no_hover_text(t, source, "`field_40`")
 }
+
+@(test)
+hover_names_the_innermost_collection :: proc(t: ^testing.T) {
+	expect_hover(t, `
+=== odinls.json
+{"collections": {"inner": "engine/parts", "engine": "engine"}}
+=== main.odin
+package game
+
+import "inner:wheel"
+
+main :: proc() { wheel.tu<|>rn() }
+=== engine/parts/wheel/wheel.odin
+package wheel
+
+turn :: proc() {}
+`, "From package `inner:wheel`")
+	expect_hover(t, `
+=== odinls.json
+{"collections": {"engine": "engine", "zinner": "engine/parts"}}
+=== main.odin
+package game
+
+import "zinner:wheel"
+
+main :: proc() { wheel.tu<|>rn() }
+=== engine/parts/wheel/wheel.odin
+package wheel
+
+turn :: proc() {}
+`, "From package `zinner:wheel`")
+}
