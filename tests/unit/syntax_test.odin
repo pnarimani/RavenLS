@@ -365,3 +365,34 @@ a_half_typed_expression_keeps_the_statement_on_the_next_line :: proc(t: ^testing
 		}
 	}
 }
+
+@(test)
+a_line_that_ends_at_a_period_keeps_its_receiver_and_the_next_statement :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	lines := []string{"found := player.", "attack(player.", "attack(enemy, player.", "attack(nearest(player.", "found := (player.", "found := Team{leader = player.", "enemies[player.", "attack(player->", "if player.", "if ready && player.", "if found := player.", "if found, ok := player.", "for i := 0; i < player.", "switch player.", "switch found := player."}
+	for line in lines {
+		for next in ([]string{"health = 2", "attack(enemy)", "return"}) {
+			parsed: Parsed
+			parse_marked(t, &parsed, fmt.tprintf("package game\n\nmain :: proc() {{\n\t%s\n\t%s\n}}\n", line, next))
+			defer destroy_parsed(t, &parsed)
+			main := syntax.tree(parsed.file).decls[0].derived.(^ast.Value_Decl)
+			body := main.values[0].derived.(^ast.Proc_Lit).body.derived.(^ast.Block_Stmt)
+			testing.expectf(t, len(body.stmts) == 2, "%q before %q leaves %d statements", line, next, len(body.stmts))
+			receiver_count := 0
+			visitor := ast.Visitor {
+				data = &receiver_count,
+				visit = proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
+					if node == nil {
+						return nil
+					}
+					if selector, is_selector := node.derived.(^ast.Selector_Expr); is_selector && selector.field.name == "" {
+						(^int)(visitor.data)^ += 1
+					}
+					return visitor
+				},
+			}
+			ast.walk(&visitor, body)
+			testing.expectf(t, receiver_count == 1, "%q before %q keeps %d receivers", line, next, receiver_count)
+		}
+	}
+}

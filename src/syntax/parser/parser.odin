@@ -521,7 +521,23 @@ is_decl_on_later_line :: proc(p: ^Parser) -> bool {
 	return strings.has_prefix(rest, ":") || strings.has_prefix(rest, "=")
 }
 
+is_half_typed_selector :: proc(p: ^Parser) -> bool {
+	if is_decl_on_later_line(p) {
+		return true
+	}
+	if !is_on_later_line(p) {
+		return false
+	}
+	line_start := strings.last_index_byte(p.tok.src[:p.prev_tok.pos.offset], '\n') + 1
+	line := p.tok.src[line_start:p.prev_tok.pos.offset]
+	indent := len(line) - len(strings.trim_left(line, " \t"))
+	return p.curr_tok.pos.column-1 <= indent
+}
+
 is_unclosed_list_end :: proc(p: ^Parser, closing_kind: tokenizer.Token_Kind) -> bool {
+	if (p.prev_tok.kind == .Period || p.prev_tok.kind == .Arrow_Right) && p.curr_tok.kind != closing_kind && is_half_typed_selector(p) {
+		return true
+	}
 	#partial switch p.curr_tok.kind {
 	case .Close_Brace:
 		return closing_kind != .Close_Brace
@@ -537,6 +553,14 @@ is_field_list_end :: proc(p: ^Parser, follow: tokenizer.Token_Kind) -> bool {
 		return true
 	}
 	return follow == .Close_Brace && is_unclosed_list_end(p, follow)
+}
+
+expect_closing_token :: proc(p: ^Parser, kind: tokenizer.Token_Kind) -> tokenizer.Token {
+	if !is_unclosed_list_end(p, kind) {
+		return expect_token(p, kind)
+	}
+	error(p, p.curr_tok.pos, "expected '%s', got '%s'", tokenizer.to_string(kind), tokenizer.token_to_string(p.curr_tok))
+	return {kind = kind, pos = p.curr_tok.pos}
 }
 
 expect_closing_token_of_field_list :: proc(p: ^Parser, closing_kind: tokenizer.Token_Kind, msg: string) -> tokenizer.Token {
@@ -909,6 +933,11 @@ parse_when_stmt :: proc(p: ^Parser) -> ^ast.When_Stmt {
 	return when_stmt
 }
 
+is_expr_stmt :: proc(stmt: ^ast.Stmt) -> bool {
+	_, is_expr := stmt.derived.(^ast.Expr_Stmt)
+	return is_expr
+}
+
 convert_stmt_to_expr :: proc(p: ^Parser, stmt: ^ast.Stmt, kind: string) -> ^ast.Expr {
 	if stmt == nil {
 		return nil
@@ -945,7 +974,9 @@ parse_if_stmt :: proc(p: ^Parser) -> ^ast.If_Stmt {
 			cond = parse_expr(p, false)
 		} else {
 			cond = convert_stmt_to_expr(p, init, "boolean expression")
-			init = nil
+			if is_expr_stmt(init) {
+				init = nil
+			}
 		}
 	}
 
@@ -1086,6 +1117,9 @@ parse_for_stmt :: proc(p: ^Parser) -> ^ast.Stmt {
 
 				if p.curr_tok.text != ";" {
 					error(p, p.curr_tok.pos, "Expected ';', got %s", tokenizer.token_to_string(p.curr_tok))
+					if is_on_later_line(p) {
+						break general_conds
+					}
 				} else {
 					expect_semicolon(p, nil)
 				}
@@ -1130,6 +1164,9 @@ parse_for_stmt :: proc(p: ^Parser) -> ^ast.Stmt {
 	}
 
 	cond_expr := convert_stmt_to_expr(p, cond, "boolean expression")
+	if init == nil && cond != nil && !is_expr_stmt(cond) {
+		init = cond
+	}
 	for_stmt := new_node(p, ast.For_Stmt, tok.pos, body)
 	for_stmt.for_pos = tok.pos
 	for_stmt.init = init
@@ -1241,6 +1278,9 @@ parse_switch_stmt :: proc(p: ^Parser) -> ^ast.Stmt {
 		return ts
 	} else {
 		cond := convert_stmt_to_expr(p, tag, "switch expression")
+		if init == nil && tag != nil && !is_expr_stmt(tag) {
+			init = tag
+		}
 		ts := new_node(p, ast.Switch_Stmt, tok.pos, body)
 		ts.init = init
 		ts.cond = cond
@@ -2546,7 +2586,7 @@ parse_operand :: proc(p: ^Parser, lhs: bool) -> ^ast.Expr {
 		p.expr_level = max(p.expr_level, 0) + 1
 		expr := parse_expr(p, false)
 		p.expr_level = prev_expr_level
-		close := expect_token(p, .Close_Paren)
+		close := expect_closing_token(p, .Close_Paren)
 
 		pe := new_node(p, ast.Paren_Expr, open.pos, end_pos(close))
 		pe.open  = open.pos
@@ -3540,13 +3580,7 @@ parse_atom_expr :: proc(p: ^Parser, value: ^ast.Expr, lhs: bool) -> (operand: ^a
 			}
 
 			p.expr_level -= 1
-			close: tokenizer.Token
-			if is_unclosed_list_end(p, .Close_Bracket) {
-				error(p, p.curr_tok.pos, "expected ']', got '%s'", tokenizer.token_to_string(p.curr_tok))
-				close = {kind = .Close_Bracket, pos = p.curr_tok.pos}
-			} else {
-				close = expect_token(p, .Close_Bracket)
-			}
+			close := expect_closing_token(p, .Close_Bracket)
 
 			if is_slice_op {
 				if interval.kind == .Comma {
@@ -3586,7 +3620,7 @@ parse_atom_expr :: proc(p: ^Parser, value: ^ast.Expr, lhs: bool) -> (operand: ^a
 			tok := expect_token(p, .Period)
 			#partial switch p.curr_tok.kind {
 			case .Ident:
-				if is_decl_on_later_line(p) {
+				if is_half_typed_selector(p) {
 					error(p, end_pos(tok), "expected a selector")
 					operand = empty_selector_expr(p, tok, operand)
 					break
@@ -3634,7 +3668,7 @@ parse_atom_expr :: proc(p: ^Parser, value: ^ast.Expr, lhs: bool) -> (operand: ^a
 			tok := expect_token(p, .Arrow_Right)
 			#partial switch p.curr_tok.kind {
 			case .Ident:
-				if is_decl_on_later_line(p) {
+				if is_half_typed_selector(p) {
 					error(p, end_pos(tok), "expected a selector")
 					operand = empty_selector_expr(p, tok, operand)
 					break
