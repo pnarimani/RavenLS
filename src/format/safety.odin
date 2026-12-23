@@ -7,11 +7,11 @@ import "core:odin/tokenizer"
 import "core:reflect"
 import "core:strings"
 
-keep_if_safe :: proc(code: string, edits: []Edit) -> []Edit {
+keep_if_safe :: proc(code: string, edits: []Edit) -> (safe: []Edit, ok: bool) {
 	if len(edits) == 0 || means_the_same(code, apply(code, edits)) {
-		return edits
+		return edits, true
 	}
-	return nil
+	return nil, false
 }
 
 @(private)
@@ -156,6 +156,9 @@ tree_shape :: proc(code: string, words: []Word) -> Shape {
 			walk := (^Walk)(visitor.data)
 			facts: [2]int
 			if node != nil {
+				if _, is_comment := node.derived.(^ast.Comment_Group); is_comment {
+					return nil
+				}
 				facts = {int(reflect.get_union_variant_raw_tag(node.derived)) + 1, word_at(walk.words, node.pos.offset)}
 			}
 			walk.hash = hash.fnv64a((cast([^]byte)&facts)[:size_of(facts)], walk.hash)

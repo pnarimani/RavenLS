@@ -70,13 +70,13 @@ measure :: proc(state: ^State) {
 	column: i32
 	line := -1
 	for &token, index in state.tokens {
-		if token.line_breaks > 0 || index == 0 {
+		if token.starts_line {
 			line += 1
 			token.old_gap = spaces_before_number(state, line, token)
 			token.gap = 0
 			column = token.old_gap
 		} else {
-			token.old_gap = expanded_width(state, state.code[state.tokens[index - 1].end:token.start], column)
+			token.old_gap = 1 if token.line_breaks > 0 else expanded_width(state, state.code[state.tokens[index - 1].end:token.start], column)
 			column += token.old_gap
 			switch token.space {
 			case .None:
@@ -91,6 +91,12 @@ measure :: proc(state: ^State) {
 		token.old_column = column
 		column += width_of(state.code[token.start:token.end], is_ascii)
 		token.width = column - token.old_column
+		if token.gets_comma {
+			token.width += 1
+		} else if token.is_removed {
+			token.width = 0
+			token.gap = 0
+		}
 	}
 }
 
@@ -214,7 +220,7 @@ is_aligned_at :: proc(state: ^State, a, b: i32) -> bool {
 
 @(private = "file")
 could_line_up :: proc(token: Token) -> bool {
-	return token.old_gap == 1 || token.line_breaks > 0
+	return token.old_gap == 1 || token.starts_line
 }
 
 @(private = "file")
@@ -245,7 +251,7 @@ part_of :: proc(kind: tokenizer.Token_Kind) -> Line_Part {
 @(private = "file")
 is_wide_at :: proc(state: ^State, index: i32) -> bool {
 	token := state.tokens[index]
-	if token.line_breaks > 0 {
+	if token.starts_line {
 		return token.old_gap > 0
 	}
 	return token.old_gap > 1 || token.old_gap > token.gap && state.tokens[index - 1].kind == .Open_Brace && !is_closing(token.kind)

@@ -89,14 +89,15 @@ starts_element :: proc(state: ^State, scope: ^Scope, next: int) -> bool {
 	if scope.is_at_start {
 		return true
 	}
-	if scope.kind not_in OWN_LINES || !state.previous.ends_statement {
+	ends_statement := state.previous.ends_statement || state.previous.role == .Diverging
+	if scope.kind not_in OWN_LINES || !ends_statement {
 		return false
 	}
 	#partial switch state.tokens[next].kind {
 	case .Else, .Where:
 		return false
 	case .Open_Brace:
-		return scope.header_count == 0
+		return scope.header_count == 0 || state.tokens[next].line_breaks > 1
 	}
 	return true
 }
@@ -132,7 +133,7 @@ continue_line :: proc(state: ^State, owner: ^Line, old: string) -> Indentation {
 @(private)
 find_space_unit :: proc(code: string, tokens: []Token) -> int {
 	for token, i in tokens[1:] {
-		if token.line_breaks == 0 || tokens[i].kind != .Open_Brace {
+		if !token.starts_line || tokens[i].kind != .Open_Brace {
 			continue
 		}
 		indentation := indentation_in(code, token)

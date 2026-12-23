@@ -181,22 +181,22 @@ open_scope :: proc(state: ^State, index: int, scope: ^Scope, is_statement: bool)
 		opened.is_padded = opened.kind in STATEMENTS || is_written_padded(state, index)
 		state.tokens[index].role = .Padded_Opener if opened.is_padded else .Dense_Opener
 	}
-	for state.tokens[next].kind == .Comment && state.tokens[next].line_breaks == 0 {
+	for state.tokens[next].kind == .Comment && !state.tokens[next].starts_line {
 		next += 1
 	}
-	opened.hangs = opened.kind not_in OWN_LINES && state.tokens[next].line_breaks == 0
+	opened.hangs = opened.kind not_in OWN_LINES && !state.tokens[next].starts_line
 	append(&state.scopes, opened)
 }
 
 @(private = "file")
 is_written_padded :: proc(state: ^State, opener: int) -> bool {
 	first := state.tokens[opener + 1]
-	if first.line_breaks > 0 || first.start == state.tokens[opener].end {
+	if first.starts_line || first.start == state.tokens[opener].end {
 		return false
 	}
 	depth := 0
 	for token, i in state.tokens[opener:] {
-		if i > 0 && token.line_breaks > 0 || token.kind == .EOF {
+		if i > 0 && token.starts_line || token.kind == .EOF {
 			break
 		}
 		#partial switch token.kind {

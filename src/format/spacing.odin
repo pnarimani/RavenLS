@@ -200,7 +200,7 @@ space_before_colon :: proc(state: ^State, scope: ^Scope, token, before: Token) -
 	}
 	if scope.kind in STATEMENTS {
 		for following in state.tokens[state.current + 1:] {
-			if following.line_breaks > 0 || following.kind == .Eq || following.kind == .EOF {
+			if following.starts_line || following.kind == .Eq || following.kind == .EOF {
 				break
 			}
 			if following.kind == .Colon {

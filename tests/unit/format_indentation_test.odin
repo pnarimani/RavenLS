@@ -169,8 +169,7 @@ formatting_keeps_where_clauses_and_else_with_their_owner :: proc(t: ^testing.T) 
 -		}
 +	if a > b {
 +		return a
-+	}
-+	else {
++	} else {
 +		return b
 +	}
  }
@@ -253,5 +252,20 @@ main :: proc() {
 		run()
 	}
 }
+`)
+}
+
+@(test)
+formatting_ends_a_diverging_type_at_the_end_of_its_line :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+ Exit :: #type proc() -> !
+
+-  score := 1
++score := 1
+ when FAST {
+ 	run :: proc() {}
+ }
 `)
 }

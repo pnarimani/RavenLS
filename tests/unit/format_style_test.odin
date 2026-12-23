@@ -55,3 +55,135 @@ indentation_with_spaces_is_an_option :: proc(t: ^testing.T) {
  {"format": {"indentation": "spaces", "tab_width": 2}}
 `)
 }
+
+@(test)
+formatting_attaches_braces_to_their_statement :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+-main :: proc()
+-{
+-	if ready
+-	{
++main :: proc() {
++	if ready {
+ 		start()
+-	}
+-	else
+-	{
++	} else {
+ 		stop()
+ 	}
+ 	{
+ 		wait()
+ 	}
+ 	if a { // stays
+ 	}
+ 	// because of this comment
+ 	else {
+ 	}
+ }
+`)
+}
+
+@(test)
+attached_braces_are_an_option :: proc(t: ^testing.T) {
+	expect_no_formatting(t, `
+=== main.odin
+package game
+
+main :: proc()
+{
+	if ready {
+		start()
+	}
+	else {
+		stop()
+	}
+}
+=== odinls.json
+{"format": {"braces": "keep"}}
+`)
+}
+
+@(test)
+formatting_removes_unneeded_semicolons :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+-package game;
++package game
+
+-import "core:fmt";
++import "core:fmt"
+
+ main :: proc() {
+-	x := 1; // one
+-	y := 22 ; // two
+-	if x := 2; x > 1 { stop(); }
++	x := 1 // one
++	y := 22 // two
++	if x := 2; x > 1 { stop() }
+ 	a(); b()
+ 	for ;; {}
+ 	Handler :: proc();
+ 	{
+ 		run()
+ 	}
+ }
+`)
+}
+
+@(test)
+removing_semicolons_is_an_option :: proc(t: ^testing.T) {
+	expect_no_formatting(t, `
+=== main.odin
+package game
+
+score := 1;
+=== odinls.json
+{"format": {"semicolons": "keep"}}
+`)
+}
+
+@(test)
+formatting_adds_the_last_comma_of_a_list_with_its_own_lines :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+ Kind :: enum {
+ 	Small,
+-	Large // the last
++	Large, // the last
+ }
+
+ spawn :: proc(
+ 	kind: Kind,
+-	count: int
++	count: int,
+ ) {
+ 	place(
+-		kind
++		kind,
+ 	)
+ 	total := (
+ 		count
+ 	)
+ 	place(kind,
+ 		count)
+ }
+`)
+}
+
+@(test)
+adding_last_commas_is_an_option :: proc(t: ^testing.T) {
+	expect_no_formatting(t, `
+=== main.odin
+package game
+
+Kind :: enum {
+	Small,
+	Large
+}
+=== odinls.json
+{"format": {"trailing_commas": "keep"}}
+`)
+}

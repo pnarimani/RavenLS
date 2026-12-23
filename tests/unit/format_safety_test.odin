@@ -90,6 +90,8 @@ unsafe_edits_are_dropped_as_a_whole :: proc(t: ^testing.T) {
 	code := "package game\n\nx  := 1\ny  := 2\n"
 	good := format.Edit{15, 16, ""}
 	bad := format.Edit{24, 25, "3"}
-	testing.expect_value(t, len(format.keep_if_safe(code, {good})), 1)
-	testing.expect_value(t, len(format.keep_if_safe(code, {good, bad})), 0)
+	kept, is_kept := format.keep_if_safe(code, {good})
+	testing.expect(t, is_kept && len(kept) == 1)
+	dropped, is_dropped_kept := format.keep_if_safe(code, {good, bad})
+	testing.expect(t, !is_dropped_kept && len(dropped) == 0)
 }

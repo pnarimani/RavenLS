@@ -8,7 +8,10 @@ Token :: struct {
 	kind:            tokenizer.Token_Kind,
 	start, end:      i32,
 	line_breaks:     i32,
+	starts_line:     bool,
 	ends_statement:  bool,
+	is_removed:      bool,
+	gets_comma:      bool,
 	is_gap_verbatim: bool,
 	role:            Role,
 	space:           Space,
@@ -40,6 +43,7 @@ scan :: proc(code: string, allocator := context.allocator) -> []Token {
 			token.end = token.start
 		}
 		token.line_breaks, token.is_gap_verbatim = read_gap(code[end:token.start])
+		token.starts_line = token.line_breaks > 0 || len(tokens) == 0
 		append(&tokens, token)
 		if scanned.kind == .EOF {
 			return tokens[:]
