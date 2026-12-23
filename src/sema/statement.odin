@@ -270,8 +270,9 @@ statements_of :: proc(statement: ^ast.Stmt) -> []^ast.Stmt {
 
 @(private = "file")
 declare_label :: proc(v: ^Visit, scope: ^Scope, label: ^ast.Expr, node: ^ast.Node) {
-	ident := ident_of(label) or_else nil
-	if ident == nil {
+	ident, is_ident := ident_of(label)
+	if !is_ident {
+		visit_expression(v, scope, label)
 		return
 	}
 	for symbol in scope.symbols {
@@ -575,7 +576,11 @@ visit_assignment :: proc(v: ^Visit, scope: ^Scope, node: ^ast.Assign_Stmt) {
 visit_local :: proc(v: ^Visit, scope: ^Scope, node: ^ast.Value_Decl) {
 	visit_attributes(v, scope, node.attributes[:])
 	for name in node.names {
-		ident := ident_of(name) or_continue
+		ident, is_ident := ident_of(name)
+		if !is_ident {
+			visit_expression(v, scope, name)
+			continue
+		}
 		for symbol in scope.symbols {
 			if symbol.ident == ident {
 				record(v.c, scope, ident, operand_of_symbol(v.c, symbol), nil)

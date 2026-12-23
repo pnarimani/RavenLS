@@ -74,6 +74,21 @@ members_follow_a_dot_in_every_kind_of_code :: proc(t: ^testing.T) {
 }
 
 @(test)
+members_are_offered_above_any_statement :: proc(t: ^testing.T) {
+	for below in ([]string{"other: {\n\t}", "other: {\n\t\tentity.health = 1\n\t}", "other: {\n\t\tdirection = {}\n\t\treturn\n\t}", "other: int", "other := 1", "other, more := 1, 2", "other: for {\n\t}", "other: switch {\n\t}", "for {\n\t}", "other = 1", "return"}) {
+		expect_after(t, testkit.join_source("entity.<|>\n\t", below), {"health"})
+		expect_after(t, testkit.join_source("entity.position.<|>\n\t", below), {"x"})
+	}
+}
+
+@(test)
+members_are_offered_in_front_of_a_line_with_more_indentation :: proc(t: ^testing.T) {
+	for below in ([]string{"other: {\n\t\t}", "other: int", "other := 1", "other, more := 1, 2", "other: for {\n\t\t}", "other: switch {\n\t\t}", "other = 1"}) {
+		expect_after(t, testkit.join_source("entity.<|>\n\t\t", below), {"health"})
+	}
+}
+
+@(test)
 members_include_what_using_brings_in :: proc(t: ^testing.T) {
 	expect_after(t, "entity.<|>", {"position", "x", "y", "health", "facing", "flags"})
 	expect_after(t, "entities.<|>", {"position", "health"}, {"len"})
