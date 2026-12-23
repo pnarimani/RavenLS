@@ -285,6 +285,19 @@ const extensionChecks: Record<string, () => Promise<void>> = {
 		await eventually(() => document.getText(), '\t// game.heal(5)');
 	},
 
+	'indentation': async () => {
+		const document = await open('main.odin');
+		const before = document.getText();
+		const end = document.lineAt(4).range.end;
+		await vscode.window.showTextDocument(document, { selection: new vscode.Range(end, end) });
+		for (const text of '\nswitch x {\ncase 1: // one\nheal()\ncase 2: heal()\ncase 3:\ncase:') {
+			await vscode.commands.executeCommand('editor.action.forceRetokenize');
+			await vscode.commands.executeCommand('type', { text });
+		}
+		const lines = ['', 'switch x {', 'case 1: // one', '\theal()', 'case 2: heal()', 'case 3:', 'case:', '}'];
+		await eventually(() => document.getText(), before.replace('() {', `() {${lines.join('\n\t')}`));
+	},
+
 	'colours': async () => {
 		const document = await open('colours/colours.odin');
 		type Token = { c: string; t: string };

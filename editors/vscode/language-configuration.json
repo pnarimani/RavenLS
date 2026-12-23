@@ -12,10 +12,7 @@
 	],
 	"surroundingPairs": [["{", "}"], ["[", "]"], ["(", ")"], ["\"", "\""], ["'", "'"], ["`", "`"]],
 	"indentationRules": {
-		"increaseIndentPattern": "^((?!//).)*(\\{[^}\"'`]*|\\([^)\"'`]*|\\[[^\\]\"'`]*)$",
-		"decreaseIndentPattern": "^\\s*[}\\])]"
-	},
-	"onEnterRules": [
-		{"beforeText": "^\\s*case\\b.*:\\s*$", "action": {"indent": "indent"}}
-	]
+		"increaseIndentPattern": "^((?!//).)*(\\{[^}\"'`]*|\\([^)\"'`]*|\\[[^\\]\"'`]*)$|^\\s*case\\b.*:",
+		"decreaseIndentPattern": "^\\s*([}\\])]|case\\b.*:)"
+	}
 }
