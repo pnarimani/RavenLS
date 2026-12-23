@@ -23,6 +23,10 @@ add_value :: proc(sheet: ^Sheet, subject: ^Subject) {
 	if symbol.kind != .Constant || is_set(type) {
 		return
 	}
+	if call := config_behind(symbol); call != nil {
+		add_configured_value(sheet, subject, call, symbol.file.text, symbol.value)
+		return
+	}
 	if text := described_value(symbol.value, source_of_value(symbol)); text != "" {
 		add_fact(sheet, "Value: %s", text)
 	}
@@ -75,13 +79,28 @@ is_set :: proc(type: ^sema.Type) -> bool {
 
 @(private = "file")
 source_of_value :: proc(symbol: ^sema.Symbol) -> string {
+	value := written_value(symbol)
+	return symbol.file.text[value.pos.offset:value.end.offset] if value != nil else ""
+}
+
+@(private = "file")
+config_behind :: proc(symbol: ^sema.Symbol) -> ^ast.Call_Expr {
+	value := written_value(symbol)
+	if value == nil {
+		return nil
+	}
+	call, is_call := value.derived.(^ast.Call_Expr)
+	return call if is_call && is_config(call) else nil
+}
+
+@(private = "file")
+written_value :: proc(symbol: ^sema.Symbol) -> ^ast.Expr {
 	if symbol.node == nil {
-		return ""
+		return nil
 	}
 	declaration, is_declaration := symbol.node.derived.(^ast.Value_Decl)
 	if !is_declaration || symbol.index >= len(declaration.values) {
-		return ""
+		return nil
 	}
-	value := declaration.values[symbol.index]
-	return symbol.file.text[value.pos.offset:value.end.offset]
+	return declaration.values[symbol.index]
 }

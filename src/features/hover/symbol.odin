@@ -16,6 +16,10 @@ explain_symbol :: proc(sheet: ^Sheet, subject: ^Subject) {
 		return
 	}
 	append(&sheet.code, documentation.declaration_of(session, symbol))
+	if symbol.kind == .Import && symbol.alias == nil {
+		explain_import(sheet, subject)
+		return
+	}
 	sheet.text = documentation.comment_of(symbol)
 	add_package(sheet, subject)
 	add_overload(sheet, subject)
@@ -38,6 +42,22 @@ explain_symbol :: proc(sheet: ^Sheet, subject: ^Subject) {
 		add_layout(sheet, session, sema.type_of(session, symbol))
 	}
 	add_exposure(sheet, subject)
+}
+
+@(private = "file")
+explain_import :: proc(sheet: ^Sheet, subject: ^Subject) {
+	session := &subject.ctx.resolver
+	site, is_known := sema.package_site(session, subject.symbol.imported)
+	if !is_known {
+		add_fact(sheet, "There is no such package")
+		return
+	}
+	declared := site.file.text[site.start:site.end]
+	directory := subject.symbol.imported.directory
+	if declared != directory[strings.last_index_byte(directory, '/') + 1:] {
+		add_fact(sheet, "The folder declares `package %s`", declared)
+	}
+	sheet.text = documentation.comment_of_package(session, subject.symbol.imported)
 }
 
 @(private = "file")

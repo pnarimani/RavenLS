@@ -14,6 +14,22 @@ comment_of :: proc(symbol: ^sema.Symbol, allocator := context.allocator) -> stri
 	return joined_texts(text_of_comments(above, context.temp_allocator), text_of_comments(after, context.temp_allocator), allocator)
 }
 
+comment_of_package :: proc(session: ^sema.Session, package_: ^sema.Package, allocator := context.allocator) -> string {
+	files := sema.files_in_package(session, package_, context.temp_allocator)
+	for wants_doc_file in ([]bool{true, false}) {
+		for file in files {
+			docs := syntax.tree(file).docs
+			if docs == nil || wants_doc_file && !strings.has_suffix(file.path, "/doc.odin") {
+				continue
+			}
+			if text := text_of_comments(texts_of(docs.list), context.temp_allocator); text != "" {
+				return strings.clone(text, allocator)
+			}
+		}
+	}
+	return ""
+}
+
 text_of_comments :: proc(comments: []string, allocator := context.allocator) -> string {
 	lines := make([dynamic]string, context.temp_allocator)
 	first_of_run := 0

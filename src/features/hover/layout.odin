@@ -58,11 +58,6 @@ add_place_of_field :: proc(sheet: ^Sheet, subject: ^Subject) {
 }
 
 @(private = "file")
-byte_count :: proc(size: i64) -> string {
-	return "1 byte" if size == 1 else fmt.aprintf("%d bytes", size)
-}
-
-@(private = "file")
 is_named :: proc(type: ^sema.Type) -> bool {
 	_, is_named_type := type.variant.(sema.Named)
 	return is_named_type

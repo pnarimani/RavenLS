@@ -266,3 +266,128 @@ Hero :: Player
 hero: He<|>ro
 `, "```odin\nHero :: Player\n\nPlayer :: struct { name: string }\n```\n\nSize 16 bytes, alignment 8\n\nOffsets: `name` 0\n\n---\n\nhas a name")
 }
+
+@(test)
+hover_on_an_import_shows_the_documentation_of_the_package :: proc(t: ^testing.T) {
+	source := `
+=== main.odin
+package game
+
+import gfx "ren<|>der"
+=== render/draw.odin
+package render
+=== render/window.odin
+// Draws the world.
+package render
+`
+	expect_hover(t, source, "```odin\nimport gfx \"render\"\n```\n\n---\n\nDraws the world.")
+	expect_hover(t, `
+=== main.odin
+package game
+
+import "render"
+
+main :: proc() { ren<|>der.draw() }
+=== render/draw.odin
+/*
+Draws the world.
+*/
+package renderer
+
+draw :: proc() {}
+`, "```odin\nimport \"render\"\n```\n\nThe folder declares `package renderer`\n\n---\n\nDraws the world.")
+}
+
+@(test)
+hover_on_the_package_clause_shows_its_documentation :: proc(t: ^testing.T) {
+	expect_hover(t, `
+// Keeps the score.
+package ga<|>me
+`, "```odin\npackage game\n```\n\n---\n\nKeeps the score.")
+}
+
+@(test)
+hover_on_a_missing_import_says_so :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+import "ren<|>der"
+`, "There is no such package")
+}
+
+@(test)
+hover_shows_the_configured_value_of_a_constant :: proc(t: ^testing.T) {
+	expect_hover(t, `
+=== odinls.json
+{"defines": {"LIVES": 5}}
+=== main.odin
+package game
+
+MAX :: #con<|>fig(LIVES, 3)
+`, "```odin\n#config(LIVES, 3)\n```\n\nValue: `5`, set by the define `LIVES`")
+	expect_hover(t, `
+package game
+
+DEBUG_DRAW :: #config(DEBUG_DRAW, false)
+
+main :: proc() { if DEBUG_<|>DRAW {} }
+`, "Value: `false`, unless `-define:DEBUG_DRAW=...` changes it")
+}
+
+@(test)
+hover_shows_values_of_literals :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+mask := 0x<|>ff
+`, "Untyped integer\n\nValue: `255`")
+	expect_hover(t, `
+package game
+
+mask := 25<|>5
+`, "Untyped integer\n\nValue: `255` = `0xff`")
+	expect_hover(t, `
+package game
+
+letter := 'a<|>'
+`, "Untyped rune\n\n`U+0061`, `97`")
+	expect_hover(t, `
+package game
+
+name := "a\tä<|>"
+`, "Untyped string, 4 bytes")
+	expect_hover(t, `
+package game
+
+ratio: f32 = 1.5e<|>3
+`, "Untyped float\n\nValue: `1500`")
+}
+
+@(test)
+hover_shows_the_type_of_expressions :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+main :: proc(speed: f32) {
+	distance := speed <|>* 2
+}
+`, "```odin\nspeed * 2: f32\n```")
+	expect_hover(t, `
+package game
+
+WIDTH :: 4
+
+main :: proc() {
+	area := WIDTH <|>* 5
+}
+`, "Value: `20` = `0x14`")
+	expect_hover(t, `
+package game
+
+Player :: struct { health: int }
+
+main :: proc(players: []Player, i: int) {
+	first := players[i + 1]<|>
+}
+`, "```odin\nplayers[i + 1]: Player\n```")
+}
