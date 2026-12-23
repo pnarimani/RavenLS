@@ -19,23 +19,26 @@ Candidate :: struct {
 }
 
 @(private)
-offer_missing :: proc(ctx: ^request.Context, actions: ^[dynamic]lsp.Code_Action, position: lsp.Position, imported: []syntax.Import) {
+offer_missing :: proc(ctx: ^request.Context, actions: ^[dynamic]lsp.Code_Action, params: lsp.Code_Action_Params, imported: []syntax.Import) {
 	if ctx.view.index == nil {
 		return
 	}
-	path := syntax.path_at(ctx.file, request.offset_at(ctx, position), context.temp_allocator)
+	path := syntax.path_at(ctx.file, offset_of(ctx, params.range.start), context.temp_allocator)
 	base, field := package_in(path)
 	if base == nil || is_declared(ctx, base, imported) {
 		return
 	}
-	for candidate in find_candidates(ctx, base.name, field) {
+	problem := strings.concatenate({"Undeclared name: ", base.name}, context.temp_allocator)
+	solved := find_solved(ctx, params, problem, base.pos.offset, base.end.offset)
+	candidates := find_candidates(ctx, base.name, field)
+	for candidate, i in candidates {
 		edit, is_possible := request.add_import(ctx, ctx.file, candidate.path, candidate.alias)
 		if !is_possible {
 			return
 		}
 		edits := make([]lsp.Text_Edit, 1)
 		edits[0] = edit
-		add_action(ctx, actions, strings.concatenate({"Import \"", candidate.path, "\""}), lsp.QUICK_FIX, edits)
+		add_action(ctx, actions, strings.concatenate({"Import \"", candidate.path, "\""}), lsp.QUICK_FIX, edits, solved, is_preferred = i == 0 && (candidate.is_declaring || len(candidates) == 1))
 	}
 }
 

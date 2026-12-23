@@ -388,3 +388,42 @@ a_closed_file_knows_its_local_names :: proc(t: ^testing.T) {
  main :: proc() { str<|>ings.to_upper() }
 `, is_open = false)
 }
+
+@(test)
+quick_fixes_name_the_compiler_errors_that_they_solve :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := start_with_packages(t)
+	defer testkit.disconnect(client)
+	code :: "package game\n\nimport str \"core:strings\"\n\nmain :: proc() { fmt.println(1) }\n"
+	unused := lsp.Diagnostic{range = {{2, 7}, {2, 10}}, message = "'str' declared but not used"}
+	missing := lsp.Diagnostic{range = {{4, 17}, {4, 20}}, message = "Undeclared name: fmt"}
+	others := []lsp.Diagnostic {
+		{range = unused.range, message = "'string' declared but not used"},
+		{range = missing.range, message = "Undeclared name: fm"},
+		{range = {{0, 0}, {0, 3}}, message = missing.message},
+	}
+	testkit.open_document(client, "game/a.odin", code)
+	expect_solved(client, unused, others, `Remove unused import "core:strings"`)
+	expect_solved(client, missing, others, `Import "core:fmt"`)
+}
+
+@(private = "file")
+expect_solved :: proc(client: ^testkit.Client, solved: lsp.Diagnostic, others: []lsp.Diagnostic, title: string, loc := #caller_location) {
+	params := lsp.Code_Action_Params {
+		text_document = {testkit.uri_in(client, "game/a.odin")},
+		range         = solved.range,
+	}
+	params.ctx.diagnostics = slice.concatenate([][]lsp.Diagnostic{others, {solved}})
+	actions, _ := testkit.request_result(client, "textDocument/codeAction", params, []lsp.Code_Action, loc)
+	for action in actions {
+		if action.title != title {
+			continue
+		}
+		testing.expect(client.t, action.is_preferred, loc = loc)
+		if testing.expect_value(client.t, len(action.diagnostics), 1, loc = loc) {
+			testing.expect_value(client.t, action.diagnostics[0].message, solved.message, loc = loc)
+		}
+		return
+	}
+	testing.expectf(client.t, false, "%q is not offered", title, loc = loc)
+}

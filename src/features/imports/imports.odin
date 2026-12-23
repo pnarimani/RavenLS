@@ -25,7 +25,7 @@ offer_actions :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> 
 	}
 	imported := syntax.list_imports(ctx.file)
 	if wants_fixes {
-		offer_missing(ctx, &actions, params.range.start, imported)
+		offer_missing(ctx, &actions, params, imported)
 	}
 	if wants_order {
 		add_action(ctx, &actions, "Organize imports", lsp.SOURCE_ORGANIZE_IMPORTS, organize(ctx, imported))
@@ -42,7 +42,9 @@ offer_actions :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> 
 		for candidate, i in unused {
 			if candidate.start <= last && first <= candidate.end {
 				title := strings.concatenate({"Remove unused import \"", candidate.path, "\""})
-				add_action(ctx, &actions, title, lsp.QUICK_FIX, remove(ctx, unused[i:i + 1]))
+				problem := strings.concatenate({"'", name_of(candidate), "' declared but not used"}, context.temp_allocator)
+				solved := find_solved(ctx, params, problem, candidate.start, candidate.end)
+				add_action(ctx, &actions, title, lsp.QUICK_FIX, remove(ctx, unused[i:i + 1]), solved, is_preferred = true)
 			}
 		}
 	}
@@ -55,14 +57,41 @@ offset_of :: proc(ctx: ^request.Context, position: lsp.Position) -> int {
 }
 
 @(private)
-add_action :: proc(ctx: ^request.Context, actions: ^[dynamic]lsp.Code_Action, title, kind: string, edits: []lsp.Text_Edit) {
+add_action :: proc(ctx: ^request.Context, actions: ^[dynamic]lsp.Code_Action, title, kind: string, edits: []lsp.Text_Edit, solved: []lsp.Diagnostic = nil, is_preferred := false) {
 	if len(edits) == 0 {
 		return
 	}
 	edit: lsp.Workspace_Edit
 	edit.changes = make(map[string][]lsp.Text_Edit)
 	edit.changes[ctx.file.uri] = edits
-	append(actions, lsp.Code_Action{title = title, kind = kind, edit = edit})
+	append(actions, lsp.Code_Action{title = title, kind = kind, diagnostics = solved, is_preferred = is_preferred, edit = edit})
+}
+
+@(private)
+find_solved :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params, problem: string, start, end: int) -> []lsp.Diagnostic {
+	solved := make([dynamic]lsp.Diagnostic)
+	for diagnostic in params.ctx.diagnostics {
+		place := strings.index(diagnostic.message, problem)
+		if place < 0 || continues_word(diagnostic.message[place + len(problem):]) {
+			continue
+		}
+		if offset_of(ctx, diagnostic.range.start) <= end && start <= offset_of(ctx, diagnostic.range.end) {
+			append(&solved, diagnostic)
+		}
+	}
+	return solved[:]
+}
+
+@(private)
+continues_word :: proc(rest: string) -> bool {
+	if rest == "" {
+		return false
+	}
+	switch rest[0] {
+	case 'a' ..= 'z', 'A' ..= 'Z', '0' ..= '9', '_', 0x80 ..= 0xff:
+		return true
+	}
+	return false
 }
 
 @(private)
