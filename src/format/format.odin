@@ -7,18 +7,64 @@ Edit :: struct {
 	new_text:   string,
 }
 
+@(private)
+State :: struct {
+	code:            string,
+	tokens:          []Token,
+	lines:           [dynamic]Line,
+	scopes:          [dynamic]Scope,
+	previous:        Token,
+	before_previous: Token,
+	space_unit:      int,
+}
+
 edits_of :: proc(code: string, allocator := context.allocator) -> []Edit {
 	context.allocator = allocator
-	edits := make([dynamic]Edit)
-	tokens := scan(code)
-	if len(tokens) == 1 {
+	state := State {
+		code   = code,
+		tokens = scan(code),
+	}
+	if len(state.tokens) == 1 {
 		return nil
 	}
+	lay_out(&state)
+	return list_edits(&state)
+}
+
+@(private = "file")
+lay_out :: proc(state: ^State) {
+	state.space_unit = find_space_unit(state.code, state.tokens)
+	state.lines = make([dynamic]Line, 0, len(state.tokens) / 6 + 16)
+	state.scopes = make([dynamic]Scope, 0, 32)
+	append(&state.scopes, Scope{kind = .File, is_at_start = true})
+	for token, index in state.tokens {
+		if index == 0 || token.line_breaks > 0 {
+			begin_line(state, index, indentation_in(state.code, token))
+			if token.kind != .Comment {
+				end_element_at_line_break(state, index)
+			}
+		}
+		if token.kind == .Comment || token.kind == .EOF {
+			continue
+		}
+		follow_token(state, index)
+		state.before_previous = state.previous
+		state.previous = token
+	}
+}
+
+@(private = "file")
+list_edits :: proc(state: ^State) -> []Edit {
+	edits := make([dynamic]Edit)
+	line := 0
 	previous_end := 0
-	for token, i in tokens {
-		old_gap := code[previous_end:token.start]
+	for token, index in state.tokens {
+		if token.line_breaks > 0 || index == 0 {
+			line += 1
+		}
+		old_gap := state.code[previous_end:token.start]
 		if !token.is_gap_verbatim {
-			new_gap := gap_before(token, old_gap, i == len(tokens) - 1)
+			new_gap := gap_before(token, old_gap, state.lines[line - 1].indentation, index == 0)
 			replace_gap(&edits, previous_end, old_gap, new_gap)
 		}
 		previous_end = int(token.end)
@@ -27,16 +73,16 @@ edits_of :: proc(code: string, allocator := context.allocator) -> []Edit {
 }
 
 @(private = "file")
-gap_before :: proc(token: Token, old_gap: string, is_last: bool) -> string {
-	if token.line_breaks == 0 && !is_last {
+gap_before :: proc(token: Token, old_gap: string, indentation: Indentation, is_first: bool) -> string {
+	if token.line_breaks == 0 && !is_first && token.kind != .EOF {
 		return old_gap
 	}
 	line_break := "\r\n" if strings.contains(old_gap, "\r\n") else "\n"
-	if is_last {
+	if token.kind == .EOF {
 		return line_break
 	}
-	indentation := old_gap[strings.last_index_byte(old_gap, '\n') + 1:]
-	return strings.concatenate({strings.repeat(line_break, int(token.line_breaks)), indentation})
+	line_breaks := strings.repeat(line_break, int(token.line_breaks))
+	return strings.concatenate({line_breaks, strings.repeat("\t", indentation.levels), indentation.rest})
 }
 
 @(private = "file")

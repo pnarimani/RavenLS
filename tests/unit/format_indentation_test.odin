@@ -1,0 +1,240 @@
+package unit_tests
+
+import "core:testing"
+
+@(test)
+formatting_indents_the_contents_of_blocks_by_one_tab :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+ main :: proc() {
+-if ready {
+-  start()
+-    }
++	if ready {
++		start()
++	}
+ 	for i in 0..<3 {
+-	step(i)
+-	} // done
+-	  {
++		step(i)
++	} // done
++	{
+ 		stop()
+ 	}
+-	}
++}
+`)
+}
+
+@(test)
+formatting_keeps_case_in_the_column_of_its_switch :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+ main :: proc() {
+ 	switch state {
+-		case .Ready:
+-			start()
+-			if fast {
+-				run()
+-			}
+-		case:
+-			stop()
++	case .Ready:
++		start()
++		if fast {
++			run()
++		}
++	case:
++		stop()
+ 	}
+ 	#partial switch value in shape {
+ 	case Circle, Square:
+-	draw(value)
++		draw(value)
+ 	}
+ }
+`)
+}
+
+@(test)
+formatting_indents_fields_arguments_and_values :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+ Player :: struct {
+-  health: int,
+-		position: struct {
+-	x, y: f32,
+-	},
++	health: int,
++	position: struct {
++		x, y: f32,
++	},
+ }
+
+ Kind :: enum {
+-Enemy,
++	Enemy,
+ }
+
+ speeds := [?]int{
+-		1,
+-		2,
++	1,
++	2,
+ }
+
+ spawn :: proc(
+-		kind: Kind,
+-		count: int,
+-	) -> int {
++	kind: Kind,
++	count: int,
++) -> int {
+ 	return place(
+-			kind,
+-			{
+-			x = 1,
+-			},
+-			)
++		kind,
++		{
++			x = 1,
++		},
++	)
+ }
+`)
+}
+
+@(test)
+formatting_moves_continued_lines_with_their_statement :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+ main :: proc() {
+-  if ready &&
+-     alive {
+-    start(1,
+-          2)
+-  }
++	if ready &&
++	   alive {
++		start(1,
++		      2)
++	}
+ 	total := first +
+ 		second +
+ 		third
+ 	apply(proc() {
+-	x := 1
++		x := 1
+ 	}, total)
+ }
+`)
+}
+
+@(test)
+formatting_moves_procedures_inside_of_hanging_arguments :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+ main :: proc() {
+-		visit(tree,
+-		      proc(node: Node) {
+-		      	show(node)
+-		      })
++	visit(tree,
++	      proc(node: Node) {
++	      	show(node)
++	      })
+ }
+`)
+}
+
+@(test)
+formatting_keeps_where_clauses_and_else_with_their_owner :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+ largest :: proc(a, b: $T) -> T
+ 	where is_number(T) {
+-		if a > b {
+-			return a
+-		}
+-			else {
+-			return b
+-		}
++	if a > b {
++		return a
++	}
++	else {
++		return b
++	}
+ }
+`)
+}
+
+@(test)
+formatting_indents_comments_like_the_code_they_belong_to :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+ main :: proc() {
+-// starts here
++	// starts here
+ 	switch state {
+-		// the usual case
+-		case .Ready:
+-			start()
+-			// and on
+-		case .Done:
+-			// nothing
++	// the usual case
++	case .Ready:
++		start()
++		// and on
++	case .Done:
++		// nothing
+ 	}
+-		/* first
+-	second */
++	/* first
++	second */
+ }
+`)
+}
+
+@(test)
+formatting_never_touches_the_inside_of_raw_strings :: proc(t: ^testing.T) {
+	expect_formatting(t, "\n package game\n \n main :: proc() {\n-  text := `one\n+\ttext := `one\n   two\t\n    three`\n-  show(text)\n+\tshow(text)\n }\n")
+}
+
+@(test)
+formatting_indents_conditional_and_foreign_declarations :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+ when ODIN_OS == .Windows {
+-foreign import kernel "system:Kernel32.lib"
++	foreign import kernel "system:Kernel32.lib"
+ } else when ODIN_OS == .Linux {
+-foreign import kernel {
+-"system:c",
+-}
++	foreign import kernel {
++		"system:c",
++	}
+ }
+
+ @(default_calling_convention = "c")
+ foreign kernel {
+-@(link_name = "wait")
+-pause :: proc(time: int) ---
++	@(link_name = "wait")
++	pause :: proc(time: int) ---
+ }
+`)
+}

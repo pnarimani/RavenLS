@@ -1,0 +1,156 @@
+package format
+
+import "core:odin/tokenizer"
+import "core:strings"
+
+@(private)
+Line :: struct {
+	first_token:     i32,
+	old_indentation: string,
+	indentation:     Indentation,
+}
+
+@(private)
+Indentation :: struct {
+	levels: int,
+	rest:   string,
+}
+
+@(private)
+begin_line :: proc(state: ^State, index: int, old_indentation: string) {
+	append(&state.lines, Line{first_token = i32(index), old_indentation = old_indentation})
+	line := &state.lines[len(state.lines) - 1]
+	line.indentation = indentation_of(state, index, old_indentation)
+}
+
+@(private = "file")
+indentation_of :: proc(state: ^State, index: int, old: string) -> Indentation {
+	scope := &state.scopes[len(state.scopes) - 1]
+	base := &state.lines[scope.base_line]
+	next := index
+	for state.tokens[next].kind == .Comment {
+		next += 1
+	}
+	kind := state.tokens[index].kind
+
+	if scope.kind == .File {
+		if starts_element(state, scope, next) {
+			return {}
+		}
+	} else if scope.hangs {
+		return continue_line(state, base, old)
+	} else if is_closing(kind) {
+		return base.indentation
+	} else if starts_element(state, scope, next) {
+		if base.indentation.rest != "" {
+			return continue_line(state, base, old)
+		}
+		return {base.indentation.levels + content_levels(state, scope, index, next, old), ""}
+	}
+
+	element := &state.lines[scope.element_line]
+	#partial switch kind {
+	case .Else, .Open_Brace:
+		if scope.kind in STATEMENTS {
+			return element.indentation
+		}
+	}
+	return continue_line(state, element, old)
+}
+
+@(private = "file")
+content_levels :: proc(state: ^State, scope: ^Scope, index, next: int, old: string) -> int {
+	if scope.kind != .Switch {
+		return 1
+	}
+	if index == next {
+		return 0 if state.tokens[index].kind == .Case else 1
+	}
+	case_indentation: string
+	if state.tokens[next].kind == .Case {
+		case_indentation = indentation_in(state.code, state.tokens[next])
+	} else if scope.case_line >= 0 {
+		case_indentation = state.lines[scope.case_line].old_indentation
+	} else {
+		return 1
+	}
+	return 0 if len(old) <= len(case_indentation) else 1
+}
+
+@(private = "file")
+starts_element :: proc(state: ^State, scope: ^Scope, next: int) -> bool {
+	if scope.is_at_start {
+		return true
+	}
+	if scope.kind not_in OWN_LINES || !state.previous.ends_statement {
+		return false
+	}
+	#partial switch state.tokens[next].kind {
+	case .Else, .Where:
+		return false
+	case .Open_Brace:
+		return scope.header_count == 0
+	}
+	return true
+}
+
+@(private)
+end_element_at_line_break :: proc(state: ^State, index: int) {
+	scope := &state.scopes[len(state.scopes) - 1]
+	if starts_element(state, scope, index) {
+		start_element(scope)
+	}
+}
+
+@(private = "file")
+continue_line :: proc(state: ^State, owner: ^Line, old: string) -> Indentation {
+	if !strings.has_prefix(old, owner.old_indentation) {
+		return owner.indentation
+	}
+	rest := old[len(owner.old_indentation):]
+	if owner.indentation.rest != "" {
+		return {owner.indentation.levels, strings.concatenate({owner.indentation.rest, rest})}
+	}
+	levels := owner.indentation.levels
+	if state.space_unit > 0 && len(rest) == state.space_unit {
+		return {levels + 1, ""}
+	}
+	for strings.has_prefix(rest, "\t") {
+		levels += 1
+		rest = rest[1:]
+	}
+	return {levels, rest}
+}
+
+@(private)
+find_space_unit :: proc(code: string, tokens: []Token) -> int {
+	for token, i in tokens[1:] {
+		if token.line_breaks == 0 || tokens[i].kind != .Open_Brace {
+			continue
+		}
+		indentation := indentation_in(code, token)
+		if indentation == "" {
+			continue
+		}
+		return len(indentation) if strings.trim_left(indentation, " ") == "" else 0
+	}
+	return 0
+}
+
+@(private)
+indentation_in :: proc(code: string, token: Token) -> string {
+	start := token.start
+	for start > 0 && (code[start - 1] == ' ' || code[start - 1] == '\t') {
+		start -= 1
+	}
+	return code[start:token.start]
+}
+
+@(private)
+is_closing :: proc(kind: tokenizer.Token_Kind) -> bool {
+	#partial switch kind {
+	case .Close_Brace, .Close_Paren, .Close_Bracket:
+		return true
+	}
+	return false
+}
