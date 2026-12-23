@@ -430,3 +430,57 @@ a_missing_value_in_a_list_keeps_the_values_after_it :: proc(t: ^testing.T) {
 		testing.expectf(t, search.enemies == 1, "%q loses the next statement", line)
 	}
 }
+
+@(private = "file")
+Boundary_Check :: struct {
+	file:   ^syntax.File,
+	strays: [dynamic]string,
+}
+
+@(test)
+nodes_of_broken_code_stay_inside_the_text :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	pool: arenas.Pool
+	arenas.init(&pool, syntax.ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+	for code in ([]string{
+		"drop :: proc(pool: ^Pool($T, foreign $N), index: int) {}",
+		"drop :: proc(pool: ^Pool($T, :=$N), index: int) {}",
+		"drop :: proc(pool: ^Pool($T,  -> T {}",
+		"main :: proc() { open(1, :=2) }",
+		"main :: proc() { open(1, , 2); size.",
+		"main :: proc() { a := entity.size.x \"*\n",
+		"import",
+		"@(",
+		"using",
+		"foreign",
+		"main :: proc() { for",
+		"main :: proc() { case",
+		"Entity :: struct { using",
+		"main :: proc() { entity->",
+		"main :: proc() { break",
+		"main :: proc() { x[",
+		"main :: proc() { #",
+		"main :: proc() { $",
+	}) {
+		check := Boundary_Check {
+			file   = syntax.create(&pool, "main.odin", 1, strings.concatenate({"package game\n", code})),
+			strays = make([dynamic]string),
+		}
+		defer syntax.release(check.file)
+		visitor := ast.Visitor {
+			data = &check,
+			visit = proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
+				check := (^Boundary_Check)(visitor.data)
+				if node != nil && !(0 <= node.pos.offset && node.pos.offset <= node.end.offset && node.end.offset <= len(check.file.text)) {
+					append(&check.strays, fmt.tprintf("%v from %d to %d of %d", reflect.union_variant_typeid(node.derived), node.pos.offset, node.end.offset, len(check.file.text)))
+				}
+				return visitor if node != nil else nil
+			},
+		}
+		for declaration in syntax.tree(check.file).decls {
+			ast.walk(&visitor, declaration)
+		}
+		testing.expectf(t, len(check.strays) == 0, "%q: %v", code, check.strays[:])
+	}
+}

@@ -74,6 +74,12 @@ new_node_between :: proc(p: ^Parser, $T: typeid, pos, end: tokenizer.Pos) -> ^T 
 	node := allocate_node(p, T)
 	node.pos = pos
 	node.end = end
+	if node.end.offset < pos.offset {
+		node.end = pos
+	} else if excess := end.offset - len(p.file.src); excess > 0 {
+		node.end.offset -= excess
+		node.end.column -= excess
+	}
 	node.derived = node
 	when intrinsics.type_has_field(T, "derived_expr") {
 		node.derived_expr = node
