@@ -84,7 +84,7 @@ import_name_of :: proc(directory, import_path: string) -> string {
 	return name
 }
 
-@(private = "file")
+@(private)
 last_folder :: proc(path: string) -> string {
 	return path[strings.last_index_any(path, `:/\`) + 1:]
 }
