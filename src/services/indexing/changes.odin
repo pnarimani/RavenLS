@@ -189,11 +189,22 @@ read_directories_again :: proc(reading: ^Change_Reading, directories: []string, 
 			append(&found, Found_File{path = known})
 		}
 	}
+	places := make([dynamic]string)
 	for directory in directories {
+		if _, is_indexed := place_of(reading.job, directory, directory); is_indexed {
+			append(&places, directory)
+		}
+		for collection in reading.job.settings.collections {
+			if _, is_inside := path_inside(directory, collection.path); is_inside && collection.path != directory {
+				append(&places, collection.path)
+			}
+		}
+	}
+	for directory in places {
 		if !os.is_directory(directory) {
 			continue
 		}
-		for pkg in workspace.survey_packages(directory, stop) {
+		for pkg in workspace.survey_packages(directory, stop, excluded = excluded_below(reading.job.settings, directory)) {
 			for file in pkg.files {
 				append(&found, Found_File{file.path, pkg.directory})
 			}
@@ -231,16 +242,26 @@ place_of :: proc(job: ^Update_Job, path, directory: string) -> (place: index.Pla
 	place.directory = directory
 	longest := -1
 	for collection in job.settings.collections {
-		if name, is_inside := path_inside(collection.path, directory); is_inside && len(collection.path) > longest {
+		if name, is_inside := path_inside(collection.path, directory); is_inside && len(collection.path) > longest && !workspace.is_excluded(excluded_below(job.settings, collection.path), collection.path, directory) {
 			longest = len(collection.path)
 			place.import_path = import_path_of(collection.name, name, context.temp_allocator)
 		}
 	}
 	for root in job.settings.roots {
 		_, is_inside := path_inside(root, directory)
-		place.is_in_workspace ||= is_inside
+		place.is_in_workspace ||= is_inside && !workspace.is_excluded(job.settings.excluded, root, directory)
 	}
 	return place, place.import_path != "" || place.is_in_workspace
+}
+
+@(private)
+excluded_below :: proc(settings: ^workspace.Settings, directory: string) -> []string {
+	for root in settings.roots {
+		if _, is_inside := path_inside(root, directory); is_inside {
+			return settings.excluded
+		}
+	}
+	return nil
 }
 
 @(private = "file")

@@ -66,6 +66,20 @@ next_package :: proc(walk: ^Package_Walk, stop: ^cancellation.Token = nil) -> (d
 	return "", .Finished
 }
 
+is_excluded :: proc(excluded: []string, root, directory: string) -> bool {
+	for folder := directory; len(folder) > len(root); folder = os.dir(folder) {
+		if is_excluded_folder(excluded, os.base(folder), folder) {
+			return true
+		}
+	}
+	return false
+}
+
+@(private)
+is_excluded_folder :: proc(excluded: []string, name, path: string) -> bool {
+	return slice.contains(excluded, name) || slice.contains(excluded, path)
+}
+
 @(private = "file")
 visit_folder :: proc(walk: ^Package_Walk, directory: string) -> (holds_code: bool) {
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD(ignore = walk.allocator == context.temp_allocator)
@@ -82,7 +96,7 @@ visit_folder :: proc(walk: ^Package_Walk, directory: string) -> (holds_code: boo
 			holds_code ||= strings.has_suffix(entry.name, ".odin")
 		case .Directory:
 			path := path_of_entry(directory, entry, context.temp_allocator)
-			if !slice.contains(walk.excluded, entry.name) && !slice.contains(walk.excluded, path) {
+			if !is_excluded_folder(walk.excluded, entry.name, path) {
 				append(&walk.waiting, strings.clone(path, walk.allocator))
 			}
 		}

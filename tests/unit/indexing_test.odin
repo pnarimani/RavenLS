@@ -101,6 +101,69 @@ a_new_collection_or_target_builds_the_index_again :: proc(t: ^testing.T) {
 	expect_indexed(client, "fly")
 }
 
+@(private = "file")
+EXCLUDING :: `{{"odin_root": %q, "exclude": ["build", "vendored/old"], "collections": {{"engine": "build/engine"}}}}`
+
+@(test)
+excluded_folders_stay_out_of_the_index :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := connect_with_index(t, `
+=== main.odin
+package main
+
+start :: 1
+=== build/made.odin
+package made
+
+made :: 1
+=== game/build/deep/deep.odin
+package deep
+
+deep :: 1
+=== vendored/old/old.odin
+package old
+
+old :: 1
+=== vendored/new/new.odin
+package new
+
+new_one :: 1
+=== build/engine/render/render.odin
+package render
+
+draw :: 1
+`)
+	defer testkit.disconnect(client)
+	for name in ([]string{"made", "deep", "old", "new_one", "start"}) {
+		expect_indexed(client, name)
+	}
+	testkit.change_on_disk(client, "odinls.json", fmt.tprintf(EXCLUDING, testkit.fixture_root()))
+	for name in ([]string{"made", "deep", "old"}) {
+		expect_forgotten(client, name)
+	}
+	for name in ([]string{"new_one", "start", "engine:render.draw", "core:strings.to_upper"}) {
+		expect_indexed(client, name)
+	}
+
+	testkit.change_on_disk(client, "build/made.odin", "package made\n\nmade_again :: 1\n")
+	testkit.tell_changed_on_disk(client, "vendored/old")
+	testkit.tell_changed_on_disk(client, "game")
+	testkit.change_on_disk(client, "build/engine/render/render.odin", "package render\n\npaint :: 1\n")
+	expect_indexed(client, "engine:render.paint")
+	testkit.write_file(client.directory, "build/engine/render/render.odin", "package render\n\nspray :: 1\n")
+	testkit.tell_changed_on_disk(client, "build")
+	expect_indexed(client, "engine:render.spray")
+	names, _ := testkit.request_result(client, "test/namesInIndex", struct {}{}, []string)
+	for name in ([]string{"made", "made_again", "deep", "old"}) {
+		testing.expectf(t, !slice.contains(names, name), "%s is in the index", name)
+	}
+
+	testkit.open_document(client, "build/made.odin", "package made\n\nopened :: 1\n")
+	expect_indexed(client, "opened")
+	testkit.close_document(client, "build/made.odin")
+	expect_forgotten(client, "opened")
+}
+
 @(test)
 the_index_follows_unsaved_text_until_the_file_is_closed :: proc(t: ^testing.T) {
 	client := connect_with_index(t, "\n=== main.odin\npackage main\n\nsaved :: 1\n")
