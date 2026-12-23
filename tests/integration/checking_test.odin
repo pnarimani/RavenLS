@@ -290,6 +290,9 @@ memory_does_not_grow_over_thousands_of_edits :: proc(t: ^testing.T) {
 			}
 		}
 		if i % 100 == 0 {
+			id := testkit.send_request(client, "test/noSuchMethod", struct {}{})
+			_, answered := testkit.wait_for_answer(client, id)
+			testing.expect(t, answered)
 			free_all(context.temp_allocator)
 		}
 	}
