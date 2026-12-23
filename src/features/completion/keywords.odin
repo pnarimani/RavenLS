@@ -53,6 +53,9 @@ PROCEDURE_TYPE := []Keyword{{"proc", "proc($1)$0"}}
 OPERATORS := []Keyword{{"or_else", ""}, {"or_return", ""}, {"in", ""}, {"not_in", ""}, {"if", ""}, {"when", ""}}
 
 @(private = "file", rodata)
+LABELLED := []Keyword{{"for", "for $1 {\n\t$0\n}"}, {"switch", "switch $1 {\n$0\n}"}, {"if", "if $1 {\n\t$0\n}"}}
+
+@(private = "file", rodata)
 IN_LOOPS := []Keyword{{"or_break", ""}, {"or_continue", ""}}
 
 @(private = "file", rodata)
@@ -88,6 +91,9 @@ offer_keywords :: proc(c: ^Completer) {
 	case .Type:
 		offer_words(c, TYPES)
 		offer_words(c, PROCEDURE_TYPE)
+		if innermost(c).bracket == .Block && kind_at(c, len(c.lexemes) - 1) == .Colon {
+			offer_words(c, LABELLED)
+		}
 	case .Operator:
 		offer_operators(c)
 	case .Struct_Field, .Parameter:
@@ -142,13 +148,33 @@ offer_operators :: proc(c: ^Completer) {
 	if is_in_loop(c) {
 		offer_words(c, IN_LOOPS)
 	}
+	if is_in_ternary(c) {
+		offer_word(c, "else")
+	}
 	if level := innermost(c); level.header != .Invalid && is_block(level.bracket) {
 		offer_word(c, "do")
 	}
 }
 
 @(private = "file")
+is_in_ternary :: proc(c: ^Completer) -> bool {
+	#reverse for lexeme, i in c.lexemes {
+		if lexeme.start <= innermost(c).statement || lexeme.kind == .Else {
+			return false
+		}
+		if lexeme.kind == .If || lexeme.kind == .When {
+			return ends_operand(c, i - 1)
+		}
+	}
+	return false
+}
+
+@(private = "file")
 offer_jumps :: proc(c: ^Completer) {
+	last := c.lexemes[len(c.lexemes) - 1]
+	if last.kind == .Close_Brace && last.bracket == .Block && strings.index_byte(c.text[last.end:c.start], '\n') < 0 {
+		offer_word(c, "else")
+	}
 	if owner := innermost(c).owner; owner == .Switch {
 		offer_word(c, "case")
 		if last := len(c.lexemes) - 1; c.lexemes[last].bracket != .Block || c.lexemes[last].kind != .Open_Brace {

@@ -221,3 +221,59 @@ expect_first_completions :: proc(target: Target, source: string, expected: []str
 		report(t, loc, "the best completions at <|> should be %s.\n%s\noffered: %s", summarize(expected), render_project(session.files), summarize(labels))
 	}
 }
+
+expect_completions_while_typing :: proc(target: Target, source: string, unknown: []string = nil, loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	t := tester_of(target)
+	session, ok := begin_session(target, parse_or_report(t, source, loc), loc)
+	defer end_session(session)
+	if !ok {
+		return
+	}
+	code := session.main.source.text
+	start, finish, is_marked := selection_in(session.main.source)
+	if !is_marked {
+		report(t, loc, "mark the code to type with <sel|...|>")
+		return
+	}
+	is_quoted := false
+	for end in start ..= finish {
+		if end > start && code[end - 1] == '"' {
+			is_quoted = !is_quoted
+		}
+		current := strings.concatenate({code[:end], code[finish:]})
+		change_document(session.client, session.main.path, current)
+		params := lsp.Completion_Params {
+			text_document = {uri_in(session.client, session.main.path)},
+			position      = position_in(session.client, current, end),
+		}
+		params.ctx.trigger_kind = .Invoked
+		list, answered := request_result(session.client, "textDocument/completion", params, lsp.Completion_List, loc)
+		if !answered {
+			return
+		}
+		if end == start || is_quoted || !is_word_character(code[end - 1]) || code[end - 1] >= '0' && code[end - 1] <= '9' {
+			continue
+		}
+		first, last := end, end
+		for first > start && is_word_character(code[first - 1]) {
+			first -= 1
+		}
+		for last < finish && is_word_character(code[last]) {
+			last += 1
+		}
+		word := code[first:last]
+		if slice.contains(unknown, word) {
+			continue
+		}
+		labels := labels_of(list.items)
+		is_offered := false
+		for label in labels {
+			is_offered ||= label == word || strings.trim_prefix(label, ".") == word || strings.trim_suffix(label, " =") == word || strings.trim(label, "()") == word
+		}
+		if !is_offered {
+			report(t, loc, "%q is not offered after typing\n%s<|>\noffered: %s", word, code[start:end], summarize(labels))
+			return
+		}
+	}
+}
