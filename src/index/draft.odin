@@ -58,6 +58,7 @@ Collector :: struct {
 	tree:        ^ast.File,
 	settings:    ^workspace.Settings,
 	imports:     []Imported,
+	elsewhere:   map[string]bool,
 }
 
 draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settings, allocator := context.allocator) -> Draft {
@@ -126,10 +127,28 @@ collect :: proc(collector: ^Collector, statement: ^ast.Stmt, inherited: Flags) {
 		case .False:
 			collect(collector, node.else_stmt, inherited)
 		case .Unknown:
-			collect(collector, node.body, inherited + {.Conditional})
-			collect(collector, node.else_stmt, inherited + {.Conditional})
+			collect_alternatives(collector, node, inherited + {.Conditional})
 		}
 	}
+}
+
+@(private = "file")
+collect_alternatives :: proc(collector: ^Collector, node: ^ast.When_Stmt, flags: Flags) {
+	first := len(collector.declarations)
+	collect(collector, node.body, flags)
+	if node.else_stmt == nil {
+		return
+	}
+	outside := collector.elsewhere
+	defer collector.elsewhere = outside
+	collector.elsewhere = make(map[string]bool, context.temp_allocator)
+	for name in outside {
+		collector.elsewhere[name] = true
+	}
+	for declaration in collector.declarations[first:] {
+		collector.elsewhere[declaration.name] = true
+	}
+	collect(collector, node.else_stmt, flags)
 }
 
 @(private = "file")
@@ -247,7 +266,7 @@ typed_value :: proc(code: string, type, value: ^ast.Expr, separator: string) -> 
 @(private = "file")
 add :: proc(collector: ^Collector, name: ^ast.Expr, declaration: Draft_Declaration) -> bool {
 	ident, is_ident := name.derived.(^ast.Ident)
-	if !is_ident || ident.name == "_" || ident.name == "" {
+	if !is_ident || ident.name == "_" || ident.name == "" || ident.name in collector.elsewhere {
 		return false
 	}
 	declaration := declaration

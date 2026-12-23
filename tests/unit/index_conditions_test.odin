@@ -141,3 +141,25 @@ when LIB != "" { linked :: 1 } else { missing :: 1 }
 	expect_names(t, source, {"SUPPORTED", "LIB", "supported", "linked"})
 	expect_names(t, source, {"SUPPORTED", "LIB", "supported", "missing"}, target = "darwin_arm64")
 }
+
+@(test)
+only_one_of_two_branches_can_declare_a_name :: proc(t: ^testing.T) {
+	expect_names(t, `
+package game
+
+when #exists("a") {
+	heal :: proc() {}
+	first :: 1
+} else when #exists("b") {
+	heal :: proc(amount: int) {}
+	second :: 1
+} else {
+	heal :: proc(amount: f32) {}
+	second :: 2
+	third :: 1
+}
+when #exists("c") {
+	heal :: proc() {}
+}
+`, {"heal ?", "first ?", "second ?", "third ?", "heal ?"})
+}

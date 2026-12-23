@@ -154,6 +154,7 @@ auto_import_finds_names_in_every_collection :: proc(t: ^testing.T) {
 		}
 		testing.expectf(t, slice.contains(imports[:], c.expected), "%s is offered from %q", c.name, imports)
 	}
+	testing.expect_value(t, len(find(client, "test/findExported", "GenVertexArrays")), 1)
 }
 
 @(test)
