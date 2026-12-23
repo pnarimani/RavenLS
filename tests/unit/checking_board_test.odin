@@ -351,3 +351,19 @@ related_locations_follow_edits_of_their_file :: proc(t: ^testing.T) {
 	checking.settle(&trial.board)
 	testing.expect_value(t, related_name(&trial, trial.current["/game/player.odin"]), "nothing")
 }
+
+@(test)
+repeated_checks_reuse_the_memory_of_old_errors :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	type_version(&trial, 1, "package game\nx: int = \"a\"\ny: int = \"b\"\n")
+	compile(&trial, "package game\nx: int = <error: Cannot convert|\"a\"|>\ny: int = <error: Cannot convert|\"b\"|>\n")
+	entry := trial.board.entries["/game/main.odin"]
+	after_one_check := entry.found.arena.total_used
+	for _ in 0 ..< 1_000 {
+		compile(&trial, "package game\nx: int = <error: Cannot convert|\"a\"|>\ny: int = <error: Cannot convert|\"b\"|>\n")
+		compile(&trial, "package game\nx: int = \"a\"\ny: int = <error: Expected|\"b\"|>\n", is_syntax_only = true)
+	}
+	testing.expect(t, entry.found.arena.total_used < 4 * after_one_check)
+}

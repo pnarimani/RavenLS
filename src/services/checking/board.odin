@@ -140,7 +140,7 @@ apply_result :: proc(board: ^Board, result: Result) {
 	affected := make([dynamic]^Entry, context.temp_allocator)
 	for _, entry in board.entries {
 		if is_covered(entry, result) {
-			remove_outdated(entry, result.is_syntax_only)
+			remove_outdated(board, entry, result.is_syntax_only)
 			append(&affected, entry)
 		}
 	}
@@ -148,7 +148,7 @@ apply_result :: proc(board: ^Board, result: Result) {
 		entry := entry_for(board, reported.file)
 		entry.is_library = reported.is_library
 		if !slice.contains(affected[:], entry) {
-			remove_outdated(entry, result.is_syntax_only)
+			remove_outdated(board, entry, result.is_syntax_only)
 			append(&affected, entry)
 		}
 		problems := slice.clone_to_dynamic(reported.problems, context.temp_allocator)
@@ -209,15 +209,14 @@ is_covered :: proc(entry: ^Entry, result: Result) -> bool {
 }
 
 @(private = "file")
-remove_outdated :: proc(entry: ^Entry, only_syntax: bool) {
-	kept := 0
+remove_outdated :: proc(board: ^Board, entry: ^Entry, only_syntax: bool) {
+	kept := begin_list(board)
 	for problem in entry.found.items {
 		if only_syntax && !problem.is_syntax {
-			entry.found.items[kept] = problem
-			kept += 1
+			add_problem(&kept, problem)
 		}
 	}
-	resize(&entry.found.items, kept)
+	replace_list(board, &entry.found, kept)
 }
 
 @(private = "file")
