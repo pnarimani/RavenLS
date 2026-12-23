@@ -407,3 +407,26 @@ a_call_posted_right_behind_exit_is_discarded :: proc(t: ^testing.T) {
 	sync.post(&blocked_owner.open)
 	expect_event(client, "discarded behind exit")
 }
+
+@(test)
+services_only_hear_about_folders_and_code_on_disk :: proc(t: ^testing.T) {
+	client := connect(t, "\n=== main.odin\npackage game\n=== art/notes.txt\nnothing\n=== .git/refs/head\nnothing\n", service_options({reporter}))
+	defer testkit.disconnect(client)
+	paths := []string{"art/notes.txt", ".git/refs", ".git/gone", "art", "gone"}
+	events := make([]lsp.File_Event, len(paths), context.temp_allocator)
+	for path, i in paths {
+		events[i] = {testkit.uri_in(client, path), .Deleted if strings.has_suffix(path, "gone") else .Created}
+	}
+	testkit.notify(client, "workspace/didChangeWatchedFiles", lsp.Did_Change_Watched_Files_Params{events})
+	for expected in ([]string{"file art", "file gone"}) {
+		for {
+			event, arrived := testkit.wait_for_call(client, .Notification, "test/event")
+			text: string
+			lsp.decode(event.params, &text, client.allocator)
+			if !arrived || strings.has_prefix(text, "file ") {
+				testing.expect_value(t, text, expected)
+				break
+			}
+		}
+	}
+}

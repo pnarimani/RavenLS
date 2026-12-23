@@ -477,6 +477,7 @@ file_watching_is_requested_when_the_editor_supports_it :: proc(t: ^testing.T) {
 	testing.expect(t, asked)
 	testing.expect(t, strings.contains(call.params, "**/*.odin"))
 	testing.expect(t, strings.contains(call.params, "**/odinls.json"))
+	testing.expect(t, strings.contains(call.params, `{"globPattern":"**/*","kind":5}`), "nobody would tell us that a folder is gone")
 	testkit.send_raw(client, `{"jsonrpc":"2.0","id":"odinls/watch","result":null}`)
 	expect_document(client, "main.odin", "package game\n")
 }

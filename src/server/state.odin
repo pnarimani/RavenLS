@@ -219,7 +219,9 @@ receive_notification :: proc(server: ^Server, message: lsp.Message, arena: ^virt
 		params: lsp.Did_Change_Watched_Files_Params
 		if lsp.decode(message.params, &params, allocator) {
 			for change in params.changes {
-				file_changed_on_disk(server, change.uri)
+				if can_affect_code(server, change.uri) {
+					file_changed_on_disk(server, change.uri)
+				}
 			}
 		}
 	}
@@ -278,7 +280,7 @@ finish_initialization :: proc(server: ^Server) {
 	if !server.state.client.capabilities.workspace.did_change_watched_files.dynamic_registration {
 		return
 	}
-	watchers := []lsp.File_System_Watcher{{"**/*.odin"}, {"**/" + workspace.CONFIG_NAME}}
+	watchers := []lsp.File_System_Watcher{{glob_pattern = "**/*.odin"}, {glob_pattern = "**/" + workspace.CONFIG_NAME}, {glob_pattern = "**/*", kind = lsp.WATCH_CREATED | lsp.WATCH_DELETED}}
 	registrations := []lsp.Registration{{"odinls/watch", "workspace/didChangeWatchedFiles", {watchers}}}
 	send(server, lsp.encode_request("odinls/watch", "client/registerCapability", lsp.Registration_Params{registrations}, context.temp_allocator))
 }
@@ -288,6 +290,20 @@ show_problems :: proc(server: ^Server, settings: ^workspace.Settings) {
 	for problem in settings.problems {
 		show_message(server, .Warning, problem)
 	}
+}
+
+@(private = "file")
+can_affect_code :: proc(server: ^Server, uri: string) -> bool {
+	path := path_of_uri(server, uri, context.temp_allocator)
+	if strings.has_suffix(path, ".odin") || os.base(path) == workspace.CONFIG_NAME {
+		return true
+	}
+	for root in server.state.roots {
+		if strings.has_prefix(path, root) && (strings.contains(path[len(root):], "/.") || strings.contains(path[len(root):], `\.`)) {
+			return false
+		}
+	}
+	return !os.is_file(path)
 }
 
 @(private = "file")
