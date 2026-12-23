@@ -176,7 +176,7 @@ tags_of :: proc(message: string, allocator := context.allocator) -> []lsp.Diagno
 	return nil
 }
 
-@(private = "file")
+@(private)
 quoted_length :: proc(line: string) -> int {
 	for i := 1; i < len(line); i += 1 {
 		if line[i] == '\\' && line[0] != '`' {
@@ -188,7 +188,7 @@ quoted_length :: proc(line: string) -> int {
 	return len(line)
 }
 
-@(private = "file")
+@(private)
 word_length :: proc(line: string) -> int {
 	for character, i in line {
 		switch character {
