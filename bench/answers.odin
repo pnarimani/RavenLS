@@ -1,0 +1,141 @@
+package bench
+
+import "../src/features"
+import "../src/lsp"
+import "../src/server"
+import "core:strings"
+import "core:time"
+
+ANSWER_LIMIT :: 10 * time.Millisecond
+
+HOVER_ANYWHERE :: Benchmark{"hover at any place of 5,000 lines", Latency{ANSWER_LIMIT, 2_000, hover_anywhere}}
+HOVER_AFTER_EDIT :: Benchmark{"edit to hover", Latency{ANSWER_LIMIT, 500, hover_after_edit}}
+HOVER_LARGE_STRUCT :: Benchmark{"edit to hover on a struct of 700 fields", Latency{ANSWER_LIMIT, 500, hover_large_struct}}
+SIGNATURES_AFTER_EDIT :: Benchmark{"edit to signature help", Latency{ANSWER_LIMIT, 500, signatures_after_edit}}
+SIGNATURES_OF_A_LARGE_GROUP :: Benchmark{"edit to signature help on 44 overloads", Latency{ANSWER_LIMIT, 500, signatures_of_a_large_group}}
+TYPE_DEFINITION_AFTER_EDIT :: Benchmark{"edit to type definition", Latency{ANSWER_LIMIT, 500, type_definition_after_edit}}
+HIGHLIGHT_AFTER_EDIT :: Benchmark{"edit to highlights of a variable", Latency{ANSWER_LIMIT, 500, highlight_after_edit}}
+HIGHLIGHT_EVERYWHERE :: Benchmark{"edit to highlights of a field used 300 times", Latency{ANSWER_LIMIT, 500, highlight_everywhere}}
+USING_ACTIONS_AFTER_EDIT :: Benchmark{"edit to the actions of a using", Latency{ANSWER_LIMIT, 500, using_actions_after_edit}}
+
+MORE_IMPORTS :: "import \"core:math/linalg/hlsl\"\nimport vk \"vendor:vulkan\"\n"
+
+MORE_CODE :: `
+ask_for_answers :: proc(camera: rl.Camera3D, table: vk.Device_VTable) {
+	using camera
+	rl.DrawCubeV(camera.position, target, rl.RED)
+	bits := hlsl.asint(camera.position)
+	other := table
+}
+`
+
+hover_anywhere :: proc(recorder: ^Recorder) {
+	conversation: Conversation
+	conversation.answers.wanted = `"jsonrpc"`
+	recorder.is_failed ||= !begin_conversation(&conversation, features.ALL, MORE_IMPORTS, MORE_CODE)
+	defer end_conversation(&conversation)
+	code := conversation.project.code
+	positions := make([]lsp.Position, 1_000)
+	offset := 0
+	for &position in positions {
+		offset = (offset + 7919) % len(code)
+		position = position_of(code, offset)
+		free_all(context.temp_allocator)
+	}
+	for i := 1; next_sample(recorder); i += 1 {
+		begin(recorder)
+		ask(&conversation, i, "textDocument/hover", positions[i % len(positions)])
+		recorder.is_failed ||= !wait_for_answer(&conversation)
+		end(recorder)
+		free_all(context.temp_allocator)
+	}
+}
+
+hover_after_edit :: proc(recorder: ^Recorder) {
+	edit_to_answer_at(recorder, "textDocument/hover", "DrawCubeV", "From package")
+}
+
+hover_large_struct :: proc(recorder: ^Recorder) {
+	edit_to_answer_at(recorder, "textDocument/hover", "Device_VTable", "more lines")
+}
+
+signatures_after_edit :: proc(recorder: ^Recorder) {
+	edit_to_answer_at(recorder, "textDocument/signatureHelp", "camera.position, target", "DrawCubeV(")
+}
+
+signatures_of_a_large_group :: proc(recorder: ^Recorder) {
+	edit_to_answer_at(recorder, "textDocument/signatureHelp", "camera.position)", "asint_uint4(")
+}
+
+type_definition_after_edit :: proc(recorder: ^Recorder) {
+	edit_to_answer_at(recorder, "textDocument/typeDefinition", "table", "vulkan")
+}
+
+highlight_after_edit :: proc(recorder: ^Recorder) {
+	highlight_in_parser(recorder, "(p: ^Parser")
+}
+
+highlight_everywhere :: proc(recorder: ^Recorder) {
+	highlight_in_parser(recorder, ".curr_tok")
+}
+
+@(private = "file")
+highlight_in_parser :: proc(recorder: ^Recorder, place: string) {
+	conversation: Conversation
+	recorder.is_failed ||= !begin_conversation(&conversation, features.ALL, MORE_IMPORTS, MORE_CODE)
+	defer end_conversation(&conversation)
+	edit_and_ask(recorder, &conversation, "textDocument/documentHighlight", strings.index(conversation.project.code, place) + 1, `"kind"`)
+}
+
+using_actions_after_edit :: proc(recorder: ^Recorder) {
+	edit_to_answer_at(recorder, "textDocument/codeAction", "using camera", "explicit names")
+}
+
+@(private = "file")
+edit_to_answer_at :: proc(recorder: ^Recorder, method, place, wanted: string) {
+	conversation: Conversation
+	recorder.is_failed ||= !begin_conversation(&conversation, features.ALL, MORE_IMPORTS, MORE_CODE)
+	defer end_conversation(&conversation)
+	code := conversation.project.code
+	start := strings.last_index(code, "ask_for_answers")
+	edit_and_ask(recorder, &conversation, method, start + strings.index(code[start:], place) + 1, wanted)
+}
+
+@(private = "file")
+edit_and_ask :: proc(recorder: ^Recorder, conversation: ^Conversation, method: string, offset: int, wanted: string) {
+	conversation.answers.wanted = wanted
+	code := conversation.project.code
+	cursor := position_of(code, offset)
+	edited := position_of(code, strings.last_index(code, "\tother := table"))
+	for version := 1; next_sample(recorder); version += 1 {
+		is_insertion := version % 2 == 1
+		change := lsp.Content_Change {
+			range = lsp.Range{edited, {edited.line, 0 if is_insertion else 1}},
+			text  = "\t" if is_insertion else "",
+		}
+		edit := lsp.encode_notification("textDocument/didChange", lsp.Did_Change_Params{{conversation.uri, version}, {change}}, context.temp_allocator)
+		found := conversation.answers.count
+		begin(recorder)
+		server.post(conversation.running, edit)
+		ask(conversation, version, method, cursor)
+		recorder.is_failed ||= !wait_for_answer(conversation)
+		end(recorder)
+		recorder.is_failed ||= conversation.answers.count == found
+		free_all(context.temp_allocator)
+	}
+}
+
+@(private = "file")
+ask :: proc(conversation: ^Conversation, id: int, method: string, position: lsp.Position) {
+	request: string
+	if method == "textDocument/codeAction" {
+		params := lsp.Code_Action_Params {
+			text_document = {conversation.uri},
+			range         = {position, position},
+		}
+		request = lsp.encode_request(i64(id), method, params, context.temp_allocator)
+	} else {
+		request = lsp.encode_request(i64(id), method, lsp.Text_Document_Position_Params{{conversation.uri}, position}, context.temp_allocator)
+	}
+	server.post(conversation.running, request)
+}

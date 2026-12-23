@@ -201,6 +201,11 @@ A method registered twice stops the server at startup, and so does registering o
 | What can follow a dot? | `members_of(session, type) -> []Member`, whose `path` lists the `using` fields on the way |
 | What does a package export? | `names_in_package(session, package)`, with `symbol.imported` or `package_in(session, directory)` |
 | Which procedures can this call mean? | `call_at(session, file, offset) -> Call` |
+| Which overloads and which parameter are being typed? | `call_being_typed(session, file, call, offset) -> (Open_Call, ok)`, which also works while the call is not closed |
+| Which group was a procedure chosen from? | `group_at(session, file, offset) -> ^Symbol`, nil without a group |
+| Which `using` makes a name visible? | `exposure_at(session, file, offset) -> (Exposure, ok)`, `exposures_in(session, file, declaration)` for all names of a declaration |
+| Where is the type behind a type declared? | `type_sites(session, type) -> []Site`, through pointers, slices, maps and results |
+| How is a type laid out in memory? | `layout_of_type(session, type) -> (Layout, ok)`, `layouts_of_fields(session, type)` |
 | What does every name in a file mean? | `names_in(session, file) -> []Name` |
 | How is a type or value written? | `text_of_type`, `text_of_definition`, `text_of_value` |
 | How is a procedure called? | `signature_of(session, type) -> (Signature, ok)`: the text with names and default values, and where each parameter stands in it. `candidate.type` works too |
@@ -277,6 +282,7 @@ options.odin_root = testkit.fixture_root(context.temp_allocator)
 client := testkit.start_in_process_server(t, files, options)
 ```
 
+- `expect_signatures` marks the active parameter with `<|...|>` and the selected overload with `>`. `expect_highlights` marks places with `<read|...|>`, `<write|...|>` and `<text|...|>`.
 - `includes` and `excludes` check completion labels exactly. `expect_hover` checks for contained text.
 - A refactoring that takes a `name` must return the command `odinls.rename` with one `{textDocument, position}` argument. The kit then renames the new symbol as an editor would.
 

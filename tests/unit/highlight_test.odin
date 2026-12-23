@@ -73,6 +73,20 @@ main :: proc() {
 }
 
 @(test)
+highlights_find_the_name_of_an_argument_in_other_procedures :: proc(t: ^testing.T) {
+	expect_highlights(t, `
+package game
+
+heal :: proc(<write|amo<|>unt|>: int) { print(<read|amount|>) }
+
+main :: proc(amount: int) {
+	heal(<write|amount|> = 1)
+	print(amount == 2)
+}
+`)
+}
+
+@(test)
 highlights_mark_types_and_procedures_as_text :: proc(t: ^testing.T) {
 	expect_highlights(t, `
 package game

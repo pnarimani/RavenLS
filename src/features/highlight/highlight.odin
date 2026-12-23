@@ -30,24 +30,58 @@ find_highlights :: proc(ctx: ^request.Context, params: lsp.Text_Document_Positio
 	name := ident.name if ident != nil else symbol.name
 
 	highlights := make([dynamic]lsp.Document_Highlight)
-	is_value := is_value_kind(symbol.kind) && .Enum_Value not_in symbol.flags
-	for start := next_occurrence(file.text, name, 0); start >= 0; start = next_occurrence(file.text, name, start + len(name)) {
-		found, _ := declaration_at(session, file, start)
-		if found != target {
-			continue
+	if symbol.kind == .Import && target.file == file {
+		if start := strings.last_index(file.text[target.start:target.end], name); start >= 0 {
+			append(&highlights, highlight_of(ctx, target.start + start, name, .Text))
 		}
-		is_declaration := target.file == file && target.start <= start && start < target.end
-		path := syntax.path_at(file, start, context.temp_allocator)
-		if !is_declaration && syntax.ident_of_path(path) == nil {
+	}
+	is_value := is_value_kind(symbol.kind) && .Enum_Value not_in symbol.flags
+	for use in sema.uses_at(session, file, name, places_to_check(file, symbol, target, name)) {
+		found, _ := sema.declaration_of(session, use.symbol)
+		if found != target {
 			continue
 		}
 		kind := lsp.Document_Highlight_Kind.Text
 		if is_value {
-			kind = .Write if is_declaration || is_written(path) else .Read
+			is_declaration := target.file == file && target.start == use.start
+			kind = .Write if is_declaration || is_written(use.path) else .Read
 		}
-		append(&highlights, lsp.Document_Highlight{request.range_of(ctx, file, start, start + len(name)), kind})
+		append(&highlights, highlight_of(ctx, use.start, name, kind))
 	}
 	return highlights[:]
+}
+
+@(private = "file")
+highlight_of :: proc(ctx: ^request.Context, start: int, name: string, kind: lsp.Document_Highlight_Kind) -> lsp.Document_Highlight {
+	return {request.range_of(ctx, ctx.file, start, start + len(name)), kind}
+}
+
+@(private = "file")
+places_to_check :: proc(file: ^syntax.File, symbol: ^sema.Symbol, target: sema.Site, name: string) -> []int {
+	home_start, home_end := 0, len(file.text)
+	if target.file == file && symbol.kind != .Field {
+		path := syntax.path_at(file, target.start)
+		for node in path {
+			#partial switch _ in node.derived {
+			case ^ast.Proc_Lit, ^ast.Proc_Type:
+				home_start, home_end = syntax.extent_of(path[0])
+			}
+		}
+	}
+	places := make([dynamic]int)
+	for start := next_occurrence(file.text, name, 0); start >= 0; start = next_occurrence(file.text, name, start + len(name)) {
+		is_at_home := home_start <= start && start <= home_end
+		if is_at_home || symbol.kind == .Parameter && is_followed_by_value(file.text[start + len(name):]) {
+			append(&places, start)
+		}
+	}
+	return places[:]
+}
+
+@(private = "file")
+is_followed_by_value :: proc(rest: string) -> bool {
+	next := strings.trim_left_space(rest)
+	return strings.has_prefix(next, "=") && !strings.has_prefix(next, "==")
 }
 
 @(private = "file")
