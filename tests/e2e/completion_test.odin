@@ -1,0 +1,73 @@
+package e2e_tests
+
+import "../testkit"
+import "core:strings"
+import "core:testing"
+import "core:time"
+
+@(private = "file")
+wait_until_offered :: proc(client: ^testkit.Client, source, label: string, loc := #caller_location) {
+	started := time.tick_now()
+	for time.tick_since(started) < testkit.INDEX_TIMEOUT {
+		if testkit.is_completion_offered(client, source, label, loc) {
+			return
+		}
+		time.sleep(5 * time.Millisecond)
+	}
+	testing.expectf(client.t, false, "%q was never offered", label, loc = loc)
+}
+
+@(test)
+the_binary_completes_members_while_they_are_typed :: proc(t: ^testing.T) {
+	client := start_server(t, "\npackage game\n")
+	defer stop_server(client)
+	expect_completions_while_typing(client, `
+=== player.odin
+package game
+
+Weapon :: struct { damage: int }
+Player :: struct { health: int, weapon: ^Weapon }
+
+hurt :: proc(player: ^Player, by: ^Weapon) {
+	<sel|if player.health > by.damage {
+		player.weapon.damage += 1
+	}|>
+}
+`)
+}
+
+@(test)
+the_binary_adds_the_import_of_a_completed_name :: proc(t: ^testing.T) {
+	config := strings.concatenate({"\n=== other.odin\npackage game\n=== odinls.json\n", testkit.odin_root_config(testkit.fixture_root(context.temp_allocator)), "\n"}, context.temp_allocator)
+	client := start_server(t, config)
+	defer stop_server(client)
+	wait_until_offered(client, "\npackage game\n\nmain :: proc() {\n\tname := to_up<|>\n}\n", "strings.to_upper")
+	expect_completion_edit(client, "strings.to_upper", `
+=== main.odin
+ package game
+ 
++import "core:strings"
++
+ main :: proc() {
+-	name := to_up<|>
++	name := strings.to_upper
+ }
+`)
+}
+
+@(test)
+the_binary_explains_a_completion :: proc(t: ^testing.T) {
+	client := start_server(t, "\npackage game\n")
+	defer stop_server(client)
+	expect_completion_item(client, `
+=== player.odin
+package game
+
+// Restores health.
+heal :: proc(amount: int) {}
+
+main :: proc() {
+	he<|>
+}
+`, "heal", {kind = .Function, detail = "proc(amount: int)", documentation = "Restores health."})
+}

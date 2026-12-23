@@ -134,6 +134,13 @@ expect_completion_item :: proc(target: Target, source, label: string, expected: 
 	}
 }
 
+is_completion_offered :: proc(client: ^Client, source, label: string, loc := #caller_location) -> bool {
+	context.allocator = context.temp_allocator
+	session := begin_session(client, parse_or_report(client.t, source, loc), loc) or_return
+	items := request_completions(&session, loc) or_return
+	return slice.contains(labels_of(items), label)
+}
+
 start_editor :: proc(t: ^testing.T, support: lsp.Completion_Item_Support, loc := #caller_location) -> ^Client {
 	options := default_options()
 	options.completion_items = support
