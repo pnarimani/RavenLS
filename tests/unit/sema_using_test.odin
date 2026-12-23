@@ -1,6 +1,9 @@
 package unit_tests
 
+import "core:fmt"
+import "core:strings"
 import "core:testing"
+import "core:time"
 
 @(test)
 using_a_field_exposes_nested_members_through_pointers :: proc(t: ^testing.T) {
@@ -194,4 +197,23 @@ main :: proc(point: Point) {
 	}
 }
 `)
+}
+
+@(test)
+structs_that_use_each_other_are_searched_once :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	NAMES :: []string{"A", "B", "C", "D", "E", "F", "G", "H"}
+	b := strings.builder_make()
+	strings.write_string(&b, "\npackage game\n\n")
+	for name in NAMES {
+		fmt.sbprintf(&b, "%s :: struct {{", name)
+		for other in NAMES {
+			fmt.sbprintf(&b, " using %s_%s: ^%s,", strings.to_lower(name), strings.to_lower(other), other)
+		}
+		fmt.sbprintf(&b, "%s }\n", " x: int" if name == "H" else "")
+	}
+	strings.write_string(&b, "\nmain :: proc(using a: A) { print(a.missing, a->missing(), missing, <|>x) }\n")
+	started := time.tick_now()
+	expect_hover(t, strings.to_string(b), "x: int")
+	testing.expectf(t, time.tick_since(started) < time.Second, "the lookup took %v", time.tick_since(started))
 }

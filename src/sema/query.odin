@@ -165,6 +165,7 @@ members_of :: proc(session: ^Session, type: ^Type, allocator := context.allocato
 	append(&level, Member{})
 	methods := make([dynamic]Member, context.temp_allocator)
 	components := make([dynamic]Member, context.temp_allocator)
+	visited := make([dynamic]^Type, context.temp_allocator)
 	for _ in 0 ..= MAX_USING_DEPTH {
 		next := make([dynamic]Member, context.temp_allocator)
 		for outer in level {
@@ -178,10 +179,13 @@ members_of :: proc(session: ^Session, type: ^Type, allocator := context.allocato
 					seen[field.name] = true
 					append(&members, Member{symbol = field, path = path})
 				}
-				if .Using in field.flags {
+				if .Using not_in field.flags {
+					continue
+				}
+				if used_type := type_of_symbol(c, field); is_first_visit(&visited, used_type) {
 					used := Member{symbol = field, path = path}
 					append(&next, used)
-					collect_components(c, type_of_symbol(c, field), &components, extended_path(used, allocator))
+					collect_components(c, used_type, &components, extended_path(used, allocator))
 				}
 			}
 		}
@@ -782,7 +786,13 @@ Method :: struct {
 }
 
 @(private)
-find_method :: proc(c: ^Program, type: ^Type, name: string, depth := 0) -> ^Symbol {
+find_method :: proc(c: ^Program, type: ^Type, name: string) -> ^Symbol {
+	visited := make([dynamic]^Type, context.temp_allocator)
+	return find_method_once(c, type, name, 0, &visited)
+}
+
+@(private = "file")
+find_method_once :: proc(c: ^Program, type: ^Type, name: string, depth: int, visited: ^[dynamic]^Type) -> ^Symbol {
 	if depth > MAX_USING_DEPTH {
 		return nil
 	}
@@ -793,8 +803,11 @@ find_method :: proc(c: ^Program, type: ^Type, name: string, depth := 0) -> ^Symb
 		}
 	}
 	for field in fields_of(c, receiver) {
-		if .Using in field.flags {
-			if found := find_method(c, type_of_symbol(c, field), name, depth + 1); found != nil {
+		if .Using not_in field.flags {
+			continue
+		}
+		if used := type_of_symbol(c, field); is_first_visit(visited, used) {
+			if found := find_method_once(c, used, name, depth + 1, visited); found != nil {
 				return found
 			}
 		}

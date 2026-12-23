@@ -1,6 +1,7 @@
 package sema
 
 import "core:odin/ast"
+import "core:slice"
 import "core:strings"
 
 @(private = "file")
@@ -73,7 +74,23 @@ soa_column :: proc(c: ^Program, soa: ^Soa, element: ^Type) -> ^Type {
 }
 
 @(private)
+is_first_visit :: proc(visited: ^[dynamic]^Type, type: ^Type) -> bool {
+	pointed := dereferenced(type)
+	if slice.contains(visited[:], pointed) {
+		return false
+	}
+	append(visited, pointed)
+	return true
+}
+
+@(private)
 find_field :: proc(c: ^Program, type: ^Type, name: string, depth := 0) -> ^Symbol {
+	visited := make([dynamic]^Type, context.temp_allocator)
+	return find_field_once(c, type, name, depth, &visited)
+}
+
+@(private = "file")
+find_field_once :: proc(c: ^Program, type: ^Type, name: string, depth: int, visited: ^[dynamic]^Type) -> ^Symbol {
 	if depth > MAX_USING_DEPTH || name == "" || name == "_" {
 		return nil
 	}
@@ -84,8 +101,11 @@ find_field :: proc(c: ^Program, type: ^Type, name: string, depth := 0) -> ^Symbo
 		}
 	}
 	for field in fields {
-		if .Using in field.flags {
-			if found := find_field(c, type_of_symbol(c, field), name, depth + 1); found != nil {
+		if .Using not_in field.flags {
+			continue
+		}
+		if used := type_of_symbol(c, field); is_first_visit(visited, used) {
+			if found := find_field_once(c, used, name, depth + 1, visited); found != nil {
 				return found
 			}
 		}

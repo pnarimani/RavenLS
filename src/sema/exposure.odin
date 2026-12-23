@@ -27,13 +27,14 @@ brings_known_names :: proc(session: ^Session, brought: Operand) -> bool {
 	case .Type:
 		return enum_behind(brought.type) != nil
 	case .Variable, .Value, .Constant:
-		return has_known_fields(c, brought.type, 0)
+		visited := make([dynamic]^Type, context.temp_allocator)
+		return has_known_fields(c, brought.type, 0, &visited)
 	}
 	return false
 }
 
 @(private = "file")
-has_known_fields :: proc(c: ^Program, type: ^Type, depth: int) -> bool {
+has_known_fields :: proc(c: ^Program, type: ^Type, depth: int, visited: ^[dynamic]^Type) -> bool {
 	base := base_type(dereferenced(type))
 	if base == nil || depth > MAX_USING_DEPTH {
 		return false
@@ -46,7 +47,10 @@ has_known_fields :: proc(c: ^Program, type: ^Type, depth: int) -> bool {
 		return false
 	}
 	for field in fields_of(c, base) {
-		if .Using in field.flags && !has_known_fields(c, type_of_symbol(c, field), depth + 1) {
+		if .Using not_in field.flags {
+			continue
+		}
+		if used := type_of_symbol(c, field); is_first_visit(visited, used) && !has_known_fields(c, used, depth + 1, visited) {
 			return false
 		}
 	}
@@ -84,6 +88,12 @@ exposure_of :: proc(c: ^Program, scope: ^Scope, ident: ^ast.Ident, allocator := 
 
 @(private = "file")
 find_path_to_member :: proc(c: ^Program, type: ^Type, name: string, path: ^[dynamic]^Symbol) -> bool {
+	visited := make([dynamic]^Type, context.temp_allocator)
+	return extend_path_to_member(c, type, name, path, &visited)
+}
+
+@(private = "file")
+extend_path_to_member :: proc(c: ^Program, type: ^Type, name: string, path: ^[dynamic]^Symbol, visited: ^[dynamic]^Type) -> bool {
 	if len(path) > MAX_USING_DEPTH {
 		return false
 	}
@@ -94,9 +104,12 @@ find_path_to_member :: proc(c: ^Program, type: ^Type, name: string, path: ^[dyna
 		}
 	}
 	for field in fields {
-		if .Using in field.flags {
+		if .Using not_in field.flags {
+			continue
+		}
+		if used := type_of_symbol(c, field); is_first_visit(visited, used) {
 			append(path, field)
-			if find_path_to_member(c, type_of_symbol(c, field), name, path) {
+			if extend_path_to_member(c, used, name, path, visited) {
 				return true
 			}
 			pop(path)
