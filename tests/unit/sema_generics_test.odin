@@ -144,3 +144,34 @@ size :: proc(values: [$N]f32) -> int {
 }
 `)
 }
+
+@(test)
+a_generic_count_can_be_the_enum_of_an_enumerated_array :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+Direction :: enum { North, South }
+last_index :: proc(values: [$E]$T) -> E { return max(E) }
+
+main :: proc() {
+	speeds: [Direction]f32
+	<type: Direction|last_index(speeds)|>
+}
+`)
+}
+
+@(test)
+surplus_arguments_of_a_generic_record_are_resolved :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+Box :: struct($T: typeid) { value: T }
+Named :: Box(int, <value: 3|SIZE|>, missing = <value: 3|SIZE|>, <type: untyped integer|1 + 2|>)
+SIZE :: 3
+
+main :: proc() {
+	box: Box(int, <value: 3|SIZE|>)
+	_ = <type: int|box.value|>
+}
+`)
+}

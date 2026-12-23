@@ -341,7 +341,6 @@ check_generic_call :: proc(c: ^Program, scope: ^Scope, callee: Operand, argument
 			}
 		}
 		if position < 0 || position >= len(parameters) {
-			check_expression(c, scope, value)
 			continue
 		}
 		bound[position] = resolve_generic_argument(c, scope, parameters[position], value)

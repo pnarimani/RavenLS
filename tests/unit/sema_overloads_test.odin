@@ -168,3 +168,29 @@ main :: proc(point: complex128) {
 }
 `)
 }
+
+@(test)
+procedures_with_generic_parameters_fit_as_arguments :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+is_less :: proc(a, b: $T) -> bool { return a < b }
+is_ready :: proc(a: $T) -> bool { return true }
+double :: proc(value: int) -> int { return value * 2 }
+
+sort_to :: proc(items: []int, target: []int) -> string { return "" }
+sort_by :: proc(items: []int, less: proc(a, b: int) -> bool) -> int { return 1 }
+sort_if :: proc(items: []int, filter: proc(a: int) -> bool) -> rune { return 'a' }
+sort :: proc{sort_to, sort_by, sort_if}
+
+merge_all :: proc(value: int, merge: proc(value: $T, other: T) -> T) -> bool { return true }
+apply_to :: proc(value: int, change: proc(value: $T) -> T) -> f32 { return 1 }
+apply :: proc{merge_all, apply_to}
+
+main :: proc() {
+	<type: int|sort({1}, is_less)|>
+	<type: rune|sort({1}, is_ready)|>
+	<type: f32|apply(1, double)|>
+}
+`)
+}

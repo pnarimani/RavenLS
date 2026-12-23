@@ -5,6 +5,8 @@ import "../../src/cancellation"
 import "../../src/sema"
 import "../../src/snapshot"
 import "../testkit"
+import "base:runtime"
+import "core:mem"
 import "core:os"
 import "core:sync"
 import "core:testing"
@@ -24,6 +26,8 @@ main :: proc() {
 === arguments.odin
 package game
 
+import "base:runtime"
+import "core:mem"
 import "core:os"
 
 arguments :: proc() -> []string {
@@ -285,5 +289,33 @@ visit_packages :: proc(shared: Shared) {
 	for directory in ([]string{"core/strings", "core/fmt", "core/net", "core/os", "vendor/raylib"}) {
 		sema.names_in_package(session, sema.package_in(session, testkit.path_in(ODIN_ROOT, directory)))
 		restart(shared)
+	}
+}
+
+@(test)
+unloaded_packages_and_closed_caches_leave_no_memory_behind :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	shared := open_shared()
+	defer close_shared(shared)
+	resolver := shared.resolver
+	tracker: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&tracker, runtime.heap_allocator())
+	defer mem.tracking_allocator_destroy(&tracker)
+	cache: sema.Cache
+	sema.init_cache(&cache, budget = 0, allocator = mem.tracking_allocator(&tracker))
+
+	files := snapshot.begin_files(resolver.view)
+	session := sema.begin(&files, &cache, &resolver.token)
+	file := snapshot.hold_file(&files, testkit.path_in(resolver.directory, "main.odin"))
+	testing.expect(t, len(sema.names_in(&session, file)) > 0)
+	sema.end(&session)
+	snapshot.end_files(&files)
+
+	testing.expect_value(t, arenas.live_count(&cache.tables), len(cache.known))
+	cache.table_budget = 0
+	sema.destroy_cache(&cache)
+	testing.expect_value(t, tracker.current_memory_allocated, 0)
+	for _, leaked in tracker.allocation_map {
+		testing.expectf(t, false, "%v leaks %d bytes", leaked.location, leaked.size)
 	}
 }
