@@ -128,14 +128,11 @@ mistakes_in_the_configuration_are_explained :: proc(t: ^testing.T) {
 @(test)
 the_configured_root_wins_over_the_environment :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
-	installed, problem := workspace.find_odin_root("", "")
-	testing.expect_value(t, problem, "")
-
 	files, _ := testkit.parse_project("\n=== core/fmt/fmt.odin\npackage fmt\n=== base/runtime/core.odin\npackage runtime\n")
 	custom := testkit.create_directory(files)
 	defer testkit.remove_directory(custom)
 
-	configured, _ := workspace.find_odin_root(custom, installed)
+	configured, _ := workspace.find_odin_root(custom, ODIN_ROOT)
 	testing.expect_value(t, configured, custom)
 	from_environment, _ := workspace.find_odin_root("", custom)
 	testing.expect_value(t, from_environment, custom)

@@ -26,6 +26,7 @@ Error :: struct {
 
 File :: struct {
 	path:            string,
+	uri:             string,
 	version:         int,
 	text:            string,
 	lines:           []i32,
@@ -37,16 +38,16 @@ File :: struct {
 	parse_errors:    [dynamic]Error,
 }
 
-create :: proc(pool: ^arenas.Pool, path: string, version: int, code: string) -> ^File {
-	file := allocate_file(pool, path, version)
+create :: proc(pool: ^arenas.Pool, path: string, version: int, code: string, uri := "") -> ^File {
+	file := allocate_file(pool, path, version, uri)
 	allocator := virtual.arena_allocator(file.arena)
 	file.text = strings.clone(code, allocator)
 	file.lines = text.line_starts(file.text, allocator)
 	return file
 }
 
-create_from_buffer :: proc(pool: ^arenas.Pool, path: string, version: int, buffer: text.Buffer) -> ^File {
-	file := allocate_file(pool, path, version)
+create_from_buffer :: proc(pool: ^arenas.Pool, path: string, version: int, buffer: text.Buffer, uri := "") -> ^File {
+	file := allocate_file(pool, path, version, uri)
 	allocator := virtual.arena_allocator(file.arena)
 	file.text = strings.clone(text.content(buffer), allocator)
 	file.lines = slice.clone(buffer.lines[:], allocator)
@@ -79,11 +80,12 @@ errors :: proc(file: ^File) -> []Error {
 }
 
 @(private = "file")
-allocate_file :: proc(pool: ^arenas.Pool, path: string, version: int) -> ^File {
+allocate_file :: proc(pool: ^arenas.Pool, path: string, version: int, uri: string) -> ^File {
 	arena := arenas.acquire(pool)
 	allocator := virtual.arena_allocator(arena)
 	file := new(File, allocator)
 	file.path = strings.clone(path, allocator)
+	file.uri = strings.clone(uri, allocator)
 	file.version = version
 	file.arena = arena
 	file.pool = pool

@@ -14,7 +14,7 @@ create_directory :: proc(files: []Project_File) -> string {
 }
 
 write_file :: proc(root, path, code: string) {
-	full_path := path_in(root, path)
+	full_path := path_in(root, path, context.temp_allocator)
 	directory := os.dir(full_path)
 	if !os.is_directory(directory) {
 		error := os.make_directory_all(directory)
@@ -24,11 +24,16 @@ write_file :: proc(root, path, code: string) {
 	fmt.assertf(error == nil, "could not write %s: %v", full_path, error)
 }
 
+read_file :: proc(root, path: string) -> string {
+	code, error := os.read_entire_file(path_in(root, path, context.temp_allocator), context.allocator)
+	return "" if error != nil else string(code)
+}
+
 remove_directory :: proc(root: string) {
 	_ = os.remove_all(root)
 }
 
-path_in :: proc(root, path: string) -> string {
-	full_path, _ := os.join_path({root, path}, context.allocator)
+path_in :: proc(root, path: string, allocator := context.allocator) -> string {
+	full_path, _ := os.join_path({root, path}, allocator)
 	return full_path
 }

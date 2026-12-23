@@ -50,7 +50,7 @@ load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
 	if error != nil {
 		return nil
 	}
-	file := syntax.create(sources.pool, path, 0, string(content))
+	file := syntax.create(sources.pool, path, 0, string(content), uri_from_path(path, context.temp_allocator))
 
 	sync.guard(&sources.mutex)
 	if source, loaded := touch(sources, path); loaded {
