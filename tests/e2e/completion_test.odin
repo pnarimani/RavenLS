@@ -71,3 +71,32 @@ main :: proc() {
 }
 `, "heal", {kind = .Function, detail = "proc(amount: int)", documentation = "Restores health."})
 }
+
+@(test)
+the_binary_offers_no_package_that_reaches_this_one :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project := strings.concatenate({`
+=== mid/mid.odin
+package mid
+
+import "../game"
+=== far/far.odin
+package far
+
+import "../mid"
+
+launch :: proc() {}
+=== free/free.odin
+package free
+
+launch :: proc() {}
+launch_later :: proc() {}
+=== odinls.json
+`, testkit.odin_root_config(testkit.fixture_root()), "\n"})
+	client := start_server(t, project)
+	defer stop_server(client)
+	source := "\n=== game/game.odin\npackage game\n\nlaunch_all :: proc() {\n\tlau<|>\n}\n"
+	wait_until_offered(client, source, "free.launch")
+	expect_completions(client, source, {"free.launch"}, {"far.launch"})
+	testkit.expect_first_completions(client, source, {"launch_all", "free.launch", "free.launch_later"})
+}
