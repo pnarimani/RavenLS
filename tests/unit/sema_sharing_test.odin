@@ -21,6 +21,14 @@ import "render"
 main :: proc() {
 	width := render.WIDTH
 }
+=== arguments.odin
+package game
+
+import "core:os"
+
+arguments :: proc() -> []string {
+	return os.args
+}
 === render/render.odin
 package render
 
@@ -210,6 +218,42 @@ programs_stay_within_their_budget :: proc(t: ^testing.T) {
 	shared.resolver.cache.budget = 1 << 20
 	visit_packages(shared)
 	testing.expect(t, arenas.live_count(programs) < roomy)
+}
+
+@(test)
+a_full_cache_keeps_what_the_last_request_builds_on :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	shared := open_shared()
+	defer close_shared(shared)
+	shared.resolver.cache.budget = 1 << 20
+	session := &shared.resolver.session
+	file := testkit.path_in(shared.resolver.directory, "arguments.odin")
+	sema.names_in(session, snapshot.hold_file(&shared.resolver.files, file))
+	project := sema.package_in(session, shared.resolver.directory)
+	for _ in 0 ..< 3 {
+		restart(shared)
+		testing.expect(t, project.is_loaded)
+		symbol_named(shared, session, "", "main")
+	}
+}
+
+@(test)
+one_huge_request_does_not_fill_the_cache :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	shared := open_shared()
+	defer close_shared(shared)
+	cache := &shared.resolver.cache
+	directory := testkit.path_in(ODIN_ROOT, "core/fmt")
+	resolve_fmt :: proc(shared: Shared, directory: string) -> ^sema.Package {
+		session := &shared.resolver.session
+		sema.names_in(session, snapshot.hold_file(&shared.resolver.files, testkit.path_in(directory, "fmt.odin")))
+		package_ := sema.package_in(session, directory)
+		restart(shared)
+		return package_
+	}
+	testing.expect(t, resolve_fmt(shared, directory).is_loaded)
+	cache.budget = 1 << 20
+	testing.expect(t, !resolve_fmt(shared, directory).is_loaded)
 }
 
 @(private = "file")

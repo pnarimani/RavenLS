@@ -18,6 +18,9 @@ PROGRAM_ARENA_LIMITS :: arenas.Limits {
 }
 
 @(private)
+RESOLVED_SHARE :: 3
+
+@(private)
 MAX_DEPTH :: 200
 
 @(private)
@@ -166,34 +169,76 @@ is_cancelled :: proc(c: ^Program) -> bool {
 
 @(private)
 forget_unused_packages :: proc(c: ^Program, budget: int) {
+	spread_use(c)
 	for {
-		total := 0
-		oldest: ^Package
+		total, resolved := 0, 0
+		oldest, largest: ^Package
+		most := 0
 		for _, package_ in c.packages {
 			if !package_.is_loaded {
 				continue
 			}
-			total += memory_of_package(package_)
+			size := resolved_memory(package_)
+			resolved += size
+			total += size + file_memory(package_)
 			if oldest == nil || package_.last_used < oldest.last_used {
 				oldest = package_
 			}
+			if size > most {
+				largest, most = package_, size
+			}
 		}
-		if total <= budget || oldest == nil || oldest.last_used == c.clock {
+		forgotten: ^Package
+		if resolved > budget / RESOLVED_SHARE {
+			forgotten = largest
+		} else if total > budget && oldest.last_used != c.clock {
+			forgotten = oldest
+		}
+		if forgotten == nil {
 			return
 		}
-		oldest.is_stale = true
+		forgotten.is_stale = true
 		unload_stale_packages(c)
 	}
 }
 
-@(private)
-memory_of_package :: proc(package_: ^Package) -> int {
-	total := int(package_.arena.total_used)
-	total += cap(package_.memo) * (size_of(Finding) + 16)
+@(private = "file")
+spread_use :: proc(c: ^Program) {
+	is_spreading := true
+	for is_spreading {
+		is_spreading = false
+		for _, package_ in c.packages {
+			for dependency in package_.dependencies {
+				if dependency.last_used < package_.last_used {
+					dependency.last_used = package_.last_used
+					is_spreading = true
+				}
+			}
+		}
+	}
+	for universal in ([]^Package{c.runtime, c.builtin, c.intrinsics}) {
+		if universal != nil {
+			universal.last_used = c.clock
+		}
+	}
+}
+
+@(private = "file")
+resolved_memory :: proc(package_: ^Package) -> int {
+	maps := runtime.map_total_allocation_size_from_value(package_.names)
+	maps += runtime.map_total_allocation_size_from_value(package_.memo)
+	maps += runtime.map_total_allocation_size_from_value(package_.scopes)
+	maps += runtime.map_total_allocation_size_from_value(package_.calls)
+	maps += runtime.map_total_allocation_size_from_value(package_.instances)
+	return int(package_.arena.total_used) + int(maps)
+}
+
+@(private = "file")
+file_memory :: proc(package_: ^Package) -> (total: int) {
 	for file in package_.files {
 		total += syntax.memory_of(file.file)
 	}
-	return total
+	return
 }
 
 @(private)
