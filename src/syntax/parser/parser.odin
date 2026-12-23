@@ -44,6 +44,7 @@ Parser :: struct {
 
 	fix_count: int,
 	fix_prev_pos: tokenizer.Pos,
+	missing_value_pos: tokenizer.Pos,
 
 	peeking: bool,
 
@@ -205,6 +206,7 @@ parse_file :: proc(p: ^Parser, file: ^ast.File) -> bool {
 		p.lead_comment      = nil
 		p.line_comment      = nil
 		p.block_close_error = {}
+		p.missing_value_pos = {}
 		p.depth             = 0
 		p.node_memory       = nil
 		p.is_given_up       = false
@@ -3516,6 +3518,16 @@ empty_selector_expr :: proc(p: ^Parser, tok: tokenizer.Token, operand: ^ast.Expr
 	return sel
 }
 
+is_missing_value :: proc(p: ^Parser) -> bool {
+	#partial switch p.curr_tok.kind {
+	case .Comma, .Close_Paren, .Close_Bracket:
+		is_stuck := p.missing_value_pos == p.curr_tok.pos
+		p.missing_value_pos = p.curr_tok.pos
+		return !is_stuck
+	}
+	return false
+}
+
 parse_atom_expr :: proc(p: ^Parser, value: ^ast.Expr, lhs: bool) -> (operand: ^ast.Expr) {
 	operand = value
 	if operand == nil {
@@ -3523,11 +3535,14 @@ parse_atom_expr :: proc(p: ^Parser, value: ^ast.Expr, lhs: bool) -> (operand: ^a
 			return nil
 		}
 		error(p, p.curr_tok.pos, "expected an operand")
-		if p.curr_tok.kind != .Close_Brace {
-			fix_advance_to_next_stmt(p)
+		if is_missing_value(p) {
+			operand = new_node(p, ast.Bad_Expr, p.curr_tok.pos, p.curr_tok.pos)
+		} else {
+			if p.curr_tok.kind != .Close_Brace {
+				fix_advance_to_next_stmt(p)
+			}
+			operand = new_node(p, ast.Bad_Expr, p.curr_tok.pos, end_pos(p.curr_tok))
 		}
-		be := new_node(p, ast.Bad_Expr, p.curr_tok.pos, end_pos(p.curr_tok))
-		operand = be
 	}
 
 	loop := true

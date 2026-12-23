@@ -396,3 +396,37 @@ a_line_that_ends_at_a_period_keeps_its_receiver_and_the_next_statement :: proc(t
 		}
 	}
 }
+
+@(test)
+a_missing_value_in_a_list_keeps_the_values_after_it :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	lines := []string{"turn(speed = , north)", "turn(1 + , north)", "turn(, north)", "turn(cast(int), north)", "turn((), north)", "team := Team{leader = , north}", "team := []int{1, , north}", "turn(teams[], north)", "turn(enemies[1 + ], north)", ")", "], 1", "x := ) + 1", ") ) ]"}
+	for line in lines {
+		parsed: Parsed
+		parse_marked(t, &parsed, fmt.tprintf("package game\n\nmain :: proc() {{\n\t%s\n\tattack(enemy)\n}}\n", line))
+		defer destroy_parsed(t, &parsed)
+		main := syntax.tree(parsed.file).decls[0].derived.(^ast.Value_Decl)
+		body := main.values[0].derived.(^ast.Proc_Lit).body.derived.(^ast.Block_Stmt)
+		Search :: struct {
+			norths, enemies: int,
+		}
+		search: Search
+		visitor := ast.Visitor {
+			data = &search,
+			visit = proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
+				if node == nil {
+					return nil
+				}
+				if ident, is_ident := node.derived.(^ast.Ident); is_ident {
+					search := (^Search)(visitor.data)
+					search.norths += int(ident.name == "north")
+					search.enemies += int(ident.name == "enemy")
+				}
+				return visitor
+			},
+		}
+		ast.walk(&visitor, body)
+		testing.expectf(t, search.norths == strings.count(line, "north"), "%q loses the value after the missing one", line)
+		testing.expectf(t, search.enemies == 1, "%q loses the next statement", line)
+	}
+}
