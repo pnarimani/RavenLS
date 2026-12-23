@@ -29,7 +29,7 @@ offer_missing :: proc(ctx: ^request.Context, actions: ^[dynamic]lsp.Code_Action,
 		return
 	}
 	problem := strings.concatenate({"Undeclared name: ", base.name}, context.temp_allocator)
-	solved := find_solved(ctx, params, problem, base.pos.offset, base.end.offset)
+	solved := request.find_solved(ctx, params, problem, base.pos.offset, base.end.offset)
 	candidates := find_candidates(ctx, base.name, field)
 	for candidate, i in candidates {
 		edit, is_possible := request.add_import(ctx, ctx.file, candidate.path, candidate.alias)

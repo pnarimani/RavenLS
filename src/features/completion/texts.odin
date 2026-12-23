@@ -1,5 +1,6 @@
 package completion
 
+import "../../documentation"
 import "base:runtime"
 import "core:reflect"
 import "core:slice"
@@ -16,45 +17,6 @@ LINKAGES := []string{"strong", "weak", "internal", "link_once"}
 
 @(private = "file", rodata)
 OPTIMIZATION_MODES := []string{"none", "favor_size"}
-
-@(private = "file", rodata)
-TAGS := []string{"build", "feature", "private", "vet", "lazy", "test", "ignore", "analysis", "no-instrumentation", "build-project-name"}
-
-@(private = "file", rodata)
-FEATURES := []string {
-	"dynamic-literals",
-	"global-context",
-	"using-stmt",
-	"integer-division-by-zero:trap",
-	"integer-division-by-zero:zero",
-	"integer-division-by-zero:self",
-	"integer-division-by-zero:all-bits",
-	"force-type-assert",
-}
-
-@(private = "file", rodata)
-VETS := []string {
-	"unused",
-	"unused-variables",
-	"unused-imports",
-	"unused-procedures",
-	"shadowing",
-	"using-stmt",
-	"using-param",
-	"style",
-	"semicolon",
-	"deprecated",
-	"cast",
-	"tabs",
-	"explicit-allocators",
-	"when-shadowing",
-	"nil-deref",
-	"uninitialized",
-	"atomic-access",
-}
-
-@(private = "file", rodata)
-ANALYSES := []string{"escape", "atomic"}
 
 @(private = "file", rodata)
 BUILD_EXTRAS := []string{"ignore", "darwin:ios", "linux:android"}
@@ -94,7 +56,7 @@ offer_file_tag :: proc(c: ^Completer) {
 	start := c.lexemes[len(c.lexemes) - 1].start
 	typed := c.text[start + len("#+"):c.start]
 	if typed == "" {
-		add_values(c, TAGS)
+		add_words(c, .File_Tag)
 		return
 	}
 	words := strings.fields(typed, context.temp_allocator)
@@ -108,13 +70,13 @@ offer_file_tag :: proc(c: ^Completer) {
 		add_targets(c, reflect.enum_field_names(runtime.Odin_OS_Type), given[:])
 		add_targets(c, reflect.enum_field_names(runtime.Odin_Arch_Type), given[:])
 	case "feature":
-		add_values(c, FEATURES, given[:])
+		add_words(c, .Feature, given[:])
 	case "vet":
-		add_values(c, VETS, given[:])
+		add_words(c, .Vet_Flag, given[:])
 	case "private":
 		add_values(c, VISIBILITIES if len(given) == 0 else nil)
 	case "analysis":
-		add_values(c, ANALYSES, given[:])
+		add_words(c, .Analysis, given[:])
 	}
 }
 
@@ -125,6 +87,16 @@ add_targets :: proc(c: ^Completer, names, given: []string) {
 			offer(c, {label = lower, kind = .Value})
 		}
 	}
+}
+
+@(private = "file")
+add_words :: proc(c: ^Completer, kind: documentation.Word_Kind, given: []string = nil) {
+	words := documentation.words_of(kind)
+	values := make([]string, len(words), context.temp_allocator)
+	for word, i in words {
+		values[i] = word.name
+	}
+	add_values(c, values, given)
 }
 
 @(private = "file")

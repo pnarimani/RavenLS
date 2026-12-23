@@ -16,6 +16,7 @@ Visit :: struct {
 	c:         ^Program,
 	span:      Span,
 	innermost: ^Scope,
+	offsets:   []int,
 }
 
 @(private)
@@ -24,7 +25,8 @@ touches :: proc(v: ^Visit, node: ^ast.Node) -> bool {
 		return false
 	}
 	start, end := syntax.extent_of(node)
-	return start <= v.span.end && v.span.start <= max(start, end)
+	end = max(start, end)
+	return start <= v.span.end && v.span.start <= end && (v.offsets == nil || is_any_within(v.offsets, start, end))
 }
 
 @(private = "file")
@@ -251,7 +253,7 @@ declare_values :: proc(scope: ^Scope, node: ^ast.Value_Decl, visible_from: int) 
 	}
 }
 
-@(private = "file")
+@(private)
 active_branch :: proc(c: ^Program, scope: ^Scope, node: ^ast.When_Stmt) -> ^ast.Stmt {
 	if is_condition_met(c, scope, node.cond, is_else = false) {
 		return node.body

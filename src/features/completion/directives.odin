@@ -1,5 +1,6 @@
 package completion
 
+import "../../documentation"
 import "core:slice"
 import "core:strings"
 
@@ -70,7 +71,7 @@ UNIONS := []Directive{{"no_nil", ""}, {"shared_nil", ""}, {"align", "align($1)$0
 PARAMETERS := []Directive{{"any_int", ""}, {"by_ptr", ""}, {"no_alias", ""}, {"no_capture", ""}, {"const", ""}, {"c_vararg", ""}, {"no_broadcast", ""}}
 
 @(private = "file", rodata)
-FIELDS := []Directive{{"subtype", ""}}
+FIELDS := []Directive{{"subtype", ""}, {"soa_split", ""}}
 
 @(private = "file", rodata)
 RESULTS := []Directive {
@@ -82,25 +83,13 @@ RESULTS := []Directive {
 	{"no_type_assert", ""},
 }
 
-@(private = "file", rodata)
-FILE_TAGS := []Directive {
-	{"+build", ""},
-	{"+feature", ""},
-	{"+private", ""},
-	{"+vet", ""},
-	{"+lazy", ""},
-	{"+test", ""},
-	{"+ignore", ""},
-	{"+analysis", ""},
-	{"+no-instrumentation", ""},
-	{"+build-project-name", ""},
-}
-
 @(private)
 offer_directives :: proc(c: ^Completer) {
 	hash := len(c.lexemes) - 1
 	if is_above_package(c) {
-		add_directives(c, FILE_TAGS)
+		for tag, i in documentation.words_of(.File_Tag) {
+			offer(c, {label = strings.concatenate({"+", tag.name}), kind = .Keyword, order = i32(i)})
+		}
 		return
 	}
 	given := make([dynamic]string, context.temp_allocator)

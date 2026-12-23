@@ -1,7 +1,7 @@
 package sema
 
 POINTER_SIZED :: -1
-TWO_POINTERS_SIZED :: -2
+TWO_WORDS_SIZED :: -2
 
 @(private)
 BASIC_TYPES := [Basic_Kind]Type {
@@ -35,11 +35,11 @@ BASIC_TYPES := [Basic_Kind]Type {
 	.Uint               = {Basic{.Uint, "uint", POINTER_SIZED, {.Integer, .Unsigned}}},
 	.Uintptr            = {Basic{.Uintptr, "uintptr", POINTER_SIZED, {.Integer, .Unsigned}}},
 	.Rawptr             = {Basic{.Rawptr, "rawptr", POINTER_SIZED, {.Pointer}}},
-	.String             = {Basic{.String, "string", TWO_POINTERS_SIZED, {.String}}},
+	.String             = {Basic{.String, "string", TWO_WORDS_SIZED, {.String}}},
 	.Cstring            = {Basic{.Cstring, "cstring", POINTER_SIZED, {.String}}},
-	.String16           = {Basic{.String16, "string16", TWO_POINTERS_SIZED, {.String}}},
+	.String16           = {Basic{.String16, "string16", TWO_WORDS_SIZED, {.String}}},
 	.Cstring16          = {Basic{.Cstring16, "cstring16", POINTER_SIZED, {.String}}},
-	.Any                = {Basic{.Any, "any", TWO_POINTERS_SIZED, {}}},
+	.Any                = {Basic{.Any, "any", 16, {}}},
 	.Typeid             = {Basic{.Typeid, "typeid", 8, {}}},
 	.I16le              = {Basic{.I16le, "i16le", 2, {.Integer, .Little_Endian}}},
 	.U16le              = {Basic{.U16le, "u16le", 2, {.Integer, .Unsigned, .Little_Endian}}},

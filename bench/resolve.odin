@@ -2,6 +2,7 @@ package bench
 
 import "../src/features/definition"
 import "../src/lsp"
+import "../src/request"
 import "../src/sema"
 import "../src/server"
 import "../src/snapshot"
@@ -44,10 +45,10 @@ Project :: struct {
 }
 
 @(private = "file")
-create_project :: proc() -> (project: Project) {
+create_project :: proc(more_imports := "", more_code := "") -> (project: Project) {
 	code := real_code()
 	first_import := strings.index(code, "\nimport ")
-	project.code = strings.concatenate({code[:first_import], LARGE_IMPORTS, code[first_import:], LARGE_USES})
+	project.code = strings.concatenate({code[:first_import], LARGE_IMPORTS, more_imports, code[first_import:], LARGE_USES, more_code})
 	project.directory = testkit.create_directory(nil)
 	testkit.configure_odin_root(project.directory, ODIN_ROOT)
 	testkit.write_file(project.directory, "main.odin", project.code)
@@ -143,13 +144,12 @@ resolve_every_name :: proc(recorder: ^Recorder) {
 	}
 }
 
-@(private = "file")
 Answers :: struct {
 	arrived: sync.Sema,
+	wanted:  string,
 	count:   int,
 }
 
-@(private = "file")
 Conversation :: struct {
 	project: Project,
 	running: ^server.Server,
@@ -157,17 +157,17 @@ Conversation :: struct {
 	answers: Answers,
 }
 
-@(private = "file")
-begin_conversation :: proc(conversation: ^Conversation) -> bool {
+begin_conversation :: proc(conversation: ^Conversation, features: []request.Feature, more_imports := "", more_code := "") -> bool {
 	receive :: proc(data: rawptr, body: string) {
 		answers := (^Answers)(data)
-		sync.atomic_add(&answers.count, int(strings.contains(body, ".odin")))
+		wanted := answers.wanted if answers.wanted != "" else ".odin"
+		sync.atomic_add(&answers.count, int(strings.contains(body, wanted)))
 		sync.post(&answers.arrived)
 	}
-	project := create_project()
+	project := create_project(more_imports, more_code)
 	conversation.project = project
 	conversation.uri = strings.concatenate({"file://", testkit.path_in(project.directory, "main.odin")})
-	conversation.running = server.start({{definition.FEATURE}, nil, 8, {&conversation.answers, receive}})
+	conversation.running = server.start({features, nil, 8, {&conversation.answers, receive}})
 	root := strings.concatenate({"file://", project.directory})
 	server.post(conversation.running, lsp.encode_request(i64(0), "initialize", struct {
 			rootUri: string,
@@ -177,18 +177,15 @@ begin_conversation :: proc(conversation: ^Conversation) -> bool {
 	return is_answered
 }
 
-@(private = "file")
 end_conversation :: proc(conversation: ^Conversation) {
 	server.finish(conversation.running)
 	testkit.remove_directory(conversation.project.directory)
 }
 
-@(private = "file")
 wait_for_answer :: proc(conversation: ^Conversation) -> bool {
 	return sync.wait_with_timeout(&conversation.answers.arrived, 30 * time.Second)
 }
 
-@(private = "file")
 position_of :: proc(code: string, offset: int) -> lsp.Position {
 	before := code[:offset]
 	return {u32(strings.count(before, "\n")), u32(len(before) - strings.last_index(before, "\n") - 1)}
@@ -202,7 +199,7 @@ ask_for_definition :: proc(conversation: ^Conversation, id: int, position: lsp.P
 
 edit_to_definition :: proc(recorder: ^Recorder) {
 	conversation: Conversation
-	recorder.is_failed ||= !begin_conversation(&conversation)
+	recorder.is_failed ||= !begin_conversation(&conversation, {definition.FEATURE})
 	defer end_conversation(&conversation)
 	cursor := position_of(conversation.project.code, strings.last_index(conversation.project.code, CURSOR_BEFORE))
 	cursor.character += 1
@@ -228,7 +225,7 @@ answer_definitions :: proc() {
 	QUESTION_COUNT :: 4_000
 	QUESTIONS_AT_ONCE :: 16
 	conversation: Conversation
-	assert(begin_conversation(&conversation))
+	assert(begin_conversation(&conversation, {definition.FEATURE}))
 	defer end_conversation(&conversation)
 	code := conversation.project.code
 	offset := 0

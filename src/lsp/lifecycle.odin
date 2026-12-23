@@ -49,10 +49,19 @@ Client_Capabilities :: struct {
 		completion:          struct {
 			completion_item: Completion_Item_Support `json:"completionItem"`,
 		},
+		hover:               struct {
+			content_format: []string `json:"contentFormat"`,
+		},
+		signature_help:      struct {
+			signature_information: struct {
+				documentation_format:     []string `json:"documentationFormat"`,
+				active_parameter_support: bool `json:"activeParameterSupport"`,
+			} `json:"signatureInformation"`,
+		} `json:"signatureHelp"`,
 		document_symbol:     struct {
 			hierarchical: bool `json:"hierarchicalDocumentSymbolSupport"`,
 		} `json:"documentSymbol"`,
-		folding_range:   struct {
+		folding_range:       struct {
 			line_folding_only: bool `json:"lineFoldingOnly"`,
 		} `json:"foldingRange"`,
 	} `json:"textDocument"`,
@@ -95,6 +104,7 @@ Server_Capabilities :: struct {
 	execute_command_provider:    Maybe(Execute_Command_Options) `json:"executeCommandProvider,omitempty"`,
 	hover_provider:              bool `json:"hoverProvider"`,
 	definition_provider:         bool `json:"definitionProvider"`,
+	declaration_provider:        bool `json:"declarationProvider"`,
 	type_definition_provider:    bool `json:"typeDefinitionProvider"`,
 	implementation_provider:     bool `json:"implementationProvider"`,
 	references_provider:         bool `json:"referencesProvider"`,

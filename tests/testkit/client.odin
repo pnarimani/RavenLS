@@ -55,6 +55,7 @@ Options :: struct {
 	worker_count:       int,
 	position_encodings: []string,
 	watches_files:      bool,
+	markup:             []string,
 	wants_flat_symbols: bool,
 	folds_characters:   bool,
 	completion_items:   lsp.Completion_Item_Support,
@@ -65,10 +66,13 @@ Options :: struct {
 ALL_ENCODINGS := []string{"utf-8", "utf-16"}
 
 @(rodata)
+ALL_MARKUP := []string{lsp.MARKDOWN, lsp.PLAIN_TEXT}
+
+@(rodata)
 ALL_TAGS := []lsp.Diagnostic_Tag{.Unnecessary, .Deprecated}
 
 default_options :: proc() -> Options {
-	return {features = features.ALL, worker_count = 2, position_encodings = ALL_ENCODINGS, allocator = runtime.heap_allocator()}
+	return {features = features.ALL, worker_count = 2, position_encodings = ALL_ENCODINGS, markup = ALL_MARKUP, allocator = runtime.heap_allocator()}
 }
 
 create_client :: proc(t: ^testing.T, files: []Project_File, directory := "") -> ^Client {
@@ -198,6 +202,9 @@ initialize :: proc(client: ^Client, options: Options, loc := #caller_location) -
 	}
 	params.capabilities.general.position_encodings = options.position_encodings
 	params.capabilities.workspace.did_change_watched_files.dynamic_registration = options.watches_files
+	params.capabilities.text_document.hover.content_format = options.markup
+	params.capabilities.text_document.signature_help.signature_information.documentation_format = options.markup
+	params.capabilities.text_document.signature_help.signature_information.active_parameter_support = true
 	params.capabilities.text_document.completion.completion_item = options.completion_items
 	params.capabilities.text_document.document_symbol.hierarchical = !options.wants_flat_symbols
 	params.capabilities.text_document.folding_range.line_folding_only = !options.folds_characters

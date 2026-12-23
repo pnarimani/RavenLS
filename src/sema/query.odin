@@ -30,6 +30,7 @@ Member :: struct {
 
 Call :: struct {
 	node:         ^ast.Call_Expr,
+	group:        ^Symbol,
 	candidates:   []Candidate,
 	argument:     int,
 	outcome:      Outcome,
@@ -164,6 +165,7 @@ members_of :: proc(session: ^Session, type: ^Type, allocator := context.allocato
 	append(&level, Member{})
 	methods := make([dynamic]Member, context.temp_allocator)
 	components := make([dynamic]Member, context.temp_allocator)
+	visited := make([dynamic]^Type, context.temp_allocator)
 	for _ in 0 ..= MAX_USING_DEPTH {
 		next := make([dynamic]Member, context.temp_allocator)
 		for outer in level {
@@ -177,10 +179,13 @@ members_of :: proc(session: ^Session, type: ^Type, allocator := context.allocato
 					seen[field.name] = true
 					append(&members, Member{symbol = field, path = path})
 				}
-				if .Using in field.flags {
+				if .Using not_in field.flags {
+					continue
+				}
+				if used_type := type_of_symbol(c, field); is_first_visit(&visited, used_type) {
 					used := Member{symbol = field, path = path}
 					append(&next, used)
-					collect_components(c, type_of_symbol(c, field), &components, extended_path(used, allocator))
+					collect_components(c, used_type, &components, extended_path(used, allocator))
 				}
 			}
 		}
@@ -361,9 +366,37 @@ call_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> Call {
 		if !is_resolved {
 			return {node = call, argument = argument_at(call, file.text, offset)}
 		}
-		return {call, resolution.candidates, argument_at(call, file.text, offset), resolution.outcome, passes_receiver(place.file.package_, call)}
+		return {call, resolution.group, resolution.candidates, argument_at(call, file.text, offset), resolution.outcome, passes_receiver(place.file.package_, call)}
 	}
 	return {}
+}
+
+group_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> ^Symbol {
+	place, is_found := visit_place(session, file, offset)
+	return group_of_path(place.file, place.path) if is_found else nil
+}
+
+@(private)
+group_of_path :: proc(file: ^Package_File, path: []^ast.Node) -> ^Symbol {
+	if syntax.ident_of_path(path) == nil {
+		return nil
+	}
+	callee := path[len(path) - 1]
+	#reverse for node in path[:len(path) - 1] {
+		#partial switch parent in node.derived {
+		case ^ast.Selector_Expr:
+			if parent.field != callee {
+				return nil
+			}
+			callee = parent
+		case ^ast.Call_Expr:
+			resolution, is_resolved := file.package_.calls[parent]
+			return resolution.group if is_resolved && parent.expr == callee else nil
+		case:
+			return nil
+		}
+	}
+	return nil
 }
 
 names_in :: proc(session: ^Session, file: ^syntax.File, allocator := context.allocator) -> []Name {
@@ -373,7 +406,7 @@ names_in :: proc(session: ^Session, file: ^syntax.File, allocator := context.all
 		return nil
 	}
 	c.owner = in_program.package_
-	visit := Visit{c, EVERYTHING, nil}
+	visit := Visit{c = c, span = EVERYTHING}
 	visit_declarations(&visit, in_program, syntax.tree(file).decls[:])
 	if c.is_aborted {
 		return nil
@@ -448,11 +481,17 @@ equally_good_candidates :: proc(session: ^Session, file: ^syntax.File, offset: i
 	return nil
 }
 
-@(private = "file")
+@(private)
 Place :: struct {
 	v:    Visit,
 	file: ^Package_File,
 	path: []^ast.Node,
+}
+
+@(private)
+visited_path :: proc(session: ^Session, file: ^syntax.File, offset: int) -> (c: ^Program, in_program: ^Package_File, path: []^ast.Node, ok: bool) {
+	place := visit_place(session, file, offset) or_return
+	return place.v.c, place.file, place.path, true
 }
 
 @(private = "file")
@@ -460,7 +499,7 @@ visit_place :: proc(session: ^Session, file: ^syntax.File, offset: int) -> (plac
 	return visit_range(session, file, offset, offset)
 }
 
-@(private = "file")
+@(private)
 visit_range :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> (place: Place, ok: bool) {
 	c := program_of(session)
 	place.file = file_in_program(c, file)
@@ -468,7 +507,7 @@ visit_range :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> (
 		return
 	}
 	c.owner = place.file.package_
-	place.v = {c, {start, end}, place.file.scope}
+	place.v = {c = c, span = {start, end}, innermost = place.file.scope}
 	visit_declarations(&place.v, place.file, syntax.tree(file).decls[:])
 	place.path = syntax.path_at(file, start, context.temp_allocator, bodies_of(place.file.package_))
 	return place, !c.is_aborted
@@ -488,7 +527,7 @@ finding_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) 
 	return
 }
 
-@(private = "file")
+@(private)
 symbol_of_node :: proc(c: ^Program, file: ^Package_File, node: ^ast.Node) -> ^Symbol {
 	finding := file.package_.memo[node]
 	return finding.symbol if finding != nil else nil
@@ -514,7 +553,6 @@ passes_receiver :: proc(package_: ^Package, call: ^ast.Call_Expr) -> bool {
 	return receiver != nil && receiver.mode != .Type
 }
 
-@(private = "file")
 argument_at :: proc(call: ^ast.Call_Expr, text: string, offset: int) -> int {
 	index := 0
 	for argument in call.args {
@@ -696,8 +734,9 @@ collect_used :: proc(c: ^Program, names: ^Name_Collector, scope: ^Scope, used: U
 		}
 		type = operand.type
 	}
+	hides_fields := is_outside && !is_global(c, scope, used)
 	for member in members_of(c.session, type, context.temp_allocator) {
-		if is_outside && member.symbol.kind == .Field {
+		if hides_fields && member.symbol.kind == .Field {
 			continue
 		}
 		collect_name(names, member.symbol, .Using)
@@ -747,7 +786,13 @@ Method :: struct {
 }
 
 @(private)
-find_method :: proc(c: ^Program, type: ^Type, name: string, depth := 0) -> ^Symbol {
+find_method :: proc(c: ^Program, type: ^Type, name: string) -> ^Symbol {
+	visited := make([dynamic]^Type, context.temp_allocator)
+	return find_method_once(c, type, name, 0, &visited)
+}
+
+@(private = "file")
+find_method_once :: proc(c: ^Program, type: ^Type, name: string, depth: int, visited: ^[dynamic]^Type) -> ^Symbol {
 	if depth > MAX_USING_DEPTH {
 		return nil
 	}
@@ -758,8 +803,11 @@ find_method :: proc(c: ^Program, type: ^Type, name: string, depth := 0) -> ^Symb
 		}
 	}
 	for field in fields_of(c, receiver) {
-		if .Using in field.flags {
-			if found := find_method(c, type_of_symbol(c, field), name, depth + 1); found != nil {
+		if .Using not_in field.flags {
+			continue
+		}
+		if used := type_of_symbol(c, field); is_first_visit(visited, used) {
+			if found := find_method_once(c, used, name, depth + 1, visited); found != nil {
 				return found
 			}
 		}

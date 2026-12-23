@@ -10,11 +10,17 @@ FEATURE := request.Feature {
 	methods   = METHODS,
 	advertise = proc(capabilities: ^lsp.Server_Capabilities, client: ^lsp.Client) {
 		capabilities.definition_provider = true
+		capabilities.declaration_provider = true
+		capabilities.type_definition_provider = true
 	},
 }
 
 @(private)
-METHODS := []request.Method{request.method("textDocument/definition", find_definition)}
+METHODS := []request.Method {
+	request.method("textDocument/definition", find_definition),
+	request.method("textDocument/declaration", find_declaration),
+	request.method("textDocument/typeDefinition", find_type_definition),
+}
 
 @(private)
 find_definition :: proc(ctx: ^request.Context, params: lsp.Text_Document_Position_Params) -> []lsp.Location {

@@ -69,8 +69,8 @@ expect_no_code_action :: proc(target: Target, title: string, source: string, is_
 	}
 }
 
-expect_refactoring :: proc(target: Target, title: string, diff: string, name := "", loc := #caller_location) {
-	expect_code_action(target, lsp.REFACTOR, title, diff, name, loc)
+expect_refactoring :: proc(target: Target, title: string, diff: string, name := "", is_open := true, loc := #caller_location) {
+	expect_code_action(target, lsp.REFACTOR, title, diff, name, loc, is_open)
 }
 
 expect_refused_refactoring :: proc(target: Target, title: string, reason: string, source: string, loc := #caller_location) {
@@ -90,6 +90,25 @@ expect_refused_refactoring :: proc(target: Target, title: string, reason: string
 	} else if !strings.contains(disabled.reason, reason) {
 		report(t, loc, "%q is refused for another reason.\nexpected: %s\nactual: %s", title, reason, disabled.reason)
 	}
+}
+
+code_after_refactoring :: proc(target: Target, title, source: string, loc := #caller_location) -> string {
+	return code_after_code_action(target, lsp.REFACTOR, title, source, loc)
+}
+
+code_after_code_action :: proc(target: Target, kind, title, source: string, loc := #caller_location) -> string {
+	context.allocator = context.temp_allocator
+	session, ok := begin_session(target, parse_or_report(tester_of(target), source, loc), loc)
+	defer end_session(session)
+	if !ok {
+		return ""
+	}
+	action, is_offered := request_code_action(&session, kind, title, loc)
+	result := make(map[string]string)
+	if is_offered && apply_workspace_edit(&session, &result, action.edit.? or_else {}, loc) {
+		return strings.clone(result[session.main.path])
+	}
+	return ""
 }
 
 @(private = "file")
@@ -162,7 +181,6 @@ request_code_action :: proc(session: ^Session, kind, title: string, loc: runtime
 	params.ctx.only = make([]string, 1)
 	params.ctx.only[0] = kind
 	actions := request_result(session.client, "textDocument/codeAction", params, []lsp.Code_Action, loc) or_return
-
 	titles := make([dynamic]string)
 	for candidate in actions {
 		if candidate.title == title {

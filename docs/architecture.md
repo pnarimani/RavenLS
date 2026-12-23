@@ -17,6 +17,7 @@ A package may import only the packages listed next to it, plus `base` and `core`
 | `src/index` | The immutable symbol index: reading declarations from a file, versions, queries | `arenas`, `cancellation`, `syntax`, `text`, `workspace` |
 | `src/snapshot` | The `View`: settings, open files, disk files, listings and index at one moment | `index`, `syntax`, `workspace` |
 | `src/sema` | The resolver: a session per request and a cache shared by all of them | `arenas`, `cancellation`, `index`, `snapshot`, `syntax`, `workspace` |
+| `src/documentation` | Declarations as their author wrote them, and doc comments as Markdown or plain text | `lsp`, `sema`, `syntax` |
 | `src/request` | What a handler sees: the context, method and provider registration | everything above, except `arenas`, `tasks` and `threads` |
 | `src/features/<name>` | One editor feature | everything above, except `arenas`, `tasks` and `threads` |
 | `src/features` | The table of all features | `request`, `features/<name>` |
@@ -192,7 +193,7 @@ FEATURE := request.Feature {
 ```
 
 The server merges results and capabilities. A provider that fails loses only its own results. A merged list of more than 2,000 items is cut to the first ones by `sort_text` and marked incomplete.
-Code actions whose kind the editor did not ask for are filtered out.
+Code actions whose kind the editor did not ask for are filtered out. An action that solves an error of the compiler names it with `request.find_solved(ctx, params, problem, start, end)`, where `problem` is the start of the message or a part of it.
 A completion provider must filter by the prefix typed before the cursor before it returns. Otherwise the cut can remove the item the user is typing.
 
 Expensive details belong in the provider's `resolve` procedure. The server remembers which provider made an item and calls that one's `resolve`, with `data` exactly as the provider set it.
@@ -226,6 +227,12 @@ A method registered twice stops the server at startup, and so does registering o
 | Which attributes does a declaration have? | `attribute_of(symbol, name) -> (value, is_set)` |
 | What does a package export? | `names_in_package(session, package)`, with `symbol.imported` or `package_in(session, directory)` |
 | Which procedures can this call mean? | `call_at(session, file, offset) -> Call` |
+| Which overloads and which parameter are being typed? | `call_being_typed(session, file, call, offset) -> (Open_Call, ok)`, which also works while the call is not closed |
+| Which group was a procedure chosen from? | `group_at(session, file, offset) -> ^Symbol`, nil without a group |
+| Which `using` makes a name visible? | `exposure_at(session, file, offset) -> (Exposure, ok)`, `brings_known_names(session, operand)` tells whether all of them are known |
+| What does every name of a declaration mean, and what does it do there? | `names_of_declaration(session, file, declaration) -> ([]Written_Name, ok)`, with the role of each name (use, member, key, declaration, ...) and the `using` behind it |
+| Where is the type behind a type declared? | `type_sites(session, type) -> []Site`, through pointers, slices, maps and results |
+| How is a type laid out in memory? | `layout_of_type(session, type) -> (Layout, ok)`, `layouts_of_fields(session, type)` |
 | What does every name in a file mean? | `names_in(session, file) -> []Name` |
 | How is a type or value written? | `text_of_type`, `text_of_definition`, `text_of_value` |
 | How is a procedure called? | `signature_of(session, type) -> (Signature, ok)`: the text with names and default values, and where each parameter stands in it. `candidate.type` works too |
@@ -377,6 +384,7 @@ options.odin_root = testkit.fixture_root(context.temp_allocator)
 client := testkit.start_in_process_server(t, files, options)
 ```
 
+- `expect_signatures` marks the active parameter with `<|...|>` and the selected overload with `>`. `expect_highlights` marks places with `<read|...|>`, `<write|...|>` and `<text|...|>`.
 - `testkit.start_indexed_server(t, source, settings)` starts an in-process server with the index and the libraries in `tests/fixtures/odin`, and waits until the index is complete. `settings` is added to its `odinls.json`.
 - `expect_folds` marks folds with `<fold|...|>`, or `<fold: comment|...|>` and `<fold: imports|...|>`. `expect_links` marks links with `<link: target|...|>`, where `odin/` is the fixture root.
 - `expect_symbols` compares an outline with one line per symbol. If the code has `<symbol|...|>` or `<name|...|>` markers, these places must exist too. `expect_symbol_search` lists what a search finds, and waits a moment for the index.
