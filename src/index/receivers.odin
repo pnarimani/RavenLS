@@ -62,8 +62,7 @@ Visited :: struct {
 
 @(private = "file")
 Candidate :: struct {
-	symbol:     Symbol_Id,
-	accepts:    String_Id,
+	accepts:    string,
 	adjustment: Adjustment,
 	fit:        Fit,
 }
@@ -88,7 +87,7 @@ procedures_accepting :: proc(snapshot: ^Snapshot, query: Receiver_Query, token: 
 		}
 		collect_procedures(snapshot, offer, &found)
 	}
-	collect_groups(snapshot, &found)
+	follow_names(snapshot, &found)
 
 	matches := make([dynamic]Receiver_Match, allocator)
 	for global, candidate in found {
@@ -97,7 +96,7 @@ procedures_accepting :: proc(snapshot: ^Snapshot, query: Receiver_Query, token: 
 		if !has_folded_prefix(text_of(segment, segment.names[symbol.name]), query.name_prefix) || !is_visible_from(segment, symbol, query.from) {
 			continue
 		}
-		append(&matches, Receiver_Match{declaration_of(segment, global.symbol), text_of(segment, candidate.accepts), candidate.adjustment, candidate.fit})
+		append(&matches, Receiver_Match{declaration_of(segment, global.symbol), candidate.accepts, candidate.adjustment, candidate.fit})
 	}
 	slice.sort_by(matches[:], proc(a, b: Receiver_Match) -> bool {
 		if a.fit != b.fit {
@@ -221,7 +220,7 @@ collect_procedures :: proc(snapshot: ^Snapshot, offer: Offer, found: ^Found) {
 					continue
 				}
 				accepts := text_of(segment, symbol.type)
-				candidate := Candidate{receiver.symbol, symbol.type, offer.adjustment, offer.fit}
+				candidate := Candidate{accepts, offer.adjustment, offer.fit}
 				switch {
 				case accepts == "any" && offer.type != "any":
 					candidate.fit = .Anything
@@ -240,28 +239,31 @@ collect_procedures :: proc(snapshot: ^Snapshot, offer: Offer, found: ^Found) {
 }
 
 @(private = "file")
-collect_groups :: proc(snapshot: ^Snapshot, found: ^Found) {
-	Member :: struct {
-		global:    Global_Symbol,
-		candidate: Candidate,
+follow_names :: proc(snapshot: ^Snapshot, found: ^Found) {
+	waiting := make([dynamic]Global_Symbol, 0, len(found))
+	for global in found {
+		append(&waiting, global)
 	}
-	members := make([dynamic]Member, 0, len(found))
-	for global, candidate in found {
-		append(&members, Member{global, candidate})
-	}
-	for member in members {
-		member_segment := snapshot.parts[member.global.part].segment
-		symbol := member_segment.symbols[member.global.symbol]
-		directory := directory_of(member_segment, symbol)
-		key := key_of_name(directory, text_of(member_segment, member_segment.names[symbol.name]))
+	for next := 0; next < len(waiting); next += 1 {
+		candidate := found[waiting[next]]
+		group := candidate
+		group.accepts = ""
+		segment := snapshot.parts[waiting[next].part].segment
+		symbol := segment.symbols[waiting[next].symbol]
+		directory, name := directory_of(segment, symbol), text_of(segment, segment.names[symbol.name])
+		alias_key, member_key := key_of_named_type(directory, name), key_of_name(directory, name)
 		for part, part_number in snapshot.parts {
-			segment := part.segment
-			first, last := range_of_key(segment.memberships, key)
-			for membership in segment.memberships[first:last] {
-				if !is_hidden(part, segment.symbols[membership.symbol].file) {
-					candidate := member.candidate
-					candidate.accepts = NO_STRING
-					keep_best(found, {u32(part_number), membership.symbol}, candidate)
+			first, last := range_of_key(part.segment.aliases, alias_key)
+			for alias in part.segment.aliases[first:last] {
+				other_name := part.segment.symbols[alias.symbol]
+				if !is_hidden(part, other_name.file) && is_named_type(text_of(part.segment, other_name.type), directory, name) {
+					follow(&waiting, found, {u32(part_number), alias.symbol}, candidate)
+				}
+			}
+			first, last = range_of_key(part.segment.memberships, member_key)
+			for membership in part.segment.memberships[first:last] {
+				if !is_hidden(part, part.segment.symbols[membership.symbol].file) {
+					follow(&waiting, found, {u32(part_number), membership.symbol}, group)
 				}
 			}
 		}
@@ -269,11 +271,20 @@ collect_groups :: proc(snapshot: ^Snapshot, found: ^Found) {
 }
 
 @(private = "file")
-keep_best :: proc(found: ^Found, global: Global_Symbol, candidate: Candidate) {
+follow :: proc(waiting: ^[dynamic]Global_Symbol, found: ^Found, global: Global_Symbol, candidate: Candidate) {
+	if keep_best(found, global, candidate) {
+		append(waiting, global)
+	}
+}
+
+@(private = "file")
+keep_best :: proc(found: ^Found, global: Global_Symbol, candidate: Candidate) -> bool {
 	known, is_known := found[global]
-	if !is_known || candidate.fit < known.fit || candidate.fit == known.fit && candidate.adjustment < known.adjustment {
+	is_better := !is_known || candidate.fit < known.fit || candidate.fit == known.fit && candidate.adjustment < known.adjustment
+	if is_better {
 		found[global] = candidate
 	}
+	return is_better
 }
 
 @(private = "file")
@@ -281,6 +292,17 @@ name_of_type :: proc(segment: ^Segment, symbol: Symbol) -> string {
 	form := strings.builder_make()
 	write_named_type(&form, directory_of(segment, symbol), text_of(segment, segment.names[symbol.name]))
 	return strings.to_string(form)
+}
+
+@(private = "file")
+key_of_named_type :: proc(directory, name: string) -> u64 {
+	return hash_text(name, hash_text(`".`, hash_text(directory, hash_text(`"`))))
+}
+
+@(private = "file")
+is_named_type :: proc(type, directory, name: string) -> bool {
+	written_directory, written_name := parts_of_named_type(type)
+	return written_directory == directory && written_name == name && len(type) == len(directory) + len(name) + 3
 }
 
 @(private = "file")

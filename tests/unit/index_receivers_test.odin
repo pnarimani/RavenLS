@@ -176,3 +176,26 @@ package main
 a_group_without_a_name_lends_its_members_to_nobody :: proc(t: ^testing.T) {
 	expect_methods(t, "package game\n\nheal :: proc(amount: int) {}\n_ :: proc{heal}\nafter :: proc(text: string) {}\n", {type = "int"}, {"heal"})
 }
+
+@(test)
+other_names_of_a_procedure_are_offered_as_well :: proc(t: ^testing.T) {
+	expect_methods(t, `
+=== main.odin
+package main
+
+import "core:queue"
+
+mine :: queue.enqueue
+strange :: queue.number
+=== core/queue/queue.odin
+package queue
+
+number :: proc(number: int) {}
+push_back :: proc(text: string) {}
+enqueue :: push_back
+@(private) push_rune :: proc(text: ^string, letter: rune) {}
+append_rune :: push_rune
+push :: proc{append_rune, number}
+add :: push
+`, {type = "string"}, {"queue.enqueue", "mine", "queue.push_back", "queue.add by address", "queue.append_rune by address", "queue.push by address"})
+}
