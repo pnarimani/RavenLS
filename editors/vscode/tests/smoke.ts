@@ -38,6 +38,12 @@ export async function run(): Promise<void> {
 		}
 	};
 
+	if (process.env.ODINLS_ANSWERS === 'untrusted') {
+		await attempt('no server in a folder that is not trusted', checkUntrustedFolder);
+		report(failures === 0 ? 'passed' : 'failed');
+		return;
+	}
+
 	const features: Feature[] = JSON.parse(readFileSync(process.env.ODINLS_FEATURES!, 'utf8'));
 	for (const feature of features) {
 		if (feature.landed || areAnswersCanned) {
@@ -180,6 +186,20 @@ async function checkSettingsProblem(feature: Feature): Promise<void> {
 		writeFileSync(path, before);
 		listener.dispose();
 	}
+}
+
+async function checkUntrustedFolder(): Promise<void> {
+	const document = await open('main.odin');
+	const { client, problems } = await extension();
+	ensure(!vscode.workspace.isTrusted, 'the folder is trusted, so this test proves nothing');
+	ensure(document.languageId === 'odin', 'the language is unknown');
+	const path = vscode.workspace.getConfiguration('odinls').get<string>('server.path');
+	ensure(path === undefined || !path.includes('planted'), 'the folder chooses the program');
+	await vscode.commands.executeCommand('odinls.restart');
+	await pause(3000);
+	ensure(client() === undefined, 'a server is running');
+	ensure(problems.length === 0, 'the extension searched for a server');
+	ensure(!existsSync(join(process.env.ODINLS_LIBRARIES!, 'planted-ran')), 'the program of the folder was started');
 }
 
 const extensionChecks: Record<string, () => Promise<void>> = {

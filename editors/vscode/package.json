@@ -15,6 +15,7 @@
 	"capabilities": {
 		"untrustedWorkspaces": {
 			"supported": "limited",
+			"restrictedConfigurations": ["odinls.server.path"],
 			"description": "The language server starts once you trust the folder. Colours work without it."
 		},
 		"virtualWorkspaces": {

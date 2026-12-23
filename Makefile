@@ -85,6 +85,7 @@ $(VSCODE_PACKAGES): $(VSCODE)/package-lock.json
 vscode-test: release canned-server $(VSCODE_PACKAGES)
 	cd $(VSCODE) && npm run check && npm run unit && npm run build && npm run build-tests
 	editors/tests/run.sh vscode bin/canned-server canned
+	editors/tests/run.sh vscode bin/canned-server untrusted
 	editors/tests/run.sh vscode bin/odinls
 
 vsix: $(VSCODE_PACKAGES) | bin

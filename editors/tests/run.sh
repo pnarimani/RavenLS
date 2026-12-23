@@ -84,8 +84,11 @@ start_vscode() {
 		--extensionDevelopmentPath="$editors/vscode" \
 		--extensionTestsPath="$editors/vscode/out/smoke.js" \
 		--disable-extensions --disable-updates --disable-telemetry --disable-crash-reporter \
-		--skip-welcome --skip-release-notes --disable-workspace-trust --use-inmemory-secretstorage \
+		--skip-welcome --skip-release-notes --use-inmemory-secretstorage \
 		--disable-renderer-backgrounding --disable-background-timer-throttling --disable-backgrounding-occluded-windows
+	if [ "$answers" != untrusted ]; then
+		set -- "$@" --disable-workspace-trust
+	fi
 	if [ "$(uname)" = Darwin ]; then
 		open -W -n -g -j -a "$(copy_without_focus "${program%/Contents/*}")" \
 			--env HOME="$scratch/home" --env PATH="$PATH" \
@@ -119,11 +122,18 @@ test_vscode() {
 		"odinls.server.path": "$ODINLS_BINARY",
 		"telemetry.telemetryLevel": "off",
 		"update.mode": "none",
+		"security.workspace.trust.startupPrompt": "never",
 		"extensions.autoCheckUpdates": false,
 		"workbench.startupEditor": "none",
 		"chat.disableAIFeatures": true
 	}
 	END
+	if [ "$answers" = untrusted ]; then
+		mkdir "$scratch/project/.vscode"
+		printf '#!/bin/sh\ntouch "%s"\nexec "%s"\n' "$libraries/planted-ran" "$ODINLS_BINARY" >"$scratch/project/planted"
+		chmod +x "$scratch/project/planted"
+		echo '{"odinls.server.path": "./planted"}' >"$scratch/project/.vscode/settings.json"
+	fi
 	start_vscode &
 	waiting=$!
 	trap 'stop_vscode; rm -rf "$scratch"' EXIT
