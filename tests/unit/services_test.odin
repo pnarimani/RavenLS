@@ -269,3 +269,45 @@ a_service_may_keep_a_view_until_it_stops :: proc(t: ^testing.T) {
 	testkit.open_document(client, "main.odin", "package game\n")
 	expect_event(client, "kept ")
 }
+
+@(private = "file")
+Reposted_Work :: struct {
+	host:  ^service.Host,
+	posts: int,
+}
+
+@(private = "file")
+post_again :: proc(work: ^Reposted_Work) {
+	work.posts += 1
+	if work.posts < 3 {
+		service.post_to_owner(work.host, proc(work: ^Reposted_Work, owner: ^service.Owner) {}, work, post_again)
+	} else {
+		tell(work.host, "discarded", "")
+		free(work, work.host.allocator)
+	}
+}
+
+@(private = "file")
+reposter := service.Service {
+	name = "reposter",
+	start = proc(host: ^service.Host) -> rawptr {
+		work := new(Reposted_Work, host.allocator)
+		work.host = host
+		service.submit(host, proc(work: ^Reposted_Work, stop: ^cancellation.Token) {
+			for !cancellation.is_cancelled(stop) {
+				thread.yield()
+			}
+			post_again(work)
+		}, work, post_again)
+		return nil
+	},
+	stop = proc(data: rawptr) {},
+}
+
+@(test)
+discarded_work_may_post_again_without_blocking_the_shutdown :: proc(t: ^testing.T) {
+	client := connect(t, "package game\n", service_options({reposter}))
+	testkit.notify(client, "exit", nil)
+	expect_event(client, "discarded ")
+	testkit.disconnect(client)
+}

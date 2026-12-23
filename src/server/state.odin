@@ -51,10 +51,8 @@ own_state :: proc(server: ^Server) {
 	for server.state.phase != .Exited && take_all(&server.inbox, &batch) {
 		for incoming in batch {
 			switch {
-			case server.state.phase == .Exited && incoming.call.run != nil:
-				incoming.call.discard(incoming.call.data)
 			case server.state.phase == .Exited:
-				arenas.release(&server.messages, incoming.arena)
+				discard(server, incoming)
 			case incoming.call.run != nil:
 				owner := owner_of(server)
 				incoming.call.run(incoming.call.data, &owner)
@@ -70,9 +68,29 @@ own_state :: proc(server: ^Server) {
 
 	cancel_all(&server.running, .Cancelled)
 	tasks.stop(&server.workers)
-	discard_waiting_calls(&server.inbox)
+	discard_waiting(server)
 	stop_services(server)
 	destroy_state(server)
+}
+
+@(private = "file")
+discard_waiting :: proc(server: ^Server) {
+	taken := make([dynamic]Incoming)
+	defer delete(taken)
+	for take_waiting(&server.inbox, &taken) {
+		for incoming in taken {
+			discard(server, incoming)
+		}
+	}
+}
+
+@(private = "file")
+discard :: proc(server: ^Server, incoming: Incoming) {
+	if incoming.call.run != nil {
+		incoming.call.discard(incoming.call.data)
+	} else {
+		arenas.release(&server.messages, incoming.arena)
+	}
 }
 
 @(private = "file")

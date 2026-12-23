@@ -99,9 +99,7 @@ destroy :: proc(server: ^Server) {
 	context.allocator = server.allocator
 	thread.destroy(server.owner)
 	for message in server.inbox.waiting {
-		if message.arena != nil {
-			arenas.release(&server.messages, message.arena)
-		}
+		arenas.release(&server.messages, message.arena)
 	}
 	destroy_inbox(&server.inbox)
 	delete(server.running.jobs)

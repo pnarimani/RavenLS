@@ -52,17 +52,6 @@ close_inbox :: proc(inbox: ^Inbox) {
 }
 
 @(private)
-discard_waiting_calls :: proc(inbox: ^Inbox) {
-	sync.guard(&inbox.mutex)
-	for &incoming in inbox.waiting {
-		if incoming.call.run != nil {
-			incoming.call.discard(incoming.call.data)
-			incoming.call = {}
-		}
-	}
-}
-
-@(private)
 is_empty :: proc(inbox: ^Inbox) -> bool {
 	sync.guard(&inbox.mutex)
 	return len(inbox.waiting) == 0
@@ -80,4 +69,12 @@ take_all :: proc(inbox: ^Inbox, taken: ^[dynamic]Incoming) -> (ok: bool) {
 	}
 	inbox.waiting, taken^ = taken^, inbox.waiting
 	return true
+}
+
+@(private)
+take_waiting :: proc(inbox: ^Inbox, taken: ^[dynamic]Incoming) -> (any_taken: bool) {
+	clear(taken)
+	sync.guard(&inbox.mutex)
+	inbox.waiting, taken^ = taken^, inbox.waiting
+	return len(taken) > 0
 }
