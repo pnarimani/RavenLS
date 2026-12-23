@@ -6,106 +6,161 @@ import "core:odin/ast"
 import "core:strconv"
 import "core:strings"
 
+Reason :: enum {
+	Used_Field,
+	Literal_Field,
+	Switch_Variable,
+	Constant_Parameter,
+	Generic_Instance,
+	Generic_Member,
+	Argument_Value,
+	Variadic_List,
+	Shortened_Text,
+	Number_Format,
+	Compound_Constant,
+	Type_Style,
+}
+
+Comparison :: struct {
+	session:       ^sema.Session,
+	symbol:        ^sema.Symbol,
+	entity:        ^export.Entity,
+	ours, theirs:  [Aspect]string,
+	is_in_generic: bool,
+}
+
 Accepted :: struct {
 	reason:  string,
 	aspects: bit_set[Aspect],
-	applies: proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool,
+	applies: proc(name: Comparison) -> bool,
 }
 
-ACCEPTED := []Accepted {
-	{
+ACCEPTED := [Reason]Accepted {
+	.Used_Field = {
 		reason = "a field reached by `using` a value: the compiler reports the used variable, we the field",
 		aspects = {.Declaration, .Kind},
-		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool {
-			return symbol != nil && symbol.kind == .Field && (entity.kind == .Variable || entity.kind == .Parameter) && symbol.name == entity.name
+		applies = proc(name: Comparison) -> bool {
+			return name.symbol != nil && name.symbol.kind == .Field && (name.entity.kind == .Variable || name.entity.kind == .Parameter) && name.symbol.name == name.entity.name
 		},
 	},
-	{
+	.Literal_Field = {
 		reason = "a named field in a literal: the compiler reports the `using` field that holds it",
 		aspects = {.Declaration, .Type},
-		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool {
-			return symbol != nil && symbol.kind == .Field && entity.kind == .Field && symbol.name != entity.name
+		applies = proc(name: Comparison) -> bool {
+			return name.symbol != nil && name.symbol.kind == .Field && name.entity.kind == .Field && name.symbol.name != name.entity.name
 		},
 	},
-	{
-		reason = "no type: the compiler exports none if instances of a generic procedure disagree or none exists",
-		aspects = {.Type},
-		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool {
-			return entity.type < 0
-		},
-	},
-	{
+	.Switch_Variable = {
 		reason = "the variable of a type switch: the compiler reports one per case, we the union at its declaration",
 		aspects = {.Type},
-		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool {
-			if symbol == nil || symbol.node == nil {
-				return false
-			}
-			_, is_switch := symbol.node.derived.(^ast.Type_Switch_Stmt)
-			return is_switch
+		applies = proc(name: Comparison) -> bool {
+			return name.symbol != nil && is_variable_of_type_switch(name.symbol) && is_variant_of(name.session, name.theirs[.Type], sema.type_of(name.session, name.symbol))
 		},
 	},
-	{
+	.Constant_Parameter = {
 		reason = "a constant parameter like `$N`: the compiler calls it a type named `$N`, we a constant of its type",
 		aspects = {.Kind, .Type},
-		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool {
-			return symbol != nil && symbol.kind == .Constant && .Polymorphic in symbol.flags && strings.has_prefix(theirs[.Type], "$")
+		applies = proc(name: Comparison) -> bool {
+			return name.symbol != nil && name.symbol.kind == .Constant && .Polymorphic in name.symbol.flags && strings.has_prefix(name.theirs[.Type], "$")
 		},
 	},
-	{
+	.Generic_Instance = {
 		reason = "inside a generic procedure: the compiler answers for one of its instances",
 		aspects = {.Declaration, .Kind, .Type, .Value},
-		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool {
-			is_open := symbol == nil || symbol.kind == .Group || strings.contains(ours[.Type], "$") || strings.contains(ours[.Type], "unknown") || ours[.Type] == "none" || ours[.Value] == "none"
-			return is_in_generic && is_open
+		applies = proc(name: Comparison) -> bool {
+			return name.is_in_generic && name.symbol != nil && (name.symbol.kind == .Group || .Polymorphic in name.symbol.flags || strings.contains(name.ours[.Type], "$"))
 		},
 	},
-	{
+	.Generic_Member = {
+		reason = "a member of `$T` in a generic procedure, or a value made from one: only an instance has it",
+		aspects = {.Declaration, .Kind, .Type, .Value},
+		applies = proc(name: Comparison) -> bool {
+			is_unknown_member := name.symbol == nil && name.entity.kind == .Field
+			is_made_from_one := name.symbol != nil && name.symbol.kind == .Variable && (name.ours[.Type] == "none" || name.ours[.Type] == "unknown")
+			return name.is_in_generic && (is_unknown_member || is_made_from_one)
+		},
+	},
+	.Argument_Value = {
+		reason = "the name of a constant argument: we know the value it has in this call",
+		aspects = {.Value},
+		applies = proc(name: Comparison) -> bool {
+			return name.symbol != nil && .Polymorphic in name.symbol.flags && name.entity.kind == .Constant && name.theirs[.Value] == "none"
+		},
+	},
+	.Variadic_List = {
 		reason = "`c_va_list`: the library only documents it, the compiler defines it for each platform",
 		aspects = {.Type},
-		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool {
-			return symbol != nil && (symbol.name == "c_va_list" || symbol.name == "va_list" || symbol.name == "va_list_arg")
+		applies = proc(name: Comparison) -> bool {
+			return name.symbol != nil && (name.symbol.name == "c_va_list" || name.symbol.name == "va_list" || name.symbol.name == "va_list_arg")
 		},
 	},
-	{
+	.Shortened_Text = {
 		reason = "constant text: the compiler shortens it and writes escapes twice",
 		aspects = {.Value},
-		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool {
-			is_text := strings.has_prefix(ours[.Value], "\"") && strings.has_prefix(theirs[.Value], "\"")
-			return is_text && (strings.contains(theirs[.Value], " chars..") || strings.contains(theirs[.Value], "\\"))
+		applies = proc(name: Comparison) -> bool {
+			is_text := strings.has_prefix(name.ours[.Value], "\"") && strings.has_prefix(name.theirs[.Value], "\"")
+			return is_text && (strings.contains(name.theirs[.Value], " chars..") || strings.contains(name.theirs[.Value], "\\"))
 		},
 	},
-	{
+	.Number_Format = {
 		reason = "constant numbers: the compiler prints 17 decimals, sets as signed and quaternions in full",
 		aspects = {.Value},
-		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool {
-			return is_same_but_for_precision(ours[.Value], theirs[.Value])
+		applies = proc(name: Comparison) -> bool {
+			return is_same_but_for_precision(name.ours[.Value], name.theirs[.Value])
 		},
 	},
-	{
+	.Compound_Constant = {
 		reason = "a constant of a compound type: the compiler writes it out, we quote its source",
 		aspects = {.Value},
-		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool {
-			return strings.contains(ours[.Value], "{") && strings.contains(theirs[.Value], "{")
+		applies = proc(name: Comparison) -> bool {
+			return strings.contains(name.ours[.Value], "{") && strings.contains(name.theirs[.Value], "{")
 		},
 	},
-	{
+	.Type_Style = {
 		reason = "text only: how generic parameters, long structs, `using` and `-> !` are written",
 		aspects = {.Type},
-		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool {
-			return is_same_but_for_style(ours[.Type], theirs[.Type])
+		applies = proc(name: Comparison) -> bool {
+			return is_same_but_for_style(name.ours[.Type], name.theirs[.Type])
 		},
 	},
 }
 
 @(private)
-find_reason :: proc(aspect: Aspect, symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> (reason: string, is_accepted: bool) {
-	for accepted in ACCEPTED {
-		if aspect in accepted.aspects && accepted.applies(symbol, entity, ours, theirs, is_in_generic) {
-			return accepted.reason, true
+find_reason :: proc(aspect: Aspect, comparison: Comparison) -> (found: Reason, is_accepted: bool) {
+	for accepted, reason in ACCEPTED {
+		if aspect in accepted.aspects && accepted.applies(comparison) {
+			return reason, true
 		}
 	}
 	return
+}
+
+@(private = "file")
+is_variable_of_type_switch :: proc(symbol: ^sema.Symbol) -> bool {
+	if symbol.node == nil {
+		return false
+	}
+	_, is_switch := symbol.node.derived.(^ast.Type_Switch_Stmt)
+	return is_switch
+}
+
+@(private = "file")
+is_variant_of :: proc(session: ^sema.Session, name: string, type: ^sema.Type) -> bool {
+	base := sema.base_type(type)
+	if base == nil {
+		return false
+	}
+	#partial switch variant in base.variant {
+	case sema.Basic:
+		return variant.kind == .Any
+	case sema.Union:
+		for candidate in variant.variants {
+			if sema.text_of_type(session, candidate) == name {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 @(private = "file")

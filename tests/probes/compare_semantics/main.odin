@@ -29,7 +29,7 @@ main :: proc() {
 	root := root_of_compiler()
 	total: semantics.Counts
 	all := make([dynamic]semantics.Difference)
-	reasons := make(map[string]int)
+	reasons: [semantics.Reason]int
 	project := testkit.create_directory(nil)
 	defer testkit.remove_directory(project)
 	testkit.write_file(project, workspace.CONFIG_NAME, fmt.aprintf(`{{"odin_root": %q, "target": %q}}`, root, target if target != "" else workspace.host_target().name))
@@ -50,15 +50,17 @@ main :: proc() {
 		print_counts(argument, report.counts)
 		semantics.add_counts(&total, report.counts)
 		append(&all, ..report.differences[:])
-		for reason, count in report.reasons {
+		for count, reason in report.accepted {
 			reasons[reason] += count
 		}
 	}
 	print_counts("total", total)
 	fmt.println("\naccepted differences")
-	for accepted in semantics.ACCEPTED {
-		fmt.printfln("%6d %s", reasons[accepted.reason], accepted.reason)
+	for accepted, reason in semantics.ACCEPTED {
+		fmt.printfln("%6d %s", reasons[reason], accepted.reason)
 	}
+	fmt.println("\nnot verified: the compiler exports no type if instances of a generic procedure disagree or none exists")
+	fmt.printfln("%6d types", total.unverified[.Type])
 	for group in semantics.group_differences(all[:], examples) {
 		fmt.printfln("\n%6d %v: %s", group.count, group.aspect, group.cause)
 		for example in group.examples {

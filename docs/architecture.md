@@ -225,7 +225,9 @@ Run `make unit ONLY=unit_tests.some_test` for one test, `make test` for all thre
 
 - `make semantics PACKAGES="core:strings vendor:raylib"` compares some packages, `TARGET=linux_amd64` another target.
 - `tests/semantics/accepted.odin` lists the differences that we accept, each with its reason. Add one only if the compiler's answer is less useful than ours, or missing.
-- The integration test compares the packages in `RECORDED` and fails when there are more differences, or more accepted ones, than recorded. When agreement improves, lower the numbers there.
+- A name whose type the compiler does not export counts as not verified, neither as agreed nor as accepted.
+- The integration test compares the packages in `RECORDED`. It fails when there are more differences, more names that could not be verified, or more accepted differences of any one reason than recorded. When agreement improves, lower the numbers there.
+- `type_predicates_agree_with_the_compiler` asks both about every `intrinsics.type_is_*` for many kinds of types.
 
 ### Benchmarks
 `make bench` runs five rounds and prints them all. The median round must stay within the limit, so one busy moment does not fail the build and one lucky round does not pass it.

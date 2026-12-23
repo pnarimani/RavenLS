@@ -20,9 +20,10 @@ Aspect :: enum {
 }
 
 Counts :: struct {
-	names:    int,
-	agreed:   [Aspect]int,
-	accepted: [Aspect]int,
+	names:      int,
+	agreed:     [Aspect]int,
+	accepted:   [Aspect]int,
+	unverified: [Aspect]int,
 }
 
 Difference :: struct {
@@ -37,7 +38,7 @@ Report :: struct {
 	package_name: string,
 	counts:       Counts,
 	differences:  [dynamic]Difference,
-	reasons:      map[string]int,
+	accepted:     [Reason]int,
 	problem:      string,
 }
 
@@ -45,7 +46,6 @@ compare_package :: proc(resolver: ^testkit.Resolver, name, directory: string, ta
 	context.allocator = allocator
 	report.package_name = name
 	report.differences = make([dynamic]Difference)
-	report.reasons = make(map[string]int)
 	answers, problem := ask_compiler(directory, target)
 	if problem != "" {
 		report.problem = problem
@@ -64,7 +64,7 @@ compare_package :: proc(resolver: ^testkit.Resolver, name, directory: string, ta
 }
 
 rate :: proc(counts: Counts, aspect: Aspect) -> f64 {
-	return 100 * f64(counts.agreed[aspect] + counts.accepted[aspect]) / f64(max(counts.names, 1))
+	return 100 * f64(counts.agreed[aspect] + counts.accepted[aspect]) / f64(max(counts.names - counts.unverified[aspect], 1))
 }
 
 add_counts :: proc(total: ^Counts, counts: Counts) {
@@ -72,11 +72,12 @@ add_counts :: proc(total: ^Counts, counts: Counts) {
 	for aspect in Aspect {
 		total.agreed[aspect] += counts.agreed[aspect]
 		total.accepted[aspect] += counts.accepted[aspect]
+		total.unverified[aspect] += counts.unverified[aspect]
 	}
 }
 
 agreement :: proc(counts: Counts, aspect: Aspect) -> f64 {
-	return 100 * f64(counts.agreed[aspect]) / f64(max(counts.names, 1))
+	return 100 * f64(counts.agreed[aspect]) / f64(max(counts.names - counts.unverified[aspect], 1))
 }
 
 @(private)
@@ -186,7 +187,8 @@ compare_name :: proc(session: ^sema.Session, answers: ^export.Semantics, file: ^
 	ours := describe_symbol(session, symbol, follows_aliases)
 	for aspect in Aspect {
 		is_agreed, is_accepted: bool
-		reason: string
+		has_answer := aspect != .Type
+		reason: Reason
 		theirs: string
 		for entity in entities {
 			described := describe_entity(answers, entity)
@@ -194,17 +196,22 @@ compare_name :: proc(session: ^sema.Session, answers: ^export.Semantics, file: ^
 			is_agreed ||= aspect == .Value && is_same_number(ours[.Value], described[.Value])
 			is_agreed ||= aspect == .Declaration && entity.file < 0 && symbol != nil && symbol.name == entity.name
 			if !is_accepted {
-				reason, is_accepted = find_reason(aspect, symbol, entity, ours, described, is_in_generic)
+				reason, is_accepted = find_reason(aspect, {session, symbol, entity, ours, described, is_in_generic})
 			}
+			has_answer ||= entity.type >= 0
 			theirs = described[aspect]
 		}
 		if is_agreed {
 			report.counts.agreed[aspect] += 1
 			continue
 		}
+		if !has_answer {
+			report.counts.unverified[aspect] += 1
+			continue
+		}
 		if is_accepted {
 			report.counts.accepted[aspect] += 1
-			report.reasons[reason] += 1
+			report.accepted[reason] += 1
 			continue
 		}
 		line := strings.count(file.text[:offset], "\n") + 1
