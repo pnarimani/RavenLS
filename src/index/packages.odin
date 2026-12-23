@@ -68,7 +68,6 @@ matches_prefix :: proc(candidate: Package, prefix: string) -> bool {
 	return has_folded_prefix(candidate.name, prefix) || has_folded_prefix(candidate.import_path, prefix) || has_folded_prefix(last_folder(candidate.import_path), prefix) || has_folded_prefix(candidate.import_name, prefix)
 }
 
-@(private)
 import_name_of :: proc(directory, import_path: string) -> string {
 	name := last_folder(import_path)
 	if name == "" || name == "." {

@@ -1,0 +1,85 @@
+package imports
+
+import "../../lsp"
+import "../../request"
+import "../../syntax"
+import "core:slice"
+import "core:strings"
+
+@(private)
+organize :: proc(ctx: ^request.Context, imported: []syntax.Import) -> []lsp.Text_Edit {
+	edits := make([dynamic]lsp.Text_Edit)
+	kept := make([dynamic]syntax.Import, 0, len(imported))
+	for first := 0; first < len(imported); {
+		last := first
+		is_movable := imported[first].is_movable
+		for last + 1 < len(imported) && imported[last + 1].run == imported[first].run {
+			last += 1
+			is_movable &&= imported[last].is_movable
+		}
+		run := imported[first:last + 1]
+		first = last + 1
+		end := run[len(run) - 1].end
+		if !is_movable || has_errors_before(ctx.file, end) {
+			append(&kept, ..run)
+			continue
+		}
+		first_kept := len(kept)
+		for candidate in run {
+			if !is_duplicate(ctx, kept[:], candidate) {
+				append(&kept, candidate)
+			}
+		}
+		slice.stable_sort_by(kept[first_kept:], comes_before)
+		written := write_run(ctx, kept[first_kept:])
+		start := run[0].start
+		if written == "" {
+			append(&edits, ..remove(ctx, run))
+		} else if written != ctx.file.text[start:end] {
+			append(&edits, lsp.Text_Edit{request.range_of(ctx, ctx.file, start, end), written})
+		}
+	}
+	return edits[:]
+}
+
+@(private)
+comes_before :: proc(a, b: syntax.Import) -> bool {
+	a_place, b_place := request.place_of_import(a.path), request.place_of_import(b.path)
+	if a_place != b_place {
+		return a_place < b_place
+	}
+	if a.path != b.path {
+		return a.path < b.path
+	}
+	return name_of(a) < name_of(b)
+}
+
+@(private)
+is_duplicate :: proc(ctx: ^request.Context, kept: []syntax.Import, candidate: syntax.Import) -> bool {
+	written := ctx.file.text[candidate.start:candidate.end]
+	if len(candidate.declaration.attributes) > 0 || strings.contains(written, "//") || strings.contains(written, "/*") {
+		return false
+	}
+	for other in kept {
+		if other.path == candidate.path && name_of(other) == name_of(candidate) {
+			return true
+		}
+	}
+	return false
+}
+
+@(private)
+write_run :: proc(ctx: ^request.Context, run: []syntax.Import) -> string {
+	newline := newline_of(ctx.file)
+	written := strings.builder_make()
+	for item, i in run {
+		if i > 0 {
+			strings.write_string(&written, newline)
+			if request.group_of_import(item.path) != request.group_of_import(run[i - 1].path) {
+				strings.write_string(&written, newline)
+			}
+		}
+		strings.write_string(&written, ctx.file.text[item.start:item.end])
+	}
+	return strings.to_string(written)
+}

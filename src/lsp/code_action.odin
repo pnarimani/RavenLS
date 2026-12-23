@@ -8,6 +8,7 @@ REFACTOR_EXTRACT :: "refactor.extract"
 REFACTOR_INLINE :: "refactor.inline"
 REFACTOR_REWRITE :: "refactor.rewrite"
 SOURCE_ORGANIZE_IMPORTS :: "source.organizeImports"
+SOURCE_REMOVE_UNUSED_IMPORTS :: "source.removeUnusedImports"
 
 Code_Action_Params :: struct {
 	text_document: Text_Document_Identifier `json:"textDocument"`,

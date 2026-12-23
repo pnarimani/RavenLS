@@ -74,6 +74,8 @@ first_offset :: proc(node: ^ast.Node) -> int {
 		leading = first_attribute(value.attributes[:])
 	case ^ast.Foreign_Import_Decl:
 		leading = first_attribute(value.attributes[:])
+	case ^ast.Import_Decl:
+		leading = first_attribute(value.attributes[:])
 	case ^ast.Array_Type:
 		leading = value.tag
 	case ^ast.Dynamic_Array_Type:
