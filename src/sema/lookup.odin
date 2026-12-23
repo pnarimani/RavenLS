@@ -25,6 +25,9 @@ find_package_symbol :: proc(c: ^Program, package_: ^Package, name: string) -> ^S
 		return symbol
 	}
 	is_builtin_documentation := package_ == c.intrinsics || package_ == c.builtin
+	was_undecided := c.is_undecided
+	c.is_undecided = false
+	defer c.is_undecided ||= was_undecided
 	found: ^Symbol
 	search: for &file in package_.files {
 		if !file.is_built && !is_builtin_documentation {
@@ -41,7 +44,7 @@ find_package_symbol :: proc(c: ^Program, package_: ^Package, name: string) -> ^S
 			}
 		}
 	}
-	if !c.is_aborted {
+	if !c.is_aborted && !c.is_undecided {
 		package_.names[clone_string(name, package_.allocator)] = found
 	}
 	return found
@@ -56,7 +59,10 @@ is_active :: proc(c: ^Program, file: ^Package_File, condition: int) -> bool {
 	switch activity^ {
 	case .Active:
 		return true
-	case .Inactive, .Evaluating:
+	case .Inactive:
+		return false
+	case .Evaluating:
+		c.is_undecided = true
 		return false
 	case .Unknown:
 	}

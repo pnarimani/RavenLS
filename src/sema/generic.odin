@@ -281,6 +281,17 @@ remember_instance :: proc(c: ^Program, symbol: ^Symbol, arguments: []Type_Argume
 	append(&c.owner.instances[symbol], instance)
 }
 
+@(private = "file")
+forget_instance :: proc(c: ^Program, symbol: ^Symbol, type: ^Type) {
+	instances := c.owner.instances[symbol] or_else nil
+	#reverse for instance, i in instances {
+		if instance.type == type {
+			unordered_remove(&c.owner.instances[symbol], i)
+			return
+		}
+	}
+}
+
 @(private)
 are_clauses_met :: proc(c: ^Program, symbol: ^Symbol, scope: ^Scope) -> bool {
 	if symbol == nil {
@@ -392,5 +403,8 @@ instantiate_record :: proc(c: ^Program, generic: ^Symbol, arguments: []Type_Argu
 	}
 	base := base_type(resolve_type(c, scope, expression))
 	(&type.variant.(Named)).base = base
+	if c.is_aborted {
+		forget_instance(c, generic, type)
+	}
 	return type
 }

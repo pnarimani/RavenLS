@@ -155,6 +155,7 @@ scope_of_block :: proc(c: ^Program, parent: ^Scope, node: ^ast.Node, statements:
 	}
 	scope = open_scope(c, .Block, parent, node)
 	declare_statements(c, scope, statements)
+	forget_unfinished(c, parent, node)
 	return scope
 }
 
@@ -385,6 +386,7 @@ visit_header :: proc(v: ^Visit, parent: ^Scope, node: ^ast.Node, label: ^ast.Exp
 	if !is_known {
 		scope = open_scope(v.c, .Block, parent, node)
 		declare_statements(v.c, scope, {init})
+		forget_unfinished(v.c, parent, node)
 	}
 	declare_label(v, scope, label, node)
 	v.innermost = scope
@@ -444,6 +446,7 @@ visit_loop :: proc(v: ^Visit, parent: ^Scope, node: ^ast.Node, label: ^ast.Expr,
 	if block, is_block := body.derived.(^ast.Block_Stmt); is_block {
 		if !is_known {
 			declare_statements(v.c, inner, block.stmts)
+			forget_unfinished(v.c, outer, body)
 		}
 		if touches(v, block) {
 			v.innermost = inner
@@ -518,6 +521,7 @@ visit_type_switch :: proc(v: ^Visit, parent: ^Scope, node: ^ast.Type_Switch_Stmt
 				declare(inner, {name = ident.name, kind = .Variable, state = .Resolved, ident = ident, node = node, type = type})
 			}
 			declare_statements(c, inner, clause.body)
+			forget_unfinished(c, scope, clause)
 		}
 		if clause.terminator.pos.offset < v.span.end {
 			v.innermost = inner
@@ -827,6 +831,7 @@ visit_assembly :: proc(v: ^Visit, scope: ^Scope, node: ^ast.Asm_Template) {
 				declare(inner, {name = spec.name.name, kind = .Variable, state = .Resolved, ident = spec.name, node = spec, type = type})
 			}
 		}
+		forget_unfinished(v.c, procedure.scope, node)
 	}
 	for spec in node.specs {
 		visit_expression(v, inner, spec.name)

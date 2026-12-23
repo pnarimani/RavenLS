@@ -48,6 +48,15 @@ create_scope :: proc(c: ^Program, kind: Scope_Kind, parent: ^Scope, node: ^ast.N
 }
 
 @(private)
+forget_unfinished :: proc(c: ^Program, parent: ^Scope, node: ^ast.Node) {
+	if !c.is_aborted || parent.is_instance {
+		return
+	}
+	delete_key(&parent.file.package_.scopes, node)
+	delete_key(&parent.file.package_.memo, node)
+}
+
+@(private)
 declare :: proc(scope: ^Scope, symbol: Symbol) -> ^Symbol {
 	declared := new_clone(symbol, scope.owner.allocator)
 	declared.scope = scope if declared.scope == nil else declared.scope

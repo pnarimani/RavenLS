@@ -474,6 +474,7 @@ record_scope :: proc(c: ^Program, parent: ^Scope, node: ^ast.Expr, parameters: ^
 	if !parent.is_instance {
 		parent.file.package_.scopes[node] = scope
 	}
+	forget_unfinished(c, parent, node)
 	return scope
 }
 
@@ -567,6 +568,9 @@ resolve_procedure_type :: proc(c: ^Program, scope: ^Scope, node: ^ast.Proc_Type,
 	for parameter in procedure.parameters {
 		procedure.is_variadic ||= .Variadic in parameter.flags
 		procedure.is_c_variadic ||= .C_Variadic in parameter.flags
+	}
+	if is_shared {
+		forget_unfinished(c, scope, node)
 	}
 	return type
 }

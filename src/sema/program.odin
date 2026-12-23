@@ -43,6 +43,7 @@ Program :: struct {
 	steps:      int,
 	clock:      int,
 	is_aborted: bool,
+	is_undecided: bool,
 }
 
 @(private)

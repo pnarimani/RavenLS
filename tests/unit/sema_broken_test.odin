@@ -102,3 +102,21 @@ main :: proc(count: int) {
 }
 `)
 }
+
+@(test)
+a_condition_about_its_own_names_does_not_hide_them :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+main :: proc() {
+	a := <ref: other|OTHER|>
+	b := <ref: name|NAME|>
+}
+
+IS_MISSING :: !#defined(NAME)
+when IS_MISSING {
+	<def: other|OTHER|> :: 1
+	<def: name|NAME|> :: 2
+}
+`)
+}

@@ -1,6 +1,7 @@
 package unit_tests
 
 import "../../src/arenas"
+import "../../src/cancellation"
 import "../../src/sema"
 import "../../src/snapshot"
 import "../testkit"
@@ -8,6 +9,7 @@ import "core:os"
 import "core:sync"
 import "core:testing"
 import "core:thread"
+import "core:time"
 
 @(private = "file")
 SHARED_PROJECT :: `
@@ -147,4 +149,74 @@ requests_on_several_threads_agree :: proc(t: ^testing.T) {
 		thread.destroy(worker)
 	}
 	testing.expect_value(t, work.found, 120)
+}
+
+@(private = "file")
+names_known_in_fmt :: proc(shared: Shared) -> (count: int) {
+	resolver := shared.resolver
+	file := snapshot.hold_file(&resolver.files, testkit.path_in(ODIN_ROOT, "core/fmt/fmt.odin"))
+	for name in sema.names_in(&resolver.session, file) {
+		count += int(name.symbol != nil)
+	}
+	return
+}
+
+@(test)
+cancelled_requests_stop_early :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	shared := open_shared()
+	defer close_shared(shared)
+	cancellation.cancel(&shared.resolver.token)
+	testing.expect(t, names_known_in_fmt(shared) < 500)
+}
+
+@(test)
+requests_cancelled_midway_leave_no_wrong_answers :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	undisturbed := open_shared()
+	defer close_shared(undisturbed)
+	expected := names_known_in_fmt(undisturbed)
+	testing.expect(t, expected > 5_000)
+
+	shared := open_shared()
+	defer close_shared(shared)
+	for delay in 1 ..= 30 {
+		Cancelling :: struct {
+			token: ^cancellation.Token,
+			delay: time.Duration,
+		}
+		cancelling := Cancelling{&shared.resolver.token, time.Duration(delay) * 300 * time.Microsecond}
+		canceller := thread.create_and_start_with_poly_data(&cancelling, proc(cancelling: ^Cancelling) {
+			time.sleep(cancelling.delay)
+			cancellation.cancel(cancelling.token)
+		})
+		names_known_in_fmt(shared)
+		thread.join(canceller)
+		thread.destroy(canceller)
+		shared.resolver.token = {}
+		restart(shared)
+	}
+	testing.expect_value(t, names_known_in_fmt(shared), expected)
+}
+
+@(test)
+programs_stay_within_their_budget :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	shared := open_shared()
+	defer close_shared(shared)
+	programs := &shared.resolver.cache.programs
+	visit_packages(shared)
+	roomy := arenas.live_count(programs)
+	shared.resolver.cache.budget = 1 << 20
+	visit_packages(shared)
+	testing.expect(t, arenas.live_count(programs) < roomy)
+}
+
+@(private = "file")
+visit_packages :: proc(shared: Shared) {
+	session := &shared.resolver.session
+	for directory in ([]string{"core/strings", "core/fmt", "core/net", "core/os", "vendor/raylib"}) {
+		sema.names_in_package(session, sema.package_in(session, testkit.path_in(ODIN_ROOT, directory)))
+		restart(shared)
+	}
 }
