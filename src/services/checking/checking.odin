@@ -146,7 +146,7 @@ document_changed :: proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File
 	is_edit := was_open && previous.file.text != file.text
 	delete_key(&checking.open_files, file.path)
 	checking.open_files[file.path] = {syntax.retain(file), is_edit || previous.is_edited}
-	if is_edit || !was_open {
+	if !was_open || previous.file.version != file.version {
 		request_check(checking, service.current_view(owner), file.path, is_edit)
 	}
 	if was_open {

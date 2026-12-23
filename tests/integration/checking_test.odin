@@ -121,6 +121,17 @@ nothing_runs_when_nothing_changed :: proc(t: ^testing.T) {
 }
 
 @(test)
+an_edit_and_its_undo_in_one_message_publish_the_new_version :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "exit 0")
+	defer testkit.disconnect(client)
+	expect_no_diagnostics(client, "package game\n")
+	runs := len(testkit.compiler_runs(client))
+	testkit.change_document(client, "main.odin", "package game\n")
+	expect_no_diagnostics(client, "package game\n", timeout = 2 * time.Second)
+	testing.expect_value(t, len(testkit.compiler_runs(client)), runs)
+}
+
+@(test)
 fast_typing_starts_one_check :: proc(t: ^testing.T) {
 	client := open_with_compiler(t, "exit 0")
 	defer testkit.disconnect(client)
