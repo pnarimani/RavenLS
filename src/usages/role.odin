@@ -8,6 +8,7 @@ Role :: enum u8 {
 	Write,
 	Read_Write,
 	Address,
+	Place,
 	Call,
 	Type,
 	Declaration,
@@ -93,17 +94,17 @@ role_in_expression :: proc(usage: ^Usage) -> Role {
 			}
 			usage.is_partial = true
 		case ^ast.Slice_Expr:
-			return .Address if parent.expr == node && holds_its_parts(usage, node) else .Read
+			return .Place if parent.expr == node && holds_its_parts(usage, node) else .Read
 		case ^ast.Unary_Expr:
 			return .Address if parent.op.kind == .And else .Read
 		case ^ast.Assign_Stmt:
 			return role_in_assignment(usage, parent, node, usage.path[i - 1] if i > 0 else nil)
 		case ^ast.Range_Stmt:
-			return .Address if parent.expr == node && is_any_by_reference(parent.vals) else .Read
+			return .Place if parent.expr == node && is_any_by_reference(parent.vals) else .Read
 		case ^ast.Call_Expr:
 			return .Call if parent.expr == node else .Read
 		case ^ast.Selector_Call_Expr:
-			return .Address if usage.is_partial else .Call
+			return .Place if usage.is_partial else .Call
 		case ^ast.Field_Value:
 			if parent.field == node {
 				return role_of_key(usage, i)
@@ -129,6 +130,9 @@ role_in_expression :: proc(usage: ^Usage) -> Role {
 
 @(private = "file")
 role_in_assignment :: proc(usage: ^Usage, assignment: ^ast.Assign_Stmt, node, outer: ^ast.Node) -> Role {
+	if len(assignment.rhs) == 0 {
+		return .Read
+	}
 	for target in assignment.lhs {
 		if target == node {
 			return .Write if assignment.op.kind == .Eq else .Read_Write
@@ -136,7 +140,7 @@ role_in_assignment :: proc(usage: ^Usage, assignment: ^ast.Assign_Stmt, node, ou
 	}
 	if outer != nil {
 		if _, is_type_switch := outer.derived.(^ast.Type_Switch_Stmt); is_type_switch && is_any_by_reference(assignment.lhs) {
-			return .Address
+			return .Place
 		}
 	}
 	return .Read

@@ -82,18 +82,31 @@ main :: proc() {
 		"point.all[1] = 3: Write of a part",
 		"other := &point: Address",
 		"part := &point.all[0]: Address of a part",
-		"whole := point.all[:]: Address of a part",
+		"whole := point.all[:]: Place of a part",
 		"move(point, &point): Read as argument 0",
 		"move(point, &point): Address as argument 1",
 		"move(point.near^, nil, more = point.x): Read of a part as argument 0",
 		"move(point.near^, nil, more = point.x): Read of a part as argument 2",
-		"for &one in point.all {}: Address of a part",
+		"for &one in point.all {}: Place of a part",
 		"for one in point.all {}: Read of a part",
 		"(point) = point: Write",
 		"(point) = point: Read",
 		"point = move_all(1, point): Write",
 		"point = move_all(1, point): Read as argument 1",
 	})
+}
+
+@(test)
+a_usage_in_an_unfinished_list_is_read :: proc(t: ^testing.T) {
+	expect_roles(t, `
+package game
+
+main :: proc() {
+	po<|>int, other: int
+	point, other
+	print(other)
+}
+`, {"point, other: int: Declaration", "point, other: Read"})
 }
 
 @(test)
