@@ -8,20 +8,25 @@ import "core:sync"
 
 DEFAULT_SOURCE_BUDGET :: 64 << 20
 
+@(private = "file")
+GROWTH_BETWEEN_SEARCHES :: 16
+
 Root_Alias :: struct {
 	given:     string,
 	canonical: string,
 }
 
 Sources :: struct {
-	pool:    ^arenas.Pool,
-	budget:  int,
-	aliases: []Root_Alias,
-	mutex:   sync.Mutex,
-	files:   map[string]Source,
-	loaded:  int,
-	clock:   int,
-	changes: map[string]int,
+	pool:       ^arenas.Pool,
+	budget:     int,
+	aliases:    []Root_Alias,
+	mutex:      sync.Mutex,
+	files:      map[string]Source,
+	loaded:     int,
+	searches:   int,
+	full_until: int,
+	clock:      int,
+	changes:    map[string]int,
 }
 
 @(private)
@@ -93,6 +98,9 @@ return_source :: proc(sources: ^Sources, file: ^syntax.File) {
 	}
 	syntax.release(file)
 	if is_known {
+		if !syntax.is_shared(file) {
+			sources.full_until = 0
+		}
 		evict_least_used(sources, file)
 	}
 }
@@ -168,7 +176,8 @@ remove_source :: proc(sources: ^Sources, path: string) {
 
 @(private = "file")
 evict_least_used :: proc(sources: ^Sources, newest: ^syntax.File) {
-	for sources.loaded > sources.budget {
+	for sources.loaded > max(sources.budget, sources.full_until) {
+		sources.searches += 1
 		oldest: Source
 		for _, source in sources.files {
 			if source.file != newest && !syntax.is_shared(source.file) && (oldest.file == nil || source.last_used < oldest.last_used) {
@@ -176,6 +185,7 @@ evict_least_used :: proc(sources: ^Sources, newest: ^syntax.File) {
 			}
 		}
 		if oldest.file == nil {
+			sources.full_until = sources.loaded + sources.budget / GROWTH_BETWEEN_SEARCHES
 			return
 		}
 		remove_source(sources, oldest.file.path)
