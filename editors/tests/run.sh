@@ -61,22 +61,6 @@ test_nvim() {
 	with_limit nvim --clean --headless -u "$editors/tests/user_init.lua" -c "luafile $editors/tests/run_smoke.lua"
 }
 
-copy_without_focus() {
-	version=$(plutil -extract CFBundleShortVersionString raw "$1/Contents/Info.plist")
-	copy=$repository/bin/vscode-$version.app
-	if [ ! -d "$copy" ]; then
-		cp -Rc "$1" "$scratch/copy.app"
-		information=$scratch/copy.app/Contents/Info.plist
-		plutil -replace LSBackgroundOnly -bool YES "$information"
-		plutil -replace CFBundleIdentifier -string odinls.tests.vscode "$information"
-		plutil -remove CFBundleURLTypes "$information"
-		plutil -remove CFBundleDocumentTypes "$information"
-		codesign --force --sign - "$scratch/copy.app" 2>/dev/null
-		mv "$scratch/copy.app" "$copy"
-	fi
-	echo "$copy"
-}
-
 start_vscode() {
 	set -- "$scratch/project" \
 		--user-data-dir="$scratch/home/code" \
@@ -90,7 +74,7 @@ start_vscode() {
 		set -- "$@" --disable-workspace-trust
 	fi
 	if [ "$(uname)" = Darwin ]; then
-		open -W -n -g -j -a "$(copy_without_focus "${program%/Contents/*}")" \
+		open -W -n -g -j -a "$("$editors/tests/copy_without_focus.sh" "${program%/Contents/*}" "$repository/bin")" \
 			--env HOME="$scratch/home" --env PATH="$PATH" \
 			--env ODIN_ROOT="$(odin root)" \
 			--env ODINLS_BINARY="$ODINLS_BINARY" --env ODINLS_PROJECT="$ODINLS_PROJECT" --env ODINLS_FEATURES="$ODINLS_FEATURES" \
