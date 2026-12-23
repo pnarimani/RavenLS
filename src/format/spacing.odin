@@ -161,7 +161,7 @@ wanted_space :: proc(state: ^State, scope: ^Scope, token, before: Token) -> Spac
 			return .As_Written if before.kind == .Proc || before.kind == .Struct && is_empty else .One
 		}
 		if follows_operand && !starts_block(state, scope) {
-			return .None
+			return .As_Written
 		}
 	case .Dollar, .Hash:
 		if before.kind == .Close_Bracket {

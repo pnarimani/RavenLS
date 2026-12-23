@@ -40,6 +40,7 @@ The defaults follow `base`, `core` and `vendor`, and change 1.5 % of their lines
 What the formatter leaves to you:
 - line breaks in lists, calls and expressions
 - `a+b` or `a + b`, and the same for other arithmetic, ranges, slices and `=` in arguments and literals
+- `Point{1, 2}` or `Point {1, 2}`
 - blank lines between statements up to the limit
 - the space before a comment at the end of a line
 - everything inside of comments, strings and assembly
