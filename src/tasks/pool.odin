@@ -1,5 +1,6 @@
 package tasks
 
+import "../cancellation"
 import "base:runtime"
 import "core:container/queue"
 import "core:sync"
@@ -7,22 +8,25 @@ import "core:thread"
 
 Lane :: enum {
 	Interactive,
+	Slow,
 	Background,
 }
 
 Task :: struct {
-	run:  proc(data: rawptr),
-	data: rawptr,
+	run:     proc(data: rawptr),
+	discard: proc(data: rawptr),
+	data:    rawptr,
 }
 
 Pool :: struct {
-	mutex:              sync.Mutex,
-	wake:               sync.Cond,
-	waiting:            [Lane]queue.Queue(Task),
-	workers:            []^thread.Thread,
-	background_running: int,
-	stopping:           bool,
-	allocator:          runtime.Allocator,
+	mutex:       sync.Mutex,
+	wake:        sync.Cond,
+	waiting:     [Lane]queue.Queue(Task),
+	running:     [Lane]int,
+	workers:     []^thread.Thread,
+	stopping:    bool,
+	stop_signal: cancellation.Token,
+	allocator:   runtime.Allocator,
 }
 
 start :: proc(pool: ^Pool, worker_count: int, allocator := context.allocator) {
@@ -42,48 +46,55 @@ stop :: proc(pool: ^Pool) {
 		sync.guard(&pool.mutex)
 		pool.stopping = true
 	}
+	cancellation.cancel(&pool.stop_signal)
 	sync.broadcast(&pool.wake)
 	for worker in pool.workers {
 		thread.join(worker)
 		thread.destroy(worker)
 	}
 	delete(pool.workers, pool.allocator)
+	for queue.len(pool.waiting[.Background]) > 0 {
+		task := queue.pop_front(&pool.waiting[.Background])
+		if task.discard != nil {
+			task.discard(task.data)
+		}
+	}
 	for &lane in pool.waiting {
 		queue.destroy(&lane)
 	}
 }
 
-submit :: proc(pool: ^Pool, lane: Lane, run: proc(data: rawptr), data: rawptr) {
+submit :: proc(pool: ^Pool, lane: Lane, run: proc(data: rawptr), data: rawptr, discard: proc(data: rawptr) = nil) {
 	{
 		sync.guard(&pool.mutex)
-		queue.push_back(&pool.waiting[lane], Task{run, data})
+		queue.push_back(&pool.waiting[lane], Task{run, discard, data})
 	}
 	sync.signal(&pool.wake)
 }
 
 @(private = "file")
 run_worker :: proc(pool: ^Pool) {
+	finished: Maybe(Lane)
 	for {
-		task, lane := next_task(pool) or_break
+		task, lane := next_task(pool, finished) or_break
 		task.run(task.data)
 		free_all(context.temp_allocator)
-		if lane == .Background {
-			finish_background_task(pool)
-		}
+		finished = lane
 	}
 }
 
 @(private = "file")
-next_task :: proc(pool: ^Pool) -> (task: Task, lane: Lane, ok: bool) {
+next_task :: proc(pool: ^Pool, finished: Maybe(Lane)) -> (task: Task, lane: Lane, ok: bool) {
 	sync.guard(&pool.mutex)
+	if finished_lane, has_finished := finished.?; has_finished {
+		pool.running[finished_lane] -= 1
+	}
 	for {
-		if queue.len(pool.waiting[.Interactive]) > 0 {
-			return queue.pop_front(&pool.waiting[.Interactive]), .Interactive, true
-		}
-		background_limit := max(1, len(pool.workers) - 1)
-		if queue.len(pool.waiting[.Background]) > 0 && pool.background_running < background_limit {
-			pool.background_running += 1
-			return queue.pop_front(&pool.waiting[.Background]), .Background, true
+		for candidate in Lane {
+			if queue.len(pool.waiting[candidate]) > 0 && has_room(pool, candidate) {
+				pool.running[candidate] += 1
+				return queue.pop_front(&pool.waiting[candidate]), candidate, true
+			}
 		}
 		if pool.stopping {
 			return
@@ -93,10 +104,16 @@ next_task :: proc(pool: ^Pool) -> (task: Task, lane: Lane, ok: bool) {
 }
 
 @(private = "file")
-finish_background_task :: proc(pool: ^Pool) {
-	sync.guard(&pool.mutex)
-	pool.background_running -= 1
-	if queue.len(pool.waiting[.Background]) > 0 {
-		sync.signal(&pool.wake)
+has_room :: proc(pool: ^Pool, lane: Lane) -> bool {
+	shared := max(1, len(pool.workers) - 1)
+	is_shared_free := pool.running[.Slow] + pool.running[.Background] < shared
+	switch lane {
+	case .Interactive:
+		return true
+	case .Slow:
+		return is_shared_free && pool.running[.Slow] < max(1, len(pool.workers) / 2)
+	case .Background:
+		return is_shared_free && !pool.stopping
 	}
+	return false
 }
