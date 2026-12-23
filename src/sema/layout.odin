@@ -1,5 +1,8 @@
 package sema
 
+@(private = "file")
+MAX_VECTOR_ALIGNMENT :: 16
+
 @(private)
 size_of_type :: proc(c: ^Program, type: ^Type, depth := 0) -> (size: i64, ok: bool) {
 	size, _, ok = layout_of(c, type, depth)
@@ -63,7 +66,7 @@ layout_of :: proc(c: ^Program, type: ^Type, depth := 0) -> (size, alignment: i64
 		element_size, element_alignment := layout_of(c, variant.element, depth + 1) or_return
 		total := element_size * variant.count
 		if variant.is_simd {
-			return total, clamp(total, 1, 16), true
+			return total, clamp(total, 1, MAX_VECTOR_ALIGNMENT), true
 		}
 		return total, element_alignment, true
 	case Fixed_Dynamic_Array:
@@ -75,7 +78,8 @@ layout_of :: proc(c: ^Program, type: ^Type, depth := 0) -> (size, alignment: i64
 		return element_size * enumerated_length(c, variant.index), element_alignment, true
 	case Matrix:
 		element_size, element_alignment := layout_of(c, variant.element, depth + 1) or_return
-		return element_size * variant.rows * variant.columns, element_alignment, true
+		stride := element_size * (variant.columns if variant.is_row_major else variant.rows)
+		return element_size * variant.rows * variant.columns, clamp(stride & -stride, element_alignment, MAX_VECTOR_ALIGNMENT), true
 	case Bit_Set:
 		return layout_of(c, underlying_type_of_set(c, base), depth + 1)
 	case Struct:
@@ -83,7 +87,7 @@ layout_of :: proc(c: ^Program, type: ^Type, depth := 0) -> (size, alignment: i64
 	case Union:
 		return union_layout(c, &variant, depth)
 	case Soa:
-		return
+		return soa_layout(c, base, depth)
 	}
 	return
 }
@@ -134,23 +138,78 @@ underlying_type_of_set :: proc(c: ^Program, type: ^Type) -> ^Type {
 	return basic(.U128)
 }
 
+@(private)
+Placement :: struct {
+	is_packed, is_raw_union: bool,
+	least, most:             i64,
+	offset, size, alignment: i64,
+}
+
+@(private)
+placement_of :: proc(c: ^Program, record: ^Struct) -> Placement {
+	placement := Placement {
+		is_packed    = record.is_packed,
+		is_raw_union = record.is_raw_union,
+		alignment    = 1,
+	}
+	if record.node != nil {
+		placement.least = constant_integer(check_value(c, record.scope, record.node.min_field_align)) if record.node.min_field_align != nil else 0
+		placement.most = constant_integer(check_value(c, record.scope, record.node.max_field_align)) if record.node.max_field_align != nil else 0
+	}
+	return placement
+}
+
+@(private)
+place_field :: proc(placement: ^Placement, size, natural_alignment: i64) -> (offset: i64) {
+	alignment := max(natural_alignment, placement.least)
+	if placement.most > 0 {
+		alignment = min(alignment, placement.most)
+	}
+	if placement.is_packed {
+		alignment = 1
+	}
+	placement.alignment = max(placement.alignment, alignment)
+	offset = round_up(placement.offset, alignment)
+	placement.size = max(placement.size, offset + size)
+	if !placement.is_raw_union {
+		placement.offset = offset + size
+	}
+	return
+}
+
 @(private = "file")
 struct_layout :: proc(c: ^Program, record: ^Struct, depth: int) -> (size, alignment: i64, ok: bool) {
-	alignment = 1
+	placement := placement_of(c, record)
 	for field in record.fields {
 		field_size, field_alignment := layout_of(c, type_of_symbol(c, field), depth + 1) or_return
-		if record.is_packed {
-			field_alignment = 1
-		}
-		alignment = max(alignment, field_alignment)
-		if record.is_raw_union {
-			size = max(size, field_size)
-		} else {
-			size = round_up(size, field_alignment) + field_size
-		}
+		place_field(&placement, field_size, field_alignment)
 	}
-	alignment = max(alignment, explicit_alignment(c, record))
-	return round_up(size, alignment), alignment, true
+	alignment = max(placement.alignment, explicit_alignment(c, record))
+	return round_up(placement.size, alignment), alignment, true
+}
+
+@(private = "file")
+soa_layout :: proc(c: ^Program, soa: ^Type, depth: int) -> (size, alignment: i64, ok: bool) {
+	word := int_size(c)
+	placement := Placement {
+		alignment = 1,
+	}
+	for column in fields_of(c, soa) {
+		column_size, column_alignment := layout_of(c, column.type, depth + 1) or_return
+		place_field(&placement, column_size, column_alignment)
+	}
+	words_after_columns: int
+	switch soa.variant.(Soa).kind {
+	case .Fixed:
+	case .Slice, .Fixed_Dynamic:
+		words_after_columns = 1
+	case .Dynamic:
+		words_after_columns = 4
+	}
+	for _ in 0 ..< words_after_columns {
+		place_field(&placement, word, word)
+	}
+	return round_up(placement.size, placement.alignment), placement.alignment, true
 }
 
 @(private)
@@ -169,6 +228,9 @@ union_layout :: proc(c: ^Program, found: ^Union, depth: int) -> (size, alignment
 		variant_size, variant_alignment := layout_of(c, variant, depth + 1) or_return
 		size = max(size, variant_size)
 		alignment = max(alignment, variant_alignment)
+	}
+	if found.node != nil && found.node.align != nil {
+		alignment = max(alignment, constant_integer(check_value(c, found.scope, found.node.align)))
 	}
 	if len(variants) == 0 || len(variants) == 1 && is_pointer_like(variants[0]) {
 		return size, alignment, true
@@ -197,15 +259,11 @@ offset_of_field :: proc(c: ^Program, type: ^Type, name: string, depth := 0) -> (
 	if record == nil || depth > MAX_USING_DEPTH {
 		return
 	}
+	placement := placement_of(c, record)
 	for field in record.fields {
 		field_type := type_of_symbol(c, field)
 		size, alignment := layout_of(c, field_type) or_return
-		if record.is_packed {
-			alignment = 1
-		}
-		if !record.is_raw_union {
-			offset = round_up(offset, alignment)
-		}
+		offset = place_field(&placement, size, alignment)
 		if field.name == name {
 			return offset, true
 		}
@@ -213,9 +271,6 @@ offset_of_field :: proc(c: ^Program, type: ^Type, name: string, depth := 0) -> (
 			if inner, is_inside := offset_of_field(c, field_type, name, depth + 1); is_inside {
 				return offset + inner, true
 			}
-		}
-		if !record.is_raw_union {
-			offset += size
 		}
 	}
 	return 0, false
