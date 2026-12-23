@@ -2,6 +2,7 @@
 package unit_tests
 
 import "../testkit"
+import "core:os"
 import "core:testing"
 
 @(private = "file")
@@ -79,6 +80,8 @@ a_folder_that_is_linked_from_elsewhere_has_the_name_of_the_link :: proc(t: ^test
 +
  x := <|>thing.pause
 `)
+	real_path := testkit.join_source("../../", os.base(outside), "/lib")
+	expect_completions(client, "=== game/f.odin\npackage game\n\nimport \"<|>\"\n", {"../thing"}, {real_path})
 }
 
 @(test)

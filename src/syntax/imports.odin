@@ -99,7 +99,7 @@ read_import :: proc(file: ^File, declaration: ^ast.Import_Decl) -> (found: Impor
 	found.end_of_path = end
 	rest := strings.trim_prefix(strings.trim_space(code[end:found.end]), ";")
 	found.ends_line = is_only_comment(rest)
-	found.is_movable = is_quoted && found.starts_line && found.ends_line && !declaration.is_using
+	found.is_movable = is_quoted && found.starts_line && found.ends_line
 	return
 }
 
