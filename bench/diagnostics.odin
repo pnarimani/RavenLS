@@ -10,8 +10,8 @@ import "core:strings"
 import "core:time"
 
 EDIT_TO_SYNTAX_ERRORS :: Benchmark{"edit to published syntax errors", Latency{5 * time.Millisecond, 2_000, edit_to_syntax_errors}}
-EDIT_TO_CHECK :: Benchmark{"edit to the start of the check", Latency{checking.TYPING_PAUSE + 5 * time.Millisecond, 50, edit_to_check}}
-EDIT_TO_COMPILER_ERRORS :: Benchmark{"edit to compiler errors, small package", Latency{checking.TYPING_PAUSE + 100 * time.Millisecond, 50, edit_to_compiler_errors}}
+EDIT_TO_CHECK :: Benchmark{"edit to the start of the check", Latency{checking.TYPING_PAUSE + 5 * time.Millisecond, 120, edit_to_check}}
+EDIT_TO_COMPILER_ERRORS :: Benchmark{"edit to compiler errors, small package", Latency{checking.TYPING_PAUSE + 100 * time.Millisecond, 120, edit_to_compiler_errors}}
 
 @(private = "file")
 SLOW_WARMUP_COUNT :: 5

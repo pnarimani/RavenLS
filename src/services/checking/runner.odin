@@ -1,5 +1,6 @@
 package checking
 
+import "../../cancellation"
 import "../../snapshot"
 import "../../syntax"
 import "../../text"
@@ -16,6 +17,9 @@ import "core:time"
 LIMITS :: Process_Limits{2 * time.Minute, 64 << 20}
 @(private = "file")
 HELP_LIMITS :: Process_Limits{20 * time.Second, 4 << 20}
+
+@(private = "file")
+PREPARATION_TIME :: 3 * time.Millisecond
 
 @(private)
 Runner :: struct {
@@ -44,7 +48,6 @@ Progress :: enum {
 @(private)
 run_requests :: proc(checking: ^Checking) {
 	context.allocator = checking.host.allocator
-	threads.set_urgency(.Requested)
 	runner := new(Runner)
 	defer free(runner)
 	runner.checking = checking
@@ -68,6 +71,8 @@ run_requests :: proc(checking: ^Checking) {
 
 @(private = "file")
 take_request :: proc(checking: ^Checking) -> (request: Request, ok: bool) {
+	threads.set_urgency(.Interactive)
+	defer threads.set_urgency(.Requested)
 	sync.guard(&checking.mutex)
 	for {
 		if checking.is_stopping {
@@ -77,7 +82,7 @@ take_request :: proc(checking: ^Checking) -> (request: Request, ok: bool) {
 			sync.wait(&checking.request_arrived, &checking.mutex)
 			continue
 		}
-		remaining := time.tick_diff(time.tick_now(), checking.request.due)
+		remaining := time.tick_diff(time.tick_now(), checking.request.due) - PREPARATION_TIME
 		if remaining <= 0 {
 			break
 		}
@@ -135,7 +140,7 @@ run_request :: proc(runner: ^Runner, request: Request) -> Progress {
 			post_event(checking, {kind = .Forgotten})
 			return .Failed
 		}
-		if progress := run_check(runner, view, check); progress != .Done {
+		if progress := run_check(runner, view, check, request.due); progress != .Done {
 			return progress
 		}
 	}
@@ -245,7 +250,7 @@ keep_interesting :: proc(runner: ^Runner, view: ^snapshot.View) {
 }
 
 @(private = "file")
-run_check :: proc(runner: ^Runner, view: ^snapshot.View, check: Check) -> Progress {
+run_check :: proc(runner: ^Runner, view: ^snapshot.View, check: Check, due: time.Tick) -> Progress {
 	check := check
 	checking := runner.checking
 	context.allocator = context.temp_allocator
@@ -267,6 +272,7 @@ run_check :: proc(runner: ^Runner, view: ^snapshot.View, check: Check) -> Progre
 		directory = settings.roots[0] if len(settings.roots) > 0 else "",
 		odin_root = settings.odin_root,
 	}
+	wait_until(checking, due)
 	outcome := run_program(&checking.slot, program, LIMITS)
 	if outcome.ending == .Cancelled {
 		return .Interrupted
@@ -293,6 +299,23 @@ run_check :: proc(runner: ^Runner, view: ^snapshot.View, check: Check) -> Progre
 	post_event(checking, {kind = .Checked, result = result})
 	is_posted = true
 	return .Done
+}
+
+@(private = "file")
+wait_until :: proc(checking: ^Checking, due: time.Tick) {
+	if time.tick_diff(time.tick_now(), due) <= 0 {
+		return
+	}
+	threads.set_urgency(.Interactive)
+	defer threads.set_urgency(.Requested)
+	sync.guard(&checking.mutex)
+	for !cancellation.is_cancelled(&checking.interrupt) {
+		remaining := time.tick_diff(time.tick_now(), due)
+		if remaining <= 0 {
+			return
+		}
+		sync.wait_with_timeout(&checking.request_arrived, &checking.mutex, remaining)
+	}
 }
 
 @(private = "file")

@@ -134,6 +134,21 @@ fast_typing_starts_one_check :: proc(t: ^testing.T) {
 }
 
 @(test)
+the_compiler_waits_until_typing_pauses :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "exit 0")
+	defer testkit.disconnect(client)
+	expect_no_diagnostics(client, "package game\n")
+	for i in 0 ..< 5 {
+		runs := len(testkit.compiler_runs(client))
+		edited := time.tick_now()
+		testkit.change_document(client, "main.odin", fmt.tprintf("package game\n\nx := %d\n", i))
+		testkit.wait_for_compiler_runs(client, runs + 1)
+		testing.expect(t, time.tick_since(edited) >= checking.TYPING_PAUSE)
+		expect_no_diagnostics(client, fmt.tprintf("package game\n\nx := %d\n", i))
+	}
+}
+
+@(test)
 a_crash_is_mentioned_once_and_keeps_the_last_errors :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	code := "package game\n\nx := <error: Undeclared name|y|>\n"
