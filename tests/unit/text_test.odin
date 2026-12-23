@@ -137,7 +137,7 @@ lines_stay_correct_through_random_edits :: proc(t: ^testing.T) {
 @(test)
 edits_apply_together_regardless_of_their_order :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
-	marked, _ := testkit.parse_markers("<b|heal|>(1)\n<a|<|>|>heal(<c|2|>)\n")
+	marked, _ := testkit.parse_markers("<b|heal|>(1)\n<a|<|>|>heal(<c|2|>)\n", {"a", "b", "c"})
 	lines := text.line_starts(marked.text)
 	edits := make([]text.Edit, 3)
 	for range, i in marked.ranges {
@@ -154,7 +154,7 @@ edits_apply_together_regardless_of_their_order :: proc(t: ^testing.T) {
 @(test)
 overlapping_edits_are_refused :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
-	marked, _ := testkit.parse_markers("<a|one <b|two|>|>")
+	marked, _ := testkit.parse_markers("<a|one <b|two|>|>", {"a", "b"})
 	lines := text.line_starts(marked.text)
 	edits := make([]text.Edit, 2)
 	for range, i in marked.ranges {

@@ -22,7 +22,7 @@ Parsed :: struct {
 @(private = "file")
 parse_marked :: proc(t: ^testing.T, parsed: ^Parsed, source: string) {
 	problem: string
-	parsed.marked, problem = testkit.parse_markers(source)
+	parsed.marked, problem = testkit.parse_markers(source, {"ident", "error"})
 	testing.expect_value(t, problem, "")
 	arenas.init(&parsed.pool, syntax.ARENA_LIMITS)
 	parsed.file = syntax.create(&parsed.pool, "main.odin", 1, parsed.marked.text)

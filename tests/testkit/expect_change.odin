@@ -1,6 +1,7 @@
 package testkit
 
 import "../../src/lsp"
+import "../../src/request"
 import "../../src/text"
 import "base:runtime"
 import "core:encoding/json"
@@ -132,6 +133,10 @@ request_code_action :: proc(session: ^Session, kind, title: string, loc: runtime
 	titles := make([dynamic]string)
 	for candidate in actions {
 		if candidate.title == title {
+			if candidate.kind == "" || !request.is_code_action_wanted(candidate.kind, {kind}) {
+				report(session.client.t, loc, "%q has the kind %q instead of %q", title, candidate.kind, kind)
+				return
+			}
 			return candidate, true
 		}
 		append(&titles, candidate.title)

@@ -44,6 +44,7 @@ malformed_markers_are_reported :: proc(t: ^testing.T) {
 	cases := []struct {source, problem: string}{
 		{"<def|speed", "marker <def| is never closed with |>"},
 		{"speed|>", "|> closes no marker"},
+		{"<deff|speed|>", "<deff| is not a known marker"},
 		{"a<|>b<|>c", "there is more than one cursor <|>"},
 	}
 	for c in cases {

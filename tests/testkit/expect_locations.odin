@@ -5,17 +5,26 @@ import "../../src/text"
 import "base:runtime"
 import "core:slice"
 import "core:strings"
+import "core:testing"
 
 expect_definition :: proc(target: Target, source: string, loc := #caller_location) {
-	expect_locations(target, source, "def", "textDocument/definition", loc)
+	expect_locations(target, source, "def", "textDocument/definition", "use expect_no_definition", loc)
+}
+
+expect_no_definition :: proc(target: Target, source: string, loc := #caller_location) {
+	expect_locations(target, source, "def", "textDocument/definition", "", loc)
 }
 
 expect_type_definition :: proc(target: Target, source: string, loc := #caller_location) {
-	expect_locations(target, source, "def", "textDocument/typeDefinition", loc)
+	expect_locations(target, source, "def", "textDocument/typeDefinition", "use expect_no_definition", loc)
 }
 
 expect_references :: proc(target: Target, source: string, loc := #caller_location) {
-	expect_locations(target, source, "ref", "textDocument/references", loc)
+	expect_locations(target, source, "ref", "textDocument/references", "use expect_no_references", loc)
+}
+
+expect_no_references :: proc(target: Target, source: string, loc := #caller_location) {
+	expect_locations(target, source, "ref", "textDocument/references", "", loc)
 }
 
 expect_definition_in_library :: proc(target: Target, source: string, file: string, name: string, loc := #caller_location) {
@@ -46,10 +55,14 @@ expect_definition_in_library :: proc(target: Target, source: string, file: strin
 }
 
 @(private = "file")
-expect_locations :: proc(target: Target, source, label, method: string, loc: runtime.Source_Code_Location) {
+expect_locations :: proc(target: Target, source, label, method, alternative: string, loc: runtime.Source_Code_Location) {
 	context.allocator = context.temp_allocator
 	t := tester_of(target)
-	session, ok := begin_session(target, parse_or_report(t, source, loc), loc)
+	files := parse_or_report(t, source, loc)
+	if !are_labels_meaningful(t, files, label, alternative, loc) {
+		return
+	}
+	session, ok := begin_session(target, files, loc)
 	defer end_session(session)
 	if !ok {
 		return
@@ -59,21 +72,29 @@ expect_locations :: proc(target: Target, source, label, method: string, loc: run
 		return
 	}
 	actual := place_locations(&session, locations, label)
-	expected := make([]Project_File, len(session.files))
-	for file, i in session.files {
-		wanted := make([dynamic]Marked_Range)
-		for range in file.source.ranges {
-			if range.label == label {
-				append(&wanted, range)
-			}
-		}
-		expected[i] = file
-		expected[i].source.ranges = wanted[:]
-	}
-	expected_text, actual_text := render_project(expected), render_project(actual)
+	expected_text, actual_text := render_project(session.files), render_project(actual)
 	if expected_text != actual_text {
 		report(t, loc, "%s found something else.\n--- expected\n%s\n--- actual\n%s", method, expected_text, actual_text)
 	}
+}
+
+@(private = "file")
+are_labels_meaningful :: proc(t: ^testing.T, files: []Project_File, label, alternative: string, loc: runtime.Source_Code_Location) -> bool {
+	count := 0
+	for file in files {
+		for range in file.source.ranges {
+			if range.label != label {
+				report(t, loc, "<%s| has no meaning here, only <%s| does", range.label, label)
+				return false
+			}
+			count += 1
+		}
+	}
+	if len(files) > 0 && count == 0 && alternative != "" {
+		report(t, loc, "mark what should be found with <%s|...|>, or %s", label, alternative)
+		return false
+	}
+	return len(files) > 0
 }
 
 @(private = "file")

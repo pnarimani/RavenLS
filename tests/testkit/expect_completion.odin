@@ -7,6 +7,10 @@ import "core:slice"
 import "core:strings"
 
 expect_completions :: proc(target: Target, source: string, includes: []string = nil, excludes: []string = nil, loc := #caller_location) {
+	if len(includes) == 0 && len(excludes) == 0 {
+		report(tester_of(target), loc, "say what is included or excluded, or use expect_no_completions")
+		return
+	}
 	context.allocator = context.temp_allocator
 	t := tester_of(target)
 	session, ok := begin_session(target, parse_or_report(t, source, loc), loc)
@@ -33,6 +37,20 @@ expect_completions :: proc(target: Target, source: string, includes: []string = 
 	}
 	if len(missing) > 0 || len(unwanted) > 0 {
 		report(t, loc, "wrong completions at <|>.\n%s\nmissing: %v\nunwanted: %v\noffered: %s", render_project(session.files), missing, unwanted, summarize(labels))
+	}
+}
+
+expect_no_completions :: proc(target: Target, source: string, loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	t := tester_of(target)
+	session, ok := begin_session(target, parse_or_report(t, source, loc), loc)
+	defer end_session(session)
+	if !ok {
+		return
+	}
+	items, answered := request_completions(&session, loc)
+	if answered && len(items) > 0 {
+		report(t, loc, "nothing should be offered at <|>.\n%s\noffered: %s", render_project(session.files), summarize(labels_of(items)))
 	}
 }
 

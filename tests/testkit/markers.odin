@@ -7,6 +7,9 @@ import "core:strings"
 CURSOR :: "<|>"
 CLOSE :: "|>"
 
+@(rodata)
+KNOWN_LABELS := []string{"def", "ref", "sel", "error", "warning", "info", "hint"}
+
 Marked_Range :: struct {
 	label:      string,
 	message:    string,
@@ -19,7 +22,7 @@ Marked_Source :: struct {
 	ranges: []Marked_Range,
 }
 
-parse_markers :: proc(source: string) -> (marked: Marked_Source, problem: string) {
+parse_markers :: proc(source: string, labels := KNOWN_LABELS) -> (marked: Marked_Source, problem: string) {
 	code := strings.builder_make(0, len(source))
 	ranges := make([dynamic]Marked_Range)
 	open_ranges := make([dynamic]int)
@@ -44,6 +47,9 @@ parse_markers :: proc(source: string) -> (marked: Marked_Source, problem: string
 			continue
 		}
 		if label, message, length, is_marker := parse_opening_marker(rest); is_marker {
+			if !slice.contains(labels, label) {
+				return {}, fmt.aprintf("<%s| is not a known marker", label)
+			}
 			append(&open_ranges, len(ranges))
 			start := strings.builder_len(code)
 			append(&ranges, Marked_Range{label, message, start, start})

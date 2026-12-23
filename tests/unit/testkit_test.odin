@@ -43,6 +43,9 @@ word_at :: proc(code: string, offset: int) -> string {
 uses_of_word_at :: proc(ctx: ^request.Context, position: lsp.Position) -> []Word_Use {
 	word := word_at(ctx.file.text, request.offset_at(ctx, position))
 	uses := make([dynamic]Word_Use)
+	if word == "" {
+		return nil
+	}
 	for root in ctx.view.settings.roots {
 		for found in workspace.list_packages(root) {
 			for path in request.package_files(ctx, found.directory) {
@@ -135,6 +138,9 @@ offer_actions :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> 
 	actions := make([dynamic]lsp.Code_Action)
 	kind := params.ctx.only[0]
 	append(&actions, lsp.Code_Action{title = "Wrap", kind = kind, edit = lsp.Workspace_Edit{changes = changes}})
+	if kind == lsp.QUICK_FIX {
+		append(&actions, lsp.Code_Action{title = "Misfiled", edit = lsp.Workspace_Edit{changes = changes}})
+	}
 	append(&actions, lsp.Code_Action{title = "Inline", kind = kind, disabled = lsp.Disabled_Reason{"speed is reassigned"}})
 	return actions[:]
 }
@@ -583,4 +589,84 @@ library_definitions_are_checked_by_file_and_name :: proc(t: ^testing.T) {
 		testkit.expect_definition_in_library(failing.client, source, file = "core/fmt/fmt.odin", name = "Type_Info")
 	}
 	expect_verdict(t, &failing, "base/runtime/core.odin: Type_Info")
+}
+
+@(private = "file")
+expect_rejected :: proc(t: ^testing.T, source, message: string, check: proc(client: ^testkit.Client, source: string), loc := #caller_location) {
+	trial: Trial
+	begin_trial(&trial, "package game\n\nheal :: proc() { heal() }\n")
+	defer end_trial(&trial)
+	{
+		context.logger = recording_logger(&trial)
+		check(trial.client, source)
+	}
+	expect_verdict(t, &trial, message, loc)
+}
+
+@(test)
+checks_that_expect_nothing_by_accident_are_rejected :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	unmarked := "package game\n\nheal :: proc() { he<|>al() }\n"
+	expect_rejected(t, unmarked, "mark what should be found with <def|...|>, or use expect_no_definition", proc(client: ^testkit.Client, source: string) {
+		testkit.expect_definition(client, source)
+	})
+	expect_rejected(t, unmarked, "mark what should be found with <ref|...|>, or use expect_no_references", proc(client: ^testkit.Client, source: string) {
+		testkit.expect_references(client, source)
+	})
+	expect_rejected(t, "package game\n\n<ref|heal|> :: proc() { <def|he<|>al|>() }\n", "<ref| has no meaning here", proc(client: ^testkit.Client, source: string) {
+		testkit.expect_definition(client, source)
+	})
+	expect_rejected(t, unmarked, "say what the hover contains, or use expect_no_hover", proc(client: ^testkit.Client, source: string) {
+		testkit.expect_hover(client, source, "\n")
+	})
+	expect_rejected(t, unmarked, "say what is included or excluded, or use expect_no_completions", proc(client: ^testkit.Client, source: string) {
+		testkit.expect_completions(client, source)
+	})
+}
+
+@(test)
+expecting_nothing_fails_when_something_is_found :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	source := "package game\n\nheal :: proc() { he<|>al() }\n"
+	expect_rejected(t, source, "<def|heal|> :: proc()", proc(client: ^testkit.Client, source: string) {
+		testkit.expect_no_definition(client, source)
+	})
+	expect_rejected(t, source, "<ref|heal|> :: proc()", proc(client: ^testkit.Client, source: string) {
+		testkit.expect_no_references(client, source)
+	})
+	expect_rejected(t, source, "--- actual\nheal", proc(client: ^testkit.Client, source: string) {
+		testkit.expect_no_hover(client, source)
+	})
+	expect_rejected(t, source, "clamp, health, restore", proc(client: ^testkit.Client, source: string) {
+		testkit.expect_no_completions(client, source)
+	})
+}
+
+@(test)
+expecting_nothing_passes_where_nothing_is_found :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	source := "package game\n\nheal <|> :: proc() {}\n"
+	trial: Trial
+	begin_trial(&trial, "package game\n\nheal  :: proc() {}\n")
+	defer end_trial(&trial)
+	{
+		context.logger = recording_logger(&trial)
+		testkit.expect_no_definition(trial.client, source)
+		testkit.expect_no_references(trial.client, source)
+		testkit.expect_no_hover(trial.client, source)
+	}
+	expect_verdict(t, &trial)
+}
+
+@(test)
+a_quick_fix_must_be_marked_as_one :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	trial: Trial
+	begin_trial(&trial, "package game\n\nspeed := 1 + 2\n")
+	defer end_trial(&trial)
+	{
+		context.logger = recording_logger(&trial)
+		testkit.expect_quick_fix(trial.client, title = "Misfiled", diff = " package game\n \n-speed := <sel|1 + 2|>\n+speed := (1 + 2)\n")
+	}
+	expect_verdict(t, &trial, `"Misfiled" has the kind "" instead of "quickfix"`)
 }
