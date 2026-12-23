@@ -1,5 +1,6 @@
 package unit_tests
 
+import "../../src/lsp"
 import "../testkit"
 import "core:testing"
 
@@ -178,6 +179,23 @@ open :: proc() {<fold|
 	/* { /* ( */ [ */ // {|>
 }
 `)
+	expect_folds(t, strings_with_ticks(`
+package game
+
+open :: proc() {<fold|
+	a := "\\"; if a {<fold|
+		b()|>
+	}
+	c := ~\~; if c {<fold|
+		d()|>
+	}
+	/*<fold: comment|
+		/* { */
+		(
+	*/|>
+	e()|>
+}
+`))
 }
 
 @(test)
@@ -218,4 +236,13 @@ package game
 	size = 2,
 |>}|>)
 `)
+	expect_folds(client, "=== comment.odin\npackage game\n\nx := 1 /* one */ + 2 /* two */\n")
+	testkit.open_document(client, "lines.odin", "package game\n\nx := a({\n\ty = 1,\n}, {\n\tz = 1,\n})\n")
+	params := lsp.Text_Document_Params{{testkit.uri_in(client, "lines.odin")}}
+	folds, _ := testkit.request_result(client, "textDocument/foldingRange", params, []lsp.Folding_Range)
+	if testing.expect_value(t, len(folds), 3) {
+		testing.expect_value(t, [2]u32{folds[0].start_line, folds[0].end_line}, [2]u32{2, 6})
+		testing.expect_value(t, [2]u32{folds[1].start_line, folds[1].end_line}, [2]u32{2, 4})
+		testing.expect_value(t, [2]u32{folds[2].start_line, folds[2].end_line}, [2]u32{4, 6})
+	}
 }

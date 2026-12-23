@@ -63,7 +63,7 @@ folds_of_lines :: proc(ctx: ^request.Context, folds: []Fold) -> []lsp.Folding_Ra
 folds_of_characters :: proc(ctx: ^request.Context, folds: []Fold) -> []lsp.Folding_Range {
 	ranges := make([dynamic]lsp.Folding_Range, 0, len(folds))
 	for fold in folds {
-		if !strings.contains_rune(ctx.file.text[fold.start:fold.end], '\n') {
+		if fold.end <= fold.start || strings.index_byte(ctx.file.text[fold.start:fold.end], '\n') < 0 {
 			continue
 		}
 		range := request.range_of(ctx, ctx.file, fold.start, fold.end)
