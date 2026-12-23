@@ -43,6 +43,7 @@ Checking :: struct {
 	is_stopping:       bool,
 	stop:              cancellation.Token,
 	interrupt:         cancellation.Token,
+	has_news:          cancellation.Token,
 	slot:              Process_Slot,
 	help_slot:         Process_Slot,
 
@@ -89,6 +90,7 @@ stop :: proc(data: rawptr) {
 	{
 		sync.guard(&checking.mutex)
 		checking.is_stopping = true
+		cancellation.cancel(&checking.has_news)
 		interrupt(checking)
 	}
 	sync.signal(&checking.request_arrived)
@@ -252,6 +254,7 @@ schedule :: proc(checking: ^Checking, view: ^snapshot.View, pause: time.Duration
 	}
 	request.view = view
 	request.due = due
+	cancellation.cancel(&checking.has_news)
 	sync.signal(&checking.request_arrived)
 }
 

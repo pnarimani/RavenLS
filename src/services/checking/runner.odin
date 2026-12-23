@@ -93,6 +93,7 @@ take_request :: proc(checking: ^Checking) -> (request: Request, ok: bool) {
 		paths = make(map[string]bool, checking.host.allocator),
 	}
 	checking.interrupt = {}
+	checking.has_news = {}
 	allow_process(&checking.slot)
 	return request, true
 }
@@ -135,7 +136,7 @@ run_request :: proc(runner: ^Runner, request: Request) -> Progress {
 			if runner.graph.is_complete {
 				return .Done
 			}
-			if !complete_graph(&runner.graph, view, &checking.interrupt) {
+			if !complete_graph(&runner.graph, view, &checking.has_news) {
 				return .Interrupted
 			}
 			continue

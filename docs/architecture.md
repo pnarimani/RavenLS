@@ -178,7 +178,7 @@ TERM, HUP, INT and an editor that stops reading end the server in the same way. 
 2. The publisher moves the compiler's known problems along with the edit and drops those whose text was touched. It publishes at once if the parser found other errors than before.
 3. The runner waits 150 ms after the last edit, or 20 ms after opening, saving and other events. It prepares the check in the last 3 ms.
 4. It checks until no package is left, one process at a time: open packages first, then broken ones, single files, and last the packages that import a changed one.
-5. Only then it walks the rest of the workspace to find more importers, and checks those. An edit interrupts the walk, which continues later where it stopped.
+5. Only then it walks the rest of the workspace to find more importers, and checks those. Any newer request interrupts the walk, which continues later where it stopped.
 6. The publisher replaces the problems of the checked packages and publishes the files whose diagnostics changed.
 
 | State of a package | Next |
