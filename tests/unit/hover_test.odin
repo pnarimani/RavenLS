@@ -286,3 +286,44 @@ main :: proc(values: #soa[]Vec, holder: Holder) {
 		expect_hover(t, strings.concatenate({SOURCE, example[0], "\n}\n"}, context.temp_allocator), example[1])
 	}
 }
+
+@(test)
+hover_shows_the_value_of_texts :: proc(t: ^testing.T) {
+	expect_hover(t, "\npackage game\n\n// raw\nRA<|>W :: `a\"b`\n", "```odin\nRAW :: `a\"b`\n```\n\n---\n\nraw")
+	expect_hover(t, "\npackage game\n\nJOI<|>NED :: \"a`\" + \"b`\"\n", "Value: `` \"a`b`\" ``")
+	expect_hover(t, strings.concatenate({"\npackage game\n\nLO<|>NG :: \"\" + \"", strings.repeat("a", 199, context.temp_allocator), "éaa\"\n"}, context.temp_allocator), "aaa\"` and 4 more bytes")
+}
+
+@(test)
+hover_leaves_out_long_values_of_variables :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+na<|>me := "short"
+`, "```odin\nname: string = \"short\"\n```")
+	expect_hover(t, strings.concatenate({"\npackage game\n\nna<|>me := \"", strings.repeat("a", 90, context.temp_allocator), "\"\n"}, context.temp_allocator), "```odin\nname: string\n```")
+}
+
+@(test)
+hover_shortens_long_declarations :: proc(t: ^testing.T) {
+	fields :: proc(count: int) -> string {
+		return strings.repeat("\tx: int,\n", count, context.temp_allocator)
+	}
+	expect_hover(t, strings.concatenate({"\npackage game\n\nLo<|>ng :: struct {\n", fields(60), "}\n"}, context.temp_allocator), "\tx: int,\n}\n```")
+	expect_hover(t, strings.concatenate({"\npackage game\n\nLo<|>ng :: struct {\n", fields(61), "}\n"}, context.temp_allocator), "\t// 2 more lines\n}\n```")
+}
+
+@(test)
+hover_shows_polymorphic_parameters_as_written :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+first :: proc($Ty<|>pe: typeid, values: []Type) -> Type { return values[0] }
+`, "```odin\n$Type: typeid\n```")
+}
+
+@(test)
+hover_shows_the_way_through_a_field_with_a_tag :: proc(t: ^testing.T) {
+	source := "\npackage game\n\nBase :: struct { x: int }\nPoint :: struct { using base: Base `json:\"b\"` }\n\nmain :: proc(p: Point) { print(p.<|>x) }\n"
+	expect_hover(t, source, "Through `` using base: Base `json:\"b\"` ``")
+}

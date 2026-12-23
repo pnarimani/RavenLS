@@ -77,11 +77,7 @@ parts_of :: proc(file: ^syntax.File, field: ^ast.Field) -> (type, default_value:
 	if field.type == nil {
 		return
 	}
-	#partial switch written in field.type.derived {
-	case ^ast.Typeid_Type:
-		if written.specialization == nil {
-			return "typeid", default_value
-		}
+	#partial switch _ in field.type.derived {
 	case ^ast.Ellipsis:
 		type = syntax.source_of(file, field.type)
 		return type if strings.has_prefix(type, "..") else strings.concatenate({"..", type}), default_value

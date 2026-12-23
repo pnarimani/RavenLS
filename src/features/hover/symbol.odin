@@ -261,7 +261,7 @@ add_exposure :: proc(sheet: ^Sheet, subject: ^Subject) {
 			append(&steps, using_text(session, exposure.variable))
 		} else {
 			file := subject.ctx.file
-			append(&steps, strings.concatenate({"`using ", syntax.source_of(file, exposure.expression), "`"}))
+			append(&steps, in_code(strings.concatenate({"using ", syntax.source_of(file, exposure.expression)})))
 		}
 		path = exposure.path
 	} else if selector := selector_of(subject); selector != nil && subject.symbol.kind == .Field {
@@ -280,7 +280,7 @@ add_exposure :: proc(sheet: ^Sheet, subject: ^Subject) {
 using_text :: proc(session: ^sema.Session, symbol: ^sema.Symbol) -> string {
 	declaration := documentation.declaration_of(session, symbol)
 	first_line, _, _ := strings.partition(declaration, "\n")
-	return strings.concatenate({"`", first_line, "`"})
+	return in_code(first_line)
 }
 
 @(private)

@@ -5,6 +5,7 @@ import "../../syntax"
 import "core:fmt"
 import "core:odin/ast"
 import "core:strings"
+import "core:unicode/utf8"
 
 @(private = "file")
 FIRST_NUMBER_WORTH_HEXADECIMAL :: 10
@@ -43,9 +44,18 @@ described_value :: proc(value: sema.Value, source: string) -> string {
 	case i128:
 		return described_number(value, source)
 	case string:
-		text := known[:min(len(known), MAX_TEXT_LENGTH)]
-		quoted := fmt.aprintf("%q", text)
-		return "" if quoted == source || strings.has_prefix(source, "`") && len(source) == len(known) + 2 else in_code(quoted)
+		end := min(len(known), MAX_TEXT_LENGTH)
+		for end < len(known) && end > 0 && !utf8.rune_start(known[end]) {
+			end -= 1
+		}
+		quoted := in_code(fmt.aprintf("%q", known[:end]))
+		switch {
+		case end < len(known):
+			return fmt.aprintf("%s and %d more bytes", quoted, len(known) - end)
+		case quoted == in_code(source) || strings.has_prefix(source, "`") && len(source) == len(known) + 2:
+			return ""
+		}
+		return quoted
 	case bool, f64:
 		text := sema.text_of_value(value)
 		return "" if text == source else in_code(text)
@@ -69,7 +79,7 @@ described_number :: proc(value: sema.Value, source: string) -> string {
 
 @(private)
 in_code :: proc(text: string) -> string {
-	return strings.concatenate({"``", text, "``"}) if strings.contains(text, "`") else strings.concatenate({"`", text, "`"})
+	return strings.concatenate({"`` ", text, " ``"}) if strings.contains(text, "`") else strings.concatenate({"`", text, "`"})
 }
 
 @(private = "file")
