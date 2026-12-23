@@ -6,6 +6,7 @@ import "../../request"
 import "../../sema"
 import "core:fmt"
 import "core:slice"
+import "core:strings"
 
 @(private)
 MAX_ITEMS :: 1_000
@@ -13,7 +14,6 @@ MAX_ITEMS :: 1_000
 @(private)
 DEPRECATED_PENALTY :: 40
 
-@(private)
 Candidate :: struct {
 	label:       string,
 	filter:      string,
@@ -22,13 +22,14 @@ Candidate :: struct {
 	symbol:      ^sema.Symbol,
 	declaration: ^index.Declaration,
 	needed:      request.New_Import,
+	start:       int,
+	edits:       []lsp.Text_Edit,
 	detail:      string,
 	snippet:     bool,
 	score:       i32,
 	order:       i32,
 }
 
-@(private)
 Completer :: struct {
 	using place:   Place,
 	ctx:           ^request.Context,
@@ -51,13 +52,15 @@ score_of :: proc(c: ^Completer, name: string) -> (score: i32, is_match: bool) {
 	return score, score != index.NO_MATCH
 }
 
-@(private)
 offer :: proc(c: ^Completer, candidate: Candidate, bonus: i32 = 0) {
 	score, is_match := score_of(c, candidate.filter if candidate.filter != "" else candidate.label)
 	if !is_match {
 		return
 	}
 	added := candidate
+	if added.start == 0 {
+		added.start = c.start
+	}
 	added.score = score + bonus
 	if candidate.symbol != nil && is_deprecated(candidate.symbol) {
 		added.score -= DEPRECATED_PENALTY
@@ -65,7 +68,6 @@ offer :: proc(c: ^Completer, candidate: Candidate, bonus: i32 = 0) {
 	append(&c.candidates, added)
 }
 
-@(private)
 finish :: proc(c: ^Completer) -> (list: lsp.Completion_List) {
 	slice.sort_by(c.candidates[:], proc(a, b: Candidate) -> bool {
 		if a.score != b.score {
@@ -77,7 +79,8 @@ finish :: proc(c: ^Completer) -> (list: lsp.Completion_List) {
 	list.items = make([]lsp.Completion_Item, min(len(c.candidates), MAX_ITEMS))
 	range := request.range_of(c.ctx, c.ctx.file, c.start, c.end)
 	for &item, i in list.items {
-		item = item_of(c, &c.candidates[i], range)
+		candidate := &c.candidates[i]
+		item = item_of(c, candidate, range if candidate.start == c.start else request.range_of(c.ctx, c.ctx.file, candidate.start, c.end))
 		item.sort_text = fmt.aprintf("%03x", i)
 	}
 	return
@@ -97,8 +100,13 @@ item_of :: proc(c: ^Completer, candidate: ^Candidate, range: lsp.Range) -> (item
 	if candidate.declaration != nil {
 		describe_declaration(c, &item, candidate)
 	}
+	if candidate.start != c.start {
+		item.filter_text = strings.concatenate({c.text[candidate.start:c.start], candidate.filter if candidate.filter != "" else candidate.label})
+	}
+	item.additional_text_edits = candidate.edits
 	if candidate.needed.path != "" {
-		item.additional_text_edits = import_edit(c, candidate.needed)
+		edits := import_edit(c, candidate.needed)
+		item.additional_text_edits = edits if len(candidate.edits) == 0 else slice.concatenate([][]lsp.Text_Edit{edits, candidate.edits})
 	}
 	write_insertion(c, &item, candidate, range)
 	return

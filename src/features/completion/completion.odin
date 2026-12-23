@@ -8,15 +8,20 @@ FEATURE := request.Feature {
 	completion = {complete = complete, resolve = resolve, trigger_characters = {".", ">", "#", "@", "\""}},
 }
 
-@(private)
-complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> lsp.Completion_List {
-	c := Completer {
+begin :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> Completer {
+	place := find_place(ctx.file, request.offset_at(ctx, params.position))
+	return {
 		ctx        = ctx,
 		session    = &ctx.resolver,
-		place      = find_place(ctx.file, request.offset_at(ctx, params.position)),
+		place      = place,
+		pattern    = index.prepare_pattern(place.prefix),
 		candidates = make([dynamic]Candidate, context.temp_allocator),
 	}
-	c.pattern = index.prepare_pattern(c.prefix)
+}
+
+@(private)
+complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> lsp.Completion_List {
+	c := begin(ctx, params)
 	if params.ctx.trigger_kind == .Trigger_Character && !belongs_to(params.ctx.trigger_character, c.slot) {
 		return {}
 	}
