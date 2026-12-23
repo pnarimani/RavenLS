@@ -54,6 +54,7 @@ Options :: struct {
 	position_encodings: []string,
 	watches_files:      bool,
 	wants_flat_symbols: bool,
+	folds_characters:   bool,
 	allocator:          runtime.Allocator,
 }
 
@@ -187,6 +188,7 @@ initialize :: proc(client: ^Client, options: Options, loc := #caller_location) -
 	params.capabilities.general.position_encodings = options.position_encodings
 	params.capabilities.workspace.did_change_watched_files.dynamic_registration = options.watches_files
 	params.capabilities.text_document.document_symbol.hierarchical = !options.wants_flat_symbols
+	params.capabilities.text_document.folding_range.line_folding_only = !options.folds_characters
 	result := request_result(client, "initialize", params, lsp.Initialize_Result, loc) or_return
 	client.capabilities = result.capabilities
 	client.encoding = .Utf8 if result.capabilities.position_encoding == "utf-8" else .Utf16

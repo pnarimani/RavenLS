@@ -8,12 +8,17 @@ import "core:sync"
 import "core:time"
 
 DOCUMENT_SYMBOLS :: Benchmark{"edit to outline", Latency{5 * time.Millisecond, 1_000, edit_to_outline}}
+FOLDING :: Benchmark{"edit to folding ranges", Latency{5 * time.Millisecond, 1_000, edit_to_folds}}
 
 @(private = "file")
 URI :: "file:///bench.odin"
 
 edit_to_outline :: proc(recorder: ^Recorder) {
 	time_answers_after_edits(recorder, "textDocument/documentSymbol", lsp.Text_Document_Params{{URI}}, 50_000)
+}
+
+edit_to_folds :: proc(recorder: ^Recorder) {
+	time_answers_after_edits(recorder, "textDocument/foldingRange", lsp.Text_Document_Params{{URI}}, 20_000)
 }
 
 @(private = "file")
