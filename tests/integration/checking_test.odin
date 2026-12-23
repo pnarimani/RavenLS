@@ -1,0 +1,204 @@
+#+build darwin, linux
+package integration_tests
+
+import "../../src/services/checking"
+import "../testkit"
+import "core:fmt"
+import "core:strconv"
+import "core:strings"
+import "core:sys/posix"
+import "core:testing"
+import "core:time"
+
+@(private = "file")
+HANGING :: "sleep 1000"
+
+@(private = "file")
+open_with_compiler :: proc(t: ^testing.T, script: string, code := "package game\n", help := testkit.NEW_COMPILER_HELP, loc := #caller_location) -> ^testkit.Client {
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project(code)
+	options := testkit.default_options()
+	options.services = {checking.SERVICE}
+	client := testkit.connect_in_process(t, files, options)
+	testkit.install_fake_compiler(client, script, help)
+	testkit.initialize(client, options, loc)
+	testkit.open_document(client, files[0].path, files[0].source.text)
+	return client
+}
+
+@(private = "file")
+process_of :: proc(run: string) -> posix.pid_t {
+	number, _, _ := strings.partition(run, " ")
+	pid, _ := strconv.parse_int(number)
+	return posix.pid_t(pid)
+}
+
+@(private = "file")
+running_compilers :: proc(client: ^testkit.Client) -> (count: int) {
+	for run in testkit.compiler_runs(client) {
+		if posix.kill(process_of(run), .NONE) == .OK {
+			count += 1
+		}
+	}
+	return
+}
+
+@(private = "file")
+expect_messages :: proc(client: ^testkit.Client, expected: ..string, loc := #caller_location) {
+	for text in expected {
+		message, arrived := testkit.wait_for_call(client, .Notification, "window/showMessage", 5 * time.Second)
+		if testing.expectf(client.t, arrived, "nobody said %q", text, loc = loc) {
+			testing.expectf(client.t, strings.contains(message.params, text), "%q does not contain %q", message.params, text, loc = loc)
+		}
+	}
+	message, arrived := testkit.wait_for_call(client, .Notification, "window/showMessage", testkit.QUIET_TIME)
+	testing.expectf(client.t, !arrived, "one message too many: %s", message.params, loc = loc)
+}
+
+@(private = "file")
+type_and_wait :: proc(client: ^testkit.Client, code: string, loc := #caller_location) {
+	testkit.change_document(client, "main.odin", code)
+	expect_no_diagnostics(client, code, loc = loc)
+}
+
+@(test)
+a_newer_edit_replaces_the_running_check :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, HANGING)
+	defer testkit.disconnect(client)
+	testkit.wait_for_compiler_runs(client, 1)
+	for i in 1 ..= 4 {
+		testkit.change_document(client, "main.odin", fmt.tprintf("package game\n\nx := %d\n", i))
+		testkit.wait_for_compiler_runs(client, i + 1)
+		testing.expect_value(t, running_compilers(client), 1)
+	}
+	testkit.replace_fake_compiler(client, "exit 0")
+	type_and_wait(client, "package game\n\nx := 5\n")
+	testing.expect_value(t, running_compilers(client), 0)
+}
+
+@(test)
+no_compiler_outlives_the_server :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "sleep 1000 &\nwait")
+	testkit.wait_for_compiler_runs(client, 1)
+	compiler := process_of(testkit.compiler_runs(client)[0])
+	started := time.tick_now()
+	testkit.disconnect(client)
+	testing.expect(t, time.tick_since(started) < 5 * time.Second)
+	testing.expect(t, posix.kill(compiler, .NONE) != .OK)
+	testing.expect(t, posix.killpg(compiler, .NONE) != .OK)
+}
+
+@(test)
+new_settings_restart_the_check :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, HANGING)
+	defer testkit.disconnect(client)
+	testkit.wait_for_compiler_runs(client, 1)
+	testkit.change_on_disk(client, "odinls.json", `{"odin_root": "odin", "check_flags": ["-vet"]}`)
+	testkit.wait_for_compiler_runs(client, 2)
+	testing.expect_value(t, running_compilers(client), 1)
+	testing.expect(t, strings.contains(testkit.compiler_runs(client)[1], "-vet"))
+}
+
+@(test)
+nothing_runs_when_nothing_changed :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "exit 0")
+	defer testkit.disconnect(client)
+	type_and_wait(client, "package game\n\nx := 1\n")
+	count := len(testkit.compiler_runs(client))
+	testkit.save_document(client, "main.odin")
+	testkit.change_document(client, "main.odin", "package game\n\nx := 1\n")
+	testkit.change_on_disk(client, "main.odin", "package game\n\nx := 1\n")
+	testkit.open_document(client, "main.odin", "package game\n\nx := 1\n")
+	time.sleep(2 * checking.TYPING_PAUSE)
+	testing.expect_value(t, len(testkit.compiler_runs(client)), count)
+}
+
+@(test)
+fast_typing_starts_one_check :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "exit 0")
+	defer testkit.disconnect(client)
+	expect_no_diagnostics(client, "package game\n")
+	testing.expect_value(t, len(testkit.compiler_runs(client)), 1)
+	for i in 0 ..< 200 {
+		testkit.change_document(client, "main.odin", fmt.tprintf("package game\n\nx := %d\n", i))
+	}
+	expect_no_diagnostics(client, "package game\n\nx := 199\n")
+	testing.expect_value(t, len(testkit.compiler_runs(client)), 2)
+}
+
+@(test)
+a_crash_is_mentioned_once_and_keeps_the_last_errors :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	code := "package game\n\nx := <error: Undeclared name|y|>\n"
+	client := open_with_compiler(t, "exit 0", "package game\n\nx := y\n")
+	defer testkit.disconnect(client)
+	testkit.replace_fake_compiler(client, testkit.compiler_error(client, "main.odin", code, "Undeclared name: y"))
+	testkit.change_document(client, "main.odin", "package game\n\nx := y \n")
+	expect_diagnostics(client, "package game\n\nx := <error: Undeclared name|y|> \n")
+	testkit.replace_fake_compiler(client, "kill -SEGV $$")
+	for i in 0 ..< 3 {
+		edited := strings.concatenate({"package game\n\nx := <error: Undeclared name|y|> \n", strings.repeat("\n", i + 1, context.temp_allocator)}, context.temp_allocator)
+		marked, _ := testkit.parse_markers(edited)
+		testkit.change_document(client, "main.odin", marked.text)
+		expect_diagnostics(client, edited)
+	}
+	expect_messages(client, "crashed")
+	testkit.replace_fake_compiler(client, "exit 0")
+	type_and_wait(client, "package game\n\nx := y\n")
+}
+
+@(test)
+nonsense_from_the_compiler_is_mentioned_once :: proc(t: ^testing.T) {
+	cases := []struct {script, message: string}{
+		{"echo 'Unknown flag: -nonsense'; exit 1", "Unknown flag: -nonsense"},
+		{"printf '{\\n\"errors\": [{'; exit 1", "unexpected"},
+		{"exit 1", "nothing at all"},
+	}
+	for c in cases {
+		client := open_with_compiler(t, c.script)
+		defer testkit.disconnect(client)
+		for i in 0 ..< 3 {
+			type_and_wait(client, fmt.tprintf("package game\n\nx := %d\n", i))
+		}
+		expect_messages(client, c.message)
+	}
+}
+
+@(test)
+an_old_compiler_checks_saved_code :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "exit 0", help = testkit.OLD_COMPILER_HELP)
+	defer testkit.disconnect(client)
+	expect_no_diagnostics(client, "package game\n")
+	runs := len(testkit.compiler_runs(client))
+	testkit.replace_fake_compiler(client, testkit.compiler_error(client, "main.odin", "package game\n\nx := <error|y|>\n", "Undeclared name: y"), testkit.OLD_COMPILER_HELP)
+	testkit.change_document(client, "main.odin", "package game\n\nx := y\n")
+	expect_no_diagnostics(client, "package game\n\nx := y\n")
+	testing.expect_value(t, len(testkit.compiler_runs(client)), runs)
+	testkit.save_document(client, "main.odin")
+	expect_diagnostics(client, "package game\n\nx := <error: Undeclared name|y|>\n")
+	testkit.change_document(client, "main.odin", "package game\n\n\nx := y\n")
+	expect_diagnostics(client, "package game\n\n\nx := <error: Undeclared name|y|>\n")
+	for run in testkit.compiler_runs(client) {
+		testing.expect(t, !strings.contains(run, "-overlay"))
+	}
+	expect_messages(client, "too old")
+}
+
+@(test)
+a_compiler_without_a_report_is_too_old :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "exit 0", help = "\t-vet\n")
+	defer testkit.disconnect(client)
+	type_and_wait(client, "package game\n\nx := 1\n")
+	expect_messages(client, "update Odin")
+	testing.expect_value(t, len(testkit.compiler_runs(client)), 0)
+}
+
+@(test)
+errors_appear_once_the_compiler_is_updated :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "exit 0", help = "\t-vet\n")
+	defer testkit.disconnect(client)
+	type_and_wait(client, "package game\n\nx := 1\n")
+	testkit.replace_fake_compiler(client, testkit.compiler_error(client, "main.odin", "package game\n\nx := <error|y|>\n", "Undeclared name: y"))
+	testkit.change_document(client, "main.odin", "package game\n\nx := y\n")
+	expect_diagnostics(client, "package game\n\nx := <error: Undeclared name|y|>\n")
+}

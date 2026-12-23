@@ -27,6 +27,20 @@ temporary_directory :: proc() -> string {
 }
 
 @(private = "file")
+Cancelling :: struct {
+	slot:       checking.Process_Slot,
+	started_by: string,
+}
+
+@(private = "file")
+cancel_once_started :: proc(cancelling: ^Cancelling) {
+	for !os.exists(cancelling.started_by) {
+		time.sleep(time.Millisecond)
+	}
+	checking.cancel_process(&cancelling.slot)
+}
+
+@(private = "file")
 expect_gone :: proc(t: ^testing.T, output: string, loc := #caller_location) {
 	pid, is_number := strconv.parse_int(strings.trim_space(output))
 	testing.expectf(t, is_number, "no process id in %q", output, loc = loc)
@@ -73,26 +87,31 @@ a_missing_program_is_reported :: proc(t: ^testing.T) {
 
 @(test)
 cancelling_ends_a_program_and_its_children_at_once :: proc(t: ^testing.T) {
-	Cancelling :: struct {
-		slot:       checking.Process_Slot,
-		started_by: string,
-	}
-
 	directory := temporary_directory()
 	defer testkit.remove_directory(directory)
 	cancelling := Cancelling {
 		started_by = testkit.path_in(directory, "child", context.temp_allocator),
 	}
-	canceller := thread.create_and_start_with_poly_data(&cancelling, proc(cancelling: ^Cancelling) {
-		for !os.exists(cancelling.started_by) {
-			time.sleep(time.Millisecond)
-		}
-		checking.cancel_process(&cancelling.slot)
-	})
+	canceller := thread.create_and_start_with_poly_data(&cancelling, cancel_once_started)
 	defer thread.destroy(canceller)
 	outcome := run_script(&cancelling.slot, fmt.tprintf("sleep 100 & echo $!; touch '%s'; wait", cancelling.started_by))
 	testing.expect_value(t, outcome.ending, checking.Ending.Cancelled)
 	expect_gone(t, outcome.output)
+}
+
+@(test)
+cancelling_does_not_wait_for_a_child_that_escaped :: proc(t: ^testing.T) {
+	directory := temporary_directory()
+	defer testkit.remove_directory(directory)
+	cancelling := Cancelling {
+		started_by = testkit.path_in(directory, "child", context.temp_allocator),
+	}
+	canceller := thread.create_and_start_with_poly_data(&cancelling, cancel_once_started)
+	defer thread.destroy(canceller)
+	started := time.tick_now()
+	script := fmt.tprintf("perl -e 'setpgrp; open(F, \">\", \"%s\"); sleep 6' & wait", cancelling.started_by)
+	testing.expect_value(t, run_script(&cancelling.slot, script).ending, checking.Ending.Cancelled)
+	testing.expect(t, time.tick_since(started) < 4 * time.Second)
 }
 
 @(test)

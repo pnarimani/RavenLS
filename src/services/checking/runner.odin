@@ -199,17 +199,26 @@ compiler_path :: proc(settings: ^workspace.Settings) -> string {
 
 @(private = "file")
 prepare_overlay :: proc(runner: ^Runner, view: ^snapshot.View) -> (uses_overlay: bool) {
-	if .Overlay not_in runner.compiler.abilities {
-		return false
-	}
 	unsaved := make([dynamic]^syntax.File, context.temp_allocator)
 	for file in view.open_files {
 		if os.is_absolute_path(file.path) && strings.has_suffix(file.path, ".odin") && !is_saved(view, file) {
 			append(&unsaved, file)
 		}
 	}
-	_, is_written := write_overlay(&runner.overlay, unsaved[:])
-	return is_written
+	if .Json_Errors not_in runner.compiler.abilities {
+		return true
+	}
+	if .Overlay not_in runner.compiler.abilities {
+		if len(unsaved) > 0 {
+			show_failure(runner, .No_Overlay)
+		}
+		return false
+	}
+	if _, is_written := write_overlay(&runner.overlay, unsaved[:]); !is_written {
+		show_failure(runner, .No_Temporary_Directory)
+		return false
+	}
+	return true
 }
 
 @(private = "file")
@@ -242,8 +251,6 @@ run_check :: proc(runner: ^Runner, view: ^snapshot.View, check: Check) -> Progre
 	context.allocator = context.temp_allocator
 	if runner.uses_overlay {
 		check.overlay = active_overlay(&runner.overlay)
-	} else {
-		show_failure(runner, .No_Overlay if .Overlay not_in runner.compiler.abilities else .No_Temporary_Directory)
 	}
 	result := begin_result(checking)
 	is_posted := false

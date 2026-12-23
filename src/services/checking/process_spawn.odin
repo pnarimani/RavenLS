@@ -33,6 +33,8 @@ QOS_CLASS_UTILITY :: 0x11
 LOW_PRIORITY :: 10
 @(private = "file")
 EXIT_POLL_INTERVAL :: 100 * time.Microsecond
+@(private = "file")
+CANCEL_POLL_INTERVAL :: 20 * time.Millisecond
 
 @(private = "file")
 foreign system {
@@ -78,7 +80,7 @@ run_program :: proc(slot: ^Process_Slot, program: Program, limits: Process_Limit
 		}
 	}
 
-	outcome.output, outcome.ending = read_output(output, started, limits, allocator)
+	outcome.output, outcome.ending = read_output(slot, output, started, limits, allocator)
 	posix.close(output)
 	if outcome.ending != .Finished {
 		kill_process(process)
@@ -86,11 +88,11 @@ run_program :: proc(slot: ^Process_Slot, program: Program, limits: Process_Limit
 	status := wait_for_exit(slot, started, limits, &outcome.ending)
 	if posix.WIFSIGNALED(status) {
 		outcome.signal = int(posix.WTERMSIG(status))
+		if is_process_cancelled(slot) {
+			outcome.ending = .Cancelled
+		}
 	} else {
 		outcome.exit_code = int(posix.WEXITSTATUS(status))
-	}
-	if is_process_cancelled(slot) {
-		outcome.ending = .Cancelled
 	}
 	return
 }
@@ -158,7 +160,7 @@ environment_with :: proc(odin_root: string) -> []cstring {
 }
 
 @(private = "file")
-read_output :: proc(output: posix.FD, started: time.Tick, limits: Process_Limits, allocator := context.allocator) -> (text: string, ending: Ending) {
+read_output :: proc(slot: ^Process_Slot, output: posix.FD, started: time.Tick, limits: Process_Limits, allocator := context.allocator) -> (text: string, ending: Ending) {
 	collected := make([dynamic]byte, 0, 16 << 10, allocator)
 	for {
 		if len(collected) == limits.output_bytes {
@@ -172,7 +174,11 @@ read_output :: proc(output: posix.FD, started: time.Tick, limits: Process_Limits
 			fd     = output,
 			events = {.IN},
 		}
-		if posix.poll(&waiting, 1, c.int(time.duration_milliseconds(remaining)) + 1) <= 0 {
+		has_news := posix.poll(&waiting, 1, c.int(time.duration_milliseconds(min(remaining, CANCEL_POLL_INTERVAL))) + 1) > 0
+		if is_process_cancelled(slot) {
+			return string(collected[:]), .Cancelled
+		}
+		if !has_news {
 			continue
 		}
 		reserve(&collected, min(limits.output_bytes, max(cap(collected), 2 * len(collected))))
@@ -191,7 +197,7 @@ read_output :: proc(output: posix.FD, started: time.Tick, limits: Process_Limits
 
 @(private = "file")
 wait_for_exit :: proc(slot: ^Process_Slot, started: time.Tick, limits: Process_Limits, ending: ^Ending) -> (status: c.int) {
-	for !has_exited(slot, &status) {
+	for !has_exited(slot, &status, ending^) {
 		if ending^ == .Finished && time.tick_since(started) > limits.duration {
 			ending^ = .Timed_Out
 			kill_process(slot.process)
@@ -202,12 +208,16 @@ wait_for_exit :: proc(slot: ^Process_Slot, started: time.Tick, limits: Process_L
 }
 
 @(private = "file")
-has_exited :: proc(slot: ^Process_Slot, status: ^c.int) -> bool {
+has_exited :: proc(slot: ^Process_Slot, status: ^c.int, ending: Ending) -> bool {
 	sync.guard(&slot.mutex)
-	result := posix.waitpid(slot.process, status, {.NOHANG})
-	if result == slot.process || result == -1 && posix.errno() == .ECHILD {
-		slot.is_running = false
-		return true
+	info: posix.siginfo_t
+	if posix.waitid(.P_PID, posix.id_t(slot.process), &info, {.EXITED, .NOHANG, .NOWAIT}) == 0 && info.si_signo == nil {
+		return false
 	}
-	return false
+	if ending != .Finished || slot.is_cancelled {
+		kill_process(slot.process)
+	}
+	posix.waitpid(slot.process, status, {})
+	slot.is_running = false
+	return true
 }
