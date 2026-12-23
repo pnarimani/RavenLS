@@ -11,7 +11,7 @@ Target :: struct {
 }
 
 host_target :: proc() -> Target {
-	return {"", ODIN_OS, ODIN_ARCH}
+	return {ODIN_OS_STRING + "_" + ODIN_ARCH_STRING, ODIN_OS, ODIN_ARCH}
 }
 
 parse_target :: proc(name: string) -> (target: Target, ok: bool) {
