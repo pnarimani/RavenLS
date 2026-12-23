@@ -11,7 +11,7 @@ import "core:strings"
 MAX_FOUND :: 200
 
 @(private = "file")
-IMPORT_PENALTY :: 80
+IMPORT_PENALTY :: index.CLASS + 200
 
 @(private = "file")
 SAME_TYPE_BONUS :: 60
@@ -41,26 +41,26 @@ is_index_ready :: proc(c: ^Completer) -> bool {
 
 @(private)
 offer_other_packages :: proc(c: ^Completer) {
-	if c.prefix == "" || !is_index_ready(c) {
+	if c.prefix == "" {
+		c.is_incomplete = true
+		return
+	}
+	if !is_index_ready(c) {
 		return
 	}
 	find_visible_names(c)
 	find_imports(c)
 	accesses := make(map[string]Access, context.temp_allocator)
 	expected := type_text(c, c.expected) if c.expected != nil else ""
-	query := index.Search_Query {
-		text       = c.prefix,
-		limit      = MAX_FOUND,
-		leaves_out = UNUSABLE,
-		kinds      = kinds_for(c.slot),
+	imported := make([dynamic]string, context.temp_allocator)
+	for directory in c.imports.known {
+		append(&imported, directory)
 	}
-	found := index.search(c.ctx.view.index, query, &c.ctx.cancellation, context.temp_allocator)
+	query := index.Importable_Query{c.prefix, MAX_FOUND, kinds_for(c.slot), c.importers, imported[:]}
+	found := index.search_importable(c.ctx.view.index, query, &c.ctx.cancellation, context.temp_allocator)
 	c.is_incomplete ||= len(found) == MAX_FOUND
 	for &declaration in found {
 		pkg := &declaration.pkg
-		if !is_importable(c, pkg) {
-			continue
-		}
 		access, is_known := accesses[pkg.directory]
 		if !is_known {
 			access = access_to(c, pkg)
@@ -74,7 +74,7 @@ offer_other_packages :: proc(c: ^Completer) {
 			declaration = &declaration,
 			needed      = access.needed,
 			detail      = access.source,
-		}, bonus - IMPORT_PENALTY - deprecated_penalty(&declaration))
+		}, bonus - penalty_of_import(access, pkg) - deprecated_penalty(&declaration))
 	}
 	offer_packages(c)
 }
@@ -93,6 +93,14 @@ kinds_for :: proc(slot: Slot) -> bit_set[index.Kind;u16] {
 @(private = "file")
 is_importable :: proc(c: ^Completer, pkg: ^index.Package) -> bool {
 	return pkg.is_for_target && !pkg.is_outside && pkg.name != "main" && !index.is_importer(c.importers, pkg.directory)
+}
+
+@(private = "file")
+penalty_of_import :: proc(access: Access, pkg: ^index.Package) -> i32 {
+	if access.needed.path == "" {
+		return 0
+	}
+	return IMPORT_PENALTY + (index.CLASS if index.is_rarely_imported(pkg^) else 0)
 }
 
 @(private = "file")
@@ -117,7 +125,7 @@ offer_packages :: proc(c: ^Completer) {
 		}
 		access := access_to(c, &pkg)
 		if access.needed.path != "" {
-			offer(c, {label = access.name, kind = .Module, needed = access.needed, detail = access.source}, -IMPORT_PENALTY)
+			offer(c, {label = access.name, kind = .Module, needed = access.needed, detail = access.source}, -penalty_of_import(access, &pkg))
 		}
 	}
 }

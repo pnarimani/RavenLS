@@ -9,6 +9,7 @@ expect_definition_in_library :: testkit.expect_definition_in_library
 expect_diagnostics :: testkit.expect_diagnostics
 expect_first_completions :: testkit.expect_first_completions
 expect_completion_item :: testkit.expect_completion_item
+expect_completion_list :: testkit.expect_completion_list
 expect_completions_while_typing :: testkit.expect_completions_while_typing
 expect_folds :: testkit.expect_folds
 expect_hover :: testkit.expect_hover

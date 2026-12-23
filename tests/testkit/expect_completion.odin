@@ -55,6 +55,26 @@ expect_no_completions :: proc(target: Target, source: string, typed := "", loc :
 	}
 }
 
+expect_completion_list :: proc(target: Target, source: string, is_complete: bool, loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	t := tester_of(target)
+	session, ok := begin_session(target, parse_or_report(t, source, loc), loc)
+	defer end_session(session)
+	if !ok {
+		return
+	}
+	main := session.main.source
+	params := lsp.Completion_Params {
+		text_document = {uri_in(session.client, session.main.path)},
+		position      = position_in(session.client, main.text, main.cursor.? or_else 0),
+	}
+	params.ctx.trigger_kind = .Invoked
+	list, answered := request_result(session.client, "textDocument/completion", params, lsp.Completion_List, loc)
+	if answered && list.is_incomplete == is_complete {
+		report(t, loc, "a list of %d completions calls itself %s.\n%s", len(list.items), "incomplete" if is_complete else "complete", render_project(session.files))
+	}
+}
+
 expect_completion_edit :: proc(target: Target, accept: string, diff: string, loc := #caller_location) {
 	context.allocator = context.temp_allocator
 	t := tester_of(target)

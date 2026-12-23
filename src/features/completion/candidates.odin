@@ -36,6 +36,7 @@ Completer :: struct {
 	purpose:       Slot,
 	expected:      ^sema.Type,
 	is_key:        bool,
+	pattern:       index.Pattern,
 	candidates:    [dynamic]Candidate,
 	visible:       []sema.Visible_Name,
 	imports:       request.Import_Names,
@@ -46,7 +47,7 @@ Completer :: struct {
 
 @(private)
 score_of :: proc(c: ^Completer, name: string) -> (score: i32, is_match: bool) {
-	score = index.fuzzy_score(name, c.prefix)
+	score = index.match_score(name, &c.pattern)
 	return score, score != index.NO_MATCH
 }
 

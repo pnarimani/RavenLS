@@ -6,6 +6,9 @@ import "core:odin/tokenizer"
 import "core:strings"
 
 @(private = "file")
+STATEMENT_BONUS :: 100
+
+@(private = "file")
 Keyword :: struct {
 	name:  string,
 	block: string,
@@ -43,11 +46,10 @@ TYPES := []Keyword {
 	{"map", "map[$1]$0"},
 	{"matrix", "matrix[${1:4}, ${2:4}]$0"},
 	{"distinct", ""},
-	{"typeid", ""},
 }
 
 @(private = "file", rodata)
-TYPES_IN_VALUES := []Keyword{{"map", "map[$1]$0"}, {"bit_set", "bit_set[$1]$0"}, {"matrix", "matrix[${1:4}, ${2:4}]$0"}, {"struct", ""}, {"union", ""}, {"enum", ""}, {"typeid", ""}}
+TYPES_IN_VALUES := []Keyword{{"map", "map[$1]$0"}, {"bit_set", "bit_set[$1]$0"}, {"matrix", "matrix[${1:4}, ${2:4}]$0"}, {"struct", ""}, {"union", ""}, {"enum", ""}}
 
 @(private = "file", rodata)
 PROCEDURE_TYPE := []Keyword{{"proc", "proc($1)$0"}}
@@ -79,7 +81,7 @@ offer_keywords :: proc(c: ^Completer) {
 	case .Top_Level:
 		offer_words(c, TOP_LEVEL)
 	case .Statement:
-		offer_words(c, STATEMENTS)
+		offer_words(c, STATEMENTS, STATEMENT_BONUS)
 		offer_jumps(c)
 	case .Else:
 		offer_words(c, AFTER_ELSE)
@@ -116,7 +118,7 @@ has_libraries :: proc(c: ^Completer) -> bool {
 }
 
 @(private = "file")
-offer_words :: proc(c: ^Completer, keywords: []Keyword) {
+offer_words :: proc(c: ^Completer, keywords: []Keyword, bonus: i32 = 0) {
 	can_expand := c.ctx.client.capabilities.text_document.completion.completion_item.snippets && is_line_done(c)
 	for keyword in keywords {
 		is_block := keyword.block != "" && can_expand
@@ -125,13 +127,13 @@ offer_words :: proc(c: ^Completer, keywords: []Keyword) {
 			kind    = .Snippet if is_block else .Keyword,
 			insert  = keyword.block if is_block else keyword.name,
 			snippet = is_block,
-		})
+		}, bonus)
 	}
 }
 
 @(private)
 offer_word :: proc(c: ^Completer, name: string) {
-	offer(c, {label = name, kind = .Keyword})
+	offer(c, {label = name, kind = .Keyword}, STATEMENT_BONUS)
 }
 
 @(private = "file")

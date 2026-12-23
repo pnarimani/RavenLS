@@ -1,5 +1,6 @@
 package completion
 
+import "../../index"
 import "../../lsp"
 import "../../request"
 
@@ -15,6 +16,7 @@ complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> lsp.Co
 		place      = find_place(ctx.file, request.offset_at(ctx, params.position)),
 		candidates = make([dynamic]Candidate, context.temp_allocator),
 	}
+	c.pattern = index.prepare_pattern(c.prefix)
 	if params.ctx.trigger_kind == .Trigger_Character && !belongs_to(params.ctx.trigger_character, c.slot) {
 		return {}
 	}
