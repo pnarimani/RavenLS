@@ -210,7 +210,7 @@ receive_notification :: proc(server: ^Server, message: lsp.Message, arena: ^virt
 	case "textDocument/didSave":
 		params: lsp.Text_Document_Params
 		if lsp.decode(message.params, &params, allocator) {
-			file_changed_on_disk(server, params.text_document.uri)
+			file_changed_on_disk(server, path_of_uri(server, params.text_document.uri, context.temp_allocator))
 			if document := find_document(server, params.text_document.uri); document != nil {
 				tell_document_saved(server, current_file(server, document))
 			}
@@ -218,8 +218,12 @@ receive_notification :: proc(server: ^Server, message: lsp.Message, arena: ^virt
 	case "workspace/didChangeWatchedFiles":
 		params: lsp.Did_Change_Watched_Files_Params
 		if lsp.decode(message.params, &params, allocator) {
+			directories := make(map[string]string, context.temp_allocator)
 			for change in params.changes {
-				file_changed_on_disk(server, change.uri)
+				path := path_of_change(server, &directories, change.uri)
+				if can_affect_code(server, path) {
+					file_changed_on_disk(server, path)
+				}
 			}
 		}
 	}
@@ -278,7 +282,7 @@ finish_initialization :: proc(server: ^Server) {
 	if !server.state.client.capabilities.workspace.did_change_watched_files.dynamic_registration {
 		return
 	}
-	watchers := []lsp.File_System_Watcher{{"**/*.odin"}, {"**/" + workspace.CONFIG_NAME}}
+	watchers := []lsp.File_System_Watcher{{glob_pattern = "**/*.odin"}, {glob_pattern = "**/" + workspace.CONFIG_NAME}, {glob_pattern = "**/*", kind = lsp.WATCH_CREATED | lsp.WATCH_DELETED}}
 	registrations := []lsp.Registration{{"odinls/watch", "workspace/didChangeWatchedFiles", {watchers}}}
 	send(server, lsp.encode_request("odinls/watch", "client/registerCapability", lsp.Registration_Params{registrations}, context.temp_allocator))
 }
@@ -291,8 +295,26 @@ show_problems :: proc(server: ^Server, settings: ^workspace.Settings) {
 }
 
 @(private = "file")
-file_changed_on_disk :: proc(server: ^Server, uri: string) {
-	path := path_of_uri(server, uri, context.temp_allocator)
+can_affect_code :: proc(server: ^Server, path: string) -> bool {
+	if strings.has_suffix(path, ".odin") || os.base(path) == workspace.CONFIG_NAME {
+		return true
+	}
+	for root in server.state.roots {
+		if strings.has_prefix(path, root) && (strings.contains(path[len(root):], "/.") || strings.contains(path[len(root):], `\.`)) {
+			return false
+		}
+	}
+	return !os.is_file(path)
+}
+
+@(private = "file")
+path_of_change :: proc(server: ^Server, directories: ^map[string]string, uri: string) -> string {
+	path, is_file := workspace.path_from_uri(uri, context.temp_allocator)
+	return workspace.canonical_path_of_change(directories, path, context.temp_allocator) if is_file else path
+}
+
+@(private = "file")
+file_changed_on_disk :: proc(server: ^Server, path: string) {
 	workspace.forget_source(&server.sources, path)
 	drop_listings(&server.state)
 	drop_view(&server.state)

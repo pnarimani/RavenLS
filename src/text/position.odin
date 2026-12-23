@@ -49,16 +49,20 @@ position_at :: proc(code: string, lines: []i32, offset: int, encoding: Encoding)
 	end := clamp(offset, 0, len(code))
 	line := line_at(lines, end)
 	before := code[lines[line]:end]
+	return {u32(line), length_in(before, encoding)}
+}
+
+length_in :: proc(code: string, encoding: Encoding) -> u32 {
 	if encoding == .Utf8 {
-		return {u32(line), u32(len(before))}
+		return u32(len(code))
 	}
 	units := 0
-	for column := 0; column < len(before); {
-		width, unit_width := character_width(before[column:])
-		column += width
+	for offset := 0; offset < len(code); {
+		width, unit_width := character_width(code[offset:])
+		offset += width
 		units += unit_width
 	}
-	return {u32(line), u32(units)}
+	return u32(units)
 }
 
 range_at :: proc(code: string, lines: []i32, start, end: int, encoding: Encoding) -> Range {

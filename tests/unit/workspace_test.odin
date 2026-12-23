@@ -572,3 +572,41 @@ a_link_to_a_missing_file_is_not_a_change :: proc(t: ^testing.T) {
 	testing.expect(t, workspace.load_source(&disk.sources, path) == nil)
 	testing.expect_value(t, workspace.changes_in(&disk.sources, disk.directory), before)
 }
+
+@(test)
+a_survey_lists_the_files_and_sizes_of_every_package_at_once :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project, _ := testkit.parse_project("\n=== main.odin\npackage main\n=== game/player.odin\npackage game\n=== game/enemy_windows.odin\npackage game\n=== game/notes.txt\nhello\n")
+	directory := testkit.create_directory(project)
+	defer testkit.remove_directory(directory)
+
+	found := make([dynamic]string)
+	for pkg in workspace.survey_packages(directory) {
+		for file in pkg.files {
+			append(&found, fmt.tprintf("%s %s %d", pkg.name, strings.trim_prefix(file.path, directory), file.size))
+		}
+	}
+	expect_lines(t, found[:], {
+		fmt.tprintf(" /main.odin %d", len("package main\n")),
+		fmt.tprintf("game /game/enemy_windows.odin %d", len("package game\n")),
+		fmt.tprintf("game /game/player.odin %d", len("package game\n")),
+	})
+}
+
+@(test)
+many_changed_paths_are_resolved_like_single_ones :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	directory := testkit.create_directory({})
+	defer testkit.remove_directory(directory)
+	elsewhere := testkit.create_directory({})
+	defer testkit.remove_directory(elsewhere)
+	testkit.write_file(directory, "main.odin", "package main\n")
+	testkit.write_file(elsewhere, "shared.odin", "package shared\n")
+	testing.expect_value(t, os.symlink(join(elsewhere, "shared.odin"), join(directory, "linked.odin")), nil)
+	testing.expect_value(t, os.symlink(elsewhere, join(directory, "folder")), nil)
+	directories := make(map[string]string)
+	for name in ([]string{"main.odin", "linked.odin", "folder", "folder/shared.odin", "folder/missing.odin", "gone/missing.odin", "main.odin"}) {
+		path := join(directory, name)
+		testing.expect_value(t, workspace.canonical_path_of_change(&directories, path), workspace.canonical_path(path))
+	}
+}

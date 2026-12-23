@@ -12,6 +12,7 @@ import "../threads"
 import "../workspace"
 import "base:runtime"
 import "core:mem/virtual"
+import "core:slice"
 import "core:sync"
 
 VERSION :: "0.1.0"
@@ -59,6 +60,8 @@ start :: proc(options: Options, allocator := context.allocator) -> ^Server {
 	context.allocator = allocator
 	server := new(Server)
 	server.options = options
+	server.options.features = nil
+	server.options.services = slice.clone(options.services)
 	server.allocator = allocator
 	problem: string
 	server.providers, problem = request.collect_providers(options.features)
@@ -104,6 +107,7 @@ destroy :: proc(server: ^Server) {
 	destroy_inbox(&server.inbox)
 	delete(server.running.jobs)
 	request.destroy_providers(server.providers)
+	delete(server.options.services)
 	arenas.destroy(&server.messages)
 	arenas.destroy(&server.listings)
 	arenas.destroy(&server.indexes)
