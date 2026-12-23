@@ -21,10 +21,14 @@ EDIT_TO_MEMBERS :: Benchmark{"edit to members", Latency{REQUEST_LIMIT, 500, proc
 EDIT_TO_NAMES :: Benchmark{"edit to names in scope", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, NAMES)}}}
 EDIT_TO_ONE_LETTER :: Benchmark{"edit to one letter with auto import", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, ONE_LETTER)}}}
 EDIT_TO_THREE_LETTERS :: Benchmark{"edit to three letters with auto import", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, THREE_LETTERS)}}}
+EDIT_AMONG_MANY_PACKAGES :: Benchmark{"edit to auto import among 1,000 packages that import each other", Latency{REQUEST_LIMIT, 500, complete_among_many_packages}}
 COMPLETION_MEMORY :: Benchmark{"memory of a server that completes", Memory{300 << 20, complete_everything}}
 
 @(private = "file")
 REQUEST_LIMIT :: 10 * time.Millisecond
+
+@(private = "file")
+PROCEDURES_PER_PACKAGE :: 100
 
 @(private = "file")
 Typed :: struct {
@@ -55,9 +59,10 @@ Editor :: struct {
 }
 
 @(private = "file")
-open_editor :: proc() -> ^Editor {
+open_editor :: proc(package_count := 0) -> ^Editor {
 	editor := new(Editor)
 	editor.directory = testkit.create_directory(nil)
+	write_packages(editor.directory, package_count)
 	testkit.configure_odin_root(editor.directory, ODIN_ROOT)
 	take_answer :: proc(data: rawptr, body: string) {
 		beginning := body[:min(len(body), 64)]
@@ -96,6 +101,29 @@ open_editor :: proc() -> ^Editor {
 		time.sleep(5 * time.Millisecond)
 	}
 	return editor
+}
+
+@(private = "file")
+write_packages :: proc(directory: string, count: int) {
+	for i in 0 ..< count {
+		b := strings.builder_make(context.temp_allocator)
+		fmt.sbprintf(&b, "package module_%d\n\n", i)
+		if i % 2 == 0 {
+			strings.write_string(&b, "import game \"../..\"\n\n")
+		} else {
+			fmt.sbprintf(&b, "import \"../module_%d\"\n\n", i - 1)
+		}
+		for number in 0 ..< PROCEDURES_PER_PACKAGE {
+			fmt.sbprintf(&b, "split_%d_%d :: proc(count: int) -> int {{\n\treturn count\n}}\n\n", i, number)
+		}
+		testkit.write_file(directory, fmt.tprintf("modules/module_%d/module.odin", i), strings.to_string(b))
+		free_all(context.temp_allocator)
+	}
+}
+
+@(private = "file")
+complete_among_many_packages :: proc(recorder: ^Recorder) {
+	complete_after_edit(recorder, {{"s", `"additionalTextEdits"`}, {"m", `"additionalTextEdits"`}, {"spl", `"strings.split"`}, {"split_li", `"strings.split_lines"`}}, 1_000)
 }
 
 @(private = "file")
@@ -149,8 +177,8 @@ complete_code :: proc(recorder: ^Recorder, situations: []Typed) {
 }
 
 @(private = "file")
-complete_after_edit :: proc(recorder: ^Recorder, situations: []Typed) {
-	editor := open_editor()
+complete_after_edit :: proc(recorder: ^Recorder, situations: []Typed, package_count := 0) {
+	editor := open_editor(package_count)
 	defer close_editor(editor)
 	for i := 0; next_sample(recorder); i += 1 {
 		situation := situations[i % len(situations)]
