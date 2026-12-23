@@ -122,7 +122,7 @@ start_with_environment :: proc(t: ^testing.T, environment, source: string, suffi
 		binary = ODINLS.default_path
 	}
 	absolute, _ := os.get_absolute_path(binary, context.allocator)
-	write_file(directory, "odinls", fmt.tprintf("#!/bin/sh\nexport %s\nexec perl -e '$SIG{{PIPE}} = \"DEFAULT\"; exec @ARGV' '%s' %s\n", environment, absolute, suffix))
+	write_file(directory, "odinls", fmt.tprintf("#!/bin/sh\nexport %s\nexec /usr/bin/perl -e '$SIG{{PIPE}} = \"DEFAULT\"; exec @ARGV' '%s' %s\n", environment, absolute, suffix))
 	wrapper := path_in(directory, "odinls")
 	_ = os.change_mode(wrapper, os.Permissions_All)
 	return start_server(t, source, {"", wrapper})
