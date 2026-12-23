@@ -277,4 +277,5 @@ score: int = <error: Cannot convert|"one"|>
 
 ## Speed targets (benchmarks fail if missed)
 - Re-parse after a keystroke under 2 ms for a 5,000-line file; completion, hover and definition under 10 ms at p99.
+- Compiler errors for a small package under 300 ms after an edit at p99, including the pause after typing.
 - Library index ready in under 300 ms; workspace symbol search under 10 ms; memory under 300 MB.
