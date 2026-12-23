@@ -452,7 +452,19 @@ check_intrinsic_call :: proc(c: ^Program, scope: ^Scope, node: ^ast.Call_Expr, s
 		return {mode = .Type, type = create_type(c, Soa{kind = .Fixed, element = second.type, count = constant_integer(first)})}
 	case "constant_utf16_cstring":
 		return {mode = .Value, type = create_type(c, Multi_Pointer{basic(.U16)})}
-	case "is_package_imported", "has_target_feature", "atomic_type_is_lock_free":
+	case "atomic_type_is_lock_free":
+		size, is_known_size := size_of_type(c, first.type)
+		if !is_known_size {
+			return {mode = .Constant, type = basic(.Untyped_Bool)}
+		}
+		return {mode = .Constant, type = basic(.Untyped_Bool), value = size <= 2 * pointer_size(c)}
+	case "has_target_feature":
+		features, is_constant := first.value.(string)
+		if !is_constant {
+			return {mode = .Constant, type = basic(.Untyped_Bool)}
+		}
+		return {mode = .Constant, type = basic(.Untyped_Bool), value = has_features(c, features)}
+	case "is_package_imported":
 		return {mode = .Constant, type = basic(.Untyped_Bool)}
 	case "objc_send":
 		return {mode = .Value, type = first.type}
@@ -955,4 +967,24 @@ merged_union :: proc(c: ^Program, first, second: ^Type) -> ^Type {
 	merged.variants = variants[:]
 	merged.has_lookup = true
 	return create_type(c, merged)
+}
+
+@(private = "file")
+has_features :: proc(c: ^Program, features: string) -> bool {
+	rest := features
+	for feature in strings.split_iterator(&rest, ",") {
+		#partial switch c.settings.target.arch {
+		case .amd64, .i386:
+			if feature != "sse" && feature != "sse2" {
+				return false
+			}
+		case .arm64:
+			if feature != "neon" {
+				return false
+			}
+		case:
+			return false
+		}
+	}
+	return true
 }

@@ -3,6 +3,7 @@ package semantics
 import "../../src/sema"
 import export "core:odin/tool-format"
 import "core:odin/ast"
+import "core:strconv"
 import "core:strings"
 
 Accepted :: struct {
@@ -53,9 +54,9 @@ ACCEPTED := []Accepted {
 	},
 	{
 		reason = "inside a generic procedure: the compiler answers for one of its instances",
-		aspects = {.Declaration, .Kind, .Type},
+		aspects = {.Declaration, .Kind, .Type, .Value},
 		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool {
-			is_open := symbol == nil || symbol.kind == .Group || strings.contains(ours[.Type], "$") || strings.contains(ours[.Type], "unknown") || ours[.Type] == "none"
+			is_open := symbol == nil || symbol.kind == .Group || strings.contains(ours[.Type], "$") || strings.contains(ours[.Type], "unknown") || ours[.Type] == "none" || ours[.Value] == "none"
 			return is_in_generic && is_open
 		},
 	},
@@ -64,6 +65,28 @@ ACCEPTED := []Accepted {
 		aspects = {.Type},
 		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool {
 			return symbol != nil && (symbol.name == "c_va_list" || symbol.name == "va_list" || symbol.name == "va_list_arg")
+		},
+	},
+	{
+		reason = "constant text: the compiler shortens it and writes escapes twice",
+		aspects = {.Value},
+		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool {
+			is_text := strings.has_prefix(ours[.Value], "\"") && strings.has_prefix(theirs[.Value], "\"")
+			return is_text && (strings.contains(theirs[.Value], " chars..") || strings.contains(theirs[.Value], "\\"))
+		},
+	},
+	{
+		reason = "constant numbers: the compiler prints 17 decimals, sets as signed and quaternions in full",
+		aspects = {.Value},
+		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool {
+			return is_same_but_for_precision(ours[.Value], theirs[.Value])
+		},
+	},
+	{
+		reason = "a constant of a compound type: the compiler writes it out, we quote its source",
+		aspects = {.Value},
+		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool {
+			return strings.contains(ours[.Value], "{") && strings.contains(theirs[.Value], "{")
 		},
 	},
 	{
@@ -113,6 +136,21 @@ without_specializations :: proc(text: string) -> string {
 		}
 	}
 	return strings.to_string(kept)
+}
+
+@(private = "file")
+is_same_but_for_precision :: proc(ours, theirs: string) -> bool {
+	if whole, is_whole := strconv.parse_i128(ours); is_whole {
+		signed, is_signed := strconv.parse_i128(theirs)
+		return is_signed && signed < 0 && (whole == signed + 1 << 32 || whole == signed + 1 << 64) || strings.has_suffix(theirs, "+0i+0j+0k")
+	}
+	if ours == "NaN" {
+		return strings.has_prefix(theirs, "0.0")
+	}
+	number, is_number := strconv.parse_f64(ours)
+	numerator, _, denominator := strings.partition(theirs, "/")
+	rounded, is_rounded := strconv.parse_f64(numerator)
+	return is_number && is_rounded && (abs(number - rounded) < 1e-16 || denominator != "" && abs(number) < 1e-300)
 }
 
 @(private = "file")

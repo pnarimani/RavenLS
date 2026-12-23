@@ -115,15 +115,7 @@ underlying_type_of_set :: proc(c: ^Program, type: ^Type) -> ^Type {
 	}
 	lower, upper := set.lower, set.upper
 	if !set.is_range {
-		if enumeration := variant_of(set.element, Enum); enumeration != nil && len(enumeration.values) > 0 {
-			lower, upper = max(i64), min(i64)
-			for value in enumeration.values {
-				resolve_symbol(c, value)
-				number, _ := value.value.(i128)
-				lower = min(lower, i64(number))
-				upper = max(upper, i64(number))
-			}
-		}
+		lower, upper, _ = bounds_of_set(c, set)
 	}
 	bits := upper - lower + 1 if lower > 0 && upper - lower >= 0 && upper > 127 else upper + 1
 	if set.is_range || bits > 128 {

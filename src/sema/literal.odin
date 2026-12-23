@@ -12,6 +12,9 @@ check_compound_literal :: proc(c: ^Program, scope: ^Scope, node: ^ast.Comp_Lit, 
 		return INVALID
 	}
 	check_elements(c, scope, node, type)
+	if value := value_of_set_literal(c, scope, node, type); value != nil {
+		return {mode = .Constant, type = type, value = value}
+	}
 	return {mode = .Value, type = type}
 }
 

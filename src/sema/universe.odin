@@ -3,6 +3,7 @@ package sema
 import "base:runtime"
 import "core:fmt"
 import "core:odin/ast"
+import "core:strings"
 
 Compiler_Constant :: enum u8 {
 	None,
@@ -244,7 +245,7 @@ compiler_constant :: proc(c: ^Program, constant: Compiler_Constant) -> (^Type, V
 		named := new(Type)
 		named.variant = Named{symbol = flags, origin = flags, base = set}
 		flags^ = {name = "Odin_Sanitizer_Flags", kind = .Type, state = .Resolved, type = named}
-		return named, nil
+		return named, i128(0)
 	case .ODIN_ARCH_STRING:
 		return basic(.Untyped_String), fmt.aprint(target.arch)
 	case .ODIN_OS_STRING:
@@ -256,7 +257,7 @@ compiler_constant :: proc(c: ^Program, constant: Compiler_Constant) -> (^Type, V
 	case .ODIN_VENDOR:
 		return basic(.Untyped_String), "odin"
 	case .ODIN_ROOT:
-		return basic(.Untyped_String), c.settings.odin_root
+		return basic(.Untyped_String), fmt.aprintf("%s/", strings.trim_suffix(c.settings.odin_root, "/"))
 	case .ODIN_BUILD_PROJECT_NAME, .ODIN_MICROARCH_STRING, .ODIN_VERSION, .ODIN_VERSION_HASH:
 		return basic(.Untyped_String), nil
 	case .ODIN_COMPILE_TIMESTAMP:

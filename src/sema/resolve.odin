@@ -175,6 +175,8 @@ resolve_constant :: proc(c: ^Program, symbol: ^Symbol, node: ^ast.Value_Decl) {
 	case .Value:
 		if operand.symbol != nil && operand.symbol.kind == .Procedure {
 			symbol.kind = .Procedure
+		} else if _, is_literal := ast.unparen_expr(expression).derived.(^ast.Comp_Lit); is_literal {
+			symbol.value = new_clone(Compound{expression, symbol.scope}, c.owner.allocator)
 		}
 	case .Constant:
 		symbol.value = operand.value

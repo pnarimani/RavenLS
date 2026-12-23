@@ -18,8 +18,8 @@ main :: proc() {
 	all := make([dynamic]semantics.Difference)
 	reasons := make(map[string]int)
 	resolver := testkit.open_resolver(root)
-	fmt.printfln("%-40s %8s | %-26s | %-26s", "", "", "the same answer", "same or an accepted difference")
-	fmt.printfln("%-40s %8s | %8s %8s %8s | %8s %8s %8s", "package", "names", "declared", "kind", "type", "declared", "kind", "type")
+	fmt.printfln("%-40s %8s | %-35s | %-35s", "", "", "the same answer", "same or an accepted difference")
+	fmt.printfln("%-40s %8s | %8s %8s %8s %8s | %8s %8s %8s %8s", "package", "names", "declared", "kind", "type", "value", "declared", "kind", "type", "value")
 	for argument in os.args[1:] {
 		if strings.has_prefix(argument, "-examples:") {
 			examples, _ = strconv.parse_int(argument[len("-examples:"):])

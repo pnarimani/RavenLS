@@ -517,3 +517,84 @@ main :: proc(value: Both) {
 }
 `)
 }
+
+@(test)
+constant_bit_sets_have_a_value :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+Side :: enum { LEFT = 3, RIGHT, BACK = 7 }
+Sides :: bit_set[Side]
+ONE :: Sides{.LEFT}
+TWO :: Sides{.RIGHT, .BACK}
+main :: proc() {
+	<value: 1|ONE|>
+	<value: 18|TWO|>
+	<value: 19|ONE + TWO|>
+	<value: 18|ONE + TWO - ONE|>
+	<value: 18|~ONE|>
+	<value: 1|ONE & (ONE | TWO)|>
+	<value: true|Side.LEFT in ONE|>
+	<value: true|Side.LEFT not_in TWO|>
+	<value: true|ONE <= ONE + TWO|>
+	<value: false|ONE == TWO|>
+	letters := <value: 6|bit_set['A' ..= 'F']{'B', 'C'}|>
+	none := <value: 0|Sides{}|>
+	stored := <value: 24|bit_set[Side; u8]{.LEFT, .RIGHT}|>
+	written := <value: 24|transmute(u8)bit_set[Side; u8]{.LEFT, .RIGHT}|>
+}
+`)
+}
+
+@(test)
+constants_can_hold_text_and_structures :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+START :: "ab"
+WHOLE :: START + "cd"
+Point :: struct { x, y: int }
+ORIGIN :: Point{1, 2}
+
+main :: proc() {
+	<value: "abcd"|WHOLE|>
+	<value: Point{1, 2}|ORIGIN|>
+}
+`)
+}
+
+@(test)
+features_of_the_processor_follow_the_target :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+=== odinls.json
+{"target": "linux_amd64"}
+=== main.odin
+package game
+
+import "base:intrinsics"
+
+main :: proc() {
+	<value: true|intrinsics.has_target_feature("sse2")|>
+	<value: false|intrinsics.has_target_feature("avx2")|>
+	<value: false|intrinsics.has_target_feature("neon")|>
+	<value: true|intrinsics.atomic_type_is_lock_free(u64)|>
+	<value: false|intrinsics.atomic_type_is_lock_free([3]u64)|>
+}
+`)
+}
+
+@(test)
+casts_keep_the_value_of_constants :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+Code :: enum i32 { A = 4, B = auto_cast (Level.HIGH | 8) }
+Level :: enum { HIGH = 2 }
+
+main :: proc() {
+	code := <value: 10|Code.B|>
+	small := <value: 255|transmute(u8)i8(-1)|>
+	whole := <value: 3|cast(int)3.0|>
+}
+`)
+}

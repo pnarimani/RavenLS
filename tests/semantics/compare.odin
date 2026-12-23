@@ -9,12 +9,14 @@ import "core:odin/ast"
 import export "core:odin/tool-format"
 import "core:os"
 import "core:slice"
+import "core:strconv"
 import "core:strings"
 
 Aspect :: enum {
 	Declaration,
 	Kind,
 	Type,
+	Value,
 }
 
 Counts :: struct {
@@ -185,6 +187,7 @@ compare_name :: proc(session: ^sema.Session, answers: ^export.Semantics, file: ^
 		for entity in entities {
 			described := describe_entity(answers, entity)
 			is_agreed ||= ours[aspect] == described[aspect]
+			is_agreed ||= aspect == .Value && is_same_number(ours[.Value], described[.Value])
 			is_agreed ||= aspect == .Declaration && entity.file < 0 && symbol != nil && symbol.name == entity.name
 			if !is_accepted {
 				reason, is_accepted = find_reason(aspect, symbol, entity, ours, described, is_in_generic)
@@ -218,7 +221,7 @@ compare_name :: proc(session: ^sema.Session, answers: ^export.Semantics, file: ^
 @(private = "file")
 describe_symbol :: proc(session: ^sema.Session, symbol: ^sema.Symbol, follows_aliases: bool) -> (facts: [Aspect]string) {
 	if symbol == nil {
-		return {.Declaration = "nothing", .Kind = "nothing", .Type = "nothing"}
+		return {.Declaration = "nothing", .Kind = "nothing", .Type = "nothing", .Value = "nothing"}
 	}
 	declared := aliased_procedure(symbol) if follows_aliases else symbol
 	for follows_aliases && declared.kind == .Library && declared.alias != nil {
@@ -232,6 +235,7 @@ describe_symbol :: proc(session: ^sema.Session, symbol: ^sema.Symbol, follows_al
 		facts[.Declaration] = fmt.aprintf("%s at %s:%d", declared.name, base_name(site.file.path), start)
 	}
 	type := sema.type_of(session, declared)
+	facts[.Value] = "none" if declared.kind != .Constant || declared.value == nil else sema.text_of_value(declared.value)
 	facts[.Type] = "none" if type == nil else sema.text_of_definition(session, type) if declared.kind == .Type else sema.text_of_type(session, type)
 	return
 }
@@ -252,8 +256,20 @@ describe_entity :: proc(answers: ^export.Semantics, entity: ^export.Entity) -> (
 	if entity.file >= 0 && entity.kind != .Builtin {
 		facts[.Declaration] = fmt.aprintf("%s at %s:%d", entity.name, base_name(answers.files[entity.file]), entity.offset)
 	}
+	facts[.Value] = "none" if entity.value == "" else entity.value
 	facts[.Type] = answers.types[entity.type] if entity.type >= 0 else "none"
 	return
+}
+
+@(private = "file")
+is_same_number :: proc(ours, theirs: string) -> bool {
+	a, is_a_number := strconv.parse_f64(ours)
+	numerator, _, denominator := strings.partition(theirs, "/")
+	b, is_b_number := strconv.parse_f64(numerator)
+	if divisor, is_fraction := strconv.parse_f64(denominator); is_fraction {
+		b /= divisor
+	}
+	return is_a_number && is_b_number && abs(a - b) <= 1e-6 * max(abs(a), abs(b))
 }
 
 @(private = "file")
@@ -271,6 +287,8 @@ cause_of :: proc(aspect: Aspect, symbol: ^sema.Symbol, entity: ^export.Entity, o
 		return fmt.aprintf("%s instead of %v", ours[.Kind], entity.kind)
 	case .Kind:
 		return fmt.aprintf("%s instead of %s", ours[.Kind], theirs)
+	case .Value:
+		return "no value" if ours[.Value] == "none" else "no value for the compiler" if theirs == "none" else "another value"
 	case .Type:
 		return fmt.aprintf("type of %v", entity.kind) if ours[.Type] != "none" && ours[.Type] != "unknown" else fmt.aprintf("no type for %v", entity.kind)
 	}

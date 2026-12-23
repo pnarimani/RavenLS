@@ -1,7 +1,9 @@
 package sema
 
+import "core:mem"
 import "core:odin/ast"
 import "core:odin/tokenizer"
+import "core:strings"
 
 @(private)
 record :: proc(c: ^Program, scope: ^Scope, node: ^ast.Node, operand: Operand, expected: ^Type) {
@@ -122,10 +124,17 @@ check_node :: proc(c: ^Program, scope: ^Scope, expression: ^ast.Expr, hint: ^Typ
 		if operand.mode == .Constant && node.tok.kind == .Cast && is(target, Basic) || operand.mode == .Constant && is(target, Enum) {
 			return {mode = .Constant, type = target, value = convert_constant(operand.value, target)}
 		}
+		if bits, is_whole := operand.value.(i128); is_whole && node.tok.kind == .Transmute && holds_bits(operand.type) && holds_bits(target) {
+			return {mode = .Constant, type = target, value = truncated(bits, target)}
+		}
 		return {mode = .Value, type = target}
 	case ^ast.Auto_Cast:
 		operand := check_value(c, scope, node.expr, hint)
-		return {mode = .Value, type = hint if hint != nil else operand.type}
+		target := hint if hint != nil else operand.type
+		if operand.mode == .Constant && (is(target, Basic) || is(target, Enum)) {
+			return {mode = .Constant, type = target, value = convert_constant(operand.value, target)}
+		}
+		return {mode = .Value, type = target}
 	case ^ast.Proc_Group:
 		for argument in node.args {
 			check_expression(c, scope, argument)
@@ -140,6 +149,11 @@ check_node :: proc(c: ^Program, scope: ^Scope, expression: ^ast.Expr, hint: ^Typ
 		return {mode = .Type, type = type}
 	}
 	return INVALID
+}
+
+@(private = "file")
+holds_bits :: proc(type: ^Type) -> bool {
+	return is(base_type(type), Bit_Set) || .Integer in families_of(type)
 }
 
 @(private)
@@ -342,7 +356,11 @@ check_unary :: proc(c: ^Program, scope: ^Scope, node: ^ast.Unary_Expr, hint: ^Ty
 			return {mode = .Constant, type = operand.type, value = !value}
 		}
 	case .Add, .Sub, .Xor:
-		if operand.mode == .Constant {
+		if set := variant_of(operand.type, Bit_Set); set != nil {
+			if bits, is_constant := operand.value.(i128); is_constant {
+				return {mode = .Constant, type = operand.type, value = complement_of_set(c, set, bits)}
+			}
+		} else if operand.mode == .Constant {
 			return {mode = .Constant, type = operand.type, value = fold_unary(node.op.kind, operand.value, operand.type)}
 		}
 	}
@@ -410,7 +428,11 @@ check_binary_link :: proc(c: ^Program, scope: ^Scope, node: ^ast.Binary_Expr, gi
 		right := check_value(c, scope, node.right)
 		set := variant_of(dereferenced(right.type), Bit_Set)
 		if set != nil {
-			check_value(c, scope, node.left, set.element)
+			element := check_value(c, scope, node.left, set.element)
+			bits, is_known_set := right.value.(i128)
+			if bit, is_inside := bit_in_set(c, set, element.value); is_inside && is_known_set && right.mode == .Constant {
+				return {mode = .Constant, type = basic(.Untyped_Bool), value = (bits & bit != 0) == (node.op.kind == .In)}
+			}
 		} else if table := variant_of(dereferenced(right.type), Map); table != nil {
 			check_value(c, scope, node.left, table.key)
 		}
@@ -460,15 +482,33 @@ check_binary_link :: proc(c: ^Program, scope: ^Scope, node: ^ast.Binary_Expr, gi
 	}
 	if is_compared {
 		if left.mode == .Constant && right.mode == .Constant && left.value != nil && right.value != nil {
-			return {mode = .Constant, type = basic(.Untyped_Bool), value = fold_binary(node.op.kind, left.value, right.value, left.type)}
+			return {mode = .Constant, type = basic(.Untyped_Bool), value = fold(c, node.op.kind, left.value, right.value, left.type)}
 		}
 		return {mode = .Value, type = basic(.Untyped_Bool)}
 	}
 	type := combined_type(c, left, right, node.op.kind)
 	if left.mode == .Constant && right.mode == .Constant {
-		return {mode = .Constant, type = type, value = fold_binary(node.op.kind, left.value, right.value, type)}
+		return {mode = .Constant, type = type, value = fold(c, node.op.kind, left.value, right.value, type)}
 	}
 	return {mode = .Value, type = type}
+}
+
+@(private = "file")
+MAX_CONSTANT_TEXT :: 64 * mem.Kilobyte
+
+@(private = "file")
+fold :: proc(c: ^Program, kind: tokenizer.Token_Kind, left, right: Value, type: ^Type) -> Value {
+	if is(base_type(type), Bit_Set) {
+		a, is_left := left.(i128)
+		b, is_right := right.(i128)
+		return fold_sets(kind, a, b) if is_left && is_right else nil
+	}
+	a, is_left_text := left.(string)
+	b, is_right_text := right.(string)
+	if is_left_text && is_right_text && kind == .Add {
+		return strings.concatenate({a, b}, c.owner.allocator) if len(a) + len(b) <= MAX_CONSTANT_TEXT else nil
+	}
+	return fold_binary(kind, left, right, type)
 }
 
 @(private = "file")
