@@ -5,6 +5,7 @@ import "../../src/text"
 import "base:runtime"
 import "core:slice"
 import "core:strings"
+import "core:testing"
 
 expect_completions :: proc(target: Target, source: string, includes: []string = nil, excludes: []string = nil, loc := #caller_location) {
 	if len(includes) == 0 && len(excludes) == 0 {
@@ -70,14 +71,9 @@ expect_completion_edit :: proc(target: Target, accept: string, diff: string, loc
 	if !answered {
 		return
 	}
-	index, is_offered := slice.linear_search(labels_of(items), accept)
+	item, is_offered := resolved_item(&session, items, accept, loc)
 	if !is_offered {
-		report(t, loc, "%q is not offered at <|>.\n%s\noffered: %s", accept, render_project(session.files), summarize(labels_of(items)))
 		return
-	}
-	item := items[index]
-	if provider, _ := session.client.capabilities.completion_provider.?; provider.resolve_provider {
-		item = request_result(session.client, "completionItem/resolve", item, lsp.Completion_Item, loc) or_else item
 	}
 
 	code, cursor := session.main.source.text, session.main.source.cursor.?
@@ -96,6 +92,66 @@ expect_completion_edit :: proc(target: Target, accept: string, diff: string, loc
 	if apply_or_report(&session, &result, session.main.path, edits[:], loc) {
 		compare_with_change(&session, change, result, loc)
 	}
+}
+
+Expected_Completion :: struct {
+	kind:              lsp.Completion_Item_Kind,
+	detail:            string,
+	label_detail:      string,
+	documentation:     string,
+	commit_characters: string,
+	is_deprecated:     bool,
+}
+
+expect_completion_item :: proc(target: Target, source, label: string, expected: Expected_Completion, loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	t := tester_of(target)
+	session, ok := begin_session(target, parse_or_report(t, source, loc), loc)
+	defer end_session(session)
+	if !ok {
+		return
+	}
+	items, answered := request_completions(&session, loc)
+	if !answered {
+		return
+	}
+	item, is_offered := resolved_item(&session, items, label, loc)
+	if !is_offered {
+		return
+	}
+	details := item.label_details.? or_else {}
+	documentation := item.documentation.? or_else {}
+	actual := Expected_Completion {
+		kind              = item.kind.? or_else .Text,
+		detail            = item.detail,
+		label_detail      = details.detail,
+		documentation     = documentation.value,
+		commit_characters = strings.concatenate(item.commit_characters),
+		is_deprecated     = item.is_deprecated.? or_else len(item.tags) > 0,
+	}
+	if actual != expected {
+		report(t, loc, "%q is described wrongly at <|>.\n%s\nexpected: %v\nactual: %v", label, render_project(session.files), expected, actual)
+	}
+}
+
+start_editor :: proc(t: ^testing.T, support: lsp.Completion_Item_Support, loc := #caller_location) -> ^Client {
+	options := default_options()
+	options.completion_items = support
+	return start_in_process_server(t, nil, options, loc)
+}
+
+@(private = "file")
+resolved_item :: proc(session: ^Session, items: []lsp.Completion_Item, label: string, loc: runtime.Source_Code_Location) -> (item: lsp.Completion_Item, ok: bool) {
+	index, is_offered := slice.linear_search(labels_of(items), label)
+	if !is_offered {
+		report(session.client.t, loc, "%q is not offered at <|>.\n%s\noffered: %s", label, render_project(session.files), summarize(labels_of(items)))
+		return
+	}
+	item = items[index]
+	if provider, _ := session.client.capabilities.completion_provider.?; provider.resolve_provider {
+		item = request_result(session.client, "completionItem/resolve", item, lsp.Completion_Item, loc) or_else item
+	}
+	return item, true
 }
 
 @(private = "file")

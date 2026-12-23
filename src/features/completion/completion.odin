@@ -4,7 +4,7 @@ import "../../lsp"
 import "../../request"
 
 FEATURE := request.Feature {
-	completion = {complete = complete, trigger_characters = {".", ">"}},
+	completion = {complete = complete, resolve = resolve, trigger_characters = {".", ">"}},
 }
 
 @(private)

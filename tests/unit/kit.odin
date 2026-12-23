@@ -8,6 +8,7 @@ expect_definition :: testkit.expect_definition
 expect_definition_in_library :: testkit.expect_definition_in_library
 expect_diagnostics :: testkit.expect_diagnostics
 expect_first_completions :: testkit.expect_first_completions
+expect_completion_item :: testkit.expect_completion_item
 expect_hover :: testkit.expect_hover
 expect_no_completions :: testkit.expect_no_completions
 expect_no_definition :: testkit.expect_no_definition

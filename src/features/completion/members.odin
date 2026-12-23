@@ -122,7 +122,7 @@ lacks_components :: proc(type: ^sema.Type) -> bool {
 	return false
 }
 
-@(private = "file")
+@(private)
 is_procedure :: proc(type: ^sema.Type) -> bool {
 	base := sema.base_type(type)
 	if base == nil {

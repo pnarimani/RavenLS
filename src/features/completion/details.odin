@@ -1,8 +1,158 @@
 package completion
 
+import "../../documentation"
+import "../../lsp"
+import "../../request"
 import "../../sema"
+import "core:encoding/json"
+import "core:fmt"
+import "core:odin/ast"
+import "core:strconv"
+import "core:strings"
+
+@(private = "file")
+MAX_DETAIL_LENGTH :: 200
 
 @(private)
 type_text :: proc(c: ^Completer, type: ^sema.Type) -> string {
 	return sema.text_of_type(c.session, type)
+}
+
+@(private)
+describe :: proc(c: ^Completer, item: ^lsp.Completion_Item, symbol: ^sema.Symbol) {
+	support := &c.ctx.client.capabilities.text_document.completion.completion_item
+	detail := detail_of(c, symbol)
+	item.detail = detail
+	if support.label_details && strings.has_prefix(detail, "proc") && symbol.kind == .Procedure {
+		item.label_details = lsp.Completion_Label_Details{detail = detail[len("proc"):]}
+	}
+	if is_deprecated(symbol) {
+		mark_deprecated(c, item)
+	}
+	if site, has_site := sema.declaration_of(c.session, symbol); has_site {
+		item.data = json.String(fmt.aprintf("%d:%s", site.start, site.file.path))
+	}
+}
+
+@(private)
+is_deprecated :: proc(symbol: ^sema.Symbol) -> bool {
+	_, is_set := sema.attribute_of(symbol, "deprecated")
+	return is_set
+}
+
+@(private)
+mark_deprecated :: proc(c: ^Completer, item: ^lsp.Completion_Item) {
+	@(static, rodata)
+	TAGS := []lsp.Completion_Item_Tag{.Deprecated}
+	support := &c.ctx.client.capabilities.text_document.completion.completion_item
+	if len(support.tags.value_set) > 0 {
+		item.tags = TAGS
+	} else if support.deprecated {
+		item.is_deprecated = true
+	}
+}
+
+@(private = "file")
+detail_of :: proc(c: ^Completer, symbol: ^sema.Symbol) -> string {
+	type := sema.type_of(c.session, symbol)
+	switch symbol.kind {
+	case .Import:
+		if node, is_import := symbol.node.derived.(^ast.Import_Decl); is_import {
+			return strings.clone(strings.trim(node.relpath.text, "\"`"))
+		}
+	case .Type:
+		return text_of_type_kind(c, symbol, type)
+	case .Procedure:
+		if signature, has_signature := sema.signature_of(c.session, type); has_signature {
+			return signature.text
+		}
+	case .Group:
+		if value := value_of(symbol); value != nil {
+			return shortened(symbol.file.text[value.pos.offset:value.end.offset])
+		}
+	case .Constant:
+		if text := sema.text_of_value(symbol.value); text != "" {
+			return shortened(text)
+		}
+		return type_text(c, type)
+	case .Variable, .Parameter, .Field, .Asm:
+		return type_text(c, type)
+	case .Invalid, .Builtin, .Library, .Nil, .Label:
+	}
+	return ""
+}
+
+@(private = "file")
+text_of_type_kind :: proc(c: ^Completer, symbol: ^sema.Symbol, type: ^sema.Type) -> string {
+	base := sema.base_type(type)
+	if base == nil {
+		return ""
+	}
+	#partial switch _ in base.variant {
+	case sema.Struct:
+		return "struct"
+	case sema.Union:
+		return "union"
+	case sema.Enum:
+		return "enum"
+	case sema.Bit_Field:
+		return "bit_field"
+	}
+	if symbol.node == nil {
+		return ""
+	}
+	return shortened(sema.text_of_definition(c.session, type))
+}
+
+@(private = "file")
+value_of :: proc(symbol: ^sema.Symbol) -> ^ast.Expr {
+	if symbol.node == nil {
+		return nil
+	}
+	node, is_declared := symbol.node.derived.(^ast.Value_Decl)
+	return node.values[symbol.index] if is_declared && symbol.index < len(node.values) else nil
+}
+
+@(private = "file")
+shortened :: proc(text: string) -> string {
+	if len(text) <= MAX_DETAIL_LENGTH && strings.index_byte(text, '\n') < 0 {
+		return text
+	}
+	words := strings.fields(text, context.temp_allocator)
+	line := strings.join(words, " ")
+	if len(line) <= MAX_DETAIL_LENGTH {
+		return line
+	}
+	end := MAX_DETAIL_LENGTH
+	for end > 0 && line[end] & 0xc0 == 0x80 {
+		end -= 1
+	}
+	return strings.concatenate({line[:end], "..."})
+}
+
+@(private)
+resolve :: proc(ctx: ^request.Context, item: lsp.Completion_Item) -> lsp.Completion_Item {
+	item := item
+	place := item.data.(json.String) or_else ""
+	digits, _, path := strings.partition(place, ":")
+	offset, is_number := strconv.parse_int(digits, 10)
+	file := request.file_at(ctx, path) if is_number && path != "" else nil
+	if file == nil || offset < 0 || offset > len(file.text) {
+		return item
+	}
+	symbol := sema.symbol_at(&ctx.resolver, file, offset)
+	if symbol == nil {
+		return item
+	}
+	text: string
+	if symbol.kind == .Import {
+		text = documentation.comment_of_package(&ctx.resolver, symbol.imported, context.temp_allocator)
+	} else {
+		text = documentation.comment_of(symbol, context.temp_allocator)
+	}
+	if text != "" {
+		markup := documentation.preferred_markup(ctx.client.capabilities.text_document.completion.completion_item.documentation_format)
+		item.documentation = lsp.Markup_Content{markup, documentation.render(text, markup)}
+	}
+	return item
 }

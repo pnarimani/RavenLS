@@ -10,6 +10,9 @@ import "core:slice"
 @(private)
 MAX_ITEMS :: 1_000
 
+@(private = "file")
+DEPRECATED_PENALTY :: 40
+
 @(private)
 Candidate :: struct {
 	label:  string,
@@ -48,6 +51,9 @@ offer :: proc(c: ^Completer, candidate: Candidate, bonus: i32 = 0) {
 	}
 	added := candidate
 	added.score = score + bonus
+	if candidate.symbol != nil && is_deprecated(candidate.symbol) {
+		added.score -= DEPRECATED_PENALTY
+	}
 	append(&c.candidates, added)
 }
 
@@ -70,12 +76,16 @@ finish :: proc(c: ^Completer) -> (list: lsp.Completion_List) {
 }
 
 @(private = "file")
-item_of :: proc(c: ^Completer, candidate: ^Candidate, range: lsp.Range) -> lsp.Completion_Item {
-	return {
-		label = candidate.label,
-		kind = candidate.kind,
-		detail = candidate.detail,
+item_of :: proc(c: ^Completer, candidate: ^Candidate, range: lsp.Range) -> (item: lsp.Completion_Item) {
+	item = {
+		label       = candidate.label,
+		kind        = candidate.kind,
+		detail      = candidate.detail,
 		filter_text = candidate.filter,
-		text_edit = lsp.Text_Edit{range, candidate.insert if candidate.insert != "" else candidate.label},
 	}
+	if candidate.symbol != nil {
+		describe(c, &item, candidate.symbol)
+	}
+	write_insertion(c, &item, candidate, range)
+	return
 }
