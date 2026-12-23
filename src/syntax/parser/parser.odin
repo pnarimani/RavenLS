@@ -2138,7 +2138,7 @@ parse_var_type :: proc(p: ^Parser, flags: ast.Field_Flags) -> ^ast.Expr {
 	if .Typeid_Token in flags && p.curr_tok.kind == .Typeid {
 		tok := expect_token(p, .Typeid)
 		specialization: ^ast.Expr
-		end := end_pos(tok)
+		end := tok.pos
 		if allow_token(p, .Quo) {
 			specialization = parse_type(p)
 			end = specialization.end

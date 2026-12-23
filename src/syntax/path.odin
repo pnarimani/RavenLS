@@ -82,6 +82,8 @@ last_offset :: proc(node: ^ast.Node) -> int {
 		if len(value.body) > 0 {
 			return max(last, last_offset(value.body[len(value.body) - 1]))
 		}
+	case ^ast.Typeid_Type:
+		return max(last, node.pos.offset + len("typeid"))
 	case ^ast.Tag_Expr:
 		if value.expr != nil {
 			return max(last, value.expr.end.offset)
