@@ -29,6 +29,7 @@ Subject :: struct {
 	declarations: []sema.Target,
 	standing:     sema.Standing,
 	other_names:  []string,
+	home:         Maybe([2]int),
 	is_package:      bool,
 	is_in_workspace: bool,
 }
@@ -64,9 +65,59 @@ subject_of :: proc(search: ^Search, session: ^sema.Session, symbol: ^sema.Symbol
 		declarations    = declarations_of(search, session, target, standing),
 		standing        = clone_standing(standing),
 		other_names     = other_names[:],
+		home            = home_of(search, symbol, target, standing),
 		is_in_workspace = is_in_workspace,
 	}
 	return subject, true
+}
+
+@(private = "file")
+home_of :: proc(search: ^Search, symbol: ^sema.Symbol, target: sema.Target, standing: sema.Standing) -> Maybe([2]int) {
+	is_nested := standing.relation == .Local || standing.relation == .Parameter
+	#partial switch symbol.kind {
+	case .Import, .Library, .Field:
+		is_nested = false
+	}
+	file := file_at(search, target.path)
+	if !is_nested || file == nil || .Enum_Value in symbol.flags {
+		return nil
+	}
+	for declaration in syntax.tree(file).decls {
+		start, end := syntax.extent_of(declaration)
+		if start <= target.offset && target.offset <= end {
+			return [2]int{start, end}
+		}
+	}
+	return nil
+}
+
+@(private)
+places_to_check :: proc(subject: ^Subject, file: ^syntax.File, word: string) -> []int {
+	places := sema.places_of(file, word)
+	home, has_home := subject.home.?
+	if !has_home || word != subject.name {
+		return places
+	}
+	kept := 0
+	for place in places {
+		is_at_home := file.path == subject.path && home[0] <= place && place <= home[1]
+		if is_at_home || can_name_an_argument(file.text, place, place + len(word)) {
+			places[kept] = place
+			kept += 1
+		}
+	}
+	return places[:kept]
+}
+
+@(private = "file")
+can_name_an_argument :: proc(text: string, start, end: int) -> bool {
+	before := strings.trim_right_space(text[:start])
+	if strings.has_suffix(before, ".") {
+		return true
+	}
+	after := strings.trim_left_space(text[end:])
+	is_followed_by_value := strings.has_prefix(after, "=") && !strings.has_prefix(after, "==")
+	return is_followed_by_value || strings.has_prefix(after, "/*") || strings.has_prefix(after, "//")
 }
 
 @(private = "file")

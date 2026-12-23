@@ -19,6 +19,7 @@ Search :: struct {
 	resolver:    ^sema.Session,
 	is_complete: bool,
 	near:        string,
+	uses_one_target: bool,
 	edited:      ^World,
 	pool:        ^arenas.Pool,
 	texts:       [dynamic]^syntax.File,
@@ -102,6 +103,12 @@ Visitor :: struct {
 	each: proc(usage: ^Usage, data: rawptr),
 }
 
+visit_in_file :: proc(search: ^Search, subject: ^Subject, file: ^syntax.File, data: ^$T, each: proc(usage: ^Usage, data: ^T)) {
+	words := make([dynamic]string)
+	append(&words, subject.name)
+	visit_file(search, subject, subject.name, file.path, &words, {data, (proc(usage: ^Usage, data: rawptr))(rawptr(each))})
+}
+
 @(private = "file")
 visit_usages :: proc(search: ^Search, subject: ^Subject, visitor: Visitor) -> (completed: bool) {
 	if subject.is_package {
@@ -130,9 +137,9 @@ visit_file :: proc(search: ^Search, subject: ^Subject, word, path: string, words
 		return
 	}
 	session := session_for(search, file)
-	for found in sema.occurrences_of(session, file, word, context.temp_allocator) {
+	for found in sema.occurrences_at(session, file, places_to_check(subject, file, word), context.temp_allocator) {
 		occurrence, resolver := found, session
-		if occurrence.symbol == nil && is_conditional(occurrence.path) && session == search.resolver {
+		if occurrence.symbol == nil && !search.uses_one_target && is_conditional(occurrence.path) && session == search.resolver {
 			resolver = resolve_in_other_worlds(search, file, &occurrence)
 			if resolver == nil {
 				resolver = session

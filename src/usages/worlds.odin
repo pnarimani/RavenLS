@@ -95,12 +95,12 @@ destroy_world :: proc(world: ^World) {
 }
 
 session_for :: proc(search: ^Search, file: ^syntax.File) -> ^sema.Session {
-	if index.is_active(file, search.view.settings.target) {
+	if search.uses_one_target || index.is_active(file, search.view.settings.target) {
 		return search.resolver
 	}
 	for name in OTHER_TARGETS {
 		target := workspace.parse_target(name) or_continue
-		if index.is_active(file, target) {
+		if search.uses_one_target || index.is_active(file, target) {
 			return &world_for(search, target).session
 		}
 	}

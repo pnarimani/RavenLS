@@ -14,11 +14,15 @@ Occurrence :: struct {
 }
 
 occurrences_of :: proc(session: ^Session, file: ^syntax.File, word: string, allocator := context.allocator) -> []Occurrence {
-	offsets := make([dynamic]int, context.temp_allocator)
+	return occurrences_at(session, file, places_of(file, word), allocator)
+}
+
+places_of :: proc(file: ^syntax.File, word: string, allocator := context.temp_allocator) -> []int {
+	offsets := make([dynamic]int, allocator)
 	for start := index.next_word(file.text, word, 0); start >= 0; start = index.next_word(file.text, word, start + len(word)) {
 		append(&offsets, start)
 	}
-	return occurrences_at(session, file, offsets[:], allocator)
+	return offsets[:]
 }
 
 occurrence_at :: proc(session: ^Session, file: ^syntax.File, offset: int, allocator := context.allocator) -> (occurrence: Occurrence, ok: bool) {
@@ -44,7 +48,6 @@ Occurrence_Search :: struct {
 	found:   [dynamic]Occurrence,
 }
 
-@(private = "file")
 occurrences_at :: proc(session: ^Session, file: ^syntax.File, offsets: []int, allocator := context.allocator) -> []Occurrence {
 	if len(offsets) == 0 {
 		return nil
