@@ -41,7 +41,7 @@ expected_type :: proc(c: ^Completer, last, position: int) -> ^sema.Type {
 offer_expected_values :: proc(c: ^Completer, position: int) {
 	handled := handled_values(c, position)
 	for value, i in selectable_values(c, c.expected) {
-		if slice.contains(handled, value.name) {
+		if value.name in handled {
 			continue
 		}
 		candidate := Candidate {
@@ -84,22 +84,22 @@ selectable_values :: proc(c: ^Completer, type: ^sema.Type) -> []^sema.Symbol {
 }
 
 @(private = "file")
-handled_values :: proc(c: ^Completer, position: int) -> []string {
-	names := make([dynamic]string, context.temp_allocator)
+handled_values :: proc(c: ^Completer, position: int) -> (names: map[string]bool) {
+	names = make(map[string]bool, context.temp_allocator)
 	if literal := enclosing_literal(c); literal != nil {
 		add_selected_names(&names, literal.elems, position)
-		return names[:]
+		return
 	}
 	if clauses := enclosing_cases(c); is_in_case(c) {
 		for clause in clauses {
 			add_selected_names(&names, clause.list, position)
 		}
 	}
-	return names[:]
+	return
 }
 
 @(private = "file")
-add_selected_names :: proc(names: ^[dynamic]string, expressions: []^ast.Expr, position: int) {
+add_selected_names :: proc(names: ^map[string]bool, expressions: []^ast.Expr, position: int) {
 	for expression in expressions {
 		if expression == nil || expression.pos.offset <= position && position <= expression.end.offset {
 			continue
@@ -111,11 +111,11 @@ add_selected_names :: proc(names: ^[dynamic]string, expressions: []^ast.Expr, po
 		#partial switch node in selected.derived {
 		case ^ast.Implicit_Selector_Expr:
 			if node.field != nil {
-				append(names, node.field.name)
+				names[node.field.name] = true
 			}
 		case ^ast.Selector_Expr:
 			if node.field != nil {
-				append(names, node.field.name)
+				names[node.field.name] = true
 			}
 		}
 	}
