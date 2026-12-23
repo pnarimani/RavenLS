@@ -111,19 +111,13 @@ return_program :: proc(cache: ^Cache, c: ^Program) {
 		check_ownership(c)
 	}
 	forget_unused_packages(c, cache.budget)
+	c.idle_memory = memory_of_packages(c)
 	c.session = nil
-	surplus: ^Program
 	{
 		sync.guard(&cache.mutex)
 		append(&cache.idle, c)
-		if len(cache.idle) > MAX_IDLE_PROGRAMS {
-			surplus = cache.idle[0]
-			ordered_remove(&cache.idle, 0)
-		}
 	}
-	if surplus != nil {
-		destroy_program(surplus)
-	}
+	forget_surplus_programs(cache)
 }
 
 @(private)

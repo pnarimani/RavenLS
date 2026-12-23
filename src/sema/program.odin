@@ -9,6 +9,7 @@ import "base:runtime"
 import "core:mem/virtual"
 import "core:odin/ast"
 import "core:os"
+import "core:sync"
 import "core:time"
 
 PROGRAM_ARENA_LIMITS :: arenas.Limits {
@@ -46,6 +47,7 @@ Program :: struct {
 	scratch:      Package,
 	depth:        int,
 	visited:      int,
+	idle_memory: int,
 	steps:        int,
 	clock:        int,
 	depth_limit:  int,
@@ -284,6 +286,7 @@ make_room_while_visiting :: proc(c: ^Program) {
 make_room :: proc(c: ^Program) {
 	budget := c.session.cache.budget
 	usage := measure_packages(c)
+	forget_surplus_programs(c.session.cache, c, usage.total)
 	if usage.total <= budget {
 		return
 	}
@@ -297,6 +300,62 @@ make_room :: proc(c: ^Program) {
 	if is_changed {
 		trust_libraries(c)
 	}
+}
+
+@(private)
+forget_surplus_programs :: proc(cache: ^Cache, running: ^Program = nil, running_memory := 0) {
+	for {
+		surplus := take_surplus_program(cache, running, running_memory)
+		if surplus == nil {
+			return
+		}
+		destroy_program(surplus)
+	}
+}
+
+@(private = "file")
+take_surplus_program :: proc(cache: ^Cache, running: ^Program, running_memory: int) -> ^Program {
+	sync.guard(&cache.mutex)
+	is_newest_needed := running == nil
+	if len(cache.idle) <= int(is_newest_needed) {
+		return nil
+	}
+	total := running_memory
+	for idle in cache.idle {
+		total += idle.idle_memory
+	}
+	is_full := len(cache.idle) > MAX_IDLE_PROGRAMS || total > cache.budget && memory_of_programs(cache, running) > cache.budget
+	return pop_front(&cache.idle) if is_full else nil
+}
+
+@(private = "file")
+memory_of_programs :: proc(cache: ^Cache, running: ^Program) -> (total: int) {
+	counted := make(map[syntax.File_Id]struct {}, cache.allocator)
+	defer delete(counted)
+	if running != nil {
+		total += count_new_memory(running, &counted)
+	}
+	for idle in cache.idle {
+		total += count_new_memory(idle, &counted)
+	}
+	return
+}
+
+@(private = "file")
+count_new_memory :: proc(c: ^Program, counted: ^map[syntax.File_Id]struct {}) -> (total: int) {
+	for _, package_ in c.packages {
+		if !package_.is_loaded {
+			continue
+		}
+		total += resolved_memory(package_)
+		for file in package_.files {
+			if file.file.id not_in counted {
+				counted[file.file.id] = {}
+				total += syntax.memory_of(file.file)
+			}
+		}
+	}
+	return
 }
 
 @(private = "file")
@@ -323,6 +382,11 @@ measure_packages :: proc(c: ^Program) -> (usage: Usage) {
 		}
 	}
 	return
+}
+
+@(private)
+memory_of_packages :: proc(c: ^Program) -> int {
+	return measure_packages(c).total
 }
 
 @(private = "file")

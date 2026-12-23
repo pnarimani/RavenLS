@@ -358,3 +358,78 @@ packages_of_earlier_requests_make_room_for_new_ones :: proc(t: ^testing.T) {
 	restart(shared)
 	testing.expect(t, len(sema.names_in_package(session, strings_package)) > 0)
 }
+
+@(private = "file")
+Second_Request :: struct {
+	files:   snapshot.Request_Files,
+	session: sema.Session,
+}
+
+@(private = "file")
+begin_second_request :: proc(shared: Shared, request: ^Second_Request) {
+	request.files = snapshot.begin_files(shared.resolver.view)
+	request.session = sema.begin(&request.files, &shared.resolver.cache, &shared.resolver.token)
+}
+
+@(private = "file")
+end_second_request :: proc(request: ^Second_Request) {
+	sema.end(&request.session)
+	snapshot.end_files(&request.files)
+}
+
+@(private = "file")
+read_library :: proc(session: ^sema.Session, directory: string) {
+	sema.names_in_package(session, sema.package_in(session, testkit.path_in(ODIN_ROOT, directory)))
+}
+
+@(private = "file")
+ROOM_FOR_ONE_LIBRARY :: 4 << 20
+
+@(test)
+idle_programs_share_one_budget :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	shared := open_shared()
+	defer close_shared(shared)
+	shared.resolver.cache.budget = ROOM_FOR_ONE_LIBRARY
+	second: Second_Request
+	begin_second_request(shared, &second)
+	read_library(&shared.resolver.session, "vendor/raylib")
+	read_library(&second.session, "core/net")
+	end_second_request(&second)
+	testkit.end_resolving(shared.resolver)
+	testing.expect_value(t, len(shared.resolver.cache.idle), 1)
+	testkit.begin_resolving(shared.resolver)
+}
+
+@(test)
+files_that_two_idle_programs_share_count_once :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	shared := open_shared()
+	defer close_shared(shared)
+	shared.resolver.cache.budget = ROOM_FOR_ONE_LIBRARY
+	second: Second_Request
+	begin_second_request(shared, &second)
+	read_library(&shared.resolver.session, "vendor/raylib")
+	read_library(&second.session, "vendor/raylib")
+	end_second_request(&second)
+	testkit.end_resolving(shared.resolver)
+	testing.expect_value(t, len(shared.resolver.cache.idle), 2)
+	testkit.begin_resolving(shared.resolver)
+}
+
+@(test)
+a_growing_request_replaces_idle_programs :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	shared := open_shared()
+	defer close_shared(shared)
+	shared.resolver.cache.budget = ROOM_FOR_ONE_LIBRARY
+	symbol_named(shared, &shared.resolver.session, "", "main")
+	second: Second_Request
+	begin_second_request(shared, &second)
+	read_library(&second.session, "vendor/raylib")
+	end_second_request(&second)
+	testing.expect_value(t, len(shared.resolver.cache.idle), 1)
+	read_library(&shared.resolver.session, "core/net")
+	read_library(&shared.resolver.session, "core/strings")
+	testing.expect_value(t, len(shared.resolver.cache.idle), 0)
+}
