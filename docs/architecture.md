@@ -88,6 +88,7 @@ Queries never touch the disk. The strings they return live as long as the view, 
 | Query | Answers |
 | --- | --- |
 | `index.search(snapshot, {text, limit, ...}, &ctx.cancellation)` | The best fuzzy matches, best first. `strings.up` only looks into packages whose name, last folder or import path starts with `strings`. An empty text lists the workspace |
+| `index.search_importable(snapshot, {text, limit, kinds, importers, imported}, &ctx.cancellation)` | Names of other packages that an import makes usable, best first, without scattered letters. Packages in `importers` are left out, those in `imported` come first |
 | `index.exported(snapshot, {name, is_prefix, from, limit, leaves_out_builtin})` | Declarations with this name, or starting with it in any case, in every package |
 | `index.packages(snapshot, prefix)` | Packages whose import path, name or last folder starts with the prefix |
 | `index.find_package(snapshot, directory)` | One package |
@@ -199,7 +200,9 @@ Resolve requests name no document, so `ctx.file` is nil: put the path into `data
 
 ### How `src/features/completion` works
 - `find_place` reads the tokens of the declaration up to the cursor, and decides from the open brackets and the last token what may follow: a `Slot`. The tree is not asked, because it is unreliable exactly where someone types.
-- Each source offers light `Candidate`s for that slot, which are scored by `index.fuzzy_score` plus a bonus. Only the best 1,000 become items with details and edits.
+- Each source offers light `Candidate`s for that slot, which are scored by `index.match_score` plus a bonus. Only the best 1,000 become items with details and edits.
+- `match_score` puts the kind of match first: the same name, a name that begins with the letters, letters that begin words, scattered letters. Classes are `index.CLASS` apart, so keep a bonus far below that. Names that need an import rank one class lower.
+- A `Candidate` with a `start` replaces the code from there on, and `edits` change other places. Set `is_incomplete` on the `Completer` if more letters can bring new names. A feature of its own can call `completion.begin`, `offer` and `finish`.
 - Another source of members belongs into `offer_members`, next to `offer_members_of_value`, with a lower bonus than the fields.
 
 A method registered twice stops the server at startup, and so does registering one of these four shared methods directly.
