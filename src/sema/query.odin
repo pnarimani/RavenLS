@@ -430,7 +430,13 @@ expected_inside :: proc(c: ^Program, place: ^Place, node, inner: ^ast.Node, offs
 		if offset <= value.open.offset {
 			return
 		}
-		return expected_argument(c, package_, value, argument_at(value, text, offset)), true
+		index := argument_at(value, text, offset)
+		name: string
+		if pair, is_pair := node_as(value.args[index] if index < len(value.args) else nil, ^ast.Field_Value); is_pair && offset > pair.sep.offset {
+			ident, _ := pair.field.derived.(^ast.Ident)
+			name = ident.name if ident != nil else ""
+		}
+		return expected_argument(c, package_, value, index, name), true
 	case ^ast.Comp_Lit:
 		if offset <= value.open.offset {
 			return
@@ -516,7 +522,7 @@ type_of_node :: proc(c: ^Program, place: ^Place, expression: ^ast.Expr) -> ^Type
 }
 
 @(private = "file")
-expected_argument :: proc(c: ^Program, package_: ^Package, call: ^ast.Call_Expr, index: int) -> ^Type {
+expected_argument :: proc(c: ^Program, package_: ^Package, call: ^ast.Call_Expr, index: int, name: string) -> ^Type {
 	resolution, is_resolved := package_.calls[call]
 	if !is_resolved {
 		return nil
@@ -531,8 +537,17 @@ expected_argument :: proc(c: ^Program, package_: ^Package, call: ^ast.Call_Expr,
 			continue
 		}
 		position := min(index, len(procedure.parameters) - 1)
+		is_beyond := index > position
+		if name != "" {
+			is_beyond = true
+			for parameter, i in procedure.parameters {
+				if parameter.name == name {
+					position, is_beyond = i, false
+				}
+			}
+		}
 		parameter := procedure.parameters[position]
-		if index > position && .Variadic not_in parameter.flags {
+		if is_beyond && (name != "" || .Variadic not_in parameter.flags) {
 			continue
 		}
 		type := type_of_symbol(c, parameter)

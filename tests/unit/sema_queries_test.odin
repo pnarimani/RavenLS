@@ -155,6 +155,82 @@ turn :: proc(direction: Direction) -> Direction {
 }
 
 @(test)
+named_arguments_expect_the_type_of_their_own_parameter :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+Direction :: enum { North, South }
+
+turn :: proc(amount: int, direction: Direction, speed: f32) {}
+
+main :: proc() {
+	north := Direction.North
+	turn(direction = <expects: Direction|north|>, amount = 1, speed = 2)
+	turn(speed = <expects: f32||>, amount = 1, direction = north)
+	turn(1, speed = <expects: f32||>, direction = north)
+	turn(1, <expects: Direction|north|>, 2)
+}
+`)
+}
+
+@(test)
+only_the_name_of_an_ambiguous_call_has_several_meanings :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	example := open_example(`
+=== main.odin
+package game
+
+pick_a :: proc(run: rawptr, a: int = 0) {}
+pick_b :: proc(run: rawptr, b: string = "") {}
+pick :: proc{pick_a, pick_b}
+other :: proc{pick_a, pick_b}
+
+main :: proc() {
+	pick(other)
+	pick(nil)
+}
+`)
+	defer close_example(example)
+	session := &example.resolver.session
+	meaning_count :: proc(session: ^sema.Session, example: Example, line, name: string) -> int {
+		start := strings.index(example.file.text, line)
+		return len(sema.meanings_at(session, example.file, start + strings.index(line, name)))
+	}
+	testing.expect_value(t, meaning_count(session, example, "pick(nil)", "pick"), 2)
+	testing.expect_value(t, meaning_count(session, example, "pick(other)", "pick"), 2)
+	testing.expect_value(t, meaning_count(session, example, "pick(other)", "other"), 1)
+}
+
+@(test)
+vectors_offer_their_components :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	example := open_example(`
+=== main.odin
+package game
+
+main :: proc() {
+	position: [3]f32
+	position.x = 1
+	numbers: [5]f32
+	numbers[0] = 1
+}
+`)
+	defer close_example(example)
+	session := &example.resolver.session
+	member_names :: proc(session: ^sema.Session, example: Example, name: string) -> []string {
+		names := make([dynamic]string)
+		symbol := sema.symbol_at(session, example.file, strings.index(example.file.text, name))
+		for member in sema.members_of(session, sema.type_of(session, symbol)) {
+			append(&names, member.symbol.name)
+			append(&names, sema.text_of_type(session, sema.type_of(session, member.symbol)))
+		}
+		return names[:]
+	}
+	expect_names(t, member_names(session, example, "position"), {"x", "f32", "y", "f32", "z", "f32", "r", "f32", "g", "f32", "b", "f32"})
+	expect_names(t, member_names(session, example, "numbers"), {})
+}
+
+@(test)
 cancelled_questions_leave_nothing_wrong_behind :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	example := open_example(`
