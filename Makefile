@@ -15,7 +15,7 @@ define check_test_names
 	done
 endef
 
-.PHONY: all debug release unit integration e2e test asan tsan bench editors canned-server nvim-test vscode-test vsix clean
+.PHONY: all debug release unit integration e2e test asan tsan bench semantics editors canned-server nvim-test vscode-test vsix clean
 
 all: debug test asan tsan bench
 
@@ -95,6 +95,13 @@ else
 vscode-test vsix:
 	@echo "SKIPPED: npm is not installed, so the VS Code extension was neither built nor tested"
 endif
+
+LIBRARIES = $(shell cd "$$($(ODIN) root)" && find base/sanitizer core vendor -name '*.odin' ! -path '*/tests/*' | sed 's|/[^/]*$$||;s|/|:|' | sort -u)
+PACKAGES ?= $(LIBRARIES)
+
+semantics: | bin
+	$(ODIN) build tests/probes/compare_semantics $(VET) -o:speed -out:bin/compare-semantics
+	bin/compare-semantics $(if $(TARGET),-target:$(TARGET)) $(PACKAGES)
 
 ifdef ASAN_STUB
 $(ASAN_STUB): | bin

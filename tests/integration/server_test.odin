@@ -3,7 +3,6 @@ package integration_tests
 import "../../src/lsp"
 import "../../src/request"
 import "../../src/sema"
-import "../../src/syntax"
 import "../../src/workspace"
 import "../testkit"
 import "core:strings"
@@ -17,25 +16,20 @@ Lookup_Params :: struct {
 }
 
 @(private = "file")
-Lookup :: struct {
-	name:      string,
-	locations: [dynamic]lsp.Location,
-}
-
-@(private = "file")
 find_in_import :: proc(ctx: ^request.Context, params: Lookup_Params) -> []lsp.Location {
 	directory, is_known := workspace.resolve_import(ctx.view.settings, ctx.file.path, params.imported)
 	if !is_known {
 		request.fail(ctx, .Request_Failed, "the collection is unknown")
 		return nil
 	}
-	lookup := Lookup{params.name, make([dynamic]lsp.Location)}
-	request.visit_files(ctx, request.package_files(ctx, directory), &lookup, proc(ctx: ^request.Context, file: ^syntax.File, lookup: ^Lookup) {
-		if start, is_declared := sema.file_scope(&ctx.resolver, file).declarations[lookup.name]; is_declared {
-			append(&lookup.locations, request.location_of(ctx, file, start, start + len(lookup.name)))
+	locations := make([dynamic]lsp.Location)
+	for symbol in sema.names_in_package(&ctx.resolver, sema.package_in(&ctx.resolver, directory)) {
+		if symbol.name == params.name {
+			site, _ := sema.declaration_of(&ctx.resolver, symbol)
+			append(&locations, request.location_of(ctx, site.file, site.start, site.end))
 		}
-	})
-	return lookup.locations[:]
+	}
+	return locations[:]
 }
 
 @(private = "file")

@@ -1,5 +1,6 @@
 package features
 
 import "../request"
+import "definition"
 
-ALL := []request.Feature{}
+ALL := []request.Feature{definition.FEATURE}

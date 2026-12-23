@@ -2,32 +2,37 @@ package sema
 
 import "../cancellation"
 import "../snapshot"
-import "../syntax"
 
 Session :: struct {
-	files:  ^snapshot.Request_Files,
-	cache:  ^Cache,
-	token:  ^cancellation.Token,
-	scopes: map[syntax.File_Id]^Scope,
+	files:   ^snapshot.Request_Files,
+	cache:   ^Cache,
+	token:   ^cancellation.Token,
+	program: ^Program,
 }
 
-begin :: proc(files: ^snapshot.Request_Files, cache: ^Cache, token: ^cancellation.Token, allocator := context.allocator) -> Session {
-	return {files, cache, token, make(map[syntax.File_Id]^Scope, allocator)}
+begin :: proc(files: ^snapshot.Request_Files, cache: ^Cache, token: ^cancellation.Token) -> Session {
+	return {files = files, cache = cache, token = token}
 }
 
 end :: proc(session: ^Session) {
-	for _, scope in session.scopes {
-		release_scope(scope)
+	if session.program != nil {
+		return_program(session.cache, session.program)
+		session.program = nil
+		snapshot.forget_trusted_files(session.files)
 	}
-	delete(session.scopes)
-	session.scopes = nil
 }
 
-file_scope :: proc(session: ^Session, file: ^syntax.File) -> ^Scope {
-	if scope, is_held := session.scopes[file.id]; is_held {
-		return scope
+@(private)
+program_of :: proc(session: ^Session) -> ^Program {
+	if session.program == nil {
+		session.program = take_program(session.cache, session)
 	}
-	scope := take_scope(session.cache, file)
-	session.scopes[file.id] = scope
-	return scope
+	skip_too_deep(session.program)
+	session.program.owner = &session.program.scratch
+	return session.program
+}
+
+trim :: proc(session: ^Session) {
+	end(session)
+	snapshot.drop_files(session.files)
 }
