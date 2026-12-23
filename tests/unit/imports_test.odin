@@ -132,6 +132,38 @@ organizing_does_not_touch_what_it_cannot_move_safely :: proc(t: ^testing.T) {
 	expect_no_code_action(t, ORGANIZE, "package game<|>\n\nimport \"core:strings\"; import \"core:fmt\"\n")
 	expect_no_code_action(t, ORGANIZE, "package game<|>\n\nimport \"core:strings\"\nimport \"core:\n")
 	expect_no_code_action(t, ORGANIZE, "package game<|>\n\nmain :: proc() {}\n")
+	expect_no_code_action(t, ORGANIZE, "package game<|>\n\nLIMIT :: 1; import \"core:strings\"\nimport \"core:fmt\"\n")
+	expect_no_code_action(t, ORGANIZE, "package game<|>\n\nimport \"core:strings\"\nimport \"core:fmt\"; LIMIT :: 1\n")
+	expect_no_code_action(t, ORGANIZE, "package game<|>\n\nusing import \"core:strings\"\nimport \"core:fmt\"\n")
+	expect_no_code_action(t, ORGANIZE, "package game<|>\n\nimport \"core:strings\"\nimport core\nimport \"core:fmt\"\n")
+}
+
+@(test)
+organizing_works_while_the_code_below_is_broken :: proc(t: ^testing.T) {
+	expect_source_action(t, lsp.SOURCE_ORGANIZE_IMPORTS, ORGANIZE, `
+ package game<|>
+ 
+-import "core:strings"
+ import "core:fmt"
++import "core:strings"
+ 
+ main :: proc() {
+ 	greet(
+`)
+}
+
+@(test)
+organizing_keeps_duplicates_that_say_more :: proc(t: ^testing.T) {
+	expect_source_action(t, lsp.SOURCE_ORGANIZE_IMPORTS, ORGANIZE, `
+ package game<|>
+ 
+ import "core:fmt"
+ import "core:fmt" // for later
+ import "core:fmt" /* or never */
+ @(require) import "core:fmt"
+ import text "core:fmt"
+-import "core:fmt"
+`)
 }
 
 @(test)
@@ -476,6 +508,16 @@ names_that_are_declared_need_no_import :: proc(t: ^testing.T) {
 	}
 	testkit.open_document(client, "team/names.odin", "package team\n\nstrings: Text\n")
 	expect_symbol_search(client, "team.strings", {"variable team.strings"})
+	testkit.open_document(client, "crew/names.odin", "package crew\n\n@(private = \"file\")\nstrings: Text\n")
+	expect_symbol_search(client, "crew.strings", {"variable crew.strings"})
+	expect_quick_fix(client, "Import \"core:strings\"", `
+=== crew/main.odin
+ package crew
+ 
++import "core:strings"
++
+ x := str<|>ings.to_upper
+`)
 	expect_no_code_action(client, "Import \"core:strings\"", "\n=== team/main.odin\npackage team\n\nmain :: proc() { str<|>ings.to_upper() }\n")
 }
 

@@ -56,6 +56,16 @@ a_selection_grows_through_parameters_and_fields :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_selection_grows_through_the_variants_of_a_union :: proc(t: ^testing.T) {
+	expect_selections(t, "package game\n\nShape :: union {Cir<|>cle, Square}\n", {
+		"Circle",
+		"Circle, Square",
+		"union {Circle, Square}",
+		"Shape :: union {Circle, Square}",
+	})
+}
+
+@(test)
 a_selection_grows_through_literals_and_cases :: proc(t: ^testing.T) {
 	expect_selections(t, "package game\n\nnames := []string{\"first na<|>me\", \"b\"}\n", {
 		"name",

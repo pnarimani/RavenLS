@@ -1,6 +1,9 @@
 package unit_tests
 
+import "../../src/lsp"
 import "../testkit"
+import "core:fmt"
+import "core:slice"
 import "core:testing"
 
 @(private = "file")
@@ -93,6 +96,9 @@ other_text_gets_no_paths :: proc(t: ^testing.T) {
 	expect_paths(t, `// import "<|>"`)
 	expect_paths(t, "help := `\nimport \"<|>\"\n`")
 	expect_paths(t, `HASH :: #hash("<|>", "crc32")`)
+	expect_paths(t, "import \"player\nLOGO :: #load(`assets\n/<|>`)")
+	expect_paths(t, "LOGO :: #load(`<|>\n`)")
+	expect_paths(t, "LOGO :: #load(\"assets\\<|>\")")
 	expect_paths(t, `import "core:fmt"<|>`)
 	expect_paths(t, `import <|>"core:fmt"`)
 }
@@ -118,5 +124,36 @@ accepting_a_path_replaces_what_was_typed :: proc(t: ^testing.T) {
 	for c in cases {
 		diff := testkit.join_source("\n=== ", c.path, "\n package main\n \n-", c.before, "\n+", c.after, "\n")
 		expect_completion_edit(client, c.accept, diff)
+	}
+}
+
+@(test)
+folders_of_the_disk_are_offered_as_they_can_be_written :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project("\n=== a/one.txt\n=== b -> a\n=== two.txt -> a/one.txt\n=== three.txt\n")
+	for name in ([]string{"say \"hi\".txt", "back\\slash.txt", "tick`.txt", "tab\t.txt", "sp ace é.txt"}) {
+		files = slice.concatenate([][]testkit.Project_File{files, {{path = name}}})
+	}
+	directory := testkit.create_directory(files)
+	defer testkit.remove_directory(directory)
+	client := testkit.connect_in_process(t, nil, testkit.default_options(), directory)
+	defer testkit.disconnect(client)
+	testkit.initialize(client, testkit.default_options())
+	expect_completions(client, "=== main.odin\npackage game\n\nTEXT :: #load(\"<|>\")\n", {"a/", "b/", "two.txt", "three.txt", "sp ace é.txt"}, {"two.txt/", "say \"hi\".txt", "back\\slash.txt", "tick`.txt", "tab\t.txt"})
+	expect_completions(client, "=== more.odin\npackage game\n\nTEXT :: #load(\"b/<|>\")\n", {"one.txt"}, nil)
+}
+
+@(test)
+the_editor_asks_again_while_names_of_libraries_are_typed :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := start_indexed_server(t, PROJECT, SETTINGS)
+	defer testkit.disconnect(client)
+	cases := []struct {code: string, is_incomplete: bool}{{`import "`, true}, {`import "pl`, true}, {`import "core:`, false}, {`X :: #load("`, false}}
+	for c, i in cases {
+		path := fmt.tprintf("asked_%d.odin", i)
+		testkit.open_document(client, path, testkit.join_source("package main\n", c.code))
+		params := lsp.Completion_Params{text_document = {testkit.uri_in(client, path)}, position = {1, u32(len(c.code))}}
+		list, _ := testkit.request_result(client, "textDocument/completion", params, lsp.Completion_List)
+		testing.expectf(t, len(list.items) > 0 && list.is_incomplete == c.is_incomplete, "%s: %d items, incomplete: %v", c.code, len(list.items), list.is_incomplete)
 	}
 }

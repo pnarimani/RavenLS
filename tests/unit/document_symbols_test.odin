@@ -48,6 +48,7 @@ Player :: struct($T: typeid) {
 		width: int,
 	},
 	facing: enum { Left, Right },
+	items: map[string]struct { count: int },
 }
 Shape :: union { Circle, Square }
 Flags :: bit_field u8 {
@@ -68,6 +69,8 @@ struct Player: struct($T: typeid)
 	field facing: enum
 		enum_member Left
 		enum_member Right
+	field items: map[string]struct { count: int }
+		field count: int
 struct Shape: union
 struct Flags: bit_field u8
 	field is_alive: bool | 1
