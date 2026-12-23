@@ -4,6 +4,8 @@ import "../../documentation"
 import "../../lsp"
 import "../../request"
 import "../../sema"
+import "../../syntax"
+import "core:odin/ast"
 
 FEATURE := request.Feature {
 	methods   = METHODS,
@@ -15,21 +17,27 @@ FEATURE := request.Feature {
 @(private = "file")
 METHODS := []request.Method{request.method("textDocument/hover", explain)}
 
-@(private = "file")
-explain :: proc(ctx: ^request.Context, params: lsp.Text_Document_Position_Params) -> Maybe(lsp.Hover) {
-	session := &ctx.resolver
-	symbol := sema.symbol_at(session, ctx.file, request.offset_at(ctx, params.position))
-	if symbol == nil {
-		return nil
-	}
-	sheet := Sheet {
-		code = documentation.declaration_of(session, symbol),
-		text = documentation.comment_of(symbol),
-	}
-	return lsp.Hover{contents = render(sheet, markup_for(ctx.client))}
+@(private)
+Subject :: struct {
+	ctx:    ^request.Context,
+	offset: int,
+	path:   []^ast.Node,
+	symbol: ^sema.Symbol,
+	call:   sema.Call,
 }
 
 @(private = "file")
-markup_for :: proc(client: ^lsp.Client) -> string {
-	return documentation.preferred_markup(client.capabilities.text_document.hover.content_format)
+explain :: proc(ctx: ^request.Context, params: lsp.Text_Document_Position_Params) -> Maybe(lsp.Hover) {
+	subject := Subject {
+		ctx    = ctx,
+		offset = request.offset_at(ctx, params.position),
+	}
+	subject.path = syntax.path_at(ctx.file, subject.offset)
+	subject.symbol = sema.symbol_at(&ctx.resolver, ctx.file, subject.offset)
+	if subject.symbol == nil {
+		return nil
+	}
+	sheet: Sheet
+	explain_symbol(&sheet, &subject)
+	return lsp.Hover{contents = render(sheet, documentation.preferred_markup(ctx.client.capabilities.text_document.hover.content_format))}
 }

@@ -1,0 +1,268 @@
+package unit_tests
+
+import "core:testing"
+
+@(test)
+hover_tells_the_package_of_a_name_from_elsewhere :: proc(t: ^testing.T) {
+	expect_hover(t, `
+=== main.odin
+package game
+
+import "render"
+
+main :: proc() { render.dr<|>aw() }
+=== render/draw.odin
+package render
+
+draw :: proc() {}
+`, "```odin\ndraw :: proc()\n```\n\nFrom package `render`")
+	expect_no_hover_text(t, `
+package game
+
+draw :: proc() {}
+
+main :: proc() { dr<|>aw() }
+`, "From")
+}
+
+@(test)
+hover_shows_constant_values_in_decimal_and_hexadecimal :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+FLAGS :: 1 << 8 | 3
+
+main :: proc() { FLA<|>GS }
+`, "Value: `259` = `0x103`")
+	expect_hover(t, `
+package game
+
+MASK :: 0xff
+
+main :: proc() { MA<|>SK }
+`, "Value: `255`")
+	expect_hover(t, `
+package game
+
+HALF :: 1.0 / 2
+
+main :: proc() { HA<|>LF }
+`, "Value: `0.5`")
+	expect_hover(t, `
+package game
+
+NAME :: "Pong" + "!"
+
+main :: proc() { NA<|>ME }
+`, "Value: `\"Pong!\"`")
+	expect_no_hover_text(t, `
+package game
+
+LIVES :: 3
+
+main :: proc() { LI<|>VES }
+`, "Value")
+}
+
+@(test)
+hover_shows_enum_values_with_their_number :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+Direction :: enum { North = 4, South }
+
+facing: Direction = .Sou<|>th
+`, "```odin\nSouth\n```\n\nValue of `Direction`: `5`")
+}
+
+@(test)
+hover_shows_size_alignment_and_offsets_of_a_struct :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+Player :: struct { alive: bool, name: string, health: i16 }
+
+hero: Pla<|>yer
+`, "Size 32 bytes, alignment 8\n\nOffsets: `alive` 0, `name` 8, `health` 24")
+}
+
+@(test)
+hover_shows_the_size_of_unions_enums_and_other_types :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+Shape :: union { int, [4]f32 }
+
+shape: Sha<|>pe
+`, "Size 24 bytes, alignment 8")
+	expect_hover(t, `
+package game
+
+Level :: enum u8 { Low }
+
+level: Lev<|>el
+`, "Size 1 byte, alignment 1")
+}
+
+@(test)
+hover_shows_where_a_field_lies :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+Player :: struct { alive: bool, name: string }
+
+main :: proc(player: ^Player) { player.na<|>me }
+`, "Field of `Player` at offset 8, size 16 bytes, alignment 8")
+	expect_hover(t, `
+package game
+
+Player :: struct { alive: bool, he<|>alth: int }
+`, "Field of `Player` at offset 8, size 8 bytes, alignment 8")
+	expect_hover(t, `
+package game
+
+Player :: struct { alive: bool, health: int }
+
+hero := Player{hea<|>lth = 3}
+`, "Field of `Player` at offset 8")
+}
+
+@(test)
+hover_shows_the_bits_of_a_bit_field :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+WIDTH :: 2
+Color :: bit_field u16 { red: u8 | 6, green: u8 | WIDTH, blue: u8 | 8 }
+
+main :: proc(color: Color) { color.gre<|>en }
+`, "Field of `Color`: 2 bits, starting at bit 6")
+	expect_hover(t, `
+package game
+
+Color :: bit_field u16 { red: u8 | 6, green: u8 | 2 }
+
+color: Col<|>or
+`, "Size 2 bytes, alignment 2\n\nBits: `red` 0 to 5, `green` 6 to 7")
+}
+
+@(test)
+hover_tells_through_which_using_a_field_is_reached :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+Vector :: struct { x, y: f32 }
+Entity :: struct { id: int, using position: Vector }
+Player :: struct { name: string, using entity: ^Entity }
+
+main :: proc(player: Player) { player.<|>y }
+`, "```odin\ny: f32\n```\n\nField of `Vector` at offset 4, size 4 bytes, alignment 4\n\nThrough `using entity: ^Entity`, `using position: Vector`")
+}
+
+@(test)
+hover_tells_through_which_using_a_name_is_visible :: proc(t: ^testing.T) {
+	expect_hover(t, `
+#+feature using-stmt
+package game
+
+Entity :: struct { id: int }
+Player :: struct { using entity: Entity }
+
+main :: proc(using player: Player) { i<|>d }
+`, "Through `using player: Player`, `using entity: Entity`")
+	expect_hover(t, `
+#+feature using-stmt
+package game
+
+Direction :: enum { North }
+
+main :: proc() {
+	using Direction
+	facing := Nor<|>th
+}
+`, "Through `using Direction`")
+	expect_hover(t, `
+=== main.odin
+#+feature using-stmt
+package game
+
+import "render"
+
+main :: proc() {
+	using render
+	dr<|>aw()
+}
+=== render/draw.odin
+package render
+
+draw :: proc() {}
+`, "Through `using render`")
+}
+
+@(test)
+hover_shows_the_chosen_overload :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+area_circle :: proc(radius: f32) -> f32 { return radius }
+// width times height
+area_rect :: proc(width, height: int) -> int { return width * height }
+area :: proc{area_circle, area_rect}
+
+size := ar<|>ea(2, 3)
+`, "```odin\narea_rect :: proc(width, height: int) -> int\n```\n\nChosen from the 2 procedures of `area`\n\n---\n\nwidth times height")
+}
+
+@(test)
+hover_shows_all_overloads_that_fit_equally_well :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+heal_health :: proc(amount: f32) {}
+heal_mana :: proc(amount: f16) {}
+heal_name :: proc(name: string) {}
+heal :: proc{heal_health, heal_mana, heal_name}
+
+main :: proc() { he<|>al(2.5) }
+`, "```odin\nheal_health :: proc(amount: f32)\nheal_mana :: proc(amount: f16)\n```\n\nThese procedures of `heal` fit equally well")
+}
+
+@(test)
+hover_shows_what_generics_stand_for_in_a_call :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+largest :: proc(a, b: $T) -> T { return a }
+
+value := larg<|>est(i32(1), 2)
+`, "```odin\nlargest :: proc(a, b: $T) -> T\n```\n\nHere: `proc(a: i32, b: i32) -> i32`")
+}
+
+@(test)
+hover_shows_what_generics_stand_for_in_a_struct :: proc(t: ^testing.T) {
+	source := `
+package game
+
+Pool :: struct($T: typeid, $N: int) { items: [N]T, count: u8 }
+
+main :: proc() {
+	pool: Pool(u16, 4)
+	pool.ite<|>ms
+}
+`
+	expect_hover(t, source, "```odin\nitems: [N]T\n```\n\nHere: `[4]u16`")
+	expect_hover(t, source, "at offset 0, size 8 bytes, alignment 2")
+}
+
+@(test)
+hover_shows_what_an_alias_stands_for :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+// has a name
+Player :: struct { name: string }
+Hero :: Player
+
+hero: He<|>ro
+`, "```odin\nHero :: Player\n\nPlayer :: struct { name: string }\n```\n\nSize 16 bytes, alignment 8\n\nOffsets: `name` 0\n\n---\n\nhas a name")
+}

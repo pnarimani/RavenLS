@@ -1,0 +1,87 @@
+package hover
+
+import "../../sema"
+import "core:fmt"
+import "core:odin/ast"
+import "core:strings"
+
+@(private = "file")
+FIRST_NUMBER_WORTH_HEXADECIMAL :: 10
+
+@(private = "file")
+MAX_TEXT_LENGTH :: 200
+
+@(private)
+add_value :: proc(sheet: ^Sheet, subject: ^Subject) {
+	session := &subject.ctx.resolver
+	symbol := subject.symbol
+	type := sema.type_of(session, symbol)
+	if .Enum_Value in symbol.flags {
+		add_fact(sheet, "Value of `%s`: %s", sema.text_of_type(session, type), described_number(symbol.value, ""))
+		return
+	}
+	if symbol.kind != .Constant || is_set(type) {
+		return
+	}
+	if text := described_value(symbol.value, source_of_value(symbol)); text != "" {
+		add_fact(sheet, "Value: %s", text)
+	}
+}
+
+@(private)
+described_value :: proc(value: sema.Value, source: string) -> string {
+	#partial switch known in value {
+	case i128:
+		return described_number(value, source)
+	case string:
+		text := known[:min(len(known), MAX_TEXT_LENGTH)]
+		quoted := fmt.aprintf("%q", text)
+		return "" if quoted == source || strings.has_prefix(source, "`") && len(source) == len(known) + 2 else in_code(quoted)
+	case bool, f64:
+		text := sema.text_of_value(value)
+		return "" if text == source else in_code(text)
+	}
+	return ""
+}
+
+@(private = "file")
+described_number :: proc(value: sema.Value, source: string) -> string {
+	number, is_whole := value.(i128)
+	if !is_whole {
+		return "unknown"
+	}
+	decimal := fmt.aprintf("`%d`", number)
+	is_literal := strings.trim(decimal, "`") == source
+	if number < FIRST_NUMBER_WORTH_HEXADECIMAL || strings.has_prefix(source, "0x") {
+		return "" if is_literal else decimal
+	}
+	return fmt.aprintf("%s = `0x%x`", decimal, number)
+}
+
+@(private)
+in_code :: proc(text: string) -> string {
+	return strings.concatenate({"``", text, "``"}) if strings.contains(text, "`") else strings.concatenate({"`", text, "`"})
+}
+
+@(private = "file")
+is_set :: proc(type: ^sema.Type) -> bool {
+	base := sema.base_type(type)
+	if base == nil {
+		return false
+	}
+	_, is_bit_set := base.variant.(sema.Bit_Set)
+	return is_bit_set
+}
+
+@(private = "file")
+source_of_value :: proc(symbol: ^sema.Symbol) -> string {
+	if symbol.node == nil {
+		return ""
+	}
+	declaration, is_declaration := symbol.node.derived.(^ast.Value_Decl)
+	if !is_declaration || symbol.index >= len(declaration.values) {
+		return ""
+	}
+	value := declaration.values[symbol.index]
+	return symbol.file.text[value.pos.offset:value.end.offset]
+}
