@@ -4,7 +4,6 @@ import "../syntax/parser"
 import "core:odin/ast"
 import "core:odin/tokenizer"
 import "core:reflect"
-import "core:slice"
 import "core:strings"
 
 keep_if_safe :: proc(code: string, edits: []Edit) -> (safe: []Edit, ok: bool) {
@@ -182,38 +181,31 @@ Word_Range :: struct {
 
 @(private = "file")
 Excerpt :: struct {
-	code:    string,
-	word_at: []i32,
+	code:      string,
+	number_at: []i32,
 }
 
 @(private = "file")
 excerpt_of :: proc(code: string, words: []Word, ranges: []Word_Range) -> Excerpt {
 	HEADER :: "package changed\n"
 	excerpt := strings.builder_make(0, len(code) + len(HEADER))
-	word_at := make([]i32, len(code) + len(HEADER) + 1)
+	number_at := make([]i32, len(code) + len(HEADER) + 1)
 	if ranges[0].start > 0 {
 		strings.write_string(&excerpt, HEADER)
 	}
 	for range in ranges {
 		first := int(words[range.start].start)
-		last := start_of_word(code, words, range.end)
-		fill_words(word_at, words, range, strings.builder_len(excerpt) - first, last)
+		last := int(words[range.end].start) if range.end < len(words) else len(code)
+		number_words(number_at, words, range, strings.builder_len(excerpt) - first)
 		strings.write_string(&excerpt, code[first:last])
 	}
-	return {strings.to_string(excerpt), word_at}
+	return {strings.to_string(excerpt), number_at}
 }
 
 @(private = "file")
-start_of_word :: proc(code: string, words: []Word, index: int) -> int {
-	return int(words[index].start) if index < len(words) else len(code)
-}
-
-@(private = "file")
-fill_words :: proc(word_at: []i32, words: []Word, range: Word_Range, shift, last: int) {
+number_words :: proc(number_at: []i32, words: []Word, range: Word_Range, shift: int) {
 	for word, i in words[range.start:range.end] {
-		index := range.start + i
-		end := int(words[index + 1].start) if index + 1 < range.end else last
-		slice.fill(word_at[int(word.start) + shift:end + shift], i32(index))
+		number_at[int(word.start) + shift] = i32(range.start + i + 1)
 	}
 }
 
@@ -232,34 +224,32 @@ shape_of :: proc(excerpt: Excerpt) -> Shape {
 	state.err = nil
 	state.warn = nil
 	parser.parse_file(&state, &file)
-	return {hash_of(file.decls[:], excerpt.word_at), state.error_count}
+	return {hash_of(file.decls[:], excerpt.number_at), state.error_count}
 }
 
 @(private = "file")
 shape_of_tree :: proc(tree: ^ast.File, words: []Word, ranges: []Word_Range) -> Shape {
-	NOT_CHANGED :: -1
-	word_at := make([]i32, len(tree.src) + 1)
-	slice.fill(word_at, NOT_CHANGED)
+	number_at := make([]i32, len(tree.src) + 1)
 	for range in ranges {
-		fill_words(word_at, words, range, 0, start_of_word(tree.src, words, range.end))
+		number_words(number_at, words, range, 0)
 	}
 	changed := make([dynamic]^ast.Stmt)
 	for declaration in tree.decls {
-		if word_at[declaration.pos.offset] != NOT_CHANGED {
+		if number_at[declaration.pos.offset] > 0 {
 			append(&changed, declaration)
 		}
 	}
-	return {hash_of(changed[:], word_at), 0}
+	return {hash_of(changed[:], number_at), 0}
 }
 
 @(private = "file")
-hash_of :: proc(declarations: []^ast.Stmt, word_at: []i32) -> u64 {
+hash_of :: proc(declarations: []^ast.Stmt, number_at: []i32) -> u64 {
 	Walk :: struct {
-		hash:    u64,
-		word_at: []i32,
+		hash:      u64,
+		number_at: []i32,
 	}
 
-	walk := Walk{0xcbf29ce484222325, word_at}
+	walk := Walk{0xcbf29ce484222325, number_at}
 	visitor := ast.Visitor {
 		visit = proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
 			walk := (^Walk)(visitor.data)
@@ -268,7 +258,7 @@ hash_of :: proc(declarations: []^ast.Stmt, word_at: []i32) -> u64 {
 				if _, is_comment := node.derived.(^ast.Comment_Group); is_comment {
 					return nil
 				}
-				word := walk.word_at[clamp(node.pos.offset, 0, len(walk.word_at) - 1)]
+				word := walk.number_at[clamp(node.pos.offset, 0, len(walk.number_at) - 1)]
 				fact = u64(reflect.get_union_variant_raw_tag(node.derived)) + 1 | u64(word) << 32
 			}
 			walk.hash = (walk.hash ~ fact) * 0x9e3779b97f4a7c15
