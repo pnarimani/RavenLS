@@ -74,14 +74,14 @@ type_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> 
 		return nil
 	}
 	if tuple := finding.type; finding.mode == .Optional_Ok || tuple != nil {
-		return single_value(session.program, finding.operand).type
+		return single_value(session.program, operand_of_finding(finding)).type
 	}
 	return finding.type
 }
 
 value_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> Value {
 	finding, _ := finding_between(session, file, start, end)
-	return finding.value
+	return operand_of_finding(finding).value
 }
 
 type_of :: proc(session: ^Session, symbol: ^Symbol) -> ^Type {

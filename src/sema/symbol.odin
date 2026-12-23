@@ -108,6 +108,9 @@ INVALID :: Operand{}
 
 @(private)
 Finding :: struct {
-	using operand: Operand,
-	expected:      ^Type,
+	type:     ^Type,
+	symbol:   ^Symbol,
+	expected: ^Type,
+	value:    ^Value,
+	mode:     Mode,
 }

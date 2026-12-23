@@ -10,7 +10,16 @@ record :: proc(c: ^Program, scope: ^Scope, node: ^ast.Node, operand: Operand, ex
 	if scope.is_instance || c.is_aborted {
 		return
 	}
-	scope.file.package_.memo[node] = {operand, expected}
+	value: ^Value
+	if operand.value != nil {
+		value = new_clone(operand.value, scope.file.package_.allocator)
+	}
+	scope.file.package_.memo[node] = {operand.type, operand.symbol, expected, value, operand.mode}
+}
+
+@(private)
+operand_of_finding :: proc(finding: Finding) -> Operand {
+	return {mode = finding.mode, type = finding.type, value = finding.value^ if finding.value != nil else nil, symbol = finding.symbol}
 }
 
 @(private)
@@ -377,7 +386,7 @@ is_map_index :: proc(c: ^Program, scope: ^Scope, expression: ^ast.Expr) -> bool 
 recorded_type :: proc(c: ^Program, scope: ^Scope, expression: ^ast.Expr) -> ^Type {
 	if !scope.is_instance {
 		if known, is_known := scope.file.package_.memo[expression]; is_known {
-			return single_value(c, known.operand).type
+			return single_value(c, operand_of_finding(known)).type
 		}
 	}
 	return check_value(c, scope, expression).type
