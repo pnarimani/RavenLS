@@ -70,6 +70,7 @@ own_state :: proc(server: ^Server) {
 	tasks.stop(&server.workers)
 	discard_waiting(server)
 	stop_services(server)
+	discard_waiting(server)
 	destroy_state(server)
 }
 

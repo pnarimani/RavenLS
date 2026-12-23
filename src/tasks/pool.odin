@@ -65,11 +65,21 @@ stop :: proc(pool: ^Pool) {
 }
 
 submit :: proc(pool: ^Pool, lane: Lane, run: proc(data: rawptr), data: rawptr, discard: proc(data: rawptr) = nil) {
-	{
-		sync.guard(&pool.mutex)
-		queue.push_back(&pool.waiting[lane], Task{run, discard, data})
+	if !enqueue(pool, lane, {run, discard, data}) {
+		discard(data)
+		return
 	}
 	sync.signal(&pool.wake)
+}
+
+@(private = "file")
+enqueue :: proc(pool: ^Pool, lane: Lane, task: Task) -> bool {
+	sync.guard(&pool.mutex)
+	if pool.stopping && lane == .Background {
+		return false
+	}
+	queue.push_back(&pool.waiting[lane], task)
+	return true
 }
 
 @(private = "file")

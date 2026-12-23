@@ -44,6 +44,7 @@ Owner_Procedures :: struct {
 }
 
 submit :: proc(host: ^Host, run: proc(data: ^$T, stop: ^cancellation.Token), data: ^T, discard: proc(data: ^T)) {
+	assert(discard != nil, "background work needs a discard procedure")
 	host.procedures.submit(host, auto_cast run, data, auto_cast discard)
 }
 
@@ -52,6 +53,7 @@ notify :: proc(host: ^Host, method: string, params: any) {
 }
 
 post_to_owner :: proc(host: ^Host, run: proc(data: ^$T, owner: ^Owner), data: ^T, discard: proc(data: ^T)) {
+	assert(discard != nil, "a posted call needs a discard procedure")
 	host.procedures.post_to_owner(host, auto_cast run, data, auto_cast discard)
 }
 

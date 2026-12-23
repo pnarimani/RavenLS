@@ -311,3 +311,58 @@ discarded_work_may_post_again_without_blocking_the_shutdown :: proc(t: ^testing.
 	expect_event(client, "discarded ")
 	testkit.disconnect(client)
 }
+
+@(private = "file")
+late_worker := service.Service {
+	name = "late worker",
+	start = proc(host: ^service.Host) -> rawptr {
+		return host
+	},
+	stop = proc(data: rawptr) {
+		host := (^service.Host)(data)
+		for event in ([]string{"submitted", "posted"}) {
+			work := new(Late_Work, host.allocator)
+			work^ = {host, event}
+			if event == "submitted" {
+				service.submit(host, proc(work: ^Late_Work, stop: ^cancellation.Token) {}, work, tell_discarded)
+			} else {
+				service.post_to_owner(host, proc(work: ^Late_Work, owner: ^service.Owner) {}, work, tell_discarded)
+			}
+		}
+	},
+}
+
+@(private = "file")
+Late_Work :: struct {
+	host:  ^service.Host,
+	event: string,
+}
+
+@(private = "file")
+tell_discarded :: proc(work: ^Late_Work) {
+	tell(work.host, "discarded", work.event)
+	free(work, work.host.allocator)
+}
+
+@(test)
+work_started_while_a_service_stops_is_discarded :: proc(t: ^testing.T) {
+	client := connect(t, "package game\n", service_options({late_worker}))
+	defer testkit.disconnect(client)
+	testkit.notify(client, "exit", nil)
+	expect_event(client, "discarded submitted")
+	expect_event(client, "discarded posted")
+}
+
+@(test)
+work_without_a_discard_is_refused :: proc(t: ^testing.T) {
+	testing.expect_assert(t, "background work needs a discard procedure")
+	host: service.Host
+	service.submit(&host, proc(data: ^int, stop: ^cancellation.Token) {}, nil, nil)
+}
+
+@(test)
+a_posted_call_without_a_discard_is_refused :: proc(t: ^testing.T) {
+	testing.expect_assert(t, "a posted call needs a discard procedure")
+	host: service.Host
+	service.post_to_owner(&host, proc(data: ^int, owner: ^service.Owner) {}, nil, nil)
+}
