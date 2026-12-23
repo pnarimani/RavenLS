@@ -7,5 +7,5 @@ Selection_Range_Params :: struct {
 
 Selection_Range :: struct {
 	range:  Range,
-	parent: ^Selection_Range `json:"parent,omitempty"`,
+	parent: ^Selection_Range,
 }

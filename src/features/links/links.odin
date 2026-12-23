@@ -137,5 +137,5 @@ add_file :: proc(search: ^Search, quoted: syntax.Quoted) {
 @(private)
 add :: proc(search: ^Search, quoted: syntax.Quoted, path: string) {
 	range := request.range_of(search.ctx, search.ctx.file, quoted.start, quoted.end)
-	append(&search.links, lsp.Document_Link{range, workspace.uri_in_editor(search.ctx.view.sources.aliases, path)})
+	append(&search.links, lsp.Document_Link{range, workspace.uri_in_editor(search.ctx.view.sources, path)})
 }

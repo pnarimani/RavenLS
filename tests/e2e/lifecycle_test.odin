@@ -76,3 +76,17 @@ the_binary_keeps_up_with_fast_typing :: proc(t: ^testing.T) {
 	_, answered := testkit.wait_for_answer(client, id)
 	testing.expect(t, answered)
 }
+
+@(test)
+the_server_ends_although_the_editor_keeps_its_input_open :: proc(t: ^testing.T) {
+	for last_words in ([]string{"", "Content-Length: 100\r\n\r\n{"}) {
+		client := start_server(t, "package game\n")
+		id := testkit.send_request(client, "shutdown", nil)
+		_, answered := testkit.wait_for_answer(client, id)
+		testing.expect(t, answered)
+		testkit.notify(client, "exit", nil)
+		testkit.send_bytes(client, last_words)
+		expect_ended(client)
+		testing.expect_value(t, testkit.disconnect(client), 0)
+	}
+}

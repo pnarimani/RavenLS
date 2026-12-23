@@ -12,13 +12,13 @@
 		},
 		"collections": {
 			"type": "object",
-			"description": "More collections besides base, core, vendor and shared: the name that imports use, and its folder. A relative path starts at this file. A collection with one of the four names replaces it.",
+			"description": "More collections besides base, core, vendor and shared: the name that imports use, and its folder. A relative path starts at this file. One with the name of these four replaces it, but the compiler always takes base, core and vendor from the installation.",
 			"additionalProperties": {"type": "string", "description": "The folder of this collection"},
 			"examples": [{"engine": "libraries/engine"}]
 		},
 		"target": {
 			"type": "string",
-			"description": "The platform to read the code for, as in odin build -target. Without it, this computer's platform is used.",
+			"description": "The platform to read and check the code for, as in odin build -target. Without it, this computer's platform is used.",
 			"pattern": "^[a-z0-9]+_[a-z0-9_]+(:.+)?$",
 			"examples": ["darwin_arm64", "darwin_amd64", "linux_amd64", "linux_arm64", "windows_amd64", "freebsd_amd64", "js_wasm32"]
 		},
@@ -30,9 +30,15 @@
 		},
 		"check_flags": {
 			"type": "array",
-			"description": "More flags of the Odin compiler that your build uses. Flags such as -debug also decide which when branches are read.",
+			"description": "More flags for odin check, which finds the errors. Some, such as -debug, also decide which when branches are read. Flags that would change what is checked or how it is reported are ignored with a message.",
 			"items": {"type": "string"},
-			"examples": [["-vet", "-debug"]]
+			"examples": [["-vet", "-strict-style"]]
+		},
+		"exclude": {
+			"type": "array",
+			"description": "Folders to leave out of the index and of the search for packages that import an edited one. A name leaves out every folder with that name, a path starts at this file. Hidden folders are always left out.",
+			"items": {"type": "string"},
+			"examples": [["build", "vendored/old"]]
 		}
 	}
 }

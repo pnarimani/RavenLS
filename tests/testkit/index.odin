@@ -8,7 +8,7 @@ import "core:slice"
 import "core:testing"
 import "core:time"
 
-INDEX_TIMEOUT :: 60 * time.Second
+INDEX_TIMEOUT :: ANSWER_TIMEOUT
 
 wait_for_index :: proc(client: ^Client, loc := #caller_location) {
 	started := time.tick_now()

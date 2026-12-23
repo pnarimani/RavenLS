@@ -62,6 +62,12 @@ export async function run(): Promise<void> {
 			writeFileSync(join(process.env.ODINLS_LIBRARIES!, 'left-running'), String(await startSilentProgram()));
 		});
 	}
+	if (!areAnswersCanned) {
+		for (const [name, check] of Object.entries(serverChecks)) {
+			await attempt(name, check);
+			await forgetEdits();
+		}
+	}
 	report(failures === 0 ? 'passed' : 'failed');
 }
 
@@ -176,8 +182,6 @@ async function checkSettingsProblem(feature: Feature): Promise<void> {
 	const after = before.replace(feature.at.replace('|', ''), feature.at.replace('|', feature.type ?? ''));
 	try {
 		await eventually(async () => {
-			rmSync(path, { force: true });
-			await pause(500);
 			writeFileSync(path, after);
 			await pause(500);
 			return messages.join('\n');
@@ -186,6 +190,60 @@ async function checkSettingsProblem(feature: Feature): Promise<void> {
 		writeFileSync(path, before);
 		listener.dispose();
 	}
+}
+
+const serverChecks: Record<string, () => Promise<void>> = {
+	'odinls.json is created, changed, deleted and created again': async () => {
+		const path = join(project, 'odinls.json');
+		const before = readFileSync(path, 'utf8');
+		const definition = await healthDefinitions();
+		const use = (collection: string) => writeFileSync(path, `{"collections": {"engine": "../libraries/${collection}"}}`);
+		rmSync(path);
+		await eventually(definition, 'none');
+		await eventually(async () => {
+			use('first');
+			await pause(500);
+			return definition();
+		}, 'first/health/health.odin');
+		use('second');
+		await eventually(definition, 'second/health/health.odin');
+		rmSync(path);
+		await eventually(definition, 'none');
+		use('first');
+		await eventually(definition, 'first/health/health.odin');
+		writeFileSync(path, before);
+		await eventually(definition, 'none');
+	},
+
+	'a workspace folder is added and removed': async () => {
+		const path = join(project, 'odinls.json');
+		const before = readFileSync(path, 'utf8');
+		const definition = await healthDefinitions();
+		const client = await runningClient();
+		rmSync(path);
+		await eventually(definition, 'none');
+		const uri = vscode.Uri.file(join(process.env.ODINLS_LIBRARIES!, 'configured'));
+		ensure(vscode.workspace.updateWorkspaceFolders(1, 0, { uri }), 'the editor refuses the folder');
+		await eventually(definition, 'first/health/health.odin');
+		ensure(await runningClient() === client, 'the new folder restarts the server');
+		ensure(vscode.workspace.updateWorkspaceFolders(1, 1), 'the editor keeps the folder');
+		await eventually(definition, 'none');
+		ensure(await runningClient() === client, 'the removed folder restarts the server');
+		writeFileSync(path, before);
+	},
+};
+
+async function healthDefinitions(): Promise<() => Promise<string>> {
+	const document = await open('main.odin');
+	const everything = new vscode.Range(new vscode.Position(0, 0), document.lineAt(document.lineCount - 1).range.end);
+	const text = 'package main\n\nimport "engine:health"\n\nmain :: proc() {\n\thealth.heal()\n}\n';
+	const editor = await vscode.window.showTextDocument(document);
+	ensure(await editor.edit((builder) => builder.replace(everything, text)), 'the editor refuses the edit');
+	await runningClient();
+	return async () => {
+		const found = await ask<(vscode.Location | vscode.LocationLink)[]>('vscode.executeDefinitionProvider', document.uri, new vscode.Position(5, 9));
+		return found.map((target) => ('uri' in target ? target.uri : target.targetUri).fsPath).join('\n') || 'none';
+	};
 }
 
 async function checkUntrustedFolder(): Promise<void> {

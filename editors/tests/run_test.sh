@@ -17,7 +17,7 @@ failures=0
 expect_failure() {
 	name=$1
 	words=$2
-	"$scratch/broken/tests/run.sh" nvim "$binary" canned >"$scratch/log" 2>&1 &
+	"$scratch/broken/tests/run.sh" nvim "${3:-$binary}" "${4:-canned}" >"$scratch/log" 2>&1 &
 	run=$!
 	tenths=0
 	while kill -0 "$run" 2>/dev/null && [ "$tenths" -lt 400 ]; do
@@ -45,6 +45,11 @@ break_a_copy() {
 	mkdir "$scratch/broken"
 	cp -R "$editors/nvim" "$editors/tests" "$scratch/broken"
 }
+
+break_a_copy
+expect_failure "a server that does not exist" "there is no server at \"$scratch/nowhere canned\"" "$scratch/nowhere canned"
+expect_failure "a folder instead of a server" "there is no server at" "$scratch"
+expect_failure "unknown answers" "choose real, canned or untrusted answers instead of \"cannd\"" "$binary" cannd
 
 break_a_copy
 echo '[{"check": ' >"$scratch/broken/tests/features.json"

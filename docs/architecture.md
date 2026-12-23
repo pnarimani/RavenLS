@@ -35,6 +35,7 @@ Features and services never import each other or `server`. A feature sees the wo
 - Slow requests take at most half of the workers, and slow requests and background work together always leave one worker for quick requests. Register references, rename, workspace symbols and the like with `speed = .Slow`.
 - Tasks must not start threads or wait for other tasks.
 - On macOS, the owner, the reader and workers with quick requests run at the user-interactive quality of service. Slow requests run one class lower, and background work at utility. Only the index asks for the class of slow requests: its build because search and auto import are empty until then, and its updates because completion needs the names that were just typed. A task that needs this passes the urgency when it is submitted. If it raised itself, it would first wait for a core at the low class. Waiting workers are always at the highest class so that they wake up quickly. Use `src/threads`, because macOS ignores these classes for threads made by `core:thread`.
+- The **checking** service has two threads of its own, so that indexing cannot delay errors: the publisher merges and sends diagnostics, and the runner starts the compiler.
 - A handler runs on one worker. Long loops should call `request.is_cancelled` and return early; the server discards the result.
 - An edit cancels running requests about that file with `ContentModified`. Register a method with `stale = .Answer` to opt out.
 
@@ -52,6 +53,8 @@ Features and services never import each other or `server`. A feature sees the wo
 | `sema` declaration tables | Least-recently-used cache of 16 MB, and the programs that use them | Evicted, once no program uses them |
 | `sema` programs: symbols, types, resolved code | The session, and two idle ones in the cache. Each keeps what its last request used, and other packages up to 128 MB with their files. Resolved code alone, with the bodies that were parsed for it, may take a fifth of that. A request that needs room gives up idle programs, then packages that it does not use. Idle programs share one budget, in which a file that several hold counts once | A file or dependency changes, the settings change, or the budget is exceeded |
 | Files in a `workspace.Bulk_Reader` | The callback | The callback returns |
+| Diagnostics of a file | The publisher thread of `checking`, in recycled arenas | The file is checked or parsed again, or it closes without problems |
+| Unsaved text for the compiler | The runner thread of `checking`, in one private temporary directory | The text is saved or closed, or the server stops. The next server removes what a killed one left behind |
 | Edit buffers | The owner thread | The document closes |
 
 Handlers free nothing. Files from `ctx.file` and `request.file_at` stay valid until the handler returns.
@@ -93,7 +96,7 @@ Queries never touch the disk. The strings they return live as long as the view, 
 
 - `files_mentioning` reads open files from the view, so it knows the last keystroke. As long as `is_complete` is false, files are missing: a rename must be refused with an error then, and usages are only a part. Do not call `index.files_mentioning`, which only knows the text of the last update.
 - `from` is the path of the asking file. Private names are only returned where they are visible, so without `from` there are none. `search` returns them unless `leaves_out_private` is set.
-- A `Declaration` has the name, kind, flags, one-line signature, package, path and offsets. `index.name_range` gives its range in the client's encoding, and `workspace.uri_in_editor(ctx.view.sources.aliases, path)` the URI.
+- A `Declaration` has the name, kind, flags, one-line signature, package, path and offsets. `index.name_range` gives its range in the client's encoding, and `workspace.uri_in_editor(ctx.view.sources, path)` the URI.
 - `pkg.import_path` is what an `import` needs, such as `core:encoding/json`, or `engine:.` for the root of a collection. It is empty for a workspace package outside of every collection, which needs a relative path.
 - `pkg.import_name` is the name that code uses after the import: `json`, although the file says `package encoding_json`. It is empty if the folder is no valid name, and the import must then give one.
 - `pkg.is_for_target` is false if all files of the package are for other targets, such as `core:sys/windows` on macOS. Do not offer to import it.
@@ -251,8 +254,83 @@ The host works on any thread:
 - `service.notify(host, method, params)` sends a notification to the editor.
 
 Exactly one of `run` and `discard` is called, and it has to free `data`. When the server stops, waiting work is discarded, `stop` is signalled, and posted calls that did not run are discarded.
+
+TERM, HUP, INT and an editor that stops reading end the server in the same way. At the end the reader is woken and joined, even if the editor keeps its side of the input open. A second signal kills it at once.
 `src/services/indexing` shows the whole cycle.
-The compiler checks belong here too, in `src/services/<name>`. They run `odin check` in the background and send the diagnostics with `service.notify`.
+
+## Checking
+`src/services/checking` shows the errors of our parser at once and those of `odin check` after a pause.
+
+| File | Responsibility |
+| --- | --- |
+| `checking.odin` | The callbacks, the requests to the runner and the events to the publisher |
+| `runner.odin` | One request after another: find the compiler, write unsaved text, plan, run, read the report |
+| `graph.odin`, `plan.odin`, `header.odin` | Which packages import which, what a change affects, and what to check next |
+| `command.odin`, `process*.odin` | The command line, and a child process that can be killed at any time |
+| `overlay.odin`, `leftovers.odin`, `directory_*.odin` | Unsaved text as files that only the user can read, written only when it changed |
+| `report.odin`, `problem.odin` | The compiler's report as problems with exact ranges, and moving them along with edits |
+| `board.odin` | The problems of every file, and what the editor has been told |
+| `failure.odin` | What the user reads when the compiler cannot be used |
+
+### From an edit to diagnostics
+1. The owner sends the new file to the publisher and a request to the runner, and kills the running compiler. It never waits.
+2. The publisher moves the compiler's known problems along with the edit and drops those whose text was touched. It publishes at once if the parser found other errors than before.
+3. The runner waits 150 ms after the last edit, or 20 ms after opening, saving and other events. It prepares the check in the last 3 ms.
+4. It checks until no package is left, one process at a time: open packages first, then broken ones, single files, and last the packages that import a changed one.
+5. Only then it walks the rest of the workspace to find more importers, and checks those. Any newer request interrupts the walk, which continues later where it stopped.
+6. The publisher replaces the problems of the checked packages and publishes the files whose diagnostics changed.
+
+| State of a package | Next |
+| --- | --- |
+| `Unchecked` | `Wanted` once one of its files is open, or something it imports changed |
+| `Wanted` | `Checked` when a check of exactly this text finished. An interrupted or failed check leaves it `Wanted` |
+| `Checked` | `Wanted` after a change in it or in something it imports, `Unchecked` when no open file is connected to it any more |
+
+An edit during a check cancels it, so a result always belongs to the text it was made from. Files on disk are compared before and after the run, and the check is repeated if one changed.
+
+### Which errors are shown
+- Syntax errors of our parser give way to the compiler's once it has read the same text. Until then, a compiler syntax error on the same line as one of ours is hidden.
+- The compiler skips type checking when any file has a syntax error. Type errors that are already known then stay, and broken packages are checked apart from healthy ones. It reports only one of several missing imports, so open packages without an error of their own are then checked alone.
+- Packages in a collection or the Odin installation are never checked on their own, unless they are inside a workspace folder. Only syntax errors appear when such a file is opened.
+- Files that the target or `#+build` excludes only show syntax errors.
+- Every folder is first checked as one package. Only if the compiler then reports a second `main` or mixed package names, and the saved files already looked like separate programs when the folder was first checked, it is checked file by file, and only the open ones.
+- Files without `main` are fine: `-no-entry-point` is always set.
+
+### When the compiler cannot be used
+The user gets one message for each kind of failure until the settings change. Syntax errors keep working. The compiler is looked for again at every check.
+
+| Failure | What happens |
+| --- | --- |
+| Not found, or without `-json-errors` | Only syntax errors |
+| Without `-overlay`, or the temporary directory is not writable | Saved code is checked. Errors keep their place in unsaved text |
+| Crashed, ran for 2 minutes, wrote 64 MB or something unreadable | The last errors stay until the next change |
+| Refused the command line | Its errors are cleared, and the message quotes the reason |
+
+## Configuration
+`odinls.json` in the workspace folder. With several folders, the first one that has the file decides for all. Comments and trailing commas are allowed. Changes apply at once, as do folders that the editor adds or removes.
+
+```json5
+{
+	"odin_root": "../odin",
+	"collections": {"engine": "libraries/engine"},
+	"target": "windows_amd64",
+	"defines": {"VOLUME": 7},
+	"check_flags": ["-vet", "-strict-style", "-max-error-count:200"],
+	"exclude": ["build", "vendored/old"],
+}
+```
+
+| Setting | Meaning | Without it |
+| --- | --- | --- |
+| `odin_root` | The Odin installation | `ODIN_ROOT`, or what `odin root` says |
+| `collections` | Directories by collection name. `base`, `core` and `vendor` always come from the installation when code is checked | Only those three |
+| `target` | The target to list files for and to check | The computer's own |
+| `defines` | Values for `#config` | The defaults in the code |
+| `check_flags` | Further flags for `odin check` | Nothing is vetted, and at most 1,000 errors are shown |
+| `exclude` | Folders in a workspace folder that are neither indexed nor searched for packages that import an edited one: a name anywhere, or a path from this file. Collections inside them are still indexed | Only hidden folders are skipped |
+
+The compiler is `odin` in the installation, or else the one on the `PATH`. These flags are ignored in `check_flags`, with a message, because they would change what is checked or break the report:
+`-help`, `-json-errors`, `-overlay`, `-no-entry-point`, `-file`, `-workspace`, `-target`, `-error-pos-style`, `-show-*`, `-export-*`, and `-collection` for `base`, `core` and `vendor`.
 
 ## Writing a test
 Tests live in `tests/unit`, `tests/integration` and `tests/e2e`. `kit.odin` in each makes the helpers available:
@@ -272,7 +350,7 @@ main :: proc() { he<|>al() }
 
 - `=== path` starts a file. The file with the cursor or selection is opened in the editor; the others are only on disk.
 - Every `expect_*` helper takes `t`, which starts an in-process server, or a `^Client` from `start_server`, which runs the real binary.
-- Checks reject unknown markers and empty expectations. Use `expect_no_definition`, `expect_no_references`, `expect_no_hover` and `expect_no_completions` when nothing should be found.
+- Checks reject unknown markers and empty expectations. Use `expect_no_diagnostics`, `expect_no_definition`, `expect_no_references`, `expect_no_hover` and `expect_no_completions` when nothing should be found.
 - A quick fix must have the kind `quickfix`, and a refactoring `refactor` or a kind below it.
 - In-process servers start no background service. A test that needs one names it, and uses the small libraries in `tests/fixtures/odin` instead of the installed ones:
 
@@ -288,6 +366,8 @@ client := testkit.start_in_process_server(t, files, options)
 - `expect_symbols` compares an outline with one line per symbol. If the code has `<symbol|...|>` or `<name|...|>` markers, these places must exist too. `expect_symbol_search` lists what a search finds, and waits a moment for the index.
 - `expect_selections` lists the steps from the cursor outwards. The last step, the whole file, is implied.
 - `expect_source_action` takes the kind of the action, and `expect_no_code_action` the title that must be missing.
+- `expect_diagnostics` waits until the marked diagnostics are there for the current version, and their messages contain the text in the markers. `expect_no_diagnostics` also waits a moment longer, so that a late error is noticed.
+- `testkit.install_fake_compiler` replaces the compiler with a shell script, for crashes, old versions and slow checks.
 - `includes` and `excludes` check completion labels exactly. `expect_hover` checks for contained text.
 - A refactoring that takes a `name` must return the command `odinls.rename` with one `{textDocument, position}` argument. The kit then renames the new symbol as an editor would.
 

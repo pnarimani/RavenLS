@@ -29,7 +29,7 @@ State :: struct {
 	exit_code: int,
 	arena:     virtual.Arena,
 	client:    lsp.Client,
-	roots:     []string,
+	folders:   [dynamic]workspace.Root_Alias,
 	settings:  ^workspace.Settings,
 	documents: map[string]^Document,
 	listings:  ^workspace.Listings,
@@ -41,6 +41,7 @@ State :: struct {
 init_state :: proc(server: ^Server) {
 	server.state.exit_code = 1
 	server.state.documents = make(map[string]^Document)
+	server.state.folders = make([dynamic]workspace.Root_Alias)
 }
 
 @(private)
@@ -104,6 +105,10 @@ destroy_state :: proc(server: ^Server) {
 		destroy_document(document)
 	}
 	delete(state.documents)
+	for folder in state.folders {
+		destroy_folder(folder)
+	}
+	delete(state.folders)
 	drop_listings(state)
 	if state.index != nil {
 		index.release(state.index)
@@ -215,6 +220,11 @@ receive_notification :: proc(server: ^Server, message: lsp.Message, arena: ^virt
 				tell_document_saved(server, current_file(server, document))
 			}
 		}
+	case "workspace/didChangeWorkspaceFolders":
+		params: lsp.Did_Change_Workspace_Folders_Params
+		if lsp.decode(message.params, &params, allocator) {
+			change_folders(server, params.event.added, params.event.removed)
+		}
 	case "workspace/didChangeWatchedFiles":
 		params: lsp.Did_Change_Watched_Files_Params
 		if lsp.decode(message.params, &params, allocator) {
@@ -245,29 +255,20 @@ initialize :: proc(server: ^Server, message: lsp.Message) {
 		}
 	}
 
-	roots := make([dynamic]string, session)
-	aliases := make([dynamic]workspace.Root_Alias, session)
-	folders := slice.to_dynamic(params.workspace_folders, session)
-	if root_uri, has_root := params.root_uri.?; has_root && len(folders) == 0 {
-		append(&folders, lsp.Workspace_Folder{uri = root_uri})
+	for folder in params.workspace_folders {
+		add_folder(server, folder.uri)
 	}
-	for folder in folders {
-		given := workspace.path_from_uri(folder.uri, session) or_continue
-		canonical := workspace.canonical_path(given, session)
-		append(&roots, canonical)
-		if canonical != given {
-			append(&aliases, workspace.Root_Alias{given, canonical})
-		}
+	if root_uri, has_root := params.root_uri.?; has_root && len(params.workspace_folders) == 0 {
+		add_folder(server, root_uri)
 	}
-	state.roots = roots[:]
-	server.sources.aliases = aliases[:]
-	state.settings = workspace.load_settings(&server.messages, state.roots)
+	state.settings = load_settings(server)
 	state.phase = .Running
 
 	result := lsp.Initialize_Result {
 		server_info = {"odinls", VERSION},
 		capabilities = {
 			position_encoding = "utf-8" if state.client.encoding == .Utf8 else "utf-16",
+			workspace = {workspace_folders = {supported = true, change_notifications = true}},
 			text_document_sync = {open_close = true, change = .Incremental, save = true},
 		},
 	}
@@ -299,7 +300,7 @@ can_affect_code :: proc(server: ^Server, path: string) -> bool {
 	if strings.has_suffix(path, ".odin") || os.base(path) == workspace.CONFIG_NAME {
 		return true
 	}
-	for root in server.state.roots {
+	for root in server.state.settings.roots {
 		if strings.has_prefix(path, root) && (strings.contains(path[len(root):], "/.") || strings.contains(path[len(root):], `\.`)) {
 			return false
 		}
@@ -325,11 +326,71 @@ file_changed_on_disk :: proc(server: ^Server, path: string) {
 }
 
 @(private = "file")
+change_folders :: proc(server: ^Server, added, removed: []lsp.Workspace_Folder) {
+	for folder in removed {
+		remove_folder(server, folder.uri)
+	}
+	for folder in added {
+		add_folder(server, folder.uri)
+	}
+	reload_settings(server)
+}
+
+@(private = "file")
+add_folder :: proc(server: ^Server, uri: string) {
+	given, is_file := workspace.path_from_uri(uri, context.temp_allocator)
+	if _, is_known := find_folder(server, given); is_file && !is_known {
+		canonical := workspace.canonical_path(given, context.temp_allocator)
+		append(&server.state.folders, workspace.Root_Alias{strings.clone(given, server.allocator), strings.clone(canonical, server.allocator)})
+	}
+}
+
+@(private = "file")
+remove_folder :: proc(server: ^Server, uri: string) {
+	given, _ := workspace.path_from_uri(uri, context.temp_allocator)
+	if index, is_known := find_folder(server, given); is_known {
+		destroy_folder(server.state.folders[index])
+		ordered_remove(&server.state.folders, index)
+	}
+}
+
+@(private = "file")
+find_folder :: proc(server: ^Server, given: string) -> (index: int, ok: bool) {
+	for folder, i in server.state.folders {
+		if folder.given == given {
+			return i, true
+		}
+	}
+	return
+}
+
+@(private = "file")
+destroy_folder :: proc(folder: workspace.Root_Alias) {
+	delete(folder.given)
+	delete(folder.canonical)
+}
+
+@(private = "file")
+load_settings :: proc(server: ^Server) -> ^workspace.Settings {
+	folders := server.state.folders[:]
+	roots := make([]string, len(folders), context.temp_allocator)
+	aliases := make([dynamic]workspace.Root_Alias, context.temp_allocator)
+	for folder, i in folders {
+		roots[i] = folder.canonical
+		if folder.canonical != folder.given {
+			append(&aliases, folder)
+		}
+	}
+	workspace.use_aliases(&server.sources, aliases[:])
+	return workspace.load_settings(&server.messages, roots)
+}
+
+@(private = "file")
 reload_settings :: proc(server: ^Server) {
 	state := &server.state
-	settings := workspace.load_settings(&server.messages, state.roots)
+	settings := load_settings(server)
 	show_problems(server, settings)
-	if !settings.is_readable {
+	if !settings.is_readable && slice.equal(settings.roots, state.settings.roots) {
 		workspace.release_settings(settings)
 		return
 	}
