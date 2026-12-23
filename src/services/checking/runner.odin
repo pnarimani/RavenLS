@@ -108,20 +108,20 @@ run_request :: proc(runner: ^Runner, request: Request) -> Progress {
 	failure := find_compiler(runner, view)
 	uses_overlay := prepare_overlay(runner, view)
 	paths := make(map[string]bool, context.temp_allocator)
-	for path in request.paths {
-		paths[path] = true
+	for path, is_edited in request.paths {
+		paths[path] = is_edited
 	}
 	if uses_overlay != runner.uses_overlay || request.has_changed_settings {
 		runner.uses_overlay = uses_overlay
 		for file in view.open_files {
-			paths[file.path] = true
+			paths[file.path] = paths[file.path]
 		}
 	}
-	for path in paths {
+	for path, is_edited in paths {
 		if !os.is_absolute_path(path) {
 			continue
 		}
-		if update_file(&runner.graph, view, path, uses_overlay, &checking.stop) == .Removed {
+		if update_file(&runner.graph, view, path, uses_overlay, is_edited, &checking.stop) == .Removed {
 			removed := begin_result(checking)
 			post_event(checking, {kind = .Removed, path = strings.clone(path, allocator_of(removed)), result = removed})
 		}
@@ -227,16 +227,6 @@ prepare_overlay :: proc(runner: ^Runner, view: ^snapshot.View) -> (uses_overlay:
 }
 
 @(private = "file")
-is_saved :: proc(view: ^snapshot.View, file: ^syntax.File) -> bool {
-	saved := workspace.load_source(view.sources, file.path)
-	if saved == nil {
-		return false
-	}
-	defer syntax.release(saved)
-	return saved.text == file.text
-}
-
-@(private = "file")
 keep_interesting :: proc(runner: ^Runner, view: ^snapshot.View) {
 	kept := begin_result(runner.checking)
 	kept.covered = forget_uninteresting(&runner.graph, view, allocator_of(kept))
@@ -290,7 +280,7 @@ run_check :: proc(runner: ^Runner, view: ^snapshot.View, check: Check, due: time
 	outdated := collect_problems(runner, view, &result, report, stamps, &broken)
 	if len(outdated) > 0 {
 		for path in outdated {
-			update_file(&runner.graph, view, path, runner.uses_overlay, &checking.stop)
+			update_file(&runner.graph, view, path, runner.uses_overlay, stop = &checking.stop)
 		}
 		return .Done
 	}

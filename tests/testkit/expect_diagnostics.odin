@@ -67,6 +67,7 @@ check_diagnostics :: proc(client: ^Client, files: []Project_File, timeout: time.
 }
 
 receive_diagnostics :: proc(client: ^Client, timeout: time.Duration) -> bool {
+	context.allocator = client.allocator
 	call := wait_for_call(client, .Notification, "textDocument/publishDiagnostics", timeout) or_return
 	params: lsp.Publish_Diagnostics_Params
 	if lsp.decode(call.params, &params) {

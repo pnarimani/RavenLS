@@ -79,11 +79,12 @@ forget_graph :: proc(graph: ^Graph) {
 	graph.is_complete = false
 }
 
-update_file :: proc(graph: ^Graph, view: ^snapshot.View, path: string, uses_open_text: bool, stop: ^cancellation.Token = nil) -> (change: Change) {
+update_file :: proc(graph: ^Graph, view: ^snapshot.View, path: string, uses_open_text: bool, is_edited := false, stop: ^cancellation.Token = nil) -> (change: Change) {
 	node := node_at(graph, view, os.dir(path))
 	was_loaded := node.is_loaded
 	load_node(graph, view, node)
 	open_file := snapshot.find_open_file(view, path)
+	restores_errors := is_edited && (open_file == nil || uses_open_text || is_saved(view, open_file))
 	if open_file != nil && uses_open_text {
 		change = record_file(graph, view, node, path, open_file.text)
 	} else {
@@ -93,7 +94,7 @@ update_file :: proc(graph: ^Graph, view: ^snapshot.View, path: string, uses_open
 		}
 	}
 	switch {
-	case change != .None:
+	case change != .None || restores_errors:
 		complete_graph(graph, view, stop)
 		want_importers(graph, node)
 	case open_file != nil:
@@ -185,6 +186,16 @@ is_library :: proc(settings: ^workspace.Settings, directory: string) -> bool {
 		}
 	}
 	return settings.odin_root != "" && is_inside(directory, settings.odin_root)
+}
+
+@(private)
+is_saved :: proc(view: ^snapshot.View, file: ^syntax.File) -> bool {
+	saved := workspace.load_source(view.sources, file.path)
+	if saved == nil {
+		return false
+	}
+	defer syntax.release(saved)
+	return saved.text == file.text
 }
 
 @(private)

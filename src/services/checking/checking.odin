@@ -31,7 +31,7 @@ OPENING_PAUSE :: 20 * time.Millisecond
 @(private)
 Checking :: struct {
 	host:              ^service.Host,
-	open_files:        map[string]^syntax.File,
+	open_files:        map[string]Open_File,
 	is_refresh_posted: bool,
 
 	mutex:             sync.Mutex,
@@ -52,6 +52,12 @@ Checking :: struct {
 }
 
 @(private)
+Open_File :: struct {
+	file:      ^syntax.File,
+	is_edited: bool,
+}
+
+@(private)
 Request :: struct {
 	view:                 ^snapshot.View,
 	due:                  time.Tick,
@@ -64,7 +70,7 @@ start :: proc(host: ^service.Host) -> rawptr {
 	context.allocator = host.allocator
 	checking := new(Checking)
 	checking.host = host
-	checking.open_files = make(map[string]^syntax.File)
+	checking.open_files = make(map[string]Open_File)
 	checking.events = make([dynamic]Event)
 	checking.request.paths = make(map[string]bool)
 	arenas.init(&checking.results, PROBLEM_ARENA_LIMITS)
@@ -100,8 +106,8 @@ stop :: proc(data: rawptr) {
 	}
 	delete(checking.events)
 	destroy_request(checking.request)
-	for _, file in checking.open_files {
-		syntax.release(file)
+	for _, shown in checking.open_files {
+		syntax.release(shown.file)
 	}
 	delete(checking.open_files)
 	arenas.destroy(&checking.results)
@@ -137,14 +143,14 @@ document_changed :: proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File
 	}
 	post_event(checking, {kind = .Shown, file = syntax.retain(file)})
 	previous, was_open := checking.open_files[file.path]
-	is_edit := was_open && previous.text != file.text
+	is_edit := was_open && previous.file.text != file.text
 	delete_key(&checking.open_files, file.path)
-	checking.open_files[file.path] = syntax.retain(file)
+	checking.open_files[file.path] = {syntax.retain(file), is_edit || previous.is_edited}
 	if is_edit || !was_open {
 		request_check(checking, service.current_view(owner), file.path, is_edit)
 	}
 	if was_open {
-		syntax.release(previous)
+		syntax.release(previous.file)
 	}
 }
 
@@ -164,7 +170,7 @@ file_changed :: proc(data: rawptr, owner: ^service.Owner, path: string) {
 
 	{
 		sync.guard(&checking.mutex)
-		add_path(checking, path)
+		add_path(checking, path, false)
 	}
 	if !checking.is_refresh_posted {
 		checking.is_refresh_posted = true
@@ -187,18 +193,22 @@ refresh_view :: proc(refresh: ^Refresh, owner: ^service.Owner) {
 	forget_refresh(refresh)
 	checking.is_refresh_posted = false
 	view := service.current_view(owner)
-	closed := make([dynamic]^syntax.File, context.temp_allocator)
-	for path, file in checking.open_files {
+	closed := make([dynamic]Open_File, context.temp_allocator)
+	for path, shown in checking.open_files {
 		if snapshot.find_open_file(view, path) == nil {
-			append(&closed, file)
+			append(&closed, shown)
 		}
 	}
-	for file in closed {
-		delete_key(&checking.open_files, file.path)
-		post_event(checking, {kind = .Closed, file = file})
+	for shown in closed {
+		delete_key(&checking.open_files, shown.file.path)
+		post_event(checking, {kind = .Closed, file = syntax.retain(shown.file)})
 	}
 	snapshot.retain(view)
 	sync.guard(&checking.mutex)
+	for shown in closed {
+		add_path(checking, shown.file.path, shown.is_edited)
+		syntax.release(shown.file)
+	}
 	if len(closed) > 0 {
 		interrupt(checking)
 	}
@@ -214,7 +224,7 @@ forget_refresh :: proc(refresh: ^Refresh) {
 request_check :: proc(checking: ^Checking, view: ^snapshot.View, path: string, is_edit: bool) {
 	snapshot.retain(view)
 	sync.guard(&checking.mutex)
-	add_path(checking, path)
+	add_path(checking, path, is_edit)
 	if is_edit {
 		interrupt(checking)
 	}
@@ -222,9 +232,11 @@ request_check :: proc(checking: ^Checking, view: ^snapshot.View, path: string, i
 }
 
 @(private = "file")
-add_path :: proc(checking: ^Checking, path: string) {
+add_path :: proc(checking: ^Checking, path: string, is_edited: bool) {
 	if path not_in checking.request.paths {
-		checking.request.paths[strings.clone(path, checking.host.allocator)] = true
+		checking.request.paths[strings.clone(path, checking.host.allocator)] = is_edited
+	} else if is_edited {
+		checking.request.paths[path] = true
 	}
 }
 

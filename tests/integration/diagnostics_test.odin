@@ -9,6 +9,7 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:testing"
+import "core:time"
 
 @(private = "file")
 open_checked :: proc(t: ^testing.T, source: string, encodings := []string{"utf-8", "utf-16"}, loc := #caller_location) -> ^testkit.Client {
@@ -86,6 +87,71 @@ import "../game"
 
 main :: proc() { game.heal(5) }
 `)
+}
+
+@(test)
+an_error_survives_an_edit_that_is_undone_at_once :: proc(t: ^testing.T) {
+	client := open_checked(t, `
+package game
+
+score: int = "one"
+`)
+	defer testkit.disconnect(client)
+	expect_diagnostics(client, `
+package game
+
+score: int = <error: Cannot convert|"one"|>
+`)
+	type_in_editor(client, `
+ package game
+
+-score: int = "one"
++score: int = "onex"
+`)
+	time.sleep(checking.TYPING_PAUSE / 3)
+	type_in_editor(client, `
+ package game
+
+-score: int = "onex"
++score: int = "one"
+`)
+	expect_diagnostics(client, `
+package game
+
+score: int = <error: Cannot convert|"one"|>
+`, timeout = 3 * time.Second)
+}
+
+@(test)
+closing_a_file_brings_back_errors_that_its_edits_removed :: proc(t: ^testing.T) {
+	client := open_checked(t, `
+=== main.odin
+package game
+
+lives := 3
+=== player.odin
+package game
+
+score: int = "one"
+`)
+	defer testkit.disconnect(client)
+	expected := `
+=== main.odin
+package game
+
+lives := 3
+=== player.odin
+package game
+
+score: int = <error: Cannot convert|"one"|>
+`
+	testkit.open_document(client, "player.odin", "package game\n\nscore: int = \"one\"\n")
+	expect_diagnostics(client, expected)
+	testkit.change_document(client, "player.odin", "package game\n\nscore: int = \"onex\"\n")
+	time.sleep(checking.TYPING_PAUSE / 3)
+	testkit.close_document(client, "player.odin")
+	for testkit.receive_diagnostics(client, 4 * checking.TYPING_PAUSE) {}
+	expect_diagnostics(client, expected, timeout = 3 * time.Second)
 }
 
 @(test)
