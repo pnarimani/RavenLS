@@ -4,6 +4,7 @@ import "../../cancellation"
 import "../../index"
 import "../../service"
 import "../../syntax"
+import "../../threads"
 import "../../workspace"
 import "core:os"
 import "core:strings"
@@ -66,6 +67,7 @@ Change_Reading :: struct {
 
 @(private = "file")
 read_changes :: proc(job: ^Update_Job, stop: ^cancellation.Token) {
+	threads.set_urgency(.Requested)
 	reading := Change_Reading {
 		job    = job,
 		paths  = make([dynamic]string, job.host.allocator),
