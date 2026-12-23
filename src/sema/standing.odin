@@ -38,7 +38,7 @@ standing_of :: proc(session: ^Session, symbol: ^Symbol) -> (standing: Standing) 
 		standing.relation, standing.member = relation_to(declaration, symbol.ident)
 		standing.declaration = declaration.name
 		standing.visibility = declaration.visibility
-		standing.path = file.file.path if declaration.visibility == .File else ""
+		standing.path = file.file.path if declaration.visibility == .File || symbol.kind == .Library else ""
 	}
 	return
 }

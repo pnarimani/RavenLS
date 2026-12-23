@@ -4,6 +4,7 @@ import "../index"
 import "../syntax"
 import "core:odin/ast"
 import "core:slice"
+import "core:strings"
 
 Occurrence :: struct {
 	start, end: int,
@@ -37,6 +38,7 @@ occurrence_at :: proc(session: ^Session, file: ^syntax.File, offset: int, alloca
 Occurrence_Search :: struct {
 	c:       ^Program,
 	file:    ^Package_File,
+	text:    string,
 	offsets: []int,
 	path:    [dynamic]^ast.Node,
 	found:   [dynamic]Occurrence,
@@ -66,6 +68,7 @@ occurrences_at :: proc(session: ^Session, file: ^syntax.File, offsets: []int, al
 	search := Occurrence_Search {
 		c       = c,
 		file    = in_program,
+		text    = file.text,
 		offsets = offsets,
 		path    = make([dynamic]^ast.Node, 0, 32, context.temp_allocator),
 		found   = make([dynamic]Occurrence, allocator),
@@ -117,6 +120,10 @@ visit_occurrence :: proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor
 	ident, is_ident := node.derived.(^ast.Ident)
 	if !is_ident {
 		return visitor
+	}
+	if !strings.has_prefix(search.text[start:], ident.name) {
+		pop(&search.path)
+		return nil
 	}
 	symbol := symbol_of_node(search.c, search.file, ident)
 	group := group_called_by(search)
