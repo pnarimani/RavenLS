@@ -35,11 +35,11 @@ place_in_index :: proc(path: string) -> (full_path: string, place: index.Place) 
 	folder := path[:max(0, strings.last_index_byte(path, '/'))]
 	for collection in ([]string{"base", "core", "vendor"}) {
 		if strings.has_prefix(folder, collection) && strings.has_prefix(folder[len(collection):], "/") {
-			return fmt.tprintf("/odin/%s", path), {fmt.tprintf("/odin/%s", folder), fmt.tprintf("%s:%s", collection, folder[len(collection) + 1:]), false, false}
+			return fmt.tprintf("/odin/%s", path), {fmt.tprintf("/odin/%s", folder), fmt.tprintf("%s:%s", collection, folder[len(collection) + 1:]), false, false, ""}
 		}
 	}
 	directory := WORKSPACE if folder == "" else fmt.tprintf("%s/%s", WORKSPACE, folder)
-	return fmt.tprintf("%s/%s", WORKSPACE, path), {directory, "", true, false}
+	return fmt.tprintf("%s/%s", WORKSPACE, path), {directory, "", true, false, ""}
 }
 
 start_index :: proc(t: ^testing.T, source: string, settings := workspace.Settings{}, loc := #caller_location) -> ^Indexed {

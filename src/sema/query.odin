@@ -23,15 +23,18 @@ Visible_Name :: struct {
 }
 
 Member :: struct {
-	symbol: ^Symbol,
-	path:   []^Symbol,
+	symbol:      ^Symbol,
+	path:        []^Symbol,
+	method_name: string,
 }
 
 Call :: struct {
-	node:       ^ast.Call_Expr,
-	candidates: []Candidate,
-	argument:   int,
-	outcome:    Outcome,
+	node:         ^ast.Call_Expr,
+	group:        ^Symbol,
+	candidates:   []Candidate,
+	argument:     int,
+	outcome:      Outcome,
+	has_receiver: bool,
 }
 
 Name :: struct {
@@ -77,6 +80,11 @@ type_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> 
 		return single_value(session.program, operand_of_finding(finding)).type
 	}
 	return finding.type
+}
+
+operand_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> (operand: Operand, ok: bool) {
+	finding := finding_between(session, file, start, end) or_return
+	return single_value(session.program, operand_of_finding(finding)), true
 }
 
 value_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> Value {
@@ -155,18 +163,29 @@ members_of :: proc(session: ^Session, type: ^Type, allocator := context.allocato
 	seen := make(map[string]bool, context.temp_allocator)
 	level := make([dynamic]Member, context.temp_allocator)
 	append(&level, Member{})
+	methods := make([dynamic]Member, context.temp_allocator)
+	components := make([dynamic]Member, context.temp_allocator)
+	visited := make([dynamic]^Type, context.temp_allocator)
 	for _ in 0 ..= MAX_USING_DEPTH {
 		next := make([dynamic]Member, context.temp_allocator)
 		for outer in level {
 			inner_type := type if outer.symbol == nil else type_of_symbol(c, outer.symbol)
 			path := outer.path if outer.symbol == nil else extended_path(outer, allocator)
+			for method in methods_of(c, inner_type) {
+				append(&methods, Member{method.symbol, path, method.name})
+			}
 			for field in fields_of(c, dereferenced(inner_type)) {
 				if field.name != "_" && field.name not_in seen {
 					seen[field.name] = true
-					append(&members, Member{field, path})
+					append(&members, Member{symbol = field, path = path})
 				}
-				if .Using in field.flags {
-					append(&next, Member{field, path})
+				if .Using not_in field.flags {
+					continue
+				}
+				if used_type := type_of_symbol(c, field); is_first_visit(&visited, used_type) {
+					used := Member{symbol = field, path = path}
+					append(&next, used)
+					collect_components(c, used_type, &components, extended_path(used, allocator))
 				}
 			}
 		}
@@ -180,11 +199,79 @@ members_of :: proc(session: ^Session, type: ^Type, allocator := context.allocato
 			append(&members, Member{symbol = value})
 		}
 	}
-	collect_components(c, type, &members)
-	for method in methods_of(c, type) {
-		append(&members, Member{symbol = method.symbol})
+	collect_components(c, type, &members, nil)
+	for component in components {
+		if component.symbol.name not_in seen {
+			seen[component.symbol.name] = true
+			append(&members, component)
+		}
+	}
+	for method in methods {
+		if method.method_name not_in seen {
+			seen[method.method_name] = true
+			append(&members, method)
+		}
 	}
 	return members[:]
+}
+
+Agreement :: enum u8 {
+	None,
+	Converted,
+	Same,
+}
+
+agreement_of :: proc(session: ^Session, symbol: ^Symbol, target: ^Type) -> Agreement {
+	c := program_of(session)
+	type := type_of_symbol(c, symbol)
+	if type == nil || !is_known(target) || is_basic(target, .Any) || is_generic(target) {
+		return .None
+	}
+	#partial switch symbol.kind {
+	case .Procedure:
+		procedure := variant_of(type, Procedure)
+		if procedure == nil || is(target, Procedure) {
+			break
+		}
+		results := result_types_of(c, procedure)
+		return agreement_of_value(c, results[0], target) if len(results) > 0 else .None
+	case .Type:
+		return .Same if are_identical(c, type, target) else .None
+	case .Constant, .Variable, .Parameter, .Field:
+	case:
+		return .None
+	}
+	return agreement_of_value(c, type, target, symbol.value)
+}
+
+@(private = "file")
+agreement_of_value :: proc(c: ^Program, type, target: ^Type, value: Value = nil) -> Agreement {
+	if !is_known(type) || is_generic(type) {
+		return .None
+	}
+	switch distance := distance_to(c, {mode = .Constant if value != nil else .Value, type = type, value = value}, target); distance {
+	case 0, 1:
+		return .Same
+	case 2 ..< UNKNOWN_DISTANCE:
+		return .Converted
+	}
+	return .None
+}
+
+variants_in :: proc(session: ^Session, type: ^Type) -> []^Type {
+	found := variant_of(type, Union)
+	return variants_of(program_of(session), found) if found != nil else nil
+}
+
+attribute_of :: proc(symbol: ^Symbol, name: string) -> (value: ^ast.Expr, is_set: bool) {
+	declaration := node_as(symbol.node, ^ast.Value_Decl) or_return
+	return attribute_value(declaration.attributes[:], name)
+}
+
+is_class_method :: proc(symbol: ^Symbol) -> bool {
+	value, is_set := attribute_of(symbol, "objc_is_class_method")
+	ident := ident_of(value) or_else nil
+	return is_set && (ident == nil || ident.name != "false")
 }
 
 package_in :: proc(session: ^Session, directory: string) -> ^Package {
@@ -238,6 +325,18 @@ declaration_of :: proc(session: ^Session, symbol: ^Symbol) -> (site: Site, ok: b
 	return {documented.file, documented.ident.pos.offset, documented.ident.end.offset}, true
 }
 
+files_in_package :: proc(session: ^Session, package_: ^Package, allocator := context.allocator) -> []^syntax.File {
+	if package_ == nil {
+		return nil
+	}
+	load_package(program_of(session), package_)
+	files := make([]^syntax.File, len(package_.files), allocator)
+	for file, i in package_.files {
+		files[i] = file.file
+	}
+	return files
+}
+
 package_site :: proc(session: ^Session, package_: ^Package) -> (site: Site, ok: bool) {
 	if package_ == nil {
 		return
@@ -267,9 +366,42 @@ call_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> Call {
 		if !is_resolved {
 			return {node = call, argument = argument_at(call, file.text, offset)}
 		}
-		return {call, resolution.candidates, argument_at(call, file.text, offset), resolution.outcome}
+		return {call, resolution.group, resolution.candidates, argument_at(call, file.text, offset), resolution.outcome, passes_receiver(place.file.package_, call)}
 	}
 	return {}
+}
+
+group_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> ^Symbol {
+	place, is_found := visit_place(session, file, offset)
+	return group_of_path(place.file, place.path) if is_found else nil
+}
+
+@(private)
+group_of_path :: proc(file: ^Package_File, path: []^ast.Node) -> ^Symbol {
+	if syntax.ident_of_path(path) == nil {
+		return nil
+	}
+	callee := path[len(path) - 1]
+	#reverse for node in path[:len(path) - 1] {
+		#partial switch parent in node.derived {
+		case ^ast.Selector_Expr:
+			if parent.field != callee {
+				return nil
+			}
+			callee = parent
+		case ^ast.Paren_Expr:
+			callee = parent
+		case ^ast.Call_Expr:
+			resolution, is_resolved := file.package_.calls[parent]
+			return resolution.group if is_resolved && parent.expr == callee else nil
+		case ^ast.Selector_Call_Expr:
+			resolution, is_resolved := file.package_.calls[parent.call]
+			return resolution.group if is_resolved && parent.expr == callee else nil
+		case:
+			return nil
+		}
+	}
+	return nil
 }
 
 names_in :: proc(session: ^Session, file: ^syntax.File, allocator := context.allocator) -> []Name {
@@ -362,11 +494,17 @@ Place :: struct {
 }
 
 @(private)
+visited_path :: proc(session: ^Session, file: ^syntax.File, offset: int) -> (c: ^Program, in_program: ^Package_File, path: []^ast.Node, ok: bool) {
+	place := visit_place(session, file, offset) or_return
+	return place.v.c, place.file, place.path, true
+}
+
+@(private)
 visit_place :: proc(session: ^Session, file: ^syntax.File, offset: int) -> (place: Place, ok: bool) {
 	return visit_range(session, file, offset, offset)
 }
 
-@(private = "file")
+@(private)
 visit_range :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> (place: Place, ok: bool) {
 	c := program_of(session)
 	place.file = file_in_program(c, file)
@@ -411,6 +549,15 @@ import_at :: proc(c: ^Program, file: ^Package_File, offset: int) -> ^Symbol {
 }
 
 @(private = "file")
+passes_receiver :: proc(package_: ^Package, call: ^ast.Call_Expr) -> bool {
+	selector, is_selector := node_as(call.expr, ^ast.Selector_Expr)
+	if !is_selector || selector.op.kind != .Arrow_Right {
+		return false
+	}
+	receiver := package_.memo[selector.expr]
+	return receiver != nil && receiver.mode != .Type
+}
+
 argument_at :: proc(call: ^ast.Call_Expr, text: string, offset: int) -> int {
 	index := 0
 	for argument in call.args {
@@ -436,7 +583,7 @@ expected_inside :: proc(c: ^Program, place: ^Place, node, inner: ^ast.Node, offs
 			ident, _ := pair.field.derived.(^ast.Ident)
 			name = ident.name if ident != nil else ""
 		}
-		return expected_argument(c, package_, value, index, name), true
+		return expected_argument(c, package_, value, index + int(passes_receiver(package_, value)), name), true
 	case ^ast.Comp_Lit:
 		if offset <= value.open.offset {
 			return
@@ -592,8 +739,9 @@ collect_used :: proc(c: ^Program, names: ^Name_Collector, scope: ^Scope, used: U
 		}
 		type = operand.type
 	}
+	hides_fields := is_outside && !is_global(c, scope, used)
 	for member in members_of(c.session, type, context.temp_allocator) {
-		if is_outside && member.symbol.kind == .Field {
+		if hides_fields && member.symbol.kind == .Field {
 			continue
 		}
 		collect_name(names, member.symbol, .Using)
@@ -628,10 +776,10 @@ extended_path :: proc(member: Member, allocator := context.allocator) -> []^Symb
 }
 
 @(private = "file")
-collect_components :: proc(c: ^Program, type: ^Type, members: ^[dynamic]Member) {
-	for name in ([]string{"x", "y", "z", "w", "r", "g", "b", "a"}) {
+collect_components :: proc(c: ^Program, type: ^Type, members: ^[dynamic]Member, path: []^Symbol) {
+	for name in ([]string{"x", "y", "z", "w", "r", "g", "b", "a", "xyz", "allocator", "data", "id"}) {
 		if component := find_component(c, type, name); component != nil {
-			append(members, Member{symbol = component})
+			append(members, Member{symbol = component, path = path})
 		}
 	}
 }
@@ -643,7 +791,13 @@ Method :: struct {
 }
 
 @(private)
-find_method :: proc(c: ^Program, type: ^Type, name: string, depth := 0) -> ^Symbol {
+find_method :: proc(c: ^Program, type: ^Type, name: string) -> ^Symbol {
+	visited := make([dynamic]^Type, context.temp_allocator)
+	return find_method_once(c, type, name, 0, &visited)
+}
+
+@(private = "file")
+find_method_once :: proc(c: ^Program, type: ^Type, name: string, depth: int, visited: ^[dynamic]^Type) -> ^Symbol {
 	if depth > MAX_USING_DEPTH {
 		return nil
 	}
@@ -654,8 +808,11 @@ find_method :: proc(c: ^Program, type: ^Type, name: string, depth := 0) -> ^Symb
 		}
 	}
 	for field in fields_of(c, receiver) {
-		if .Using in field.flags {
-			if found := find_method(c, type_of_symbol(c, field), name, depth + 1); found != nil {
+		if .Using not_in field.flags {
+			continue
+		}
+		if used := type_of_symbol(c, field); is_first_visit(visited, used) {
+			if found := find_method_once(c, used, name, depth + 1, visited); found != nil {
 				return found
 			}
 		}

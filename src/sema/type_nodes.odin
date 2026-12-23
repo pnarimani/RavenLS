@@ -453,7 +453,6 @@ resolve_bit_field :: proc(c: ^Program, scope: ^Scope, node: ^ast.Bit_Field_Type)
 	return type
 }
 
-@(private)
 record_parameters :: proc(expression: ^ast.Expr) -> ^ast.Field_List {
 	if expression == nil {
 		return nil

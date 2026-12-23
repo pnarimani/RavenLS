@@ -565,7 +565,7 @@ save :: proc() -> int {
 references_follow_unsaved_text :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	files, _ := testkit.parse_project("\n=== main.odin\npackage main\n\nscore := 1\n=== other.odin\npackage main\n\ntotal := 2\n")
-	client := testkit.start_indexed_server(t, files)
+	client := testkit.start_indexed_project(t, files)
 	defer testkit.disconnect(client)
 	type_in_editor(client, `
 === other.odin
@@ -678,7 +678,7 @@ import "game"
 
 player: game.Player
 `)
-	client := testkit.start_indexed_server(t, files)
+	client := testkit.start_indexed_project(t, files)
 	defer testkit.disconnect(client)
 	main := files[0]
 	params := lsp.Reference_Params {

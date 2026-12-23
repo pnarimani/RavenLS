@@ -13,6 +13,7 @@ Place :: struct {
 	import_path:     string,
 	is_in_workspace: bool,
 	is_outside:      bool,
+	link:            string,
 }
 
 Draft :: struct {
@@ -21,6 +22,7 @@ Draft :: struct {
 	package_name: string,
 	is_active:    bool,
 	filter:       []u64,
+	imports:      []u64,
 	declarations: [dynamic]Draft_Declaration,
 	links:        [dynamic]Draft_Link,
 	promotions:   [dynamic]Draft_Promotion,
@@ -61,7 +63,7 @@ Collector :: struct {
 	file:        ^syntax.File,
 	tree:        ^ast.File,
 	settings:    ^workspace.Settings,
-	imports:     []Imported,
+	imported:    []Imported,
 	elsewhere:   map[string]bool,
 }
 
@@ -87,6 +89,7 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 		return collector.draft
 	}
 	collect_imports(&collector)
+	collector.draft.imports = keys_of_imports(&collector)
 	visibility := flags_of_file(tags)
 	if place.import_path == "base:builtin" {
 		visibility += {.Builtin}
@@ -268,7 +271,6 @@ is_type_instance :: proc(node: ^ast.Call_Expr) -> bool {
 	return name != "" && name[0] >= 'A' && name[0] <= 'Z'
 }
 
-@(private = "file")
 typed_value :: proc(code: string, type, value: ^ast.Expr, separator: string) -> string {
 	written_type := one_line(code_of(code, type))
 	if value == nil {

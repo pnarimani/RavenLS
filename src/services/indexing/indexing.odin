@@ -134,5 +134,5 @@ forget_pending :: proc(indexing: ^Indexing) {
 
 @(private = "file")
 gives_same_index :: proc(a, b: ^workspace.Settings) -> bool {
-	return slice.equal(a.roots, b.roots) && slice.equal(a.collections, b.collections) && index.have_same_constants(a, b)
+	return slice.equal(a.roots, b.roots) && slice.equal(a.collections, b.collections) && slice.equal(a.excluded, b.excluded) && index.have_same_constants(a, b)
 }

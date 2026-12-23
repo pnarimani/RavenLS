@@ -3,6 +3,7 @@ package workspace
 import "../arenas"
 import "../syntax"
 import "core:os"
+import "core:slice"
 import "core:strings"
 import "core:sync"
 
@@ -19,8 +20,9 @@ Root_Alias :: struct {
 Sources :: struct {
 	pool:       ^arenas.Pool,
 	budget:     int,
-	aliases:    []Root_Alias,
 	mutex:      sync.Mutex,
+	aliases:    [dynamic]Root_Alias,
+	renames:    int,
 	files:      map[string]Source,
 	loaded:     int,
 	searches:   int,
@@ -41,6 +43,7 @@ init_sources :: proc(sources: ^Sources, pool: ^arenas.Pool, budget := DEFAULT_SO
 	sources.pool = pool
 	sources.budget = budget
 	sources.files = make(map[string]Source, allocator)
+	sources.aliases = make([dynamic]Root_Alias, allocator)
 	sources.changes = make(map[string]int, allocator)
 }
 
@@ -49,10 +52,39 @@ destroy_sources :: proc(sources: ^Sources) {
 		syntax.release(source.file)
 	}
 	delete(sources.files)
+	forget_aliases(sources)
+	delete(sources.aliases)
 	for directory in sources.changes {
 		delete(directory, sources.changes.allocator)
 	}
 	delete(sources.changes)
+}
+
+use_aliases :: proc(sources: ^Sources, aliases: []Root_Alias) {
+	sync.guard(&sources.mutex)
+	if slice.equal(sources.aliases[:], aliases) {
+		return
+	}
+	forget_aliases(sources)
+	for alias in aliases {
+		append(&sources.aliases, Root_Alias{strings.clone(alias.given, sources.aliases.allocator), strings.clone(alias.canonical, sources.aliases.allocator)})
+	}
+	sources.renames += 1
+	for _, source in sources.files {
+		syntax.release(source.file)
+	}
+	clear(&sources.files)
+	sources.loaded = 0
+	sources.full_until = 0
+}
+
+@(private = "file")
+forget_aliases :: proc(sources: ^Sources) {
+	for alias in sources.aliases {
+		delete(alias.given, sources.aliases.allocator)
+		delete(alias.canonical, sources.aliases.allocator)
+	}
+	clear(&sources.aliases)
 }
 
 load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
@@ -62,19 +94,24 @@ load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
 		return nil
 	}
 
+	renames: int
 	{
 		sync.guard(&sources.mutex)
 		if file := find_current(sources, path, stamp); file != nil {
 			return syntax.retain(file)
 		}
+		renames = sources.renames
 	}
-	file := read_from_disk(sources.pool, path, uri_in_editor(sources.aliases, path, context.temp_allocator))
+	file := read_from_disk(sources.pool, path, uri_in_editor(sources, path, context.temp_allocator))
 	if file == nil {
 		return nil
 	}
 	syntax.skip_bodies(file)
 
 	sync.guard(&sources.mutex)
+	if sources.renames != renames {
+		return file
+	}
 	if winner := find_current(sources, path, stamp); winner != nil {
 		syntax.release(file)
 		return syntax.retain(winner)
@@ -123,7 +160,7 @@ forget_missing_source :: proc(sources: ^Sources, path: string) {
 
 changes_in :: proc(sources: ^Sources, directory: string) -> int {
 	sync.guard(&sources.mutex)
-	return sources.changes[directory]
+	return sources.changes[directory] + sources.renames
 }
 
 is_source_loaded :: proc(sources: ^Sources, path: string) -> bool {
@@ -136,14 +173,39 @@ loaded_memory :: proc(sources: ^Sources) -> int {
 	return sources.loaded
 }
 
-uri_in_editor :: proc(aliases: []Root_Alias, path: string, allocator := context.allocator) -> string {
-	for alias in aliases {
+uri_in_editor :: proc(sources: ^Sources, path: string, allocator := context.allocator) -> string {
+	sync.guard(&sources.mutex)
+	for alias in sources.aliases {
 		if strings.has_prefix(path, alias.canonical) && (len(path) == len(alias.canonical) || path[len(alias.canonical)] == '/') {
 			given := strings.concatenate({alias.given, path[len(alias.canonical):]}, context.temp_allocator)
 			return uri_from_path(given, allocator)
 		}
 	}
 	return uri_from_path(path, allocator)
+}
+
+directory_in_editor :: proc(sources: ^Sources, settings: ^Settings, file: ^syntax.File, allocator := context.allocator) -> string {
+	given, is_file := path_from_uri(file.uri, context.temp_allocator)
+	if is_file && given != file.path {
+		spelled := with_canonical_root(sources, given, context.temp_allocator)
+		for root in settings.roots {
+			if is_inside(spelled, root) {
+				return directory_of(strings.clone(spelled, allocator))
+			}
+		}
+	}
+	return directory_of(file.path)
+}
+
+@(private = "file")
+with_canonical_root :: proc(sources: ^Sources, path: string, allocator := context.allocator) -> string {
+	sync.guard(&sources.mutex)
+	for alias in sources.aliases {
+		if is_inside(path, alias.given) {
+			return strings.concatenate({alias.canonical, path[len(alias.given):]}, allocator)
+		}
+	}
+	return path
 }
 
 @(private = "file")

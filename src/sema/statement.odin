@@ -253,7 +253,7 @@ declare_values :: proc(scope: ^Scope, node: ^ast.Value_Decl, visible_from: int) 
 	}
 }
 
-@(private = "file")
+@(private)
 active_branch :: proc(c: ^Program, scope: ^Scope, node: ^ast.When_Stmt) -> ^ast.Stmt {
 	if is_condition_met(c, scope, node.cond, is_else = false) {
 		return node.body
@@ -272,8 +272,9 @@ statements_of :: proc(statement: ^ast.Stmt) -> []^ast.Stmt {
 
 @(private = "file")
 declare_label :: proc(v: ^Visit, scope: ^Scope, label: ^ast.Expr, node: ^ast.Node) {
-	ident := ident_of(label) or_else nil
-	if ident == nil {
+	ident, is_ident := ident_of(label)
+	if !is_ident {
+		visit_expression(v, scope, label)
 		return
 	}
 	for symbol in scope.symbols {
@@ -577,7 +578,11 @@ visit_assignment :: proc(v: ^Visit, scope: ^Scope, node: ^ast.Assign_Stmt) {
 visit_local :: proc(v: ^Visit, scope: ^Scope, node: ^ast.Value_Decl) {
 	visit_attributes(v, scope, node.attributes[:])
 	for name in node.names {
-		ident := ident_of(name) or_continue
+		ident, is_ident := ident_of(name)
+		if !is_ident {
+			visit_expression(v, scope, name)
+			continue
+		}
 		for symbol in scope.symbols {
 			if symbol.ident == ident {
 				record(v.c, scope, ident, operand_of_symbol(v.c, symbol), nil)
@@ -708,6 +713,9 @@ visit_procedure :: proc(v: ^Visit, scope: ^Scope, node: ^ast.Proc_Lit) {
 	}
 	visit_signature(v, procedure)
 	for clause in node.where_clauses {
+		if touches(v, clause) {
+			v.innermost = procedure.scope
+		}
 		visit_expression(v, procedure.scope, clause)
 	}
 	if node.body == nil || !touches(v, node.body) {
@@ -763,6 +771,7 @@ visit_type_node :: proc(v: ^Visit, outer: ^Scope, expression: ^ast.Expr) {
 	scope := outer
 	if parameters := record_parameters(expression); parameters != nil {
 		scope = record_scope(c, outer, expression, parameters)
+		v.innermost = scope
 		visit_fields(v, scope, parameters, scope.symbols[:])
 	}
 	#partial switch node in expression.derived {

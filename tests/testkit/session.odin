@@ -1,12 +1,7 @@
 package testkit
 
-import "../../src/request"
-import "../../src/service"
-import "../../src/services/indexing"
 import "../../src/workspace"
-import "../probes/index_methods"
 import "base:runtime"
-import "core:slice"
 import "core:strings"
 import "core:testing"
 
@@ -45,9 +40,9 @@ stop_server :: proc(client: ^Client, loc := #caller_location) {
 	}
 }
 
-start_in_process_server :: proc(t: ^testing.T, files: []Project_File, options: Options, loc := #caller_location) -> ^Client {
+start_in_process_server :: proc(t: ^testing.T, files: []Project_File, options: Options, loc := #caller_location, is_open := true) -> ^Client {
 	client := connect_in_process(t, files, options)
-	if initialize(client, options, loc) && len(files) > 0 {
+	if initialize(client, options, loc) && len(files) > 0 && is_open {
 		main := main_file(files)
 		open_document(client, main.path, main.source.text)
 	}
@@ -61,17 +56,8 @@ begin_indexed_session :: proc(target: Target, files: []Project_File, loc: runtim
 		return begin_session(target, files, loc)
 	}
 	session = {files = files, main = main_file(files)}
-	session.client = start_indexed_server(receiver, files, loc = loc)
+	session.client = start_indexed_project(receiver, files, loc = loc)
 	return session, true
-}
-
-with_index :: proc(options: Options) -> Options {
-	indexed := options
-	indexed.services = slice.clone([]service.Service{indexing.SERVICE}, context.temp_allocator)
-	features := slice.to_dynamic(options.features, context.temp_allocator)
-	append(&features, request.Feature{methods = index_methods.METHODS})
-	indexed.features = features[:]
-	return indexed
 }
 
 start_server_in :: proc(t: ^testing.T, directory: string, options: Options, loc := #caller_location) -> ^Client {
@@ -83,7 +69,7 @@ start_server_in :: proc(t: ^testing.T, directory: string, options: Options, loc 
 	return client
 }
 
-start_indexed_server :: proc(t: ^testing.T, files: []Project_File, odin_root := "", loc := #caller_location) -> ^Client {
+start_indexed_project :: proc(t: ^testing.T, files: []Project_File, odin_root := "", loc := #caller_location) -> ^Client {
 	context.allocator = context.temp_allocator
 	options := with_index(default_options())
 	if _, is_configured := find_file(files, workspace.CONFIG_NAME); !is_configured {
@@ -95,7 +81,7 @@ start_indexed_server :: proc(t: ^testing.T, files: []Project_File, odin_root := 
 }
 
 @(private)
-begin_session :: proc(target: Target, files: []Project_File, loc: runtime.Source_Code_Location) -> (session: Session, ok: bool) {
+begin_session :: proc(target: Target, files: []Project_File, loc: runtime.Source_Code_Location, options := Maybe(Options){}, is_open := true) -> (session: Session, ok: bool) {
 	session.files = files
 	if len(files) == 0 {
 		return
@@ -103,12 +89,14 @@ begin_session :: proc(target: Target, files: []Project_File, loc: runtime.Source
 	session.main = main_file(files)
 	switch receiver in target {
 	case ^testing.T:
-		session.client = start_in_process_server(receiver, files, default_options(), loc)
+		session.client = start_in_process_server(receiver, files, options.? or_else default_options(), loc, is_open)
 	case ^Client:
 		session.client = receiver
 		session.is_borrowed = true
 		for file in files {
-			if _, is_open := receiver.documents[file.path]; !is_open {
+			if !is_open {
+				write_file(receiver.directory, file.path, file.source.text)
+			} else if file.path not_in receiver.documents {
 				open_document(receiver, file.path, file.source.text)
 			} else if code_at(receiver, file.path) != file.source.text {
 				report(receiver.t, loc, "the editor holds different code in %s:\n%s", file.path, code_at(receiver, file.path))
@@ -182,7 +170,6 @@ selection_in :: proc(source: Marked_Source) -> (start, end: int, ok: bool) {
 	return
 }
 
-@(private)
 render_project :: proc(files: []Project_File) -> string {
 	output := strings.builder_make()
 	for file in files {

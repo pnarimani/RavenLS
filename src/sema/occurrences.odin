@@ -126,7 +126,7 @@ visit_occurrence :: proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor
 		return nil
 	}
 	symbol := symbol_of_node(search.c, search.file, ident)
-	group := group_called_by(search)
+	group := group_of_path(search.file, search.path[:])
 	append(
 		&search.found,
 		Occurrence {
@@ -138,31 +138,6 @@ visit_occurrence :: proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor
 		},
 	)
 	return visitor
-}
-
-@(private = "file")
-group_called_by :: proc(search: ^Occurrence_Search) -> ^Symbol {
-	callee: ^ast.Node = search.path[len(search.path) - 1]
-	#reverse for node in search.path[:len(search.path) - 1] {
-		#partial switch parent in node.derived {
-		case ^ast.Selector_Expr:
-			if parent.field != callee {
-				return nil
-			}
-			callee = parent
-		case ^ast.Paren_Expr:
-			callee = parent
-		case ^ast.Call_Expr:
-			call := search.file.package_.calls[parent]
-			return call.group if parent.expr == callee && call != nil else nil
-		case ^ast.Selector_Call_Expr:
-			call := search.file.package_.calls[parent.call]
-			return call.group if parent.expr == callee && call != nil else nil
-		case:
-			return nil
-		}
-	}
-	return nil
 }
 
 @(private)

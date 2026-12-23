@@ -16,7 +16,15 @@ expect_no_definition :: proc(target: Target, source: string, loc := #caller_loca
 }
 
 expect_type_definition :: proc(target: Target, source: string, loc := #caller_location) {
-	expect_locations(target, source, "def", "textDocument/typeDefinition", "use expect_no_definition", loc)
+	expect_locations(target, source, "def", "textDocument/typeDefinition", "use expect_no_type_definition", loc)
+}
+
+expect_no_type_definition :: proc(target: Target, source: string, loc := #caller_location) {
+	expect_locations(target, source, "def", "textDocument/typeDefinition", "", loc)
+}
+
+expect_declaration :: proc(target: Target, source: string, loc := #caller_location) {
+	expect_locations(target, source, "def", "textDocument/declaration", "use expect_no_definition", loc)
 }
 
 expect_references :: proc(target: Target, source: string, loc := #caller_location) {
@@ -75,8 +83,13 @@ expect_locations :: proc(target: Target, source, label, method, alternative: str
 	if !are_labels_meaningful(t, files, label, alternative, loc) {
 		return
 	}
-	begin := begin_indexed_session if label == "ref" else begin_session
-	session, ok := begin(target, files, loc)
+	session: Session
+	ok: bool
+	if label == "ref" {
+		session, ok = begin_indexed_session(target, files, loc)
+	} else {
+		session, ok = begin_session(target, files, loc)
+	}
 	defer end_session(session)
 	if !ok {
 		return
