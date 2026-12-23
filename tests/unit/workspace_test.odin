@@ -559,3 +559,16 @@ a_file_created_without_a_report_joins_its_package :: proc(t: ^testing.T) {
 	testkit.write_file(directory, "player.odin", "package game\n")
 	testing.expect_value(t, len(workspace.package_files(listings, directory)), 2)
 }
+
+@(test)
+a_link_to_a_missing_file_is_not_a_change :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	disk: Disk
+	open_disk(t, &disk, "package game\n")
+	defer close_disk(t, &disk)
+	path := join(disk.directory, "missing.odin")
+	testing.expect(t, workspace.load_source(&disk.sources, path) == nil)
+	before := workspace.changes_in(&disk.sources, disk.directory)
+	testing.expect(t, workspace.load_source(&disk.sources, path) == nil)
+	testing.expect_value(t, workspace.changes_in(&disk.sources, disk.directory), before)
+}

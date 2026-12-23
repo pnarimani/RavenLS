@@ -58,7 +58,7 @@ destroy_sources :: proc(sources: ^Sources) {
 load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
 	stamp, exists := stamp_of(path)
 	if !exists {
-		forget_source(sources, path)
+		forget_missing_source(sources, path)
 		return nil
 	}
 
@@ -109,6 +109,15 @@ forget_source :: proc(sources: ^Sources, path: string) {
 	sync.guard(&sources.mutex)
 	record_change(sources, path)
 	remove_source(sources, path)
+}
+
+@(private = "file")
+forget_missing_source :: proc(sources: ^Sources, path: string) {
+	sync.guard(&sources.mutex)
+	if path in sources.files {
+		record_change(sources, path)
+		remove_source(sources, path)
+	}
 }
 
 changes_in :: proc(sources: ^Sources, directory: string) -> int {
