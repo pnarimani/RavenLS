@@ -105,3 +105,28 @@ the_safety_check_finds_a_change_between_unchanged_declarations :: proc(t: ^testi
 	)
 	expect_same_meaning(t, "package game\na :: proc() {\n\tx();\n}\n\nc :: 1\n", "package game\na :: proc() {\n\tx()\n}\nc :: 1\n")
 }
+
+@(test)
+the_safety_check_compares_changed_statements_inside_of_procedures :: proc(t: ^testing.T) {
+	expect_same_meaning(
+		t,
+		"package game\n// runs\n@(private)\n@require\na :: #force_inline proc \"c\" (x: int = 1) -> int where true {\n\tb();\n\tfor i in 0..<3 {\n\t\tc();\n\t}\n\tif x { d() }\n\telse { e() }\n\treturn 1;\n}\n",
+		"package game\n// runs\n@(private)\n@require\na :: #force_inline proc \"c\" (x: int = 1) -> int where true {\n\tb()\n\tfor i in 0..<3 {\n\t\tc()\n\t}\n\tif x { d() } else { e() }\n\treturn 1\n}\n",
+	)
+	expect_different_meaning(
+		t,
+		"package game\na :: proc() {\n\tb();\n\tfor ;; {\n\t}\n\tc()\n}\n",
+		"package game\na :: proc() {\n\tb()\n\tfor ; {\n\t}\n\tc()\n}\n",
+	)
+	expect_different_meaning(
+		t,
+		"package game\na :: proc() {\n\tb();\n\tc = (1 +\n\t\t2)\n\td()\n}\n",
+		"package game\na :: proc() {\n\tb()\n\tc = (1 +\n\t\t2,\n\t)\n\td()\n}\n",
+	)
+}
+
+@(test)
+the_safety_check_accepts_files_without_declarations :: proc(t: ^testing.T) {
+	expect_same_meaning(t, "#+build linux\n/*\nAbout.\n*/\npackage game;\n", "#+build linux\n/*\nAbout.\n*/\npackage game\n")
+	expect_same_meaning(t, "/*\nAbout.\n*/\n\n\npackage game", "/*\nAbout.\n*/\npackage game\n")
+}

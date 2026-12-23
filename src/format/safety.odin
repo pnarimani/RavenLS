@@ -51,7 +51,7 @@ words_mean_the_same :: proc(old_code, new_code: string, old_words: []Word, old_t
 	for start := 0; start < len(old_words); {
 		end, has_changed := next_declaration(old_words, new_words, start)
 		if has_changed {
-			append(&changed, Word_Range{start, end})
+			add_changed_parts(&changed, old_words, new_words, start, end)
 		}
 		start = end
 	}
@@ -59,6 +59,9 @@ words_mean_the_same :: proc(old_code, new_code: string, old_words: []Word, old_t
 		return true
 	}
 	new_shape := shape_of(excerpt_of(new_code, new_words, changed[:]))
+	if new_shape.has_skipped_parts {
+		return false
+	}
 	if old_tree != nil && old_tree.syntax_error_count == 0 {
 		return new_shape == shape_of_tree(old_tree, old_words, changed[:])
 	}
@@ -98,13 +101,123 @@ next_declaration :: proc(old_words, new_words: []Word, start: int) -> (end: int,
 }
 
 @(private = "file")
-starts_declaration :: proc(words: []Word, index: int) -> bool {
-	if words[index].form.line_breaks == 0 || !(words[index - 1].form.ends_statement || words[index].form.follows_dropped) {
+add_changed_parts :: proc(changed: ^[dynamic]Word_Range, old_words, new_words: []Word, start, end: int) {
+	body, has_body := body_of(old_words, start, end)
+	if !has_body || has_other_forms(old_words, new_words, start, body.start) || has_other_forms(old_words, new_words, body.end, end) {
+		append(changed, Word_Range{start, end, false, has_code(old_words[start:end])})
+		return
+	}
+	depth := 0
+	statement := body.start
+	for index in body.start ..= body.end {
+		is_boundary := index == body.end || depth == 0 && starts_statement(old_words, index) && starts_statement(new_words, index)
+		if is_boundary {
+			if has_other_forms(old_words, new_words, statement, index) {
+				append(changed, Word_Range{statement, index, true, has_code(old_words[statement:index])})
+			}
+			statement = index
+		}
+		if is_opening(old_words[index].kind) {
+			depth += 1
+		} else if is_closing(old_words[index].kind) {
+			depth -= 1
+		}
+	}
+}
+
+@(private = "file")
+has_code :: proc(words: []Word) -> bool {
+	for word, i in words {
+		#partial switch word.kind {
+		case .Comment, .File_Tag, .Package, .Semicolon, .EOF:
+		case:
+			if i == 0 || words[i - 1].kind != .Package {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+@(private = "file")
+has_other_forms :: proc(old_words, new_words: []Word, start, end: int) -> bool {
+	for index in start ..< end {
+		if old_words[index].form != new_words[index].form {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+body_of :: proc(words: []Word, start, end: int) -> (body: Word_Range, ok: bool) {
+	index := start
+	skipping: for index + 1 < end {
+		#partial switch words[index].kind {
+		case .Comment:
+			index += 1
+		case .At:
+			index = after_brackets(words, index + 1, end) if words[index + 1].kind == .Open_Paren else index + 2
+		case:
+			break skipping
+		}
+	}
+	if index + 3 >= end || words[index].kind != .Ident || words[index + 1].kind != .Colon || words[index + 2].kind != .Colon {
+		return
+	}
+	is_procedure := false
+	for index += 3; index < end; {
+		#partial switch words[index].kind {
+		case .Proc:
+			is_procedure = true
+			index += 1
+		case .Open_Brace:
+			after := after_brackets(words, index, end)
+			for word in words[after:end] {
+				if word.kind != .Comment {
+					return
+				}
+			}
+			return {start = index + 1, end = after - 1}, is_procedure
+		case .Open_Paren, .Open_Bracket:
+			index = after_brackets(words, index, end)
+		case:
+			index += 1
+		}
+	}
+	return
+}
+
+@(private = "file")
+after_brackets :: proc(words: []Word, opener, end: int) -> int {
+	depth := 0
+	for index in opener ..< end {
+		if is_opening(words[index].kind) {
+			depth += 1
+		} else if is_closing(words[index].kind) {
+			depth -= 1
+			if depth == 0 {
+				return index + 1
+			}
+		}
+	}
+	return end
+}
+
+@(private = "file")
+starts_statement :: proc(words: []Word, index: int) -> bool {
+	#partial switch words[index].kind {
+	case .Else, .Where, .Open_Brace, .Close_Brace, .Close_Paren, .Close_Bracket:
 		return false
 	}
+	return words[index].form.line_breaks > 0 && (words[index - 1].form.ends_statement || words[index].form.follows_dropped)
+}
+
+@(private = "file")
+starts_declaration :: proc(words: []Word, index: int) -> bool {
 	#partial switch words[index].kind {
 	case .Comment, .Ident, .At, .Import, .Foreign, .When, .Hash:
-		return true
+		return starts_statement(words, index)
 	}
 	return false
 }
@@ -130,7 +243,7 @@ significant_words :: proc(code: string, tokens: []Token) -> []Word {
 			continue
 		}
 		if has_ended && needs_statement_end(token.kind) {
-			append(&words, Word{.Semicolon, {}, token.start, token.start})
+			append(&words, Word{.Semicolon, {ends_statement = true}, token.start, token.start})
 		}
 		append(&words, Word{token.kind, form, token.start, token.end})
 		has_ended = token.ends_statement
@@ -176,49 +289,64 @@ needs_statement_end :: proc(kind: tokenizer.Token_Kind) -> bool {
 
 @(private = "file")
 Word_Range :: struct {
-	start, end: int,
+	start, end:   int,
+	is_in_a_body: bool,
+	has_code:     bool,
 }
 
 @(private = "file")
 Excerpt :: struct {
 	code:      string,
 	number_at: []i32,
+	ranges:    []Word_Range,
 }
 
 @(private = "file")
 excerpt_of :: proc(code: string, words: []Word, ranges: []Word_Range) -> Excerpt {
 	HEADER :: "package changed\n"
+	BODY_START :: "changed :: proc() {\n"
+	BODY_END :: "\n}\n"
 	excerpt := strings.builder_make(0, len(code) + len(HEADER))
-	number_at := make([]i32, len(code) + len(HEADER) + 1)
+	number_at := make([]i32, len(code) + len(HEADER) + len(ranges) * len(BODY_START + BODY_END) + 1)
 	if ranges[0].start > 0 {
 		strings.write_string(&excerpt, HEADER)
 	}
 	for range in ranges {
 		first := int(words[range.start].start)
 		last := int(words[range.end].start) if range.end < len(words) else len(code)
+		if range.is_in_a_body {
+			strings.write_string(&excerpt, BODY_START)
+		}
 		number_words(number_at, words, range, strings.builder_len(excerpt) - first)
 		strings.write_string(&excerpt, code[first:last])
+		if range.is_in_a_body {
+			strings.write_string(&excerpt, BODY_END)
+		}
 	}
-	return {strings.to_string(excerpt), number_at}
+	return {strings.to_string(excerpt), number_at, ranges}
 }
 
 @(private = "file")
 number_words :: proc(number_at: []i32, words: []Word, range: Word_Range, shift: int) {
 	for word, i in words[range.start:range.end] {
-		number_at[int(word.start) + shift] = i32(range.start + i + 1)
+		if word.end > word.start {
+			number_at[int(word.start) + shift] = i32(range.start + i + 1)
+		}
 	}
 }
 
 @(private = "file")
 Shape :: struct {
-	hash:        u64,
-	error_count: int,
+	hash:              u64,
+	error_count:       int,
+	has_skipped_parts: bool,
 }
 
 @(private = "file")
 shape_of :: proc(excerpt: Excerpt) -> Shape {
 	file, error_count := parse(excerpt.code)
-	return {hash_of(file.decls[:], excerpt.number_at), error_count}
+	hash, is_complete := hash_of(file.decls[:], excerpt.number_at, excerpt.ranges)
+	return {hash, error_count, !is_complete}
 }
 
 @(private = "file")
@@ -243,17 +371,12 @@ shape_of_tree :: proc(tree: ^ast.File, words: []Word, ranges: []Word_Range) -> S
 	for range in ranges {
 		number_words(number_at, words, range, 0)
 	}
-	changed := make([dynamic]^ast.Stmt)
-	for declaration in tree.decls {
-		if number_at[declaration.pos.offset] > 0 {
-			append(&changed, declaration)
-		}
-	}
-	return {hash_of(changed[:], number_at), 0}
+	hash, is_complete := hash_of(tree.decls[:], number_at, ranges)
+	return {hash, 0, !is_complete}
 }
 
 @(private = "file")
-hash_of :: proc(declarations: []^ast.Stmt, number_at: []i32) -> u64 {
+hash_of :: proc(declarations: []^ast.Stmt, number_at: []i32, ranges: []Word_Range) -> (hash: u64, is_complete: bool) {
 	Walk :: struct {
 		hash:      u64,
 		number_at: []i32,
@@ -277,8 +400,52 @@ hash_of :: proc(declarations: []^ast.Stmt, number_at: []i32) -> u64 {
 		},
 		data  = &walk,
 	}
+	unvisited := ranges
 	for declaration in declarations {
-		ast.walk(&visitor, declaration)
+		if number := int(number_at[declaration.pos.offset]); number > 0 {
+			ast.walk(&visitor, declaration)
+			unvisited = ranges_after(unvisited, number)
+			continue
+		}
+		for statement in statements_of(declaration) {
+			if number := int(number_at[statement.pos.offset]); number > 0 {
+				ast.walk(&visitor, statement)
+				unvisited = ranges_after(unvisited, number)
+			}
+		}
 	}
-	return walk.hash
+	return walk.hash, len(ranges_with_code(unvisited)) == 0
+}
+
+@(private = "file")
+ranges_after :: proc(ranges: []Word_Range, number: int) -> []Word_Range {
+	unvisited := ranges_with_code(ranges)
+	if len(unvisited) > 0 && number > unvisited[0].start && number <= unvisited[0].end {
+		return unvisited[1:]
+	}
+	return unvisited
+}
+
+@(private = "file")
+ranges_with_code :: proc(ranges: []Word_Range) -> []Word_Range {
+	for range, i in ranges {
+		if range.has_code {
+			return ranges[i:]
+		}
+	}
+	return nil
+}
+
+@(private = "file")
+statements_of :: proc(declaration: ^ast.Stmt) -> []^ast.Stmt {
+	value, is_value := declaration.derived.(^ast.Value_Decl)
+	if !is_value || len(value.values) != 1 {
+		return nil
+	}
+	procedure, is_procedure := value.values[0].derived.(^ast.Proc_Lit)
+	if !is_procedure || procedure.body == nil {
+		return nil
+	}
+	body, is_block := procedure.body.derived.(^ast.Block_Stmt)
+	return body.stmts if is_block else nil
 }
