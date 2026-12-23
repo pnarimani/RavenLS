@@ -90,7 +90,7 @@
 					],
 					"default": "off",
 					"scope": "window",
-					"description": "Writes the messages between VS Code and the server to the output."
+					"description": "Writes the messages between VS Code and the server to the output. This also needs the log level Trace: choose it for odinls with the command Developer: Set Log Level."
 				}
 			}
 		}

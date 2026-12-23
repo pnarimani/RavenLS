@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import * as vscode from 'vscode';
 import type { Extension } from '../src/extension';
@@ -298,6 +298,25 @@ const extensionChecks: Record<string, () => Promise<void>> = {
 		await eventually(() => document.getText(), before.replace('() {', `() {${lines.join('\n\t')}`));
 	},
 
+	'trace': async () => {
+		const client = await runningClient();
+		const settings = vscode.workspace.getConfiguration('odinls');
+		const traffic = () => readLog().split('\n').filter((line) => line.includes('workspace/symbol')).length;
+		const ask = async () => {
+			await client.sendRequest('workspace/symbol', { query: 'heal' });
+			await pause(1000);
+		};
+		await ask();
+		ensure(traffic() === 0, 'traffic is written although the trace is off');
+		await settings.update('trace.server', 'messages', vscode.ConfigurationTarget.Global);
+		await ask();
+		ensure(traffic() > 0, 'no traffic is written');
+		await settings.update('trace.server', undefined, vscode.ConfigurationTarget.Global);
+		const count = traffic();
+		await ask();
+		ensure(traffic() === count, 'traffic is still written');
+	},
+
 	'colours': async () => {
 		const document = await open('colours/colours.odin');
 		type Token = { c: string; t: string };
@@ -352,6 +371,12 @@ const expectedColours: [text: string, scope: string][] = [
 	['context', 'variable.language.odin'],
 	['..<', 'keyword.operator.odin'],
 ];
+
+function readLog(): string {
+	const names = readdirSync(process.env.ODINLS_LOGS!, { recursive: true, encoding: 'utf8' });
+	const files = names.filter((name) => name.endsWith('odinls.log'));
+	return files.map((name) => readFileSync(join(process.env.ODINLS_LOGS!, name), 'utf8')).join('');
+}
 
 async function useServer(path: string): Promise<void> {
 	await vscode.workspace.getConfiguration('odinls').update('server.path', path, vscode.ConfigurationTarget.Global);

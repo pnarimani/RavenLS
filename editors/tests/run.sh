@@ -83,7 +83,7 @@ start_vscode() {
 		--extensions-dir="$scratch/home/extensions" \
 		--extensionDevelopmentPath="$editors/vscode" \
 		--extensionTestsPath="$editors/vscode/out/smoke.js" \
-		--disable-extensions --disable-updates --disable-telemetry --disable-crash-reporter \
+		--log=odinls.odinls:trace --disable-extensions --disable-updates --disable-telemetry --disable-crash-reporter \
 		--skip-welcome --skip-release-notes --use-inmemory-secretstorage \
 		--disable-renderer-backgrounding --disable-background-timer-throttling --disable-backgrounding-occluded-windows
 	if [ "$answers" != untrusted ]; then
@@ -94,7 +94,7 @@ start_vscode() {
 			--env HOME="$scratch/home" --env PATH="$PATH" \
 			--env ODIN_ROOT="$(odin root)" \
 			--env ODINLS_BINARY="$ODINLS_BINARY" --env ODINLS_PROJECT="$ODINLS_PROJECT" --env ODINLS_FEATURES="$ODINLS_FEATURES" \
-			--env ODINLS_LIBRARIES="$ODINLS_LIBRARIES" --env ODINLS_ANSWERS="$ODINLS_ANSWERS" --env ODINLS_REPORT="$ODINLS_REPORT" \
+			--env ODINLS_LOGS="$scratch/home/code/logs" --env ODINLS_LIBRARIES="$ODINLS_LIBRARIES" --env ODINLS_ANSWERS="$ODINLS_ANSWERS" --env ODINLS_REPORT="$ODINLS_REPORT" \
 			--stdout "$scratch/log" --stderr "$scratch/log" \
 			--args "$@"
 	else
