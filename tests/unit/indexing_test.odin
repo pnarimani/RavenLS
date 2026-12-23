@@ -205,6 +205,7 @@ Fake_Server :: struct {
 	sources:   arenas.Pool,
 	submitted: [dynamic]Work,
 	published: [dynamic]string,
+	latest:    ^index.Snapshot,
 	service:   rawptr,
 }
 
@@ -246,7 +247,11 @@ start_fake_server :: proc() -> ^Fake_Server {
 				}
 				line := strings.join(names[:], " ", context.temp_allocator)
 				append(&(^Fake_Server)(owner.server).published, line if published.is_complete else strings.concatenate({line, " ..."}, context.temp_allocator))
-				index.release(published)
+				fake := (^Fake_Server)(owner.server)
+				if fake.latest != nil {
+					index.release(fake.latest)
+				}
+				fake.latest = published
 			},
 		},
 	}
@@ -260,6 +265,9 @@ stop_fake_server :: proc(t: ^testing.T, fake: ^Fake_Server, loc := #caller_locat
 		work.discard(work.data)
 	}
 	indexing.SERVICE.stop(fake.service)
+	if fake.latest != nil {
+		index.release(fake.latest)
+	}
 	testing.expect_value(t, arenas.live_count(&fake.indexes), 0, loc = loc)
 	testing.expect_value(t, arenas.live_count(&fake.settings), 0, loc = loc)
 	testing.expect_value(t, arenas.live_count(&fake.sources), 0, loc = loc)
@@ -474,4 +482,46 @@ events_for_a_folder_and_what_is_inside_index_every_file_once :: proc(t: ^testing
 	}
 	run_all_work(fake)
 	expect_lines(t, fake.published[:], {"deep saved", "deep saved"})
+}
+
+@(test)
+a_linked_file_belongs_to_one_package :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	outside := create_project("\n=== shared.odin\npackage shared\n\nshared :: 1\n=== late.odin\npackage late\n\nlate :: 1\n")
+	defer testkit.remove_directory(outside)
+	project := create_project("\n=== a/one.odin\npackage a\n\none :: 1\n=== b/two.odin\npackage b\n\ntwo :: 1\n")
+	defer testkit.remove_directory(project)
+	library := create_project("")
+	defer testkit.remove_directory(library)
+	link :: proc(t: ^testing.T, outside, name, project, folder: string) -> string {
+		target := workspace.canonical_path(testkit.path_in(outside, name))
+		testing.expect(t, os.symlink(target, testkit.path_in(project, strings.concatenate({folder, "/", name}))) == nil)
+		return target
+	}
+	shared := link(t, outside, "shared.odin", project, "a")
+	_ = link(t, outside, "shared.odin", project, "b")
+	fake := start_fake_server()
+	defer stop_fake_server(t, fake)
+	use_settings(fake, project, library)
+	run_all_work(fake)
+	home := workspace.canonical_path(testkit.path_in(project, "a"))
+	expect_home :: proc(t: ^testing.T, fake: ^Fake_Server, name, home: string, loc := #caller_location) {
+		found := index.exported(fake.latest, {name = name})
+		if testing.expect_value(t, len(found), 1, loc = loc) {
+			testing.expect_value(t, found[0].pkg.directory, home, loc = loc)
+		}
+	}
+	expect_home(t, fake, "shared", home)
+
+	file := syntax.create(&fake.sources, shared, 1, "package shared\n\nedited :: 1\n")
+	defer syntax.release(file)
+	indexing.SERVICE.document_changed(fake.service, &fake.owner, file)
+	run_all_work(fake)
+	expect_home(t, fake, "edited", home)
+	testing.expect_value(t, len(index.exported(fake.latest, {name = "shared"})), 0)
+
+	_ = link(t, outside, "late.odin", project, "a")
+	indexing.SERVICE.file_changed(fake.service, &fake.owner, home)
+	run_all_work(fake)
+	expect_home(t, fake, "late", home)
 }

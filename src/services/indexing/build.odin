@@ -126,9 +126,15 @@ find_sources :: proc(build: ^Build, stop: ^cancellation.Token) -> []Source {
 	}
 
 	sources := make([dynamic]Source, allocator)
+	has_owner := make(map[string]bool, context.temp_allocator)
 	for pkg in surveyed {
 		for file in pkg.files {
-			if directory := directory_of(file.path); directory == pkg.directory || directory not_in places {
+			directory := directory_of(file.path)
+			is_linked := directory != pkg.directory
+			if !is_linked || directory not_in places && file.path not_in has_owner {
+				if is_linked {
+					has_owner[file.path] = true
+				}
 				append(&sources, Source{places[pkg.directory], file.path, file.size})
 			}
 		}

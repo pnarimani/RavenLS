@@ -93,10 +93,10 @@ read_changes :: proc(job: ^Update_Job, stop: ^cancellation.Token) {
 		case file != nil:
 			change(&reading, path)
 			if os.is_absolute_path(path) {
-				add_draft(&reading, file, place_of(job, path) or_else index.Place{directory = directory_of(path), is_in_workspace = true, is_outside = true})
+				add_draft(&reading, file, place_of(job, path, directory_of(path)) or_else index.Place{directory = directory_of(path), is_in_workspace = true, is_outside = true})
 			}
 		case strings.has_suffix(path, ".odin"):
-			read_again(&reading, path)
+			read_again(&reading, path, directory_of(path))
 		case:
 			append(&directories, path)
 		}
@@ -138,10 +138,10 @@ add_draft :: proc(reading: ^Change_Reading, file: ^syntax.File, place: index.Pla
 }
 
 @(private = "file")
-read_again :: proc(reading: ^Change_Reading, path: string) {
+read_again :: proc(reading: ^Change_Reading, path, directory: string) {
 	change(reading, path)
 	name := path[len(directory_of(path)):]
-	place, is_indexed := place_of(reading.job, path)
+	place, is_indexed := place_of(reading.job, path, directory)
 	if !is_indexed || strings.has_prefix(strings.trim_left(name, `/\`), ".") {
 		return
 	}
@@ -172,7 +172,7 @@ read_directories_again :: proc(reading: ^Change_Reading, directories: []string, 
 		for pkg in workspace.survey_packages(directory, stop, context.temp_allocator) {
 			for file in pkg.files {
 				if !is_up_to_date(reading, file.path) {
-					read_again(reading, file.path)
+					read_again(reading, file.path, pkg.directory)
 				}
 			}
 		}
@@ -185,8 +185,10 @@ is_up_to_date :: proc(reading: ^Change_Reading, path: string) -> bool {
 }
 
 @(private = "file")
-place_of :: proc(job: ^Update_Job, path: string) -> (place: index.Place, ok: bool) {
-	directory := directory_of(path)
+place_of :: proc(job: ^Update_Job, path, directory: string) -> (place: index.Place, ok: bool) {
+	if known, is_known := index.place_of_file(job.base, path); is_known && !known.is_outside {
+		return known, true
+	}
 	if known, is_known := index.find_package(job.base, directory); is_known && !known.is_outside {
 		return {known.directory, known.import_path, known.is_in_workspace, false}, true
 	}

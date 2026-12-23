@@ -90,6 +90,17 @@ files_under :: proc(snapshot: ^Snapshot, directories: []string, allocator := con
 	return found[:]
 }
 
+place_of_file :: proc(snapshot: ^Snapshot, path: string) -> (place: Place, ok: bool) {
+	for part in snapshot.parts {
+		id := find_file(part.segment, path) or_continue
+		if !is_hidden(part, id) {
+			pkg := package_of(part.segment, part.segment.files[id].pkg)
+			return {pkg.directory, pkg.import_path, pkg.is_in_workspace, pkg.is_outside}, true
+		}
+	}
+	return
+}
+
 @(private = "file")
 parent_of :: proc(path: string) -> string {
 	return path[:max(0, strings.last_index_any(path, `/\`))]
