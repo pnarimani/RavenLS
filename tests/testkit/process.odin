@@ -8,8 +8,14 @@ import "core:testing"
 import "core:thread"
 import "core:time"
 
-DEFAULT_BINARY :: "bin/odinls"
+ODINLS := Binary{"ODINLS_BINARY", "bin/odinls"}
+ECHO_SERVER := Binary{"ECHO_SERVER_BINARY", "bin/echo-server"}
 EXIT_TIMEOUT :: 10 * time.Second
+
+Binary :: struct {
+	variable:     string,
+	default_path: string,
+}
 
 @(private = "file")
 Server_Process :: struct {
@@ -22,15 +28,15 @@ Server_Process :: struct {
 @(private = "file")
 spawn_mutex: sync.Mutex
 
-connect_to_binary :: proc(t: ^testing.T, files: []Project_File) -> ^Client {
+connect_to_binary :: proc(t: ^testing.T, files: []Project_File, which := ODINLS) -> ^Client {
 	client := create_client(t, files)
 	context.allocator = client.allocator
-	binary := os.get_env("ODINLS_BINARY", client.allocator)
+	binary := os.get_env(which.variable, client.allocator)
 	if binary == "" {
-		binary = DEFAULT_BINARY
+		binary = which.default_path
 	}
 	ignore_broken_pipes()
-	fmt.assertf(os.exists(binary), "%s does not exist: build it first, or set ODINLS_BINARY", binary)
+	fmt.assertf(os.exists(binary), "%s does not exist: build it first, or set %s", binary, which.variable)
 
 	server := new(Server_Process)
 	server.client = client

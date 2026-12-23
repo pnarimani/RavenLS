@@ -33,6 +33,30 @@ the_binary_answers_unknown_requests_and_survives_garbage :: proc(t: ^testing.T) 
 }
 
 @(test)
+every_keystroke_reaches_the_process_behind_the_pipe :: proc(t: ^testing.T) {
+	client := testkit.start_server(t, "package game\n", testkit.ECHO_SERVER)
+	defer testkit.stop_server(client)
+	expect_text :: proc(client: ^testkit.Client, expected: string, loc := #caller_location) {
+		params := lsp.Text_Document_Params{{testkit.uri_in(client, "main.odin")}}
+		content, _ := testkit.request_result(client, "test/readDocument", params, string, loc)
+		testing.expect_value(client.t, content, expected, loc = loc)
+	}
+	testkit.type_in_editor(client, `
+ package game
++
++main :: proc() {}
+`)
+	expect_text(client, "package game\n\nmain :: proc() {}\n")
+	testkit.type_in_editor(client, `
+ package game
+ 
+-main :: proc() {}
++main :: proc() { größe := 1 }
+`)
+	expect_text(client, "package game\n\nmain :: proc() { größe := 1 }\n")
+}
+
+@(test)
 the_binary_leaves_when_the_editor_disappears :: proc(t: ^testing.T) {
 	client := testkit.start_server(t, "package game\n")
 	testing.expect_value(t, testkit.disconnect(client), 1)

@@ -117,13 +117,35 @@ create_scope :: proc(pool: ^arenas.Pool, file: ^syntax.File) -> ^Scope {
 	scope.pool = pool
 	scope.reference_count = 1
 	scope.declarations = make(map[string]int)
-	for statement in syntax.tree(file).decls {
-		declaration := statement.derived.(^ast.Value_Decl) or_continue
-		for name in declaration.names {
-			if ident, is_ident := name.derived.(^ast.Ident); is_ident && ident.name not_in scope.declarations {
-				scope.declarations[strings.clone(ident.name)] = ident.pos.offset
+	add_declarations(&scope.declarations, syntax.tree(file).decls[:])
+	return scope
+}
+
+@(private = "file")
+add_declarations :: proc(declarations: ^map[string]int, statements: []^ast.Stmt) {
+	for statement in statements {
+		add_declaration(declarations, statement)
+	}
+}
+
+@(private = "file")
+add_declaration :: proc(declarations: ^map[string]int, statement: ^ast.Stmt) {
+	if statement == nil {
+		return
+	}
+	#partial switch found in statement.derived {
+	case ^ast.Value_Decl:
+		for name in found.names {
+			if ident, is_ident := name.derived.(^ast.Ident); is_ident && ident.name not_in declarations {
+				declarations[strings.clone(ident.name)] = ident.pos.offset
 			}
 		}
+	case ^ast.Foreign_Block_Decl:
+		add_declaration(declarations, found.body)
+	case ^ast.When_Stmt:
+		add_declaration(declarations, found.body)
+		add_declaration(declarations, found.else_stmt)
+	case ^ast.Block_Stmt:
+		add_declarations(declarations, found.stmts)
 	}
-	return scope
 }

@@ -17,10 +17,10 @@ Session :: struct {
 	is_borrowed: bool,
 }
 
-start_server :: proc(t: ^testing.T, source: string, loc := #caller_location) -> ^Client {
+start_server :: proc(t: ^testing.T, source: string, which := ODINLS, loc := #caller_location) -> ^Client {
 	context.allocator = context.temp_allocator
 	files := parse_or_report(t, source, loc)
-	client := connect_to_binary(t, files)
+	client := connect_to_binary(t, files, which)
 	if initialize(client, default_options(), loc) && len(files) > 0 {
 		main := main_file(files)
 		open_document(client, main.path, main.source.text)

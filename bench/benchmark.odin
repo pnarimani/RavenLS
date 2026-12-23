@@ -7,7 +7,7 @@ import "core:strings"
 import "core:time"
 
 WARMUP_COUNT :: 100
-MAX_ATTEMPTS :: 3
+ROUND_COUNT :: 5
 
 Result :: struct {
 	p50, p99, worst: time.Duration,
@@ -47,33 +47,43 @@ end :: proc(recorder: ^Recorder) {
 	recorder.taken += 1
 }
 
-run_benchmarks :: proc(benchmarks: []Benchmark, filter: string) -> (all_passed: bool) {
+run_benchmarks :: proc(benchmarks: []Benchmark, filter: string) -> (found, all_passed: bool) {
 	all_passed = true
-	fmt.printfln("%-44s %10s %10s %10s %10s", "benchmark", "p50", "p99", "worst", "p99 limit")
 	for benchmark in benchmarks {
 		if !strings.contains(benchmark.name, filter) {
 			continue
 		}
-		passed: bool
-		for attempt := 0; attempt < MAX_ATTEMPTS && !passed; attempt += 1 {
-			result := measure(benchmark)
-			if !result.is_finished {
-				fmt.printfln("%-44s DID NOT FINISH", benchmark.name)
-				break
-			}
-			passed = result.p99 <= benchmark.limit
-			fmt.printfln(
-				"%-44s %10s %10s %10s %10s %s",
-				benchmark.name,
-				milliseconds(result.p50),
-				milliseconds(result.p99),
-				milliseconds(result.worst),
-				milliseconds(benchmark.limit),
-				"" if passed else "TOO SLOW",
-			)
+		if !found {
+			fmt.printfln("%-44s %10s %10s %10s %10s", "benchmark", "p50", "p99", "worst", "p99 limit")
 		}
-		all_passed &&= passed
+		found = true
+		all_passed &&= run_rounds(benchmark)
 	}
+	return
+}
+
+run_rounds :: proc(benchmark: Benchmark) -> (passed: bool) {
+	rounds: [ROUND_COUNT]time.Duration
+	for &p99 in rounds {
+		result := measure(benchmark)
+		if !result.is_finished {
+			fmt.printfln("%-44s DID NOT FINISH", benchmark.name)
+			return false
+		}
+		p99 = result.p99
+		fmt.printfln(
+			"%-44s %10s %10s %10s %10s",
+			benchmark.name,
+			milliseconds(result.p50),
+			milliseconds(result.p99),
+			milliseconds(result.worst),
+			milliseconds(benchmark.limit),
+		)
+	}
+	slice.sort(rounds[:])
+	typical := rounds[ROUND_COUNT / 2]
+	passed = typical <= benchmark.limit
+	fmt.printfln("%-44s %s: the median p99 is %s", benchmark.name, "PASSED" if passed else "TOO SLOW", milliseconds(typical))
 	return
 }
 
@@ -105,7 +115,20 @@ milliseconds :: proc(duration: time.Duration) -> string {
 
 main :: proc() {
 	filter := os.args[1] if len(os.args) > 1 else ""
-	if !run_benchmarks(BENCHMARKS, filter) {
+	if filter == READ_EVERYTHING {
+		read_everything()
+		return
+	}
+	found, is_fast := run_benchmarks(BENCHMARKS, filter)
+	is_small := true
+	if strings.contains(MEMORY_BENCHMARK, filter) {
+		found = true
+		is_small = run_memory_benchmark()
+	}
+	if !found {
+		fmt.eprintfln("no benchmark is called %q", filter)
+	}
+	if !found || !is_fast || !is_small {
 		os.exit(1)
 	}
 }
@@ -113,4 +136,5 @@ main :: proc() {
 BENCHMARKS := []Benchmark {
 	{"reparse 5,000 lines after a keystroke", 2 * time.Millisecond, 2_000, reparse_after_keystroke},
 	{"edit to answer through the server", 3 * time.Millisecond, 2_000, edit_to_answer},
+	{"rank and write 5,000 completions", 3 * time.Millisecond, 2_000, write_completions},
 }

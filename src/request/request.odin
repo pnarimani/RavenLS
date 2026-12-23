@@ -6,6 +6,7 @@ import "../sema"
 import "../snapshot"
 import "../syntax"
 import "../text"
+import "core:strings"
 
 Failure :: struct {
 	code:    lsp.Error_Code,
@@ -94,7 +95,7 @@ range_of :: proc(ctx: ^Context, file: ^syntax.File, start, end: int) -> lsp.Rang
 }
 
 location_of :: proc(ctx: ^Context, file: ^syntax.File, start, end: int) -> lsp.Location {
-	return {file.uri, range_of(ctx, file, start, end)}
+	return {strings.clone(file.uri), range_of(ctx, file, start, end)}
 }
 
 run :: proc(ctx: ^Context, method: Method, id: lsp.Request_Id, params, path: string) -> (response: string) {

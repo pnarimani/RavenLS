@@ -384,7 +384,9 @@ linked_directories_are_followed_without_going_in_circles :: proc(t: ^testing.T) 
 	testing.expectf(t, slice.equal(packages, expected), "got %v", packages)
 
 	files := workspace.list_package_files(join(directory, "game"), workspace.host_target())
-	testing.expect(t, slice.equal(files, []string{join(directory, "game", "player.odin"), join(elsewhere, "render.odin")}), "links to files are resolved")
+	expected_files := []string{join(directory, "game", "player.odin"), join(elsewhere, "render.odin")}
+	slice.sort(expected_files)
+	testing.expectf(t, slice.equal(files, expected_files), "got %q", files)
 	linked := workspace.list_package_files(join(directory, "render"), workspace.host_target())
 	testing.expect(t, slice.equal(linked, []string{join(elsewhere, "render.odin")}))
 	testing.expect_value(t, workspace.canonical_path(join(directory, "render", "unsaved.odin")), join(elsewhere, "unsaved.odin"))
@@ -425,7 +427,7 @@ large_files_wait_for_room_when_everything_is_read :: proc(t: ^testing.T) {
 				workspace.visit_in_bulk(&crowd.reader, crowd.path, crowd, proc(file: ^syntax.File, crowd: ^Crowd) {
 					inside := sync.atomic_add(&crowd.inside, 1) + 1
 					for peak := sync.atomic_load(&crowd.peak); inside > peak; peak = sync.atomic_load(&crowd.peak) {
-						sync.atomic_compare_exchange_weak(&crowd.peak, peak, inside)
+						sync.atomic_compare_exchange_strong(&crowd.peak, peak, inside)
 					}
 					thread.yield()
 					sync.atomic_add(&crowd.visits, len(syntax.tree(file).decls))

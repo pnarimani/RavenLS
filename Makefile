@@ -8,6 +8,13 @@ ASAN_STUB := bin/asan_version.o
 ASAN_LINK := -extra-linker-flags:$(CURDIR)/$(ASAN_STUB)
 endif
 
+comma := ,
+define check_test_names
+	@for name in $(subst $(comma), ,$(ONLY)); do \
+		grep -rqE "^$${name##*.} ::" tests/$(1) || { echo "tests/$(1) has no test called $$name"; exit 1; }; \
+	done
+endef
+
 .PHONY: all debug release unit integration e2e test asan tsan bench clean
 
 all: debug test asan tsan bench
@@ -24,12 +31,16 @@ release: | bin
 	$(ODIN) build src $(VET) -o:speed -out:bin/odinls
 
 unit: | bin
+	$(call check_test_names,unit)
 	$(ODIN) test tests/unit $(TESTS) -out:bin/unit
 
 integration: | bin
+	$(call check_test_names,integration)
 	$(ODIN) test tests/integration $(TESTS) -out:bin/integration
 
 e2e: release
+	$(call check_test_names,e2e)
+	$(ODIN) build tests/probes/echo_server $(VET) -o:speed -out:bin/echo-server
 	$(ODIN) test tests/e2e $(TESTS) -out:bin/e2e
 
 asan: $(ASAN_STUB) | bin
@@ -38,10 +49,15 @@ asan: $(ASAN_STUB) | bin
 	$(ODIN) test tests/unit $(TESTS) -sanitize:address $(ASAN_LINK) -out:bin/unit-asan
 	$(ODIN) test tests/integration $(TESTS) -sanitize:address $(ASAN_LINK) -out:bin/integration-asan
 	$(ODIN) build src $(VET) -debug -sanitize:address $(ASAN_LINK) -out:bin/odinls-asan
-	ODINLS_BINARY=bin/odinls-asan $(ODIN) test tests/e2e $(TESTS) -out:bin/e2e-asan
+	$(ODIN) build tests/probes/echo_server $(VET) -debug -sanitize:address $(ASAN_LINK) -out:bin/echo-server-asan
+	ODINLS_BINARY=bin/odinls-asan ECHO_SERVER_BINARY=bin/echo-server-asan $(ODIN) test tests/e2e $(TESTS) -out:bin/e2e-asan
 
 tsan: | bin
 	ODIN_ROOT=$$($(ODIN) root) $(ODIN) test tests/unit $(TESTS) -sanitize:thread -out:bin/unit-tsan
+	ODIN_ROOT=$$($(ODIN) root) $(ODIN) test tests/integration $(TESTS) -sanitize:thread -out:bin/integration-tsan
+	$(ODIN) build src $(VET) -debug -sanitize:thread -out:bin/odinls-tsan
+	$(ODIN) build tests/probes/echo_server $(VET) -debug -sanitize:thread -out:bin/echo-server-tsan
+	ODINLS_BINARY=bin/odinls-tsan ECHO_SERVER_BINARY=bin/echo-server-tsan $(ODIN) test tests/e2e $(TESTS) -out:bin/e2e-tsan
 
 bench: | bin
 	$(ODIN) build bench $(VET) -o:speed -out:bin/bench
