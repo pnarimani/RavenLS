@@ -131,3 +131,11 @@ backing_types_follow_enum_and_bit_field :: proc(t: ^testing.T) {
 		expect_completions(t, testkit.join_source("package game\n\nT :: ", keyword, " <|>\n"), {"u8", "int"}, {"main", "len"})
 	}
 }
+
+@(test)
+an_empty_file_begins_with_its_package :: proc(t: ^testing.T) {
+	expect_first_completions(t, "<|>", {"package"})
+	expect_completions(t, "pac<|>", {"package"})
+	expect_completions(t, "// A game\n\npa<|>\n", {"package"}, {"import"})
+	expect_completions(t, "package game\n\nimp<|>\n", {"import"}, {"package"})
+}

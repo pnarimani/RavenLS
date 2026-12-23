@@ -18,6 +18,9 @@ Keyword :: struct {
 TOP_LEVEL := []Keyword{{"import", ""}, {"foreign", ""}, {"when", "when $1 {\n\t$0\n}"}, {"using", ""}}
 
 @(private = "file", rodata)
+PACKAGE := []Keyword{{"package", ""}}
+
+@(private = "file", rodata)
 STATEMENTS := []Keyword {
 	{"if", "if $1 {\n\t$0\n}"},
 	{"for", "for $1 {\n\t$0\n}"},
@@ -79,7 +82,7 @@ DYNAMIC := []Keyword{{"dynamic", ""}}
 offer_keywords :: proc(c: ^Completer) {
 	switch c.slot {
 	case .Top_Level:
-		offer_words(c, TOP_LEVEL)
+		offer_words(c, TOP_LEVEL if has_package(c) else PACKAGE)
 	case .Statement:
 		offer_words(c, STATEMENTS, STATEMENT_BONUS)
 		offer_jumps(c)
@@ -110,6 +113,12 @@ offer_keywords :: proc(c: ^Completer) {
 		}
 	case .None, .Procedure_Name, .Break, .Continue, .Member, .Method, .Selector, .Directive, .Attribute, .Text:
 	}
+}
+
+@(private = "file")
+has_package :: proc(c: ^Completer) -> bool {
+	declaration := syntax.tree(c.ctx.file).pkg_decl
+	return declaration != nil && declaration.pos.offset < c.start
 }
 
 @(private = "file")
