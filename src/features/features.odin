@@ -1,6 +1,7 @@
 package features
 
 import "../request"
+import "completion"
 import "definition"
 
-ALL := []request.Feature{definition.FEATURE}
+ALL := []request.Feature{completion.FEATURE, definition.FEATURE}

@@ -1,0 +1,75 @@
+package completion
+
+import "../../index"
+import "../../lsp"
+import "../../request"
+import "../../sema"
+import "core:fmt"
+import "core:slice"
+
+@(private)
+MAX_ITEMS :: 1_000
+
+@(private)
+Candidate :: struct {
+	label:  string,
+	kind:   lsp.Completion_Item_Kind,
+	symbol: ^sema.Symbol,
+	detail: string,
+	score:  i32,
+	order:  i32,
+}
+
+@(private)
+Completer :: struct {
+	using place:   Place,
+	ctx:           ^request.Context,
+	session:       ^sema.Session,
+	candidates:    [dynamic]Candidate,
+	is_incomplete: bool,
+}
+
+@(private)
+score_of :: proc(c: ^Completer, name: string) -> (score: i32, is_match: bool) {
+	score = index.fuzzy_score(name, c.prefix)
+	return score, score != index.NO_MATCH
+}
+
+@(private)
+offer :: proc(c: ^Completer, candidate: Candidate, bonus: i32 = 0) {
+	score, is_match := score_of(c, candidate.label)
+	if !is_match {
+		return
+	}
+	added := candidate
+	added.score = score + bonus
+	append(&c.candidates, added)
+}
+
+@(private)
+finish :: proc(c: ^Completer) -> (list: lsp.Completion_List) {
+	slice.sort_by(c.candidates[:], proc(a, b: Candidate) -> bool {
+		if a.score != b.score {
+			return a.score > b.score
+		}
+		return a.order < b.order if a.order != b.order else a.label < b.label
+	})
+	list.is_incomplete = c.is_incomplete || len(c.candidates) > MAX_ITEMS
+	list.items = make([]lsp.Completion_Item, min(len(c.candidates), MAX_ITEMS))
+	range := request.range_of(c.ctx, c.ctx.file, c.start, c.end)
+	for &item, i in list.items {
+		item = item_of(c, &c.candidates[i], range)
+		item.sort_text = fmt.aprintf("%03x", i)
+	}
+	return
+}
+
+@(private = "file")
+item_of :: proc(c: ^Completer, candidate: ^Candidate, range: lsp.Range) -> lsp.Completion_Item {
+	return {
+		label = candidate.label,
+		kind = candidate.kind,
+		detail = candidate.detail,
+		text_edit = lsp.Text_Edit{range, candidate.label},
+	}
+}

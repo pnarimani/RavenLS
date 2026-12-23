@@ -1,0 +1,198 @@
+package completion
+
+import "../../syntax"
+import "core:odin/tokenizer"
+import "core:strings"
+
+@(private)
+Slot :: enum u8 {
+	None,
+	Top_Level,
+	Statement,
+	Else,
+	Expression,
+	Definition,
+	Type,
+	Operator,
+	Literal,
+	Argument,
+	Case,
+	Procedure_Name,
+	Struct_Field,
+	Parameter,
+	Foreign,
+	Break,
+	Continue,
+	Member,
+	Method,
+	Selector,
+	Directive,
+	Attribute,
+	Text,
+}
+
+@(private)
+Place :: struct {
+	using code: Code,
+	slot:       Slot,
+	prefix:     string,
+}
+
+@(private)
+find_place :: proc(file: ^syntax.File, cursor: int) -> (place: Place) {
+	place.code = read_code(file, cursor)
+	place.prefix = file.text[place.start:cursor]
+	switch place.surrounding {
+	case .Nothing:
+	case .Text:
+		place.slot = .Text
+	case .Code:
+		forget_a_dot_in_another_line(&place.code)
+		place.slot = slot_after(&place.code, len(place.lexemes) - 1)
+	}
+	return
+}
+
+@(private = "file")
+forget_a_dot_in_another_line :: proc(code: ^Code) {
+	last := len(code.lexemes) - 1
+	if kind_at(code, last) != .Period || code.start != code.end {
+		return
+	}
+	if strings.contains_rune(code.text[code.lexemes[last].end:code.start], '\n') {
+		code.lexemes[last].begins = is_block(innermost(code).bracket)
+	}
+}
+
+@(private)
+slot_after :: proc(code: ^Code, last: int) -> Slot {
+	level := innermost(code)
+	if last < 0 {
+		return .Top_Level
+	}
+	lexeme := code.lexemes[last]
+	if lexeme.begins {
+		#partial switch level.bracket {
+		case .Top:
+			return .Top_Level
+		case .Foreign:
+			return .None
+		}
+		return .Statement
+	}
+	if ends_operand(code, last) {
+		return .Operator
+	}
+	#partial switch lexeme.kind {
+	case .Period:
+		return .Member if ends_operand(code, last - 1) else .Selector
+	case .Arrow_Right:
+		return .Type if is_after_parameters(code, last - 1) else .Method
+	case .Hash:
+		return .Directive
+	case .At:
+		return .Attribute
+	case .Foreign:
+		return .Foreign
+	case .Break:
+		return .Break
+	case .Continue:
+		return .Continue
+	case .Else:
+		return .Else if is_block(level.bracket) && !is_ternary(code, last) else .Expression
+	case .Case:
+		return .Case
+	case .Colon:
+		return slot_after_colon(code, last)
+	case .Pointer, .Distinct:
+		return .Type
+	case .Close_Bracket:
+		return .Type
+	case .Close_Paren, .Eq, .Return, .Where, .In, .Not_In, .Or_Else, .Auto_Cast:
+		return .Expression
+	case .If, .When, .For, .Switch:
+		return .Expression
+	case .Using:
+		return .None if level.bracket == .Struct || level.bracket == .Parameters else .Expression
+	case .Open_Paren, .Open_Bracket, .Open_Brace, .Comma, .Semicolon:
+		return slot_of_part(code, lexeme.kind)
+	case .Ellipsis:
+		return .Type if level.bracket == .Parameters else .Expression
+	case .Quo:
+		return .Type if kind_at(code, last - 2) == .Dollar else .Expression
+	case .Ident:
+		return slot_after_directive(code, last)
+	}
+	is_operator := lexeme.kind > .B_Operator_Begin && lexeme.kind < .B_Operator_End && lexeme.kind != .Dollar
+	return .Expression if is_operator else .None
+}
+
+@(private = "file")
+is_after_parameters :: proc(code: ^Code, last: int) -> bool {
+	return kind_at(code, last) == .Close_Paren && code.lexemes[last].bracket == .Parameters
+}
+
+@(private = "file")
+is_ternary :: proc(code: ^Code, last: int) -> bool {
+	return !code.lexemes[last - 1].begins if last > 0 else false
+}
+
+@(private = "file")
+slot_after_colon :: proc(code: ^Code, last: int) -> Slot {
+	level := innermost(code)
+	if level.colons >= 2 {
+		return .Definition
+	}
+	#partial switch level.bracket {
+	case .Struct, .Bit_Field, .Parameters, .Results:
+		return .Type
+	case .Top, .Block, .Foreign:
+		return .Type if level.colons == 1 else .Expression
+	}
+	return .Expression
+}
+
+@(private = "file")
+slot_of_part :: proc(code: ^Code, kind: tokenizer.Token_Kind) -> Slot {
+	level := innermost(code)
+	switch level.bracket {
+	case .Call:
+		return .Argument
+	case .Directive_Call, .Group, .Index, .Count:
+		return .Expression
+	case .Cast, .Assertion, .Type, .Union, .Results:
+		return .Type
+	case .Parameters:
+		return .Parameter
+	case .Struct:
+		return .Struct_Field
+	case .Literal:
+		return .Literal
+	case .Procedure_Group:
+		return .Procedure_Name
+	case .Attribute:
+		return .Attribute
+	case .Enum, .Bit_Field, .Libraries, .Foreign:
+		return .None
+	case .Top:
+		return .None if level.header == .Invalid else .Expression
+	case .Block:
+		return .Case if level.is_case else .Expression
+	}
+	return .None
+}
+
+@(private = "file")
+slot_after_directive :: proc(code: ^Code, last: int) -> Slot {
+	switch text_of(code, code.lexemes[last]) {
+	case "type", "soa", "simd", "sparse", "row_major", "column_major":
+		return .Type
+	case "force_inline", "force_no_inline", "must_tail":
+		return .Definition
+	case "partial", "unroll", "reverse", "no_bounds_check", "bounds_check", "no_type_assert", "type_assert":
+		return .Statement if is_block(innermost(code).bracket) else .None
+	case "any_int", "no_alias", "no_capture", "c_vararg", "const", "by_ptr", "no_broadcast", "subtype":
+		return .Parameter if innermost(code).bracket == .Parameters else .Struct_Field
+	}
+	return .None
+}
