@@ -268,7 +268,6 @@ is_type_instance :: proc(node: ^ast.Call_Expr) -> bool {
 	return name != "" && name[0] >= 'A' && name[0] <= 'Z'
 }
 
-@(private = "file")
 typed_value :: proc(code: string, type, value: ^ast.Expr, separator: string) -> string {
 	written_type := one_line(code_of(code, type))
 	if value == nil {

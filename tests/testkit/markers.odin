@@ -8,7 +8,7 @@ CURSOR :: "<|>"
 CLOSE :: "|>"
 
 @(rodata)
-KNOWN_LABELS := []string{"def", "ref", "sel", "error", "warning", "info", "hint"}
+KNOWN_LABELS := []string{"def", "ref", "sel", "error", "warning", "info", "hint", "symbol", "name"}
 
 Marked_Range :: struct {
 	label:      string,
