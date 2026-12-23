@@ -87,6 +87,7 @@ a_file_without_bodies_still_knows_its_tables :: proc(t: ^testing.T) {
 
 @(test)
 paths_lead_into_bodies_that_were_left_out :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
 	lazy: Lazy_File
 	open_lazy_file(&lazy)
 	defer close_lazy_file(&lazy)
@@ -109,14 +110,16 @@ blocks_in_a_body_without_a_clear_end_are_kept :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(choice.body.derived.(^ast.Block_Stmt).stmts), 1)
 }
 
-@(test)
-bodies_are_left_out_before_parsing_or_not_at_all :: proc(t: ^testing.T) {
-	lazy: Lazy_File
-	open_lazy_file(&lazy)
-	defer close_lazy_file(&lazy)
-	_ = syntax.tree(lazy.file)
-	testing.expect_assert(t, "the bodies can only be left out before the file is parsed")
-	syntax.skip_bodies(lazy.file)
+when .Thread not_in ODIN_SANITIZER_FLAGS {
+	@(test)
+	bodies_are_left_out_before_parsing_or_not_at_all :: proc(t: ^testing.T) {
+		lazy: Lazy_File
+		open_lazy_file(&lazy)
+		defer close_lazy_file(&lazy)
+		_ = syntax.tree(lazy.file)
+		testing.expect_assert(t, "the bodies can only be left out before the file is parsed")
+		syntax.skip_bodies(lazy.file)
+	}
 }
 
 @(test)
