@@ -1,7 +1,26 @@
 package sema
 
 @(private = "file")
-MAX_VECTOR_ALIGNMENT :: 16
+UNLIMITED :: max(i64)
+
+@(private = "file")
+Alignment_Limits :: struct {
+	scalar, vector, matrix_: i64,
+}
+
+@(private = "file")
+alignment_limits :: proc(c: ^Program) -> Alignment_Limits {
+	target := c.settings.target
+	#partial switch target.arch {
+	case .arm32:
+		return {scalar = 8, vector = 8, matrix_ = 8}
+	case .arm64:
+		return {scalar = 16, vector = 16, matrix_ = 16}
+	case .i386:
+		return {scalar = 16 if target.os == .Windows else 4, vector = UNLIMITED, matrix_ = 16}
+	}
+	return {scalar = 16, vector = 16 if target.os == .Darwin else UNLIMITED, matrix_ = 16}
+}
 
 @(private)
 size_of_type :: proc(c: ^Program, type: ^Type, depth := 0) -> (size: i64, ok: bool) {
@@ -37,17 +56,24 @@ layout_of :: proc(c: ^Program, type: ^Type, depth := 0) -> (size, alignment: i64
 			pointer_like := .Pointer in variant.families || .String in variant.families || variant.kind == .Uintptr
 			bytes := pointer if pointer_like else word
 			return bytes, bytes, true
-		case TWO_POINTERS_SIZED:
+		case TWO_WORDS_SIZED:
 			return 2 * word, word, true
 		}
 		bytes := i64(variant.size)
-		if .Complex in variant.families {
+		#partial switch variant.kind {
+		case .Any:
 			return bytes, bytes / 2, true
+		case .Typeid:
+			return bytes, bytes, true
+		}
+		alignment = bytes
+		if .Complex in variant.families {
+			alignment = bytes / 2
 		}
 		if .Quaternion in variant.families {
-			return bytes, bytes / 4, true
+			alignment = bytes / 4
 		}
-		return bytes, bytes, true
+		return bytes, min(alignment, alignment_limits(c).scalar), true
 	case Pointer, Multi_Pointer, Procedure:
 		return pointer, pointer, true
 	case Soa_Pointer:
@@ -55,9 +81,9 @@ layout_of :: proc(c: ^Program, type: ^Type, depth := 0) -> (size, alignment: i64
 	case Slice:
 		return 2 * word, word, true
 	case Dynamic_Array:
-		return 5 * word, word, true
+		return 3 * word + 2 * pointer, word, true
 	case Map:
-		return 4 * word, word, true
+		return 4 * pointer, pointer, true
 	case Enum:
 		return layout_of(c, variant.base, depth + 1)
 	case Bit_Field:
@@ -66,7 +92,7 @@ layout_of :: proc(c: ^Program, type: ^Type, depth := 0) -> (size, alignment: i64
 		element_size, element_alignment := layout_of(c, variant.element, depth + 1) or_return
 		total := element_size * variant.count
 		if variant.is_simd {
-			return total, clamp(total, 1, MAX_VECTOR_ALIGNMENT), true
+			return total, clamp(total, 1, alignment_limits(c).vector), true
 		}
 		return total, element_alignment, true
 	case Fixed_Dynamic_Array:
@@ -79,9 +105,10 @@ layout_of :: proc(c: ^Program, type: ^Type, depth := 0) -> (size, alignment: i64
 	case Matrix:
 		element_size, element_alignment := layout_of(c, variant.element, depth + 1) or_return
 		stride := element_size * (variant.columns if variant.is_row_major else variant.rows)
-		return element_size * variant.rows * variant.columns, clamp(stride & -stride, element_alignment, MAX_VECTOR_ALIGNMENT), true
+		return element_size * variant.rows * variant.columns, clamp(stride & -stride, element_alignment, alignment_limits(c).matrix_), true
 	case Bit_Set:
-		return layout_of(c, underlying_type_of_set(c, base), depth + 1)
+		size, alignment = layout_of(c, underlying_type_of_set(c, base), depth + 1) or_return
+		return size, alignment if variant.underlying != nil else size, true
 	case Struct:
 		return struct_layout(c, &variant, depth)
 	case Union:
@@ -184,13 +211,16 @@ struct_layout :: proc(c: ^Program, record: ^Struct, depth: int) -> (size, alignm
 		field_size, field_alignment := layout_of(c, type_of_symbol(c, field), depth + 1) or_return
 		place_field(&placement, field_size, field_alignment)
 	}
-	alignment = max(placement.alignment, explicit_alignment(c, record))
+	alignment = explicit_alignment(c, record)
+	if alignment <= 0 {
+		alignment = placement.alignment
+	}
 	return round_up(placement.size, alignment), alignment, true
 }
 
 @(private = "file")
 soa_layout :: proc(c: ^Program, soa: ^Type, depth: int) -> (size, alignment: i64, ok: bool) {
-	word := int_size(c)
+	word, pointer := int_size(c), pointer_size(c)
 	placement := Placement {
 		alignment = 1,
 	}
@@ -198,16 +228,13 @@ soa_layout :: proc(c: ^Program, soa: ^Type, depth: int) -> (size, alignment: i64
 		column_size, column_alignment := layout_of(c, column.type, depth + 1) or_return
 		place_field(&placement, column_size, column_alignment)
 	}
-	words_after_columns: int
 	switch soa.variant.(Soa).kind {
 	case .Fixed:
 	case .Slice, .Fixed_Dynamic:
-		words_after_columns = 1
-	case .Dynamic:
-		words_after_columns = 4
-	}
-	for _ in 0 ..< words_after_columns {
 		place_field(&placement, word, word)
+	case .Dynamic:
+		place_field(&placement, 2 * word, word)
+		place_field(&placement, 2 * pointer, pointer)
 	}
 	return round_up(placement.size, placement.alignment), placement.alignment, true
 }
@@ -229,13 +256,16 @@ union_layout :: proc(c: ^Program, found: ^Union, depth: int) -> (size, alignment
 		size = max(size, variant_size)
 		alignment = max(alignment, variant_alignment)
 	}
+	tag := round_up(size, alignment)
 	if found.node != nil && found.node.align != nil {
-		alignment = max(alignment, constant_integer(check_value(c, found.scope, found.node.align)))
+		if explicit := constant_integer(check_value(c, found.scope, found.node.align)); explicit > 0 {
+			alignment = explicit
+		}
 	}
 	if len(variants) == 0 || len(variants) == 1 && is_pointer_like(variants[0]) {
 		return size, alignment, true
 	}
-	return round_up(size + 1, alignment), alignment, true
+	return round_up(tag + 1, alignment), alignment, true
 }
 
 @(private)
@@ -248,7 +278,7 @@ is_pointer_like :: proc(type: ^Type) -> bool {
 	case Pointer, Multi_Pointer, Procedure:
 		return true
 	case Basic:
-		return variant.kind == .Rawptr || variant.kind == .Cstring
+		return variant.kind == .Rawptr || variant.kind == .Cstring || variant.kind == .Cstring16
 	}
 	return false
 }
