@@ -75,14 +75,16 @@ load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
 }
 
 return_source :: proc(sources: ^Sources, file: ^syntax.File) {
-	{
-		sync.guard(&sources.mutex)
-		if source := &sources.files[file.path]; source != nil && source.file == file {
-			measure_source(sources, source)
-			evict_least_used(sources, file)
-		}
+	sync.guard(&sources.mutex)
+	source := &sources.files[file.path]
+	is_known := source != nil && source.file == file
+	if is_known {
+		measure_source(sources, source)
 	}
 	syntax.release(file)
+	if is_known {
+		evict_least_used(sources, file)
+	}
 }
 
 forget_source :: proc(sources: ^Sources, path: string) {
@@ -142,7 +144,7 @@ evict_least_used :: proc(sources: ^Sources, newest: ^syntax.File) {
 	for sources.loaded > sources.budget {
 		oldest: Source
 		for _, source in sources.files {
-			if source.file != newest && (oldest.file == nil || source.last_used < oldest.last_used) {
+			if source.file != newest && !syntax.is_shared(source.file) && (oldest.file == nil || source.last_used < oldest.last_used) {
 				oldest = source
 			}
 		}
