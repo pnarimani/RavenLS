@@ -155,7 +155,7 @@ WATCH_DELETED :: 4
 
 File_System_Watcher :: struct {
 	glob_pattern: string `json:"globPattern"`,
-	kind:         int `json:"kind,omitempty"`,
+	kind:         Maybe(int) `json:"kind,omitempty"`,
 }
 
 Cancel_Params :: struct {
