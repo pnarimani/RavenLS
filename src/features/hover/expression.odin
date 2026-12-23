@@ -1,6 +1,7 @@
 package hover
 
 import "../../sema"
+import "../../syntax"
 import "core:fmt"
 import "core:odin/ast"
 import "core:strings"
@@ -117,7 +118,7 @@ add_configured_value :: proc(sheet: ^Sheet, subject: ^Subject, call: ^ast.Call_E
 
 @(private = "file")
 source_of :: proc(subject: ^Subject, node: ^ast.Node) -> string {
-	return subject.ctx.file.text[node.pos.offset:node.end.offset]
+	return syntax.source_of(subject.ctx.file, node)
 }
 
 @(private)

@@ -123,11 +123,11 @@ write_value :: proc(session: ^sema.Session, b: ^strings.Builder, symbol: ^sema.S
 	if value == nil {
 		return
 	}
-	end := value.end.offset
+	start, end := syntax.extent_of(value)
 	if literal, is_procedure := value.derived.(^ast.Proc_Lit); is_procedure && literal.body != nil {
 		end = literal.body.pos.offset
 	}
-	strings.write_string(b, strings.trim_right_space(strings.trim_suffix(source_between(file, value.pos.offset, end), "---")))
+	strings.write_string(b, strings.trim_right_space(strings.trim_suffix(source_between(file, start, end), "---")))
 }
 
 @(private = "file")
@@ -208,7 +208,7 @@ line_from :: proc(file: ^syntax.File, start: int) -> string {
 
 @(private)
 source_of :: proc(file: ^syntax.File, node: ^ast.Node) -> string {
-	return source_between(file, node.pos.offset, node.end.offset)
+	return source_between(file, syntax.extent_of(node))
 }
 
 @(private = "file")

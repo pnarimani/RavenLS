@@ -382,3 +382,14 @@ heal :: proc(amount: int) {}
 main :: proc() { heal(<|>) }
 `, "Gives health back.")
 }
+
+@(test)
+signatures_keep_the_tag_in_front_of_a_type :: proc(t: ^testing.T) {
+	expect_signatures(t, `
+package game
+
+add :: proc(lanes: #simd[4]$T, points: #soa[]int) {}
+
+main :: proc() { add(<|>) }
+`, "add(<|lanes: #simd[4]$T|>, points: #soa[]int)")
+}

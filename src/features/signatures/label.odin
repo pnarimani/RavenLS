@@ -72,7 +72,7 @@ add_fields :: proc(label: ^Label, file: ^syntax.File, fields: ^ast.Field_List) -
 @(private = "file")
 parts_of :: proc(file: ^syntax.File, field: ^ast.Field) -> (type, default_value: string) {
 	if field.default_value != nil {
-		default_value = file.text[field.default_value.pos.offset:field.default_value.end.offset]
+		default_value = syntax.source_of(file, field.default_value)
 	}
 	if field.type == nil {
 		return
@@ -83,10 +83,10 @@ parts_of :: proc(file: ^syntax.File, field: ^ast.Field) -> (type, default_value:
 			return "typeid", default_value
 		}
 	case ^ast.Ellipsis:
-		type = file.text[field.type.pos.offset:field.type.end.offset]
+		type = syntax.source_of(file, field.type)
 		return type if strings.has_prefix(type, "..") else strings.concatenate({"..", type}), default_value
 	}
-	return file.text[field.type.pos.offset:field.type.end.offset], default_value
+	return syntax.source_of(file, field.type), default_value
 }
 
 @(private)

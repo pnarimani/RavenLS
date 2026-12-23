@@ -3,6 +3,7 @@ package hover
 import "../../documentation"
 import "../../request"
 import "../../sema"
+import "../../syntax"
 import "../../workspace"
 import "core:odin/ast"
 import "core:strings"
@@ -177,7 +178,7 @@ add_library :: proc(sheet: ^Sheet, subject: ^Subject) {
 	}
 	from, with := "", ""
 	if library := symbol.foreign_block.foreign_library; library != nil && library.pos.offset < library.end.offset {
-		from = strings.concatenate({", from the library `", symbol.file.text[library.pos.offset:library.end.offset], "`"})
+		from = strings.concatenate({", from the library `", syntax.source_of(symbol.file, library), "`"})
 	}
 	if base := sema.base_type(sema.type_of(&subject.ctx.resolver, symbol)); base != nil {
 		if procedure, is_procedure := base.variant.(sema.Procedure); is_procedure && procedure.convention != "" {
@@ -213,7 +214,7 @@ add_instance :: proc(sheet: ^Sheet, subject: ^Subject) {
 	if symbol.kind == .Field && symbol.scope != nil && symbol.scope.is_instance {
 		written := ""
 		if field, is_field := symbol.node.derived.(^ast.Field); is_field && field.type != nil {
-			written = symbol.file.text[field.type.pos.offset:field.type.end.offset]
+			written = syntax.source_of(symbol.file, field.type)
 		}
 		if text := sema.text_of_type(session, sema.type_of(session, symbol)); text != written {
 			add_fact(sheet, "Here: `%s`", text)
@@ -258,7 +259,7 @@ add_exposure :: proc(sheet: ^Sheet, subject: ^Subject) {
 			append(&steps, using_text(session, exposure.variable))
 		} else {
 			file := subject.ctx.file
-			append(&steps, strings.concatenate({"`using ", file.text[exposure.expression.pos.offset:exposure.expression.end.offset], "`"}))
+			append(&steps, strings.concatenate({"`using ", syntax.source_of(file, exposure.expression), "`"}))
 		}
 		path = exposure.path
 	} else if selector := selector_of(subject); selector != nil && subject.symbol.kind == .Field {

@@ -1,6 +1,7 @@
 package hover
 
 import "../../sema"
+import "../../syntax"
 import "core:fmt"
 import "core:odin/ast"
 import "core:strings"
@@ -100,7 +101,7 @@ is_set :: proc(type: ^sema.Type) -> bool {
 @(private = "file")
 source_of_value :: proc(symbol: ^sema.Symbol) -> string {
 	value := written_value(symbol)
-	return symbol.file.text[value.pos.offset:value.end.offset] if value != nil else ""
+	return syntax.source_of(symbol.file, value) if value != nil else ""
 }
 
 @(private = "file")

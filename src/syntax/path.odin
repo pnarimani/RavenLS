@@ -51,6 +51,11 @@ ident_of_path :: proc(path: []^ast.Node) -> ^ast.Ident {
 	return ident
 }
 
+source_of :: proc(file: ^File, node: ^ast.Node) -> string {
+	start, end := extent_of(node)
+	return file.text[start:end]
+}
+
 extent_of :: proc(node: ^ast.Node) -> (start, end: int) {
 	return first_offset(node), last_offset(node)
 }
@@ -99,10 +104,13 @@ first_offset :: proc(node: ^ast.Node) -> int {
 		leading = value.tag
 	case ^ast.Fixed_Capacity_Dynamic_Array_Type:
 		leading = value.tag
+	case ^ast.Pointer_Type:
+		leading = value.tag
 	case ^ast.Comp_Lit:
 		if value.type != nil {
-			return min(first, first_offset(value.type))
+			first = min(first, first_offset(value.type))
 		}
+		leading = value.tag
 	case ^ast.Block_Stmt:
 		leading = value.label
 	case ^ast.If_Stmt:

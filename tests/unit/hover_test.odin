@@ -2,6 +2,7 @@ package unit_tests
 
 import "../../src/lsp"
 import "../testkit"
+import "core:strings"
 import "core:testing"
 
 @(test)
@@ -254,4 +255,34 @@ main :: proc() { he<|>al() }
 	defer testkit.disconnect(client)
 	expect_hover(client, source, "heal :: proc()\n\nHeals `the player`.")
 	expect_no_hover_text(client, source, "```")
+}
+
+@(test)
+hover_keeps_the_tag_in_front_of_a_type :: proc(t: ^testing.T) {
+	SOURCE :: `
+package game
+
+Vec :: struct { x, y: f32 }
+Side :: enum { Left = 1, Right = 5 }
+
+Lanes :: #simd[4]f32
+Table :: #sparse[Side]int{.Left = 1, .Right = 2}
+Some :: #partial [Side]int{.Left = 1}
+Rows :: #row_major matrix[2, 2]f32
+Holder :: struct { points: #soa[]Vec, near: #soa^#soa[]Vec, more: #soa[dynamic]Vec }
+
+main :: proc(values: #soa[]Vec, holder: Holder) {
+`
+	for example in ([][2]string {
+		{"Lan<|>es", "Lanes :: #simd[4]f32"},
+		{"Tab<|>le", "Table :: #sparse[Side]int{.Left = 1, .Right = 2}"},
+		{"So<|>me", "Some :: #partial [Side]int{.Left = 1}"},
+		{"Ro<|>ws", "Rows :: #row_major matrix[2, 2]f32"},
+		{"val<|>ues", "values: #soa[]Vec"},
+		{"holder.poi<|>nts", "points: #soa[]Vec"},
+		{"holder.ne<|>ar", "near: #soa^#soa[]Vec"},
+		{"holder.mo<|>re", "more: #soa[dynamic]Vec"},
+	}) {
+		expect_hover(t, strings.concatenate({SOURCE, example[0], "\n}\n"}, context.temp_allocator), example[1])
+	}
 }

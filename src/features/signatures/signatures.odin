@@ -147,7 +147,7 @@ help_with_literal :: proc(ctx: ^request.Context, literal: ^ast.Comp_Lit, offset:
 	}
 	names := make([dynamic]string)
 	label: Label
-	begin_label(&label, sema.text_of_type(session, type) if literal.type == nil else ctx.file.text[literal.type.pos.offset:literal.type.end.offset])
+	begin_label(&label, sema.text_of_type(session, type) if literal.type == nil else syntax.source_of(ctx.file, literal.type))
 	add_text(&label, "{")
 	for member in sema.members_of(session, type) {
 		if len(member.path) > 0 {
