@@ -1,0 +1,583 @@
+package unit_tests
+
+import "core:testing"
+
+@(test)
+rename_changes_a_local_and_its_usages :: proc(t: ^testing.T) {
+	expect_rename(t, "total", `
+ package game
+
+ main :: proc() {
+-	co<|>unt := 1
+-	count += 2
++	total := 1
++	total += 2
+ 	{
+ 		count := 3
+ 		_ = count
+ 	}
+-	_ = count
++	_ = total
+ }
+`)
+}
+
+@(test)
+rename_reaches_files_and_packages :: proc(t: ^testing.T) {
+	expect_rename(t, "Hero", `
+=== game/player.odin
+ package game
+
+-Pla<|>yer :: struct { friend: ^Player }
++Hero :: struct { friend: ^Hero }
+=== game/world.odin
+ package game
+
+-players: [dynamic]Player
++players: [dynamic]Hero
+=== main.odin
+ package main
+
+ import "game"
+
+-player: game.Player
++player: game.Hero
+`)
+}
+
+@(test)
+rename_of_a_parameter_changes_named_arguments :: proc(t: ^testing.T) {
+	expect_rename(t, "distance", `
+=== game/player.odin
+ package game
+
+-move :: proc(st<|>ep: int) { _ = step }
++move :: proc(distance: int) { _ = distance }
+=== main.odin
+ package main
+
+ import "game"
+
+ main :: proc() {
+ 	step := 1
+-	game.move(step = step)
++	game.move(distance = step)
+ }
+`)
+}
+
+@(test)
+rename_of_a_field_reaches_literals_and_values_that_use_it :: proc(t: ^testing.T) {
+	expect_rename(t, "horizontal", `
+ package game
+
+-Point :: struct { <|>x, y: int }
++Point :: struct { horizontal, y: int }
+ Player :: struct { using position: Point, name: string }
+ Other :: struct { x: int }
+
+ main :: proc() {
+-	point := Point{x = 1}
++	point := Point{horizontal = 1}
+ 	player: Player
+-	player.x = point.x
+-	player.position.x = 2
++	player.horizontal = point.horizontal
++	player.position.horizontal = 2
+ 	using player
+-	x = 3
++	horizontal = 3
+ 	other := Other{x = 1}
+ }
+`)
+}
+
+@(test)
+rename_of_an_enum_value_changes_implicit_selectors :: proc(t: ^testing.T) {
+	expect_rename(t, "Up", `
+ package game
+
+-Direction :: enum { No<|>rth, South }
++Direction :: enum { Up, South }
+ Pole :: enum { North }
+
+ main :: proc() {
+-	direction: Direction = .North
++	direction: Direction = .Up
+ 	pole: Pole = .North
+-	if direction == .North { direction = Direction.North }
++	if direction == .Up { direction = Direction.Up }
+ }
+`)
+}
+
+@(test)
+rename_of_a_group_or_its_member_leaves_the_other_alone :: proc(t: ^testing.T) {
+	expect_rename(t, "add_whole", `
+ package game
+
+-add_int :: proc(a: int) {}
++add_whole :: proc(a: int) {}
+ add_text :: proc(a: string) {}
+-add :: proc{add_int, add_text}
++add :: proc{add_whole, add_text}
+
+-main :: proc() { add(1); add_<|>int(2) }
++main :: proc() { add(1); add_whole(2) }
+`)
+	expect_rename(t, "insert", `
+ package game
+
+ add_int :: proc(a: int) {}
+ add_text :: proc(a: string) {}
+-add :: proc{add_int, add_text}
++insert :: proc{add_int, add_text}
+
+-main :: proc() { a<|>dd(1); add("a") }
++main :: proc() { insert(1); insert("a") }
+`)
+}
+
+@(test)
+rename_of_an_alias_leaves_the_name_behind_it_alone :: proc(t: ^testing.T) {
+	expect_rename(t, "Place", `
+ package game
+
+ Point :: struct {}
+-Posi<|>tion :: Point
+-place: Position
++Place :: Point
++place: Place
+ point: Point
+`)
+}
+
+@(test)
+rename_of_an_import_changes_its_alias :: proc(t: ^testing.T) {
+	expect_rename(t, "str", `
+=== main.odin
+ package main
+
+-import "core:strings"
++import str "core:strings"
+
+-builder: str<|>ings.Builder
++builder: str.Builder
+=== other.odin
+ package main
+
+ import "core:strings"
+
+ other: strings.Builder
+`)
+	expect_rename(t, "text", `
+ package main
+
+-import st<|>r "core:strings"
++import text "core:strings"
+
+-builder: str.Builder
++builder: text.Builder
+`)
+	expect_rename(t, "strings", `
+ package main
+
+-import st<|>r "core:strings"
++import "core:strings"
+
+-builder: str.Builder
++builder: strings.Builder
+`)
+}
+
+@(test)
+rename_of_a_package_changes_its_clauses :: proc(t: ^testing.T) {
+	expect_rename(t, "play", `
+=== game/player.odin
+-package ga<|>me
++package play
+=== game/world.odin
+-package game
++package play
+=== main.odin
+ package main
+
+ import "game"
+`)
+}
+
+@(test)
+rename_keeps_the_name_the_linker_knows :: proc(t: ^testing.T) {
+	expect_rename(t, "write_text", `
+ package game
+
+ foreign import lib "system:c"
+
+ @(link_prefix = "c_")
+ foreign lib {
+-	pu<|>ts :: proc(text: cstring) -> i32 ---
++	@(link_name="c_puts")
++	write_text :: proc(text: cstring) -> i32 ---
+ }
+
+-main :: proc() { puts("hello") }
++main :: proc() { write_text("hello") }
+`)
+	expect_rename(t, "begin", `
+ package game
+
+ @(export)
+-sta<|>rt :: proc "c" () {}
++@(link_name="start")
++begin :: proc "c" () {}
+`)
+	expect_rename(t, "begin", `
+ package game
+
+ @(export, link_name = "game_start")
+-sta<|>rt :: proc "c" () {}
++begin :: proc "c" () {}
+`)
+}
+
+@(test)
+rename_of_a_label :: proc(t: ^testing.T) {
+	expect_rename(t, "rows", `
+ package game
+
+ main :: proc() {
+ 	outer := 1
+-	outer: for {
+-		for { break ou<|>ter }
++	rows: for {
++		for { break rows }
+ 	}
+ 	_ = outer
+ }
+`)
+}
+
+@(test)
+rename_reaches_declarations_and_usages_of_other_targets :: proc(t: ^testing.T) {
+	expect_rename(t, "launch", `
+=== game/start_windows.odin
+ package game
+
+-start :: proc() {}
++launch :: proc() {}
+=== game/start_linux.odin
+ package game
+
+-start :: proc() {}
++launch :: proc() {}
+=== game/start_darwin.odin
+ package game
+
+-start :: proc() {}
++launch :: proc() {}
+=== main.odin
+ package main
+
+ import "game"
+
+-main :: proc() { game.sta<|>rt() }
++main :: proc() { game.launch() }
+`)
+}
+
+@(test)
+rename_leaves_the_name_of_a_build_setting_alone :: proc(t: ^testing.T) {
+	expect_rename(t, "IS_SLOW", `
+ package game
+
+-SL<|>OW :: #config(SLOW, false)
+-is_slow := SLOW
++IS_SLOW :: #config(SLOW, false)
++is_slow := IS_SLOW
+`)
+}
+
+@(test)
+rename_of_a_name_after_unusual_characters :: proc(t: ^testing.T) {
+	expect_rename(t, "größe", `
+ package game
+
+-main :: proc() { text := "日本😀"; länge := len(text); _ = "😀"; _ = lä<|>nge }
++main :: proc() { text := "日本😀"; größe := len(text); _ = "😀"; _ = größe }
+`)
+}
+
+@(test)
+rename_refuses_names_that_are_not_valid :: proc(t: ^testing.T) {
+	source :: `
+package game
+
+main :: proc() { co<|>unt := 1; _ = count }
+`
+	expect_refused_rename(t, "", "the new name is empty", source)
+	expect_refused_rename(t, "for", "is a keyword", source)
+	expect_refused_rename(t, "context", "is a keyword", source)
+	expect_refused_rename(t, "2nd", "is not a valid name", source)
+	expect_refused_rename(t, "a b", "is not a valid name", source)
+	expect_refused_rename(t, "a.b", "is not a valid name", source)
+	expect_refused_rename(t, "_", "is not a name", source)
+}
+
+@(test)
+rename_refuses_a_name_declared_in_the_same_scope :: proc(t: ^testing.T) {
+	expect_refused_rename(t, "total", "already declared in ", `
+package game
+
+main :: proc() {
+	co<|>unt := 1
+	total := 2
+}
+`)
+	expect_refused_rename(t, "World", "already declared in game/world_windows.odin:3", `
+=== game/player.odin
+package game
+
+Pla<|>yer :: struct {}
+=== game/world_windows.odin
+package game
+
+World :: struct {}
+`)
+	expect_refused_rename(t, "to", "already declared in ", `
+package game
+
+move :: proc(fr<|>om, to: int) {}
+`)
+	expect_refused_rename(t, "moved", "already declared in ", `
+package game
+
+move :: proc(fr<|>om: int) -> (moved: bool) { return }
+`)
+	expect_refused_rename(t, "count", "already declared in ", `
+package game
+
+move :: proc() -> (mo<|>ved: bool) {
+	count := 1
+	return
+}
+`)
+	expect_refused_rename(t, "South", "already declared in ", `
+package game
+
+Direction :: enum { No<|>rth, South }
+`)
+	expect_refused_rename(t, "outer", "already declared in ", `
+package game
+
+main :: proc() {
+	outer: for { in<|>ner: for { break inner } }
+}
+`)
+	expect_refused_rename(t, "os", "already declared in ", `
+package game
+
+import "core:os"
+import "core:str<|>ings"
+`)
+	expect_refused_rename(t, "strings", "already declared in ", `
+=== game/player.odin
+package game
+
+pla<|>yer: int
+=== game/world.odin
+package game
+
+import "core:strings"
+`)
+}
+
+@(test)
+rename_refuses_a_field_that_meets_another_through_using :: proc(t: ^testing.T) {
+	expect_refused_rename(t, "name", "already declared in ", `
+package game
+
+Point :: struct { <|>x: int }
+Player :: struct { using position: Point, name: string }
+`)
+	expect_refused_rename(t, "name", "already declared in ", `
+=== game/point.odin
+package game
+
+Point :: struct { <|>x: int }
+Place :: struct { using point: Point }
+=== main.odin
+package main
+
+import "game"
+
+Named :: struct { name: string }
+Player :: struct { using place: ^game.Place, using named: Named }
+`)
+}
+
+@(test)
+rename_refuses_a_name_that_would_hide_another :: proc(t: ^testing.T) {
+	expect_refused_rename(t, "score", "would be hidden", `
+package game
+
+score := 1
+main :: proc() { co<|>unt := 1; _ = count }
+`)
+	expect_refused_rename(t, "len", "would hide the builtin", `
+package game
+
+main :: proc() { co<|>unt := 1; _ = count }
+`)
+	expect_refused_rename(t, "score", "would be hidden", `
+package game
+
+main :: proc() {
+	score := 1
+	{
+		co<|>unt := 2
+	}
+}
+`)
+}
+
+@(test)
+rename_refuses_a_name_that_is_captured_where_it_is_used :: proc(t: ^testing.T) {
+	expect_refused_rename(t, "score", "would mean something else in ", `
+package game
+
+main :: proc() {
+	co<|>unt := 1
+	{
+		score := 2
+		_ = count
+	}
+}
+`)
+	expect_refused_rename(t, "points", "would mean something else in ", `
+=== game/score.odin
+package game
+
+sc<|>ore := 1
+=== game/player.odin
+package game
+
+add :: proc(points: int) -> int { return score + points }
+`)
+	expect_refused_rename(t, "name", "would mean something else", `
+package game
+
+Point :: struct { <|>x: int }
+
+name := "a"
+main :: proc() {
+	point: Point
+	using point
+	_ = name
+}
+`)
+}
+
+@(test)
+rename_allows_a_name_that_is_hidden_elsewhere :: proc(t: ^testing.T) {
+	expect_rename(t, "points", `
+ package game
+
+-sc<|>ore := 1
++points := 1
+ add :: proc(points: int) -> int { return points }
+-main :: proc() { score += 1 }
++main :: proc() { points += 1 }
+`)
+}
+
+@(test)
+rename_refuses_names_it_does_not_own :: proc(t: ^testing.T) {
+	expect_no_rename_here(t, "is declared in a library", `
+package game
+
+import "core:strings"
+
+builder: strings.Buil<|>der
+`)
+	expect_no_rename_here(t, "built into the language", `
+package game
+
+size := le<|>n("a")
+`)
+	expect_no_rename_here(t, "built into the language", `
+package game
+
+size: in<|>t
+`)
+	expect_no_rename_here(t, "the program starts in", `
+package game
+
+ma<|>in :: proc() {}
+`)
+	expect_no_rename_here(t, "no name here", `
+package game
+
+size := 1<|>2
+`)
+	expect_no_rename_here(t, "is unknown", `
+package game
+
+size := miss<|>ing
+`)
+	expect_refused_rename(t, "Text", "is declared in a library", `
+package game
+
+import "core:strings"
+
+builder: strings.Buil<|>der
+`)
+}
+
+@(test)
+rename_refuses_when_usages_may_hide :: proc(t: ^testing.T) {
+	expect_refused_rename(t, "Hero", "a syntax error in game/world.odin:3", `
+=== game/player.odin
+package game
+
+Pla<|>yer :: struct {}
+=== game/world.odin
+package game
+
+world :: proc( { player: Player }
+`)
+	expect_refused_rename(t, "horizontal", "it is unknown whether", `
+package game
+
+Point :: struct { <|>x: int }
+
+first :: proc(point: $T) -> int { return point.x }
+`)
+}
+
+@(test)
+rename_of_a_local_ignores_errors_elsewhere :: proc(t: ^testing.T) {
+	expect_rename(t, "total", `
+ package game
+
+-first :: proc() { co<|>unt := 1; _ = count }
++first :: proc() { total := 1; _ = total }
+ second :: proc() { a := }
+`)
+}
+
+@(test)
+rename_is_prepared_with_the_name_under_the_cursor :: proc(t: ^testing.T) {
+	expect_prepared_rename(t, "count", `
+package game
+
+main :: proc() { count := 1; _ = <ref|co<|>unt|> }
+`)
+	expect_prepared_rename(t, "strings", `
+package game
+
+import "core:<ref|str<|>ings|>"
+`)
+	expect_prepared_rename(t, "game", `
+package <ref|ga<|>me|>
+`)
+}

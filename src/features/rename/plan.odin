@@ -1,0 +1,226 @@
+package rename
+
+import "../../request"
+import "../../sema"
+import "../../syntax"
+import "../../usages"
+import "core:fmt"
+import "core:odin/ast"
+import "core:strings"
+
+@(private)
+INCOMPLETE :: "the workspace is still being indexed, so usages may be missing. Try again in a moment"
+
+@(private)
+Edit :: struct {
+	start, end: int,
+	text:       string,
+	name_at:    int,
+}
+
+@(private)
+File_Edits :: struct {
+	path:  string,
+	edits: [dynamic]Edit,
+}
+
+@(private)
+Plan :: struct {
+	search:   ^usages.Search,
+	subject:  ^usages.Subject,
+	new_name: string,
+	files:    [dynamic]^File_Edits,
+	by_path:  map[string]^File_Edits,
+	reason:   string,
+}
+
+@(private)
+refuse :: proc(plan: ^Plan, reason: string) {
+	if plan.reason == "" {
+		plan.reason = reason
+	}
+}
+
+@(private)
+make_plan :: proc(search: ^usages.Search, subject: ^usages.Subject, new_name: string) -> (plan: Plan) {
+	plan = {
+		search   = search,
+		subject  = subject,
+		new_name = new_name,
+		files    = make([dynamic]^File_Edits),
+		by_path  = make(map[string]^File_Edits),
+	}
+	if !usages.visit(search, subject, &plan, plan_edit) || plan.reason != "" {
+		return
+	}
+	if !search.is_complete && subject.reach != .File {
+		refuse(&plan, INCOMPLETE)
+		return
+	}
+	if len(search.unresolved) > 0 {
+		place := search.unresolved[0]
+		file := usages.file_at(search, place.path)
+		refuse(&plan, fmt.aprintf("it is unknown whether %q in %s is this one", subject.name, place_of(search, file, place.offset)))
+		return
+	}
+	check_syntax(&plan)
+	sort_plan(&plan)
+	return
+}
+
+@(private = "file")
+plan_edit :: proc(usage: ^usages.Usage, plan: ^Plan) {
+	name := plan.subject.name
+	edit := Edit{usage.start, usage.end, plan.new_name, 0}
+	if usage.role == .Package_Clause {
+		add_edit(plan, usage.file, edit)
+		return
+	}
+	if plan.subject.is_package {
+		return
+	}
+	if usage.role != .Import && usage.role != .Declaration && !usages.is_subject(usage.session, usage.written, plan.subject) {
+		return
+	}
+	if node, is_import := import_of(usage); is_import {
+		add_edit(plan, usage.file, edit_of_import(usage.file, node, plan.new_name))
+		return
+	}
+	if usage.file.text[usage.start:usage.end] != name {
+		return
+	}
+	if usage.role == .Declaration {
+		link, link_name := sema.link_of(usage.written)
+		#partial switch link {
+		case .Unknown:
+			refuse(plan, fmt.aprintf("the linker knows %q by its name, and %s has no place for a link_name", name, place_of(plan.search, usage.file, usage.start)))
+			return
+		case .Follows_Name:
+			edit.text = fmt.aprintf("@(link_name=%q)%s%s", link_name, separator_before(usage.file.text, usage.start), plan.new_name)
+			edit.name_at = len(edit.text) - len(plan.new_name)
+		}
+	}
+	add_edit(plan, usage.file, edit)
+}
+
+@(private = "file")
+import_of :: proc(usage: ^usages.Usage) -> (node: ^ast.Import_Decl, ok: bool) {
+	if len(usage.path) == 0 {
+		return
+	}
+	return usage.path[len(usage.path) - 1].derived.(^ast.Import_Decl)
+}
+
+@(private = "file")
+edit_of_import :: proc(file: ^syntax.File, node: ^ast.Import_Decl, new_name: string) -> Edit {
+	literal := node.relpath.pos.offset
+	path := strings.trim(node.relpath.text, "\"`")
+	last := strings.last_index_any(path, "/:")
+	if path[last + 1:] == new_name {
+		return {node.name.pos.offset, literal, "", 0}
+	}
+	if node.name.text == "" {
+		return {literal, literal, fmt.aprintf("%s ", new_name), 0}
+	}
+	return {node.name.pos.offset, node.name.pos.offset + len(node.name.text), new_name, 0}
+}
+
+@(private = "file")
+separator_before :: proc(text: string, offset: int) -> string {
+	line_start := strings.last_index_byte(text[:offset], '\n') + 1
+	before := text[line_start:offset]
+	if strings.trim_space(before) != "" {
+		return " "
+	}
+	return strings.concatenate({"\n", before})
+}
+
+@(private = "file")
+add_edit :: proc(plan: ^Plan, file: ^syntax.File, edit: Edit) {
+	edits := plan.by_path[file.path]
+	if edits == nil {
+		edits = new(File_Edits)
+		edits.path = strings.clone(file.path)
+		edits.edits = make([dynamic]Edit)
+		plan.by_path[edits.path] = edits
+		append(&plan.files, edits)
+	}
+	for known in edits.edits {
+		if known.start == edit.start {
+			return
+		}
+	}
+	append(&edits.edits, edit)
+}
+
+@(private = "file")
+check_syntax :: proc(plan: ^Plan) {
+	paths := usages.paths_mentioning(plan.search, plan.subject, plan.subject.name)
+	for path in paths {
+		if request.is_cancelled(plan.search.ctx) {
+			return
+		}
+		file := usages.file_at(plan.search, path)
+		if file == nil {
+			continue
+		}
+		for error in usages.syntax_errors(plan.search, file) {
+			if plan.subject.reach == .File && !is_near_a_declaration(plan, file, error.offset) {
+				continue
+			}
+			refuse(plan, fmt.aprintf("a syntax error in %s may hide usages: %s", place_of(plan.search, file, min(error.offset, len(file.text))), error.message))
+			return
+		}
+		usages.trim(plan.search)
+	}
+}
+
+@(private = "file")
+is_near_a_declaration :: proc(plan: ^Plan, file: ^syntax.File, offset: int) -> bool {
+	if plan.subject.standing.relation == .Itself || plan.subject.kind == .Import {
+		return true
+	}
+	for declaration in syntax.tree(file).decls {
+		start, end := syntax.extent_of(declaration)
+		for target in plan.subject.declarations {
+			if start <= target.offset && target.offset <= end && start <= offset && offset <= end {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+@(private)
+new_text_of :: proc(plan: ^Plan, path: string) -> string {
+	edits := plan.by_path[path]
+	file := usages.file_at(plan.search, path)
+	builder := strings.builder_make()
+	last := 0
+	for edit in edits.edits {
+		strings.write_string(&builder, file.text[last:edit.start])
+		strings.write_string(&builder, edit.text)
+		last = edit.end
+	}
+	strings.write_string(&builder, file.text[last:])
+	return strings.to_string(builder)
+}
+
+@(private)
+new_offset :: proc(plan: ^Plan, path: string, offset: int) -> int {
+	edits := plan.by_path[path]
+	if edits == nil {
+		return offset
+	}
+	moved := offset
+	for edit in edits.edits {
+		if edit.start == offset {
+			return moved + edit.name_at if edit.start != edit.end else moved
+		}
+		if edit.start > offset {
+			break
+		}
+		moved += len(edit.text) - (edit.end - edit.start)
+	}
+	return moved
+}

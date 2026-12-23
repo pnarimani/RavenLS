@@ -19,6 +19,9 @@ expect_references :: testkit.expect_references
 expect_references_without_declaration :: testkit.expect_references_without_declaration
 expect_refused_refactoring :: testkit.expect_refused_refactoring
 expect_rename :: testkit.expect_rename
+expect_refused_rename :: testkit.expect_refused_rename
+expect_no_rename_here :: testkit.expect_no_rename_here
+expect_prepared_rename :: testkit.expect_prepared_rename
 expect_resolution :: testkit.expect_resolution
 expect_type_definition :: testkit.expect_type_definition
 start_server :: testkit.start_server
