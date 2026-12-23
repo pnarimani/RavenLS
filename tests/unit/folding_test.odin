@@ -189,6 +189,11 @@ open :: proc() {<fold|
 	c := ~\~; if c {<fold|
 		d()|>
 	}
+	print(<fold|
+		"\")",
+		'\'',
+		a,|>
+	)
 	/*<fold: comment|
 		/* { */
 		(

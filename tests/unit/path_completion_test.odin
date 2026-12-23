@@ -157,3 +157,20 @@ the_editor_asks_again_while_names_of_libraries_are_typed :: proc(t: ^testing.T) 
 		testing.expectf(t, len(list.items) > 0 && list.is_incomplete == c.is_incomplete, "%s: %d items, incomplete: %v", c.code, len(list.items), list.is_incomplete)
 	}
 }
+
+@(test)
+paths_that_start_with_the_typed_text_come_first :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := start_indexed_server(t, "=== a/sun/s.odin\npackage sun\n=== suns_and_moons/s.odin\npackage suns\n=== suns/s.odin\npackage suns\n")
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "main.odin", "package main\n\nimport \"su\"\n")
+	params := lsp.Completion_Params{text_document = {testkit.uri_in(client, "main.odin")}, position = {2, u32(len("import \"su"))}}
+	list, _ := testkit.request_result(client, "textDocument/completion", params, lsp.Completion_List)
+	slice.sort_by(list.items, proc(a, b: lsp.Completion_Item) -> bool {
+		return a.sort_text < b.sort_text
+	})
+	labels := slice.mapper(list.items, proc(item: lsp.Completion_Item) -> string {
+		return item.label
+	})
+	testing.expectf(t, slice.equal(labels, []string{"suns", "suns_and_moons", "a/sun"}), "%v", labels)
+}

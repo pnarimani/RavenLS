@@ -48,7 +48,7 @@ find_place :: proc(file: ^syntax.File, cursor: int) -> (place: Place) {
 		}
 		is_closed := len(token.text) > 1 && token.text[len(token.text) - 1] == token.text[0]
 		if cursor < end || cursor == end && !is_closed {
-			if start < line_start || is_closed && end > line_end {
+			if is_closed && end > line_end {
 				return
 			}
 			return {use_of(history), start + 1, end - 1 if is_closed else cursor, history.last[3].kind == .Ident}
