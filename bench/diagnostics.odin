@@ -10,7 +10,7 @@ import "core:strings"
 import "core:time"
 
 EDIT_TO_SYNTAX_ERRORS :: Benchmark{"edit to published syntax errors", Latency{5 * time.Millisecond, 2_000, edit_to_syntax_errors}}
-EDIT_TO_CHECK :: Benchmark{"edit to the start of the check", Latency{checking.TYPING_PAUSE + 5 * time.Millisecond, 120, edit_to_check}}
+EDIT_TO_CHECK :: Benchmark{"edit to the call that starts the check", Latency{checking.TYPING_PAUSE + 5 * time.Millisecond, 120, edit_to_check}}
 EDIT_TO_COMPILER_ERRORS :: Benchmark{"edit to compiler errors, small package", Latency{checking.TYPING_PAUSE + 100 * time.Millisecond, 120, edit_to_compiler_errors}}
 
 DIAGNOSTICS_MEMORY :: Benchmark{"memory for 5,000 edits with errors", Memory{150 << 20, edit_with_errors}}
@@ -88,19 +88,22 @@ edit_to_check :: proc(recorder: ^Recorder) {
 	open_project(&project, SMALL_PROGRAM, root)
 	defer close_project(&project)
 	recorder.is_failed = !wait_for_diagnostics(&project, false)
+	until_running := make([dynamic]time.Duration)
+	defer delete(until_running)
 	for next_sample(recorder) {
 		_ = os.remove(started_file)
 		edit := encode_edit(&project, {{5, 14}, {5, 15}}, "2" if project.version % 2 == 0 else "1")
 		begin(recorder)
 		edited := recorder.started
 		server.post(project.running, edit)
-		started: time.Tick
-		started, recorder.is_failed = wait_for_start(started_file)
-		recorder.started = time.tick_add(time.tick_now(), -time.tick_diff(edited, started))
+		running, has_failed := wait_for_start(started_file)
+		append(&until_running, time.tick_diff(edited, running))
+		recorder.started = time.tick_add(time.tick_now(), -time.tick_diff(edited, checking.last_start_time()))
 		end(recorder)
-		recorder.is_failed ||= !wait_for_diagnostics(&project, false)
+		recorder.is_failed ||= has_failed || time.tick_diff(edited, checking.last_start_time()) <= 0 || !wait_for_diagnostics(&project, false)
 		free_all(context.temp_allocator)
 	}
+	print_unlimited("  until the compiler process runs", until_running[:])
 }
 
 edit_to_compiler_errors :: proc(recorder: ^Recorder) {
@@ -121,9 +124,14 @@ edit_to_compiler_errors :: proc(recorder: ^Recorder) {
 		append(&alone, time_of_compiler(project.directory))
 		free_all(context.temp_allocator)
 	}
-	slice.sort(alone[:])
-	if len(alone) > 0 {
-		fmt.printfln("%-44s %10s %10s %10s", "  the compiler alone, without the pause", milliseconds(percentile(alone[:], 50)), milliseconds(percentile(alone[:], 99)), milliseconds(alone[len(alone) - 1]))
+	print_unlimited("  the compiler alone, without the pause", alone[:])
+}
+
+@(private = "file")
+print_unlimited :: proc(name: string, durations: []time.Duration) {
+	slice.sort(durations)
+	if len(durations) > 0 {
+		fmt.printfln("%-44s %10s %10s %10s", name, milliseconds(percentile(durations, 50)), milliseconds(percentile(durations, 99)), milliseconds(durations[len(durations) - 1]))
 	}
 }
 
