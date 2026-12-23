@@ -23,7 +23,8 @@ search :: proc(snapshot: ^Snapshot, query: Search_Query, token: ^cancellation.To
 	package_pattern := query.text[:max(dot, 0)]
 	pattern := strings.trim_space(query.text[dot + 1:])
 	query.is_only_in_workspace ||= query.text == ""
-	letters, _ := letters_in(pattern)
+	letters := letters_in(pattern)
+	places := letters_of_pattern(pattern)
 
 	ranking := begin_ranking(snapshot, query.limit)
 	for part, part_number in snapshot.parts {
@@ -40,10 +41,12 @@ search :: proc(snapshot: ^Snapshot, query: Search_Query, token: ^cancellation.To
 			if name_letters & letters != letters {
 				continue
 			}
-			name := text_of(segment, segment.names[rank_of_name])
 			needed := lowest_useful_score(&ranking) - highest_bonus
-			word_starts := segment.word_starts[rank_of_name]
-			if highest_score(name, pattern, word_starts, true) < needed || highest_score(name, pattern, word_starts, false) < needed && !has_piece(name, pattern) {
+			if highest_score(&segment.name_shapes[rank_of_name], pattern) < needed {
+				continue
+			}
+			name := text_of(segment, segment.names[rank_of_name])
+			if highest_score_of_letters(name, pattern, &places) < max(needed, NO_MATCH + 1) {
 				continue
 			}
 			score := fuzzy_score(name, pattern)

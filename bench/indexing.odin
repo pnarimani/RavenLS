@@ -120,7 +120,7 @@ search_everything :: proc(recorder: ^Recorder) {
 	start_session()
 	defer stop_session()
 	wait_until_ready()
-	queries := []string{"e", "s", "init", "to_upper", "read_entire_file", "CreateWindow", "strings.build", "rlvec", "a", "make", "xyzzy", "set_title", "gl_draw", "str", "ss", "es", "er", "sse"}
+	queries := []string{"e", "s", "init", "to_upper", "read_entire_file", "CreateWindow", "strings.build", "rlvec", "a", "make", "xyzzy", "set_title", "gl_draw", "str", "ss", "es", "er", "sse", "aaa"}
 	for i := 0; next_sample(recorder); i += 1 {
 		begin(recorder)
 		found := index.search(session.latest, {text = queries[i % len(queries)], limit = 200}, allocator = context.temp_allocator)
