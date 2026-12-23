@@ -1,8 +1,8 @@
-import { appendFileSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import * as vscode from 'vscode';
-import type { LanguageClient } from 'vscode-languageclient/node';
 import type { Extension } from '../src/extension';
+import type { Server } from '../src/server';
 
 type Feature = {
 	check: string;
@@ -19,7 +19,7 @@ type Feature = {
 type Place = {
 	document: vscode.TextDocument;
 	position: vscode.Position;
-	client: LanguageClient;
+	client: Server;
 };
 
 const project = realpathSync(process.env.ODINLS_PROJECT!);
@@ -52,6 +52,9 @@ export async function run(): Promise<void> {
 			await attempt(name, check);
 			await forgetEdits();
 		}
+		await attempt('a silent program at the end', async () => {
+			writeFileSync(join(process.env.ODINLS_LIBRARIES!, 'left-running'), String(await startSilentProgram()));
+		});
 	}
 	report(failures === 0 ? 'passed' : 'failed');
 }
@@ -193,16 +196,56 @@ const extensionChecks: Record<string, () => Promise<void>> = {
 		await vscode.commands.executeCommand('odinls.showOutput');
 	},
 
+	'a server that ends at once': async () => {
+		await useServer(program('ends', 'exit 1'));
+		await pause(1000);
+		await useServer(process.env.ODINLS_BINARY!);
+		await runningClient();
+	},
+
+	'a program that only repeats what it hears': async () => {
+		await useServer('/bin/cat');
+		await pause(1000);
+		await useServer(process.env.ODINLS_BINARY!);
+		await runningClient();
+	},
+
+	'a program that never answers': async () => {
+		const silent = await startSilentProgram();
+		await useServer(process.env.ODINLS_BINARY!);
+		await runningClient();
+		await until(() => !isAlive(silent), 'the program is still running');
+	},
+
+	'a frozen server': async () => {
+		await open('main.odin');
+		const before = await runningClient();
+		const frozen = before.processId!;
+		process.kill(frozen, 'SIGSTOP');
+		await vscode.commands.executeCommand('odinls.restart');
+		ensure(await runningClient() !== before, 'the same client is still running');
+		await until(() => !isAlive(frozen), 'the frozen server is still there');
+	},
+
+	'library files': async () => {
+		await open('main.odin');
+		const client = await runningClient();
+		for (const name of ['odin/core/health/health.odin', 'loose/health.odin']) {
+			const document = await vscode.workspace.openTextDocument(join(process.env.ODINLS_LIBRARIES!, name));
+			await vscode.window.showTextDocument(document);
+			await featureChecks['hover']!({ expect: 'heal :: proc' } as Feature, { document, client, position: new vscode.Position(2, 0) });
+		}
+		ensure(await runningClient() === client, 'another server is running');
+	},
+
 	'missing server': async () => {
-		const settings = vscode.workspace.getConfiguration('odinls');
-		const before = settings.inspect('server.path')?.globalValue;
 		const { problems, client } = await extension();
 		const count = problems.length;
-		await settings.update('server.path', '/nowhere/odinls', vscode.ConfigurationTarget.Global);
+		await useServer('/nowhere/odinls');
 		await until(() => problems.length > count, 'nobody tells the user that the server is missing');
 		ensure(problems.at(-1)!.includes('/nowhere/odinls'), `the message does not name the path: ${problems.at(-1)}`);
 		ensure(client() === undefined, 'the old server is still in use');
-		await settings.update('server.path', before, vscode.ConfigurationTarget.Global);
+		await useServer(process.env.ODINLS_BINARY!);
 		await runningClient();
 	},
 
@@ -269,11 +312,39 @@ const expectedColours: [text: string, scope: string][] = [
 	['..<', 'keyword.operator.odin'],
 ];
 
+async function useServer(path: string): Promise<void> {
+	await vscode.workspace.getConfiguration('odinls').update('server.path', path, vscode.ConfigurationTarget.Global);
+}
+
+function program(name: string, script: string): string {
+	const path = join(process.env.ODINLS_LIBRARIES!, name);
+	writeFileSync(path, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+	return path;
+}
+
+async function startSilentProgram(): Promise<number> {
+	const processes = join(process.env.ODINLS_LIBRARIES!, 'silent-processes');
+	await useServer(program('silent', `echo $$ >"${processes}"\nexec sleep 600`));
+	await until(() => existsSync(processes) && readFileSync(processes, 'utf8') !== '', 'the program does not start');
+	const started = Number(readFileSync(processes, 'utf8'));
+	rmSync(processes);
+	return started;
+}
+
+function isAlive(id: number): boolean {
+	try {
+		process.kill(id, 0);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 async function extension(): Promise<Extension> {
 	return vscode.extensions.getExtension<Extension>('odinls.odinls')!.activate();
 }
 
-async function runningClient(): Promise<LanguageClient> {
+async function runningClient(): Promise<Server> {
 	const { client } = await extension();
 	await until(() => client()?.isRunning() === true, 'the server is not running');
 	return client()!;

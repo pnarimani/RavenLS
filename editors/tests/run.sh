@@ -90,7 +90,7 @@ start_vscode() {
 		open -W -n -g -j -a "$(copy_without_focus "${program%/Contents/*}")" \
 			--env HOME="$scratch/home" --env PATH="$PATH" \
 			--env ODIN_ROOT="$(odin root)" \
-			--env ODINLS_PROJECT="$ODINLS_PROJECT" --env ODINLS_FEATURES="$ODINLS_FEATURES" \
+			--env ODINLS_BINARY="$ODINLS_BINARY" --env ODINLS_PROJECT="$ODINLS_PROJECT" --env ODINLS_FEATURES="$ODINLS_FEATURES" \
 			--env ODINLS_LIBRARIES="$ODINLS_LIBRARIES" --env ODINLS_ANSWERS="$ODINLS_ANSWERS" --env ODINLS_REPORT="$ODINLS_REPORT" \
 			--stdout "$scratch/log" --stderr "$scratch/log" \
 			--args "$@"
@@ -137,8 +137,20 @@ test_vscode() {
 		sleep 1
 		seconds=$((seconds + 1))
 	done
-	wait "$waiting" || true
+	seconds=0
+	while kill -0 "$waiting" 2>/dev/null && [ "$seconds" -lt 20 ]; do
+		sleep 1
+		seconds=$((seconds + 1))
+	done
 	cat "$ODINLS_REPORT"
+	if [ -f "$libraries/left-running" ]; then
+		left=$(cat "$libraries/left-running")
+		if kill "$left" 2>/dev/null; then
+			echo "FAILED   a program that never answered outlives VS Code"
+			exit 1
+		fi
+		echo "ok       a program that never answered ends with VS Code"
+	fi
 	tail -n 1 "$ODINLS_REPORT" | grep -q '^passed$'
 }
 

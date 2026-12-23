@@ -1,14 +1,15 @@
 import { homedir } from 'node:os';
 import * as vscode from 'vscode';
-import { LanguageClient, type TextDocumentPositionParams } from 'vscode-languageclient/node';
+import type { TextDocumentPositionParams } from 'vscode-languageclient/node';
 import { locateServer } from './locate';
+import { Server } from './server';
 
 export type Extension = {
-	client: () => LanguageClient | undefined;
+	client: () => Server | undefined;
 	problems: string[];
 };
 
-let client: LanguageClient | undefined;
+let server: Server | undefined;
 let lastChange = Promise.resolve();
 let output: vscode.LogOutputChannel;
 const problems: string[] = [];
@@ -29,7 +30,7 @@ export function activate(context: vscode.ExtensionContext): Extension {
 		}),
 	);
 	void restart();
-	return { client: () => client, problems };
+	return { client: () => server, problems };
 }
 
 export function deactivate(): Promise<void> {
@@ -39,7 +40,7 @@ export function deactivate(): Promise<void> {
 function restart(): Promise<void> {
 	return inOrder(async () => {
 		await stop();
-		await start();
+		start();
 	});
 }
 
@@ -49,19 +50,19 @@ function inOrder(change: () => Promise<void>): Promise<void> {
 }
 
 async function stop(): Promise<void> {
-	const running = client;
-	client = undefined;
-	await running?.dispose();
+	const running = server;
+	server = undefined;
+	await running?.drop();
 }
 
-async function start(): Promise<void> {
+function start(): void {
 	if (!vscode.workspace.isTrusted) {
 		return;
 	}
-	const settings = vscode.workspace.getConfiguration('odinls');
-	const path = settings.get('server.path', 'odinls');
+	const path = vscode.workspace.getConfiguration('odinls').get('server.path', 'odinls');
+	const workspace = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
 	const command = locateServer(path, {
-		workspace: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+		workspace,
 		home: homedir(),
 		searchPath: process.env.PATH ?? '',
 		isWindows: process.platform === 'win32',
@@ -70,14 +71,8 @@ async function start(): Promise<void> {
 		void reportMissingServer(path);
 		return;
 	}
-	const starting = new LanguageClient(
-		'odinls',
-		'odinls',
-		{ command, args: settings.get<string[]>('server.arguments', []) },
-		{ documentSelector: [{ scheme: 'file', language: 'odin' }], outputChannel: output },
-	);
-	client = starting;
-	await starting.start();
+	server = new Server(command, workspace, output);
+	server.start().catch((problem) => output.error(problem));
 }
 
 async function reportMissingServer(path: string): Promise<void> {
