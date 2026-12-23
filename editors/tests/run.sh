@@ -36,6 +36,13 @@ with_limit() {
 mkdir "$scratch/home" "$scratch/project"
 cp -R "$editors/tests/project/." "$scratch/project"
 
+libraries=$scratch/libraries
+mkdir -p "$libraries/odin/.git" "$libraries/odin/base/runtime" "$libraries/odin/core/health" "$libraries/loose" "$libraries/other/.git"
+for file in odin/core/health/health.odin odin/core/health/other.odin loose/health.odin other/health.odin; do
+	printf 'package health\n\nheal :: proc() {}\n' >"$libraries/$file"
+done
+
+export ODINLS_LIBRARIES="$libraries"
 export ODINLS_EDITORS="$editors"
 export ODINLS_BINARY="$(cd "$(dirname "$binary")" && pwd)/$(basename "$binary")"
 export ODINLS_PROJECT="$scratch/project"
@@ -84,7 +91,7 @@ start_vscode() {
 			--env HOME="$scratch/home" --env PATH="$PATH" \
 			--env ODIN_ROOT="$(odin root)" \
 			--env ODINLS_PROJECT="$ODINLS_PROJECT" --env ODINLS_FEATURES="$ODINLS_FEATURES" \
-			--env ODINLS_ANSWERS="$ODINLS_ANSWERS" --env ODINLS_REPORT="$ODINLS_REPORT" \
+			--env ODINLS_LIBRARIES="$ODINLS_LIBRARIES" --env ODINLS_ANSWERS="$ODINLS_ANSWERS" --env ODINLS_REPORT="$ODINLS_REPORT" \
 			--stdout "$scratch/log" --stderr "$scratch/log" \
 			--args "$@"
 	else

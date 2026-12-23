@@ -261,6 +261,31 @@ editor_checks['mappings appear only if the server supports them'] = function(buf
   assert(unexpected == '', unexpected .. ' is mapped although the server supports nothing')
 end
 
+local function answers_hover_in(path, client)
+  vim.cmd.edit(vim.fn.fnameescape(path))
+  local buffer = vim.api.nvim_get_current_buf()
+  local other = attached_client(buffer)
+  assert(other.id == client.id, 'a second server runs for ' .. path)
+  vim.api.nvim_win_set_cursor(0, { 3, 0 })
+  checks['hover']({ expect = 'heal :: proc' }, buffer)
+end
+
+editor_checks['library files use the running server'] = function(_, client)
+  answers_hover_in(vim.env.ODINLS_LIBRARIES .. '/odin/core/health/health.odin', client)
+  answers_hover_in(vim.env.ODINLS_LIBRARIES .. '/loose/health.odin', client)
+end
+
+editor_checks['another project gets its own server'] = function(_, client)
+  vim.cmd.edit(vim.fn.fnameescape(vim.env.ODINLS_LIBRARIES .. '/other/health.odin'))
+  local other = attached_client(vim.api.nvim_get_current_buf())
+  assert(other.id ~= client.id, 'the server of the first project is used')
+  answers_hover_in(vim.env.ODINLS_LIBRARIES .. '/odin/core/health/other.odin', other)
+  other:stop(true)
+  assert(vim.wait(patience_ms, function()
+    return other:is_stopped()
+  end, 10))
+end
+
 local failures = 0
 local function run(name, action)
   local passed, problem = xpcall(action, debug.traceback)

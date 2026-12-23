@@ -8,9 +8,31 @@ local function start_rename(command, context)
   vim.lsp.buf.rename(nil, { name = client.name })
 end
 
+local function is_below_odin_root(path)
+  return vim.iter(vim.fs.parents(path)):any(function(directory)
+    return vim.fn.isdirectory(directory .. '/base/runtime') == 1 and vim.fn.isdirectory(directory .. '/core') == 1
+  end)
+end
+
+local function running_client()
+  local origin = vim.fn.bufnr('#')
+  local clients = origin > 0 and vim.lsp.get_clients({ name = 'odinls', bufnr = origin }) or {}
+  return clients[1] or vim.lsp.get_clients({ name = 'odinls' })[1]
+end
+
+local function choose_root(buffer, use_root)
+  local project = vim.fs.root(buffer, 'odinls.json') or vim.fs.root(buffer, '.git')
+  local client = running_client()
+  if client and (not project or is_below_odin_root(vim.api.nvim_buf_get_name(buffer))) then
+    use_root(client.root_dir)
+  else
+    use_root(project)
+  end
+end
+
 return {
   cmd = { 'odinls' },
   filetypes = { 'odin' },
-  root_markers = { 'odinls.json', '.git' },
+  root_dir = choose_root,
   commands = { ['odinls.rename'] = start_rename },
 }
