@@ -288,3 +288,17 @@ formatting_moves_lines_that_hang_under_an_argument :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+formatting_indents_lines_after_a_backslash :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+ main :: proc() {
+-  total := first \
+-    + second
++	total := first \
++		+ second
+ }
+`)
+}

@@ -3,7 +3,7 @@ VET     := -vet -strict-style -vet-tabs -vet-style -disallow-do
 ONLY    ?=
 TESTS   := $(VET) -debug -define:ODIN_TEST_FANCY=false $(if $(ONLY),-define:ODIN_TEST_NAMES=$(ONLY))
 
-LIBRARY_TESTS := integration_tests.formatting_the_libraries_changes_no_meaning_and_settles_at_once,integration_tests.no_style_changes_the_meaning_of_the_libraries,integration_tests.formatting_code_that_breaks_off_keeps_every_word
+LIBRARY_TESTS := integration_tests.formatting_the_libraries_changes_no_meaning_and_settles_at_once,integration_tests.no_style_changes_the_meaning_of_the_libraries,integration_tests.formatting_code_that_breaks_off_keeps_every_word,integration_tests.formatting_untidy_code_changes_no_meaning
 
 ifeq ($(shell uname),Darwin)
 ASAN_STUB := bin/asan_version.o

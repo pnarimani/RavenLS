@@ -157,3 +157,17 @@ package game
 name  := "never
 `)
 }
+
+@(test)
+formatting_repairs_indentation_that_only_the_parser_dislikes :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+ main :: proc() -> int {
+ 	x := half(4)
+-	 return x;
+- }
++	return x
++}
+`)
+}

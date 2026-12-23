@@ -124,6 +124,7 @@ mistakes_in_the_configuration_are_explained :: proc(t: ^testing.T) {
 		{`{"colections": {}}`, `unknown setting "colections"`},
 		{`{"format": {"indentation": "dots"}}`, `format setting "indentation" must be one of ["tabs", "spaces"]`},
 		{`{"format": {"tab_width": 99}}`, `format setting "tab_width" must be between 1 and 16`},
+		{`{"format": {"line_width": 5}}`, `format setting "line_width" must be between 20 and 1000`},
 	}
 	for c in cases {
 		project: Project

@@ -86,6 +86,15 @@ formatting_code_that_breaks_off_keeps_every_word :: proc(t: ^testing.T) {
 	}
 }
 
+@(test)
+formatting_untidy_code_changes_no_meaning :: proc(t: ^testing.T) {
+	files := format_libraries(t, check_untidy_file)
+	defer delete(files)
+	for file in files {
+		testing.expectf(t, file.problem == "", "%s: %s", file.path, file.problem)
+	}
+}
+
 @(private = "file")
 format_libraries :: proc(t: ^testing.T, check: proc(data: rawptr)) -> []Library_File {
 	pool: arenas.Pool
@@ -216,6 +225,55 @@ check_cut_file :: proc(data: rawptr) {
 			file.problem = "a word was lost or changed while typing"
 			return
 		}
+	}
+}
+
+@(private = "file")
+check_untidy_file :: proc(data: rawptr) {
+	file := (^Library_File)(data)
+	work: Work
+	begin_work(&work, file.path)
+	defer virtual.arena_destroy(&work.arena)
+	context.allocator = virtual.arena_allocator(&work.arena)
+	untidy := with_other_gaps(work.code)
+	edits, ok := format_like_the_server(file, untidy)
+	if !ok {
+		file.problem = "the formatter refused its own result for untidy code"
+		return
+	}
+	file.problem = difference_between(work.code, format.apply(untidy, edits))
+}
+
+@(private = "file")
+with_other_gaps :: proc(code: string) -> string {
+	blanks := "\t   "
+	result := strings.builder_make(0, len(code) * 2)
+	state: tokenizer.Tokenizer
+	tokenizer.init(&state, code, "", nil)
+	random := u32(len(code))
+	end := 0
+	for {
+		token := tokenizer.scan(&state)
+		start := token.pos.offset if token.kind != .EOF else len(code)
+		if start < end {
+			continue
+		}
+		gap := code[end:start]
+		if last_break := strings.last_index_byte(gap, '\n'); last_break >= 0 {
+			strings.write_string(&result, gap[:last_break + 1])
+			gap = gap[last_break + 1:]
+		}
+		if strings.trim(gap, " \t") != "" {
+			strings.write_string(&result, gap)
+		} else if gap != "" {
+			random = random * 1_664_525 + 1_013_904_223
+			strings.write_string(&result, blanks[random >> 30:])
+		}
+		if token.kind == .EOF {
+			return strings.to_string(result)
+		}
+		strings.write_string(&result, token.text)
+		end = start + len(token.text)
 	}
 }
 

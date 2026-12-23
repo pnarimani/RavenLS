@@ -37,6 +37,11 @@ edits_of :: proc(code: string, style := DEFAULT_STYLE, known := Known{}, allocat
 	if style.sorts_imports && len(known.error_offsets) == 0 {
 		return sorted_edits(code, style)
 	}
+	if len(known.error_offsets) > 0 {
+		if all_edits, is_sound := edits_despite_errors(code, style); is_sound {
+			return all_edits, true
+		}
+	}
 	return safe_edits(code, style, nil, known)
 }
 
@@ -52,14 +57,30 @@ safe_edits :: proc(code: string, style: Style, selection: Maybe(Range), known: K
 	words := significant_words(code, tokens)
 	edits, ok = keep_if_words_stay(code, find_edits(code, tokens, style, selection, known), words, known.tree)
 	if !ok {
-		careful := style
-		careful.line_width = 0
-		careful.keeps_braces = true
-		careful.keeps_semicolons = true
-		careful.keeps_last_commas = true
-		edits, ok = keep_if_words_stay(code, find_edits(code, scan(code), careful, selection, known), words, known.tree)
+		edits, ok = keep_if_words_stay(code, find_edits(code, scan(code), spaces_only(style), selection, known), words, known.tree)
 	}
 	return
+}
+
+@(private)
+spaces_only :: proc(style: Style) -> Style {
+	style := style
+	style.line_width = 0
+	style.keeps_braces = true
+	style.keeps_semicolons = true
+	style.keeps_last_commas = true
+	return style
+}
+
+@(private = "file")
+edits_despite_errors :: proc(code: string, style: Style) -> (edits: []Edit, ok: bool) {
+	words := significant_words(code, scan(code))
+	reindented := apply(code, find_edits(code, scan(code), spaces_only(style), nil, {}))
+	if !parses_without_errors(reindented) || !words_mean_the_same(code, reindented, words, nil) {
+		return nil, false
+	}
+	edits = find_edits(code, scan(code), style, nil, {})
+	return edits, words_mean_the_same(reindented, apply(code, edits), significant_words(reindented, scan(reindented)), nil)
 }
 
 @(private = "file")
@@ -143,13 +164,15 @@ list_edits :: proc(state: ^State) -> []Edit {
 			continue
 		}
 		is_kept := !token.starts_line && token.kind != .EOF && len(old_gap) == int(token.gap) && is_blank(old_gap)
-		if !is_kept && !token.is_gap_verbatim {
-			if index > 0 && state.tokens[index - 1].is_locked && token.line_breaks > 0 {
+		follows_backslash := token.is_gap_verbatim && token.starts_line && strings.index_byte(old_gap, '\\') >= 0
+		if !is_kept && (!token.is_gap_verbatim || follows_backslash) {
+			keeps_line_breaks := follows_backslash || index > 0 && state.tokens[index - 1].is_locked
+			if keeps_line_breaks && token.line_breaks > 0 {
 				kept := strings.last_index_byte(old_gap, '\n') + 1
 				start += kept
 				old_gap = old_gap[kept:]
 			}
-			replace_gap(&edits, start, old_gap, gap_before(state, index, state.lines[line].indentation))
+			replace_gap(&edits, start, old_gap, gap_before(state, index, state.lines[line].indentation, !keeps_line_breaks))
 		}
 		if token.gets_comma {
 			append_edit(&edits, int(token.end), int(token.end), ",")
@@ -191,7 +214,7 @@ is_blank :: proc(gap: string) -> bool {
 }
 
 @(private = "file")
-gap_before :: proc(state: ^State, index: int, indentation: Indentation) -> string {
+gap_before :: proc(state: ^State, index: int, indentation: Indentation, has_line_breaks: bool) -> string {
 	token := state.tokens[index]
 	strings.builder_reset(&state.gap)
 	line_break := "\r\n" if state.has_carriage_returns else "\n"
@@ -199,7 +222,7 @@ gap_before :: proc(state: ^State, index: int, indentation: Indentation) -> strin
 		return line_break
 	}
 	if token.starts_line {
-		if index > 0 && !state.tokens[index - 1].is_locked {
+		if has_line_breaks {
 			for _ in 0 ..< line_breaks_before(state, index) {
 				strings.write_string(&state.gap, line_break)
 			}

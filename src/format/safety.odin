@@ -34,7 +34,7 @@ means_the_same :: proc(old_code, new_code: string) -> bool {
 	return words_mean_the_same(old_code, new_code, significant_words(old_code, scan(old_code)), nil)
 }
 
-@(private = "file")
+@(private)
 words_mean_the_same :: proc(old_code, new_code: string, old_words: []Word, old_tree: ^ast.File) -> bool {
 	new_words := significant_words(new_code, scan(new_code))
 	if len(old_words) != len(new_words) {
@@ -217,14 +217,24 @@ Shape :: struct {
 
 @(private = "file")
 shape_of :: proc(excerpt: Excerpt) -> Shape {
-	file := ast.File {
-		src = excerpt.code,
-	}
+	file, error_count := parse(excerpt.code)
+	return {hash_of(file.decls[:], excerpt.number_at), error_count}
+}
+
+@(private = "file")
+parse :: proc(code: string) -> (file: ast.File, error_count: int) {
+	file.src = code
 	state := parser.default_parser()
 	state.err = nil
 	state.warn = nil
 	parser.parse_file(&state, &file)
-	return {hash_of(file.decls[:], excerpt.number_at), state.error_count}
+	return file, state.error_count + state.tok.error_count
+}
+
+@(private)
+parses_without_errors :: proc(code: string) -> bool {
+	_, error_count := parse(code)
+	return error_count == 0
 }
 
 @(private = "file")
