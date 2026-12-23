@@ -35,7 +35,7 @@ offer_actions :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> 
 	}
 	unused := find_unused(ctx, imported)
 	if wants_removal {
-		add_action(ctx, &actions, "Remove unused imports", lsp.SOURCE_REMOVE_UNUSED_IMPORTS, remove(ctx, unused))
+		add_action(ctx, &actions, "Remove unused imports", lsp.SOURCE_REMOVE_UNUSED_IMPORTS, remove(ctx, imported, unused))
 	}
 	if wants_fixes {
 		first, last := offset_of(ctx, params.range.start), offset_of(ctx, params.range.end)
@@ -44,7 +44,7 @@ offer_actions :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> 
 				title := strings.concatenate({"Remove unused import \"", candidate.path, "\""})
 				problem := strings.concatenate({"'", name_of(candidate), "' declared but not used"}, context.temp_allocator)
 				solved := find_solved(ctx, params, problem, candidate.start, candidate.end)
-				add_action(ctx, &actions, title, lsp.QUICK_FIX, remove(ctx, unused[i:i + 1]), solved, is_preferred = true)
+				add_action(ctx, &actions, title, lsp.QUICK_FIX, remove(ctx, imported, unused[i:i + 1]), solved, is_preferred = true)
 			}
 		}
 	}

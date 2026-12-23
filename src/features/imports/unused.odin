@@ -57,27 +57,60 @@ find_unused :: proc(ctx: ^request.Context, imported: []syntax.Import) -> []synta
 }
 
 @(private)
-remove :: proc(ctx: ^request.Context, unwanted: []syntax.Import) -> []lsp.Text_Edit {
+remove :: proc(ctx: ^request.Context, imported, unwanted: []syntax.Import) -> []lsp.Text_Edit {
 	code, lines := ctx.file.text, ctx.file.lines
-	edits := make([dynamic]lsp.Text_Edit)
-	for first := 0; first < len(unwanted); {
-		last := first
-		for last + 1 < len(unwanted) && strings.trim_space(code[unwanted[last].end:unwanted[last + 1].start]) == "" {
-			last += 1
+	spans := make([dynamic][2]int, 0, len(unwanted), context.temp_allocator)
+	for candidate in unwanted {
+		start := candidate.end_of_comment if keeps_comment(imported, unwanted, candidate) else candidate.start
+		if count := len(spans); count > 0 && strings.trim_space(code[spans[count - 1][1]:start]) == "" {
+			spans[count - 1][1] = candidate.end
+		} else {
+			append(&spans, [2]int{start, candidate.end})
 		}
-		first_line := text.line_at(lines, unwanted[first].start)
-		next_line := text.line_at(lines, unwanted[last].end) + 1
-		first = last + 1
+	}
+	edits := make([]lsp.Text_Edit, len(spans))
+	for span, i in spans {
+		first_line, next_line := text.line_at(lines, span[0]), text.line_at(lines, span[1]) + 1
 		if first_line == 0 || is_blank(ctx, first_line - 1) {
-			for next_line < len(lines) && is_blank(ctx, next_line) && next_line < len(lines) - 1 {
+			for next_line < len(lines) - 1 && is_blank(ctx, next_line) {
 				next_line += 1
 			}
 		}
-		start := int(lines[first_line])
 		end := int(lines[next_line]) if next_line < len(lines) else len(code)
-		append(&edits, lsp.Text_Edit{range = request.range_of(ctx, ctx.file, start, end)})
+		edits[i].range = request.range_of(ctx, ctx.file, int(lines[first_line]), end)
 	}
-	return edits[:]
+	return edits
+}
+
+@(private)
+keeps_comment :: proc(imported, unwanted: []syntax.Import, candidate: syntax.Import) -> bool {
+	is_below := false
+	for other in imported {
+		if other.end_of_path == candidate.end_of_path {
+			is_below = true
+			continue
+		}
+		if !is_below {
+			continue
+		}
+		if !syntax.follows_directly(other) {
+			return false
+		}
+		if !contains(unwanted, other) {
+			return true
+		}
+	}
+	return false
+}
+
+@(private)
+contains :: proc(imports: []syntax.Import, wanted: syntax.Import) -> bool {
+	for candidate in imports {
+		if candidate.end_of_path == wanted.end_of_path {
+			return true
+		}
+	}
+	return false
 }
 
 @(private)

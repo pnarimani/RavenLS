@@ -63,6 +63,70 @@ organizing_keeps_comments_attributes_and_names_with_their_import :: proc(t: ^tes
 }
 
 @(test)
+organizing_keeps_a_heading_above_its_imports :: proc(t: ^testing.T) {
+	expect_source_action(t, lsp.SOURCE_ORGANIZE_IMPORTS, ORGANIZE, `
+ package game<|>
+ 
+ // Standard library
+-import "core:os"
+ import "core:fmt"
++import "core:os"
+ 
+ // Ours
+-import "../shapes"
+ import "../art"
++import "../shapes"
+`)
+	expect_source_action(t, lsp.SOURCE_ORGANIZE_IMPORTS, ORGANIZE, `
+ package game<|>
+ 
+-import "core:time"
+ import "core:mem"
++import "core:time"
+ 
+ /* Everything
+    else */
+-import "vendor:raylib"
+ import "core:fmt"
++import "vendor:raylib"
+ 
+-import "core:strings"
+ import "core:bytes"
++import "core:strings"
+`)
+}
+
+@(test)
+organizing_moves_a_comment_that_belongs_to_one_import :: proc(t: ^testing.T) {
+	expect_source_action(t, lsp.SOURCE_ORGANIZE_IMPORTS, ORGANIZE, `
+ package game<|>
+ 
+-// draws
+-import "vendor:raylib"
+-
+ import "core:fmt"
++
++// draws
++import "vendor:raylib"
+`)
+}
+
+@(test)
+organizing_leaves_disabled_imports_where_they_are :: proc(t: ^testing.T) {
+	expect_source_action(t, lsp.SOURCE_ORGANIZE_IMPORTS, ORGANIZE, `
+ package game<|>
+ 
+-import "core:mem"
+ import "base:intrinsics"
++import "core:mem"
+ // import "base:sanitizer"
+-import "core:fmt"
+ import "base:runtime"
++import "core:fmt"
+`)
+}
+
+@(test)
 organizing_does_not_touch_what_it_cannot_move_safely :: proc(t: ^testing.T) {
 	expect_no_code_action(t, ORGANIZE, "package game<|>\n\nimport \"core:fmt\"\nimport \"core:strings\"\n\nimport \"../shapes\"\n")
 	expect_no_code_action(t, ORGANIZE, "package game<|>\n\nimport \"core:strings\"; import \"core:fmt\"\n")
@@ -97,7 +161,7 @@ UNUSED :: `
  
 -import "core:fmt"
  import "core:strings"
--// for later
+ // for later
 -import js "core:encoding/json" // maybe
  import _ "core:mem"
  @(require) import "core:os"
@@ -115,6 +179,47 @@ UNUSED :: `
 @(test)
 unused_imports_are_removed_together :: proc(t: ^testing.T) {
 	expect_source_action(t, lsp.SOURCE_REMOVE_UNUSED_IMPORTS, REMOVE_ALL, UNUSED)
+}
+
+@(test)
+a_heading_stays_while_an_import_follows_it :: proc(t: ^testing.T) {
+	expect_source_action(t, lsp.SOURCE_REMOVE_UNUSED_IMPORTS, REMOVE_ALL, `
+ package game<|>
+ 
+ // ---- networking ----
+-import "core:net"
+-import "core:mem"
+ import "core:strings"
+ 
+ upper :: strings.to_upper
+`)
+	expect_source_action(t, lsp.SOURCE_REMOVE_UNUSED_IMPORTS, REMOVE_ALL, `
+ package game<|>
+ 
+-// ---- networking ----
+-import "core:net"
+-import "core:mem"
+-
+ // ---- text ----
+ import "core:strings"
+ 
+ upper :: strings.to_upper
+`)
+	expect_quick_fix(t, `Remove unused import "core:net"`, `
+ package game
+ 
+ // ---- networking ----
+-import "core:ne<|>t"
+ import "core:mem"
+`)
+	expect_quick_fix(t, `Remove unused import "core:net"`, `
+ package game
+ 
+-// sockets
+-import "core:ne<|>t"
+ // allocators
+ import "core:mem"
+`)
 }
 
 @(test)

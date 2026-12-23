@@ -5,42 +5,75 @@ import "core:odin/ast"
 import "core:strings"
 
 Import :: struct {
-	declaration: ^ast.Import_Decl,
-	path:        string,
-	alias:       string,
-	start, end:  int,
-	end_of_path: int,
-	run:         int,
-	starts_line: bool,
-	ends_line:   bool,
-	is_movable:  bool,
+	declaration:    ^ast.Import_Decl,
+	path:           string,
+	alias:          string,
+	start, end:     int,
+	end_of_comment: int,
+	end_of_path:    int,
+	run:            int,
+	starts_line:    bool,
+	ends_line:      bool,
+	is_movable:     bool,
+	begins_block:   bool,
+	has_heading:    bool,
 }
 
 list_imports :: proc(file: ^File, allocator := context.allocator) -> []Import {
 	syntax_tree := tree(file)
 	imports := make([dynamic]Import, 0, len(syntax_tree.imports), allocator)
 	run := -1
-	is_run_open := false
+	is_after_import := false
 	for statement in syntax_tree.decls {
 		declaration, is_import := statement.derived.(^ast.Import_Decl)
 		if !is_import {
-			is_run_open = false
+			is_after_import = false
 			continue
 		}
 		found := read_import(file, declaration)
-		if is_run_open {
-			previous := imports[len(imports) - 1]
+		found.begins_block = true
+		is_same_run := false
+		if is_after_import {
+			previous := &imports[len(imports) - 1]
 			gap := file.text[min(previous.end, found.start):found.start]
-			is_run_open = strings.trim_space(gap) == "" && previous.end <= found.start
+			is_same_run = strings.trim_space(gap) == "" && previous.end <= found.start
+			found.begins_block = !is_same_run || strings.count(gap, "\n") > 1
+			if follows_directly(found) && previous.begins_block && has_comment(previous^) {
+				previous.has_heading = true
+			}
 		}
-		if !is_run_open {
+		if !is_same_run {
 			run += 1
-			is_run_open = true
 		}
 		found.run = run
 		append(&imports, found)
+		is_after_import = true
 	}
+	split_at_headings(imports[:])
 	return imports[:]
+}
+
+has_comment :: proc(imported: Import) -> bool {
+	return imported.start < imported.end_of_comment
+}
+
+follows_directly :: proc(imported: Import) -> bool {
+	return !imported.begins_block && !has_comment(imported)
+}
+
+@(private = "file")
+split_at_headings :: proc(imports: []Import) {
+	added := 0
+	is_below_heading := false
+	for &imported in imports {
+		if imported.has_heading || imported.begins_block && is_below_heading {
+			added += 1
+		}
+		if imported.begins_block {
+			is_below_heading = imported.has_heading
+		}
+		imported.run += added
+	}
 }
 
 @(private = "file")
@@ -54,6 +87,7 @@ read_import :: proc(file: ^File, declaration: ^ast.Import_Decl) -> (found: Impor
 	start := min(first_offset(declaration), len(code))
 	line := text.line_at(file.lines, start)
 	found.start = int(file.lines[line])
+	found.end_of_comment = found.start
 	found.starts_line = strings.trim_space(code[found.start:start]) == ""
 	if found.starts_line && line > 0 {
 		found.start = start_of_docs(file, line, found.start)
@@ -103,10 +137,21 @@ start_of_docs :: proc(file: ^File, line, otherwise: int) -> int {
 		is_above := last == line - 1 && strings.trim_space(file.text[comment.end.offset:otherwise]) == ""
 		line_start := int(file.lines[first])
 		if is_above && strings.trim_space(file.text[line_start:comment.pos.offset]) == "" {
-			return line_start
+			return otherwise if has_disabled_import(file.text[line_start:otherwise]) else line_start
 		}
 	}
 	return otherwise
+}
+
+@(private = "file")
+has_disabled_import :: proc(comment: string) -> bool {
+	rest := comment
+	for line in strings.split_lines_iterator(&rest) {
+		if strings.has_prefix(strings.trim_left(line, "/* \t"), "import ") && strings.contains_rune(line, '"') {
+			return true
+		}
+	}
+	return false
 }
 
 newline_of :: proc(file: ^File) -> string {

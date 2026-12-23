@@ -155,7 +155,8 @@ add_imports :: proc(ctx: ^Context, file: ^syntax.File, wanted: []New_Import) -> 
 		offset := next.end if next.ends_line else next.end_of_path
 		added := []string{newline, line}
 		if is_before && next.starts_line {
-			offset = next.start
+			is_below_heading := next.has_heading && group_of_import(next.path) == group_of_import(item.path)
+			offset = next.end_of_comment if is_below_heading else next.start
 			added = {line, newline}
 		}
 		if offset == last_offset {

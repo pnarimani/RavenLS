@@ -119,6 +119,29 @@ an_added_import_stays_below_a_package_clause_behind_a_comment :: proc(t: ^testin
 }
 
 @(test)
+an_added_import_goes_below_the_heading_of_its_block :: proc(t: ^testing.T) {
+	expect_added_strings(t, `
+ package game
+ 
+ // Standard library
++import "core:strings"
+ import "core:time"
+ import "core:unicode"
+ 
+ x := str<|>ings.to_upper
+`)
+	expect_added_strings(t, `
+ package game
+ 
++import "core:strings"
+ // clocks
+ import "core:time"
+ 
+ x := str<|>ings.to_upper
+`)
+}
+
+@(test)
 an_added_import_ignores_an_unfinished_one :: proc(t: ^testing.T) {
 	expect_added_strings(t, `
  package game
