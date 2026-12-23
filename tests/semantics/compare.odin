@@ -139,6 +139,7 @@ compare_name :: proc(session: ^sema.Session, answers: ^export.Semantics, file: ^
 		for entity in entities {
 			described := describe_entity(answers, entity)
 			is_agreed ||= ours[aspect] == described[aspect]
+			is_agreed ||= aspect == .Declaration && entity.file < 0 && symbol != nil && symbol.name == entity.name
 			is_accepted ||= is_accepted_difference(aspect, symbol, entity, ours, described)
 			theirs = described[aspect]
 		}
@@ -172,9 +173,9 @@ describe_symbol :: proc(session: ^sema.Session, symbol: ^sema.Symbol, follows_al
 	}
 	declared := aliased_procedure(symbol) if follows_aliases else symbol
 	facts[.Kind] = fmt.aprint(declared.kind)
-	facts[.Declaration] = declared.name
+	facts[.Declaration] = strings.clone(declared.name)
 	site, is_declared := sema.declaration_of(session, declared)
-	if is_declared && declared.file != nil && declared.kind != .Builtin && declared.kind != .Import {
+	if is_declared && declared.file != nil && declared.kind != .Builtin {
 		start := site.start
 		facts[.Declaration] = fmt.aprintf("%s at %s:%d", declared.name, base_name(site.file.path), start)
 	}

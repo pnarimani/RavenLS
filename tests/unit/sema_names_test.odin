@@ -284,3 +284,128 @@ main :: proc() {
 }
 `)
 }
+
+@(test)
+types_and_procedures_of_the_compiler_can_be_reached_through_the_builtin_package :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+import "base:builtin"
+
+int :: builtin.i32
+
+main :: proc() {
+	a: int
+	<type: i32|a|>
+	b: builtin.string
+	<type: string|b|>
+	n := builtin.<kind: Builtin|len|>(b)
+	<type: int|n|>
+}
+`)
+}
+
+@(test)
+foreign_libraries_are_shared_by_the_files_of_a_package :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+=== main.odin
+package game
+
+foreign <ref|engine|> {
+	@(link_name = "start")
+	engine_start :: proc "system" () ---
+}
+
+main :: proc() {
+	<type: proc "cdecl" ()|engine_start|>
+}
+=== library.odin
+package game
+
+foreign import <def|engine|> "engine.a"
+`)
+}
+
+@(test)
+enum_values_see_the_values_before_them_and_the_names_outside :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+<def: outer|LOW|> :: 4
+Level :: enum {
+	<def: first|FIRST|> = 1,
+	LOW = <ref: outer|LOW|>,
+	SAME = <ref: first|FIRST|>,
+}
+
+main :: proc() {
+	low := <value: 4|Level.LOW|>
+	same := <value: 1|Level.SAME|>
+}
+`)
+}
+
+@(test)
+types_in_a_signature_are_not_hidden_by_its_parameters :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+<def: type|list|> :: struct { <def: field|size|>: int }
+
+grow :: proc(<def: parameter|list|>: ^<ref: type|list|>, other: <ref: type|list|>) -> (size: ^<ref: type|list|>) {
+	<ref: parameter|list|>.<ref: field|size|> += 1
+	return
+}
+`)
+}
+
+@(test)
+every_file_prefers_its_own_foreign_library :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+=== main.odin
+package game
+
+foreign import <def: main|engine|> "engine.a"
+foreign <ref: main|engine|> {}
+=== other.odin
+package game
+
+foreign import <def: other|engine|> "engine.a"
+foreign <ref: other|engine|> {}
+`)
+}
+
+@(test)
+every_branch_of_an_undecided_when_sees_its_own_names :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+build :: proc($NAME: string) {
+	when NAME == "small" {
+		<def: small|SIZE|> :: 1
+		a := <ref: small|SIZE|>
+	} else when NAME == "large" {
+		<def: large|SIZE|> :: 2
+		b := <ref: large|SIZE|>
+	} else {
+		<def: other|SIZE|> :: 3
+		c := <ref: other|SIZE|>
+	}
+}
+`)
+}
+
+@(test)
+attributes_resolve_what_they_name :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+<def|finish|> :: proc() {}
+
+@(deferred_none = <ref|finish|>)
+start :: proc() {}
+
+@(synchronizes = .<value: 2|Acquire|>)
+acquire :: proc() {}
+`)
+}

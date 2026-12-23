@@ -10,7 +10,8 @@ find_file_symbol :: proc(c: ^Program, file: ^Package_File, name: string) -> ^Sym
 		return nil
 	}
 	for i := first; i != NO_DECLARATION; i = file.table.all[i].next {
-		if file.table.all[i].visibility == .File && is_active(c, file, file.table.all[i].condition) {
+		_, is_library := file.table.all[i].node.derived.(^ast.Foreign_Import_Decl)
+		if (file.table.all[i].visibility == .File || is_library) && is_active(c, file, file.table.all[i].condition) {
 			return symbol_of_declaration(c, file, i)
 		}
 	}

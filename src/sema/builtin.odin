@@ -439,9 +439,9 @@ check_intrinsic_call :: proc(c: ^Program, scope: ^Scope, node: ^ast.Call_Expr, s
 	case "ptr_sub":
 		return {mode = .Value, type = basic(.Int)}
 	case "objc_find_selector", "objc_register_selector":
-		return {mode = .Value, type = runtime_type_or_intrinsic(c, "objc_SEL")}
+		return {mode = .Value, type = intrinsics_type(c, "objc_SEL")}
 	case "objc_find_class", "objc_register_class":
-		return {mode = .Value, type = runtime_type_or_intrinsic(c, "objc_Class")}
+		return {mode = .Value, type = intrinsics_type(c, "objc_Class")}
 	}
 	if procedure == nil {
 		return {mode = .No_Value}
@@ -457,8 +457,8 @@ check_intrinsic_call :: proc(c: ^Program, scope: ^Scope, node: ^ast.Call_Expr, s
 	return result_of_call(c, candidate.type)
 }
 
-@(private = "file")
-runtime_type_or_intrinsic :: proc(c: ^Program, name: string) -> ^Type {
+@(private)
+intrinsics_type :: proc(c: ^Program, name: string) -> ^Type {
 	symbol := find_package_symbol(c, intrinsics_package(c), name)
 	return type_of_symbol(c, symbol) if symbol != nil else nil
 }

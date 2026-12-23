@@ -29,6 +29,20 @@ ACCEPTED := []Accepted {
 		},
 	},
 	{
+		reason = "in a literal, the compiler reports the `using` field that holds the named one",
+		aspects = {.Declaration, .Type},
+		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string) -> bool {
+			return symbol != nil && symbol.kind == .Field && entity.kind == .Field && symbol.name != entity.name
+		},
+	},
+	{
+		reason = "the compiler exports no type when the instances of a generic procedure disagree or no instance exists",
+		aspects = {.Type},
+		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string) -> bool {
+			return entity.type < 0
+		},
+	},
+	{
 		reason = "the compiler gives procedures that it implements itself no type, while we show the documented one",
 		aspects = {.Type},
 		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string) -> bool {

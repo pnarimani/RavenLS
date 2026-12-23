@@ -3,6 +3,9 @@ package sema
 import "core:odin/ast"
 import "core:strings"
 
+@(private = "file")
+ALLOCATOR_FIELD :: "allocator"
+
 @(private)
 MAX_USING_DEPTH :: 16
 
@@ -88,7 +91,7 @@ find_field :: proc(c: ^Program, type: ^Type, name: string, depth := 0) -> ^Symbo
 @(private)
 find_component :: proc(c: ^Program, type: ^Type, name: string) -> ^Symbol {
 	component := swizzled_type(c, dereferenced(type), name)
-	if component == nil || len(name) != 1 {
+	if component == nil || len(name) != 1 && name != ALLOCATOR_FIELD {
 		return nil
 	}
 	symbol := new(Symbol, c.owner.allocator)
@@ -103,6 +106,8 @@ swizzled_type :: proc(c: ^Program, type: ^Type, name: string) -> ^Type {
 		return nil
 	}
 	#partial switch variant in base.variant {
+	case Dynamic_Array, Map:
+		return runtime_type(c, "Allocator") if name == ALLOCATOR_FIELD else nil
 	case Array:
 		if variant.generic_count == nil && variant.count > 4 && !variant.is_simd || len(name) > 4 {
 			return nil
@@ -249,6 +254,9 @@ select_member :: proc(c: ^Program, left: Operand, name: string) -> Operand {
 		found := find_package_symbol(c, left.symbol.imported, name)
 		if is_documentation {
 			return operand_of_intrinsic(c, name, found)
+		}
+		if left.symbol.imported == builtin_package(c) {
+			return operand_of_symbol(c, find_universal(c, name))
 		}
 		if found != nil && found.visibility != .Public && left.symbol.package_ != left.symbol.imported {
 			return INVALID

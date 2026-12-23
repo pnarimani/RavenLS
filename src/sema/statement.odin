@@ -113,10 +113,28 @@ visit_attributes :: proc(v: ^Visit, scope: ^Scope, attributes: []^ast.Attribute)
 		}
 		for element in attribute.elems {
 			if pair, is_pair := element.derived.(^ast.Field_Value); is_pair {
-				visit_expression(v, scope, pair.value)
+				visit_expression(v, scope, pair.value, type_of_attribute(v.c, pair))
 			}
 		}
 	}
+}
+
+@(private = "file")
+type_of_attribute :: proc(c: ^Program, pair: ^ast.Field_Value) -> ^Type {
+	if _, is_implicit := node_as(pair.value, ^ast.Implicit_Selector_Expr); !is_implicit {
+		return nil
+	}
+	ident := ident_of(pair.field) or_else nil
+	if ident == nil {
+		return nil
+	}
+	switch ident.name {
+	case "synchronizes":
+		return intrinsics_type(c, "Atomic_Memory_Order")
+	case "futex":
+		return intrinsics_type(c, "Futex_Operation")
+	}
+	return nil
 }
 
 @(private = "file")
@@ -393,9 +411,13 @@ visit_when :: proc(v: ^Visit, scope: ^Scope, node: ^ast.When_Stmt) {
 visit_branch :: proc(v: ^Visit, scope: ^Scope, branch: ^ast.Stmt, is_active: bool) {
 	if is_active {
 		visit_statements(v, scope, statements_of(branch))
-	} else {
-		visit_statement(v, scope, branch)
+		return
 	}
+	if _, is_chain := node_as(branch, ^ast.When_Stmt); is_chain {
+		visit_statement(v, scope_of_block(v.c, scope, branch, {branch}), branch)
+		return
+	}
+	visit_statement(v, scope, branch)
 }
 
 @(private = "file")

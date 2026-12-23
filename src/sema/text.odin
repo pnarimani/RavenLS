@@ -14,7 +14,12 @@ text_of_type :: proc(session: ^Session, type: ^Type, allocator := context.alloca
 }
 
 text_of_definition :: proc(session: ^Session, type: ^Type, allocator := context.allocator) -> string {
-	return text_of_type(session, base_type(type), allocator)
+	defined := type
+	for _ in 0 ..< MAX_DEPTH {
+		named := exact_variant(defined, Named) or_break
+		defined = named.base
+	}
+	return text_of_type(session, defined, allocator)
 }
 
 text_of_value :: proc(value: Value, allocator := context.allocator) -> string {

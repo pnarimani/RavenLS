@@ -388,3 +388,15 @@ main :: proc(table: ^Table, window: ^Window) {
 }
 `)
 }
+
+@(test)
+dynamic_arrays_and_maps_know_their_allocator :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+main :: proc(list: [dynamic]int, table: ^map[string]int) {
+	<type: Allocator|list.allocator|>
+	<type: Allocator|table.allocator|>
+}
+`)
+}

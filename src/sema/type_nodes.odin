@@ -366,6 +366,7 @@ resolve_enum :: proc(c: ^Program, scope: ^Scope, node: ^ast.Enum_Type) -> ^Type 
 		ident := ident_of(name) or_continue
 		value := declare(inner, {name = ident.name, kind = .Constant, flags = {.Enum_Value}, ident = ident, node = field, type = type, previous = previous})
 		value.index = len(values)
+		value.visible_from = field.end.offset
 		append(&values, value)
 		previous = value
 	}
@@ -497,6 +498,9 @@ convention_of :: proc(c: ^Program, node: ^ast.Proc_Type, symbol: ^Symbol) -> str
 		}
 	}
 	switch name {
+	case "system":
+		is_stdcall := c.settings.target.os == .Windows && c.settings.target.arch == .i386
+		return "stdcall" if is_stdcall else "cdecl"
 	case "c":
 		return "cdecl"
 	case "std":
@@ -540,10 +544,10 @@ resolve_procedure_type :: proc(c: ^Program, scope: ^Scope, node: ^ast.Proc_Type,
 		for field in node.params.list {
 			declare_generics(c, inner, field.type)
 		}
-		procedure.parameters = declare_fields(c, inner, node.params, .Parameter, bindings)
+		procedure.parameters = declare_fields(c, inner, node.params, .Parameter, bindings, node.end.offset)
 	}
 	if node.results != nil {
-		procedure.results = declare_fields(c, inner, node.results, .Parameter, nil)
+		procedure.results = declare_fields(c, inner, node.results, .Parameter, nil, node.end.offset)
 		for result in procedure.results {
 			result.flags += {.Result}
 		}
@@ -559,7 +563,7 @@ resolve_procedure_type :: proc(c: ^Program, scope: ^Scope, node: ^ast.Proc_Type,
 }
 
 @(private = "file")
-declare_fields :: proc(c: ^Program, scope: ^Scope, list: ^ast.Field_List, kind: Symbol_Kind, bindings: []Type_Argument) -> []^Symbol {
+declare_fields :: proc(c: ^Program, scope: ^Scope, list: ^ast.Field_List, kind: Symbol_Kind, bindings: []Type_Argument, visible_from: int) -> []^Symbol {
 	fields := make([dynamic]^Symbol, 0, len(list.list), c.owner.allocator)
 	for field in list.list {
 		if len(field.names) == 0 {
@@ -579,7 +583,9 @@ declare_fields :: proc(c: ^Program, scope: ^Scope, list: ^ast.Field_List, kind: 
 			ident := ident_of(name) or_continue
 			symbol := create_field(c, scope, ident, field, i, kind)
 			_, is_generic_name := name.derived.(^ast.Poly_Type)
-			if is_generic_name {
+			if !is_generic_name {
+				symbol.visible_from = visible_from
+			} else {
 				symbol.flags += {.Polymorphic}
 				for binding in bindings {
 					if binding.name == ident.name {
@@ -593,7 +599,7 @@ declare_fields :: proc(c: ^Program, scope: ^Scope, list: ^ast.Field_List, kind: 
 			append(&fields, symbol)
 			append(&scope.symbols, symbol)
 			if .Using in symbol.flags {
-				append(&scope.usings, Used_Members{symbol = symbol})
+				append(&scope.usings, Used_Members{symbol = symbol, visible_from = visible_from})
 			}
 		}
 	}

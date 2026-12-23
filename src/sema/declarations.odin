@@ -119,7 +119,7 @@ collect_statement :: proc(collector: ^Collector, statement: ^ast.Stmt) {
 		}
 	case ^ast.Foreign_Import_Decl:
 		if node.name != nil {
-			add_declaration(collector, {name = node.name.name, ident = node.name, node = node, visibility = .File})
+			add_declaration(collector, {name = node.name.name, ident = node.name, node = node, visibility = .Package})
 		}
 	case ^ast.Foreign_Block_Decl:
 		inner := collector^
