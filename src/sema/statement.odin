@@ -842,8 +842,17 @@ visit_assembly :: proc(v: ^Visit, scope: ^Scope, node: ^ast.Asm_Template) {
 		visit_expression(v, inner, spec.type)
 		visit_expression(v, inner, spec.value)
 	}
-	for instruction in node.instructions {
-		visit_nested(v, inner, instruction)
+	for statement in node.instructions {
+		operands: []^ast.Expr
+		#partial switch instruction in statement.derived {
+		case ^ast.Asm_Instruction:
+			operands = instruction.operands
+		case ^ast.Asm_Directive:
+			operands = instruction.operands
+		}
+		for operand in operands {
+			visit_nested(v, inner, operand)
+		}
 	}
 }
 

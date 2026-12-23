@@ -23,6 +23,15 @@ foreign system {
 
 scaled :: proc(value: $T, by := 2) -> (result: T, ok: bool) { return value, true }
 
+Distance :: distinct u64
+
+copied :: asm(value: u64) -> (result: u64) [
+	scratch: Distance = %rcx,
+] {
+	mov scratch, value
+	mov result, scratch
+}
+
 main :: proc(shape: Shape) {
 	size := 1.5
 	switch found in shape {
