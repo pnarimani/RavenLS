@@ -669,27 +669,34 @@ methods_of :: proc(c: ^Program, type: ^Type) -> []Method {
 	if !is_named || named.origin == nil || named.origin.package_ == nil {
 		return nil
 	}
+	package_ := named.origin.package_
+	if !package_.knows_methods {
+		collect_methods(package_)
+	}
 	methods := make([dynamic]Method, context.temp_allocator)
-	for &file in named.origin.package_.files {
-		if !file.is_built {
-			continue
-		}
-		for index in file.table.methods {
-			declaration := &file.table.all[index]
-			node := declaration.node.derived.(^ast.Value_Decl)
-			owner, _ := attribute_value(node.attributes[:], "objc_type")
-			ident := ident_of(owner) or_continue
-			if ident.name != named.origin.name || !is_active(c, &file, declaration.condition) {
-				continue
-			}
-			name := declaration.name
-			if value, _ := attribute_value(node.attributes[:], "objc_name"); value != nil {
-				if literal, is_literal := value.derived.(^ast.Basic_Lit); is_literal {
-					name = strings.trim(literal.tok.text, "\"`")
-				}
-			}
-			append(&methods, Method{name, symbol_of_declaration(c, &file, index)})
+	for place in package_.methods[named.origin.name] {
+		method := place.file.table.methods[place.index]
+		if is_active(c, place.file, place.file.table.all[method.declaration].condition) {
+			append(&methods, Method{method.name, symbol_of_declaration(c, place.file, method.declaration)})
 		}
 	}
 	return methods[:]
+}
+
+@(private = "file")
+collect_methods :: proc(package_: ^Package) {
+	package_.knows_methods = true
+	for &file in package_.files {
+		if !file.is_built {
+			continue
+		}
+		for method, i in file.table.methods {
+			places := &package_.methods[method.receiver]
+			if places == nil {
+				package_.methods[method.receiver] = make([dynamic]Method_Place, package_.allocator)
+				places = &package_.methods[method.receiver]
+			}
+			append(places, Method_Place{&file, i})
+		}
+	}
 }

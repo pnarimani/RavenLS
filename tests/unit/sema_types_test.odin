@@ -412,6 +412,43 @@ main :: proc(table: ^Table, window: ^Window) {
 }
 
 @(test)
+methods_are_found_by_receiver_in_every_file_of_the_package :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+=== main.odin
+package game
+
+@(objc_class = "NSWindow")
+Window :: struct { using _: struct {} }
+
+@(objc_class = "NSMenu")
+Menu :: struct { using _: struct {} }
+
+@(objc_type = Menu, objc_name = "title")
+Menu_title :: proc(self: ^Menu) -> int { return 0 }
+
+main :: proc(window: ^Window, menu: ^Menu) {
+	<type: string|window-><ref|title|>()|>
+	<type: int|menu->title()|>
+	<type: f32|window->width()|>
+}
+=== title_elsewhere.odin
+#+build windows, js
+package game
+
+@(objc_type = Window, objc_name = "title")
+Window_title_elsewhere :: proc(self: ^Window) -> rawptr { return nil }
+=== window.odin
+package game
+
+@(objc_type = Window, objc_name = "title")
+<def|Window_title|> :: proc(self: ^Window) -> string { return "" }
+
+@(objc_type = Window, objc_name = "width")
+Window_width :: proc(self: ^Window) -> f32 { return 0 }
+`)
+}
+
+@(test)
 dynamic_arrays_and_maps_know_their_allocator :: proc(t: ^testing.T) {
 	expect_resolution(t, `
 package game

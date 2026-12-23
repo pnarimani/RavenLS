@@ -38,12 +38,19 @@ NO_CONDITION :: -1
 @(private)
 NO_DECLARATION :: -1
 
+@(private)
+Method_Declaration :: struct {
+	receiver:    string,
+	name:        string,
+	declaration: int,
+}
+
 Declarations :: struct {
 	by_name:    map[string]int,
 	all:        [dynamic]Declaration,
 	conditions: [dynamic]Condition,
 	usings:     [dynamic]int,
-	methods:    [dynamic]int,
+	methods:    [dynamic]Method_Declaration,
 	tags:       parser.File_Tags,
 	name:       string,
 	is_for_variant: bool,
@@ -60,7 +67,7 @@ collect_declarations :: proc(declarations: ^Declarations, file: ^syntax.File, al
 	declarations.all = make([dynamic]Declaration)
 	declarations.conditions = make([dynamic]Condition)
 	declarations.usings = make([dynamic]int)
-	declarations.methods = make([dynamic]int)
+	declarations.methods = make([dynamic]Method_Declaration)
 
 	collector := Collector {
 		declarations = declarations,
@@ -129,6 +136,22 @@ collect_statements :: proc(collector: ^Collector, statements: []^ast.Stmt) {
 }
 
 @(private = "file")
+add_method :: proc(collector: ^Collector, node: ^ast.Value_Decl, owner: ^ast.Expr) {
+	receiver, is_known := ident_of(owner)
+	if !is_known {
+		return
+	}
+	index := len(collector.declarations.all) - 1
+	name := collector.declarations.all[index].name
+	if value, _ := attribute_value(node.attributes[:], "objc_name"); value != nil {
+		if literal, is_literal := value.derived.(^ast.Basic_Lit); is_literal {
+			name = strings.trim(literal.tok.text, "\"`")
+		}
+	}
+	append(&collector.declarations.methods, Method_Declaration{receiver.name, name, index})
+}
+
+@(private = "file")
 collect_statement :: proc(collector: ^Collector, statement: ^ast.Stmt) {
 	if statement == nil {
 		return
@@ -140,8 +163,8 @@ collect_statement :: proc(collector: ^Collector, statement: ^ast.Stmt) {
 			ident := ident_of(name) or_continue
 			add_declaration(collector, {name = ident.name, ident = ident, node = node, index = i, visibility = visibility, is_builtin = is_builtin})
 		}
-		if _, is_method := attribute_value(node.attributes[:], "objc_type"); is_method {
-			append(&collector.declarations.methods, len(collector.declarations.all) - 1)
+		if owner, is_method := attribute_value(node.attributes[:], "objc_type"); is_method {
+			add_method(collector, node, owner)
 		}
 		if node.is_using {
 			append(&collector.declarations.usings, len(collector.declarations.all) - 1)

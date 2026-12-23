@@ -75,6 +75,12 @@ Package_File :: struct {
 	is_built:   bool,
 }
 
+@(private)
+Method_Place :: struct {
+	file:  ^Package_File,
+	index: int,
+}
+
 Package :: struct {
 	directory:    string,
 	paths:        []string,
@@ -89,6 +95,8 @@ Package :: struct {
 	instances:    map[^Symbol][dynamic]^Instance,
 	bodies:       map[^ast.Proc_Lit]^ast.Stmt,
 	body_memory:  syntax.Body_Memory,
+	methods:      map[string][dynamic]Method_Place,
+	knows_methods: bool,
 	last_used:    int,
 	sources:      []^syntax.File,
 	checked_at:   time.Tick,
@@ -352,6 +360,7 @@ resolved_memory :: proc(package_: ^Package) -> int {
 	maps += runtime.map_total_allocation_size_from_value(package_.calls)
 	maps += runtime.map_total_allocation_size_from_value(package_.instances)
 	maps += runtime.map_total_allocation_size_from_value(package_.bodies)
+	maps += runtime.map_total_allocation_size_from_value(package_.methods)
 	return int(virtual.arena_total_used(package_.arena)) + int(maps)
 }
 
@@ -378,6 +387,7 @@ unload_package :: proc(c: ^Program, package_: ^Package) {
 	delete(package_.calls)
 	delete(package_.instances)
 	delete(package_.bodies)
+	delete(package_.methods)
 	arenas.release(c.pool, package_.arena)
 	package_^ = {
 		directory = package_.directory,
@@ -435,6 +445,7 @@ load_package :: proc(c: ^Program, package_: ^Package) {
 	package_.calls = make(map[^ast.Node]^Call_Resolution, c.heap)
 	package_.instances = make(map[^Symbol][dynamic]^Instance, c.heap)
 	package_.bodies = make(map[^ast.Proc_Lit]^ast.Stmt, c.heap)
+	package_.methods = make(map[string][dynamic]Method_Place, c.heap)
 
 	files := make([dynamic]Package_File)
 	for path in snapshot.package_files(c.session.files.view, package_.directory) {
