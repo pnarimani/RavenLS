@@ -5,6 +5,7 @@ import "../text"
 import "../workspace"
 import "base:runtime"
 import "core:odin/ast"
+import "core:strings"
 
 Place :: struct {
 	directory:       string,
@@ -53,8 +54,9 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 	collector.place = place
 	collector.package_name = collector.tree.pkg_name
 	collector.declarations = make([dynamic]Draft_Declaration, 0, len(collector.tree.decls))
+	visibility := flags_of_file(tags_of_file(file))
 	for statement in collector.tree.decls {
-		collect(&collector, statement, {})
+		collect(&collector, statement, visibility)
 	}
 	return collector.draft
 }
@@ -69,10 +71,10 @@ collect :: proc(collector: ^Collector, statement: ^ast.Stmt, inherited: Flags) {
 		collect_values(collector, node, inherited)
 	case ^ast.Foreign_Import_Decl:
 		if node.name != nil {
-			add(collector, node.name, {kind = .Foreign_Library, flags = inherited, start = u32(node.pos.offset), end = u32(node.end.offset)})
+			add(collector, node.name, {kind = .Foreign_Library, flags = flags_of_attributes(node.attributes[:], inherited), start = u32(node.pos.offset), end = u32(node.end.offset)})
 		}
 	case ^ast.Foreign_Block_Decl:
-		collect(collector, node.body, inherited + {.Foreign})
+		collect(collector, node.body, flags_of_attributes(node.attributes[:], inherited) + {.Foreign})
 	case ^ast.Block_Stmt:
 		for inner in node.stmts {
 			collect(collector, inner, inherited)
@@ -85,16 +87,37 @@ collect :: proc(collector: ^Collector, statement: ^ast.Stmt, inherited: Flags) {
 
 @(private = "file")
 collect_values :: proc(collector: ^Collector, node: ^ast.Value_Decl, inherited: Flags) {
+	flags := flags_of_attributes(node.attributes[:], inherited)
 	for name, i in node.names {
 		value := node.values[i] if i < len(node.values) else nil
 		declaration := Draft_Declaration {
-			kind  = .Variable if node.is_mutable else .Constant,
-			flags = inherited,
 			start = u32(node.pos.offset),
 			end   = u32(value.end.offset if value != nil else node.end.offset),
 		}
+		if node.is_mutable || value == nil {
+			declaration.kind = .Variable
+			declaration.flags = flags
+			declaration.signature = typed_value(collector.file.text, node.type, value, " = ")
+		} else {
+			reading := read_value(collector.file.text, value)
+			declaration.kind = reading.kind
+			declaration.flags = flags + reading.flags
+			declaration.signature = reading.signature
+			if node.type != nil {
+				declaration.signature = typed_value(collector.file.text, node.type, value, " : ")
+			}
+		}
 		add(collector, name, declaration)
 	}
+}
+
+@(private = "file")
+typed_value :: proc(code: string, type, value: ^ast.Expr, separator: string) -> string {
+	written_type := one_line(code_of(code, type))
+	if value == nil {
+		return written_type
+	}
+	return strings.trim_left_space(strings.concatenate({written_type, separator, one_line(code_of(code, value))}))
 }
 
 @(private = "file")
