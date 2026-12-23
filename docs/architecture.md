@@ -81,7 +81,7 @@ Queries never touch the disk. The strings they return live as long as the view, 
 | Query | Answers |
 | --- | --- |
 | `index.search(snapshot, {text, limit, ...}, &ctx.cancellation)` | The best fuzzy matches, best first. `strings.up` only looks into packages whose name, last folder or import path starts with `strings`. An empty text lists the workspace |
-| `index.exported(snapshot, {name, is_prefix, from, limit})` | Declarations with this name, or starting with it in any case, in every package |
+| `index.exported(snapshot, {name, is_prefix, from, limit, leaves_out_builtin})` | Declarations with this name, or starting with it in any case, in every package |
 | `index.packages(snapshot, prefix)` | Packages whose import path, name or last folder starts with the prefix |
 | `index.find_package(snapshot, directory)` | One package |
 | `index.declarations_in_package(snapshot, directory)` | Everything a package declares, private names included |
@@ -94,7 +94,7 @@ Queries never touch the disk. The strings they return live as long as the view, 
 - `pkg.import_path` is what an `import` needs, such as `core:encoding/json`, or `engine:.` for the root of a collection. It is empty for a workspace package outside of every collection, which needs a relative path.
 - `pkg.import_name` is the name that code uses after the import: `json`, although the file says `package encoding_json`. It is empty if the folder is no valid name, and the import must then give one.
 - `pkg.is_for_target` is false if all files of the package are for other targets, such as `core:sys/windows` on macOS. Do not offer to import it.
-- The flag `Conditional` marks a name behind a `when` that only the compiler can decide. `Builtin` marks names that need no import. `Renames` marks another name for `type`.
+- The flag `Conditional` marks a name behind a `when` that only the compiler can decide. `Builtin` marks names that need no import; auto import sets `leaves_out_builtin`. The names in `base:intrinsics` need one and are not marked. `Renames` marks another name for `type`.
 - The index follows unsaved text within milliseconds, but a request may still see the version before the last keystroke. Take the open file itself from `ctx.file`.
 
 ### How types are written

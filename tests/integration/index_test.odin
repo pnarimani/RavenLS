@@ -143,6 +143,7 @@ auto_import_finds_names_in_every_collection :: proc(t: ^testing.T) {
 		{"to_upper", "core:strings"},
 		{"InitWindow", "vendor:raylib"},
 		{"Raw_Slice", "base:runtime"},
+		{"volatile_load", "base:intrinsics"},
 		{"unmarshal", "core:encoding/json"},
 		{"draw", "engine:render"},
 	}

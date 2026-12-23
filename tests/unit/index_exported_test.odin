@@ -70,3 +70,68 @@ the_own_package_sees_its_private_names :: proc(t: ^testing.T) {
 	expect_exported(t, {name = "to_file", from = "/odin/core/strings/other.odin"}, {})
 	expect_exported(t, {name = "to_file", from = "/odin/core/strings/conversion.odin"}, {"core:strings to_file"})
 }
+
+@(private = "file")
+names_of :: proc(declarations: []index.Declaration) -> []string {
+	names := make([]string, len(declarations))
+	for declaration, i in declarations {
+		names[i] = declaration.name
+	}
+	return names
+}
+
+@(test)
+names_that_need_no_import_can_be_left_out :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	indexed := start_index(t, `
+=== base/builtin/builtin.odin
+package builtin
+
+length :: proc(array: any) -> int ---
+=== base/runtime/runtime.odin
+package runtime
+
+@(builtin)
+lengthen :: proc() {}
+length_of :: proc() {}
+`)
+	defer stop_index(indexed)
+	expect_lines(t, names_of(index.exported(indexed.snapshot, {name = "len", is_prefix = true})), {"length", "lengthen", "length_of"})
+	expect_lines(t, names_of(index.exported(indexed.snapshot, {name = "len", is_prefix = true, leaves_out_builtin = true, limit = 1})), {"length_of"})
+	testing.expect(t, .Builtin in index.exported(indexed.snapshot, {name = "length"})[0].flags)
+}
+
+@(test)
+foreign_libraries_are_only_visible_where_the_compiler_sees_them :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	indexed := start_index(t, `
+=== vendor/zip/zip.odin
+package zip
+
+foreign import here "system:z"
+@(export)
+foreign import shared "system:z"
+=== vendor/zip/more.odin
+package zip
+=== main.odin
+package main
+`)
+	defer stop_index(indexed)
+	seen_from :: proc(indexed: ^Indexed, path: string) -> []string {
+		return names_of(index.exported(indexed.snapshot, {is_prefix = true, from = path}))
+	}
+	expect_lines(t, seen_from(indexed, "/odin/vendor/zip/zip.odin"), {"here", "shared"})
+	expect_lines(t, seen_from(indexed, "/odin/vendor/zip/more.odin"), {"shared"})
+	expect_lines(t, seen_from(indexed, "/work/main.odin"), {})
+}
+
+@(test)
+intrinsics_are_indexed_although_no_build_contains_their_file :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	source := "\n=== base/intrinsics/intrinsics.odin\n#+build ignore\npackage intrinsics\n\ntrap :: proc() -> ! ---\n=== core/other/other.odin\n#+build ignore\npackage other\n\nignored :: 1\n"
+	indexed := start_index(t, source)
+	defer stop_index(indexed)
+	expect_lines(t, names_of(index.exported(indexed.snapshot, {is_prefix = true, leaves_out_builtin = true})), {"trap"})
+	found, _ := index.find_package(indexed.snapshot, "/odin/base/intrinsics")
+	testing.expect(t, found.is_for_target)
+}

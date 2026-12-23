@@ -32,6 +32,19 @@ flags_of_attributes :: proc(attributes: []^ast.Attribute, inherited: Flags) -> F
 }
 
 @(private)
+flags_of_library :: proc(attributes: []^ast.Attribute, inherited: Flags) -> Flags {
+	flags := inherited - {.Package_Private, .File_Private}
+	for attribute in attributes {
+		for element in attribute.elems {
+			if ident, is_ident := element.derived.(^ast.Ident); is_ident && ident.name == "export" {
+				return flags + {.Package_Private}
+			}
+		}
+	}
+	return flags + {.File_Private}
+}
+
+@(private)
 flags_of_file :: proc(tags: parser.File_Tags) -> Flags {
 	switch tags.private {
 	case .Public:

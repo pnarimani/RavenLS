@@ -77,12 +77,15 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 		collector.filter = filter_of_words(file.text)
 	}
 	tags := tags_of_file(file)
-	collector.is_active = is_file_for(file, tags, settings.target)
+	collector.is_active = is_file_for(file, tags, settings.target) || place.import_path == "base:intrinsics"
 	if !collector.is_active {
 		return collector.draft
 	}
 	collect_imports(&collector)
 	visibility := flags_of_file(tags)
+	if place.import_path == "base:builtin" {
+		visibility += {.Builtin}
+	}
 	for statement in collector.tree.decls {
 		collect(&collector, statement, visibility)
 	}
@@ -108,7 +111,7 @@ collect :: proc(collector: ^Collector, statement: ^ast.Stmt, inherited: Flags) {
 		collect_values(collector, node, inherited)
 	case ^ast.Foreign_Import_Decl:
 		if node.name != nil {
-			add(collector, node.name, {kind = .Foreign_Library, flags = flags_of_attributes(node.attributes[:], inherited), start = u32(node.pos.offset), end = u32(node.end.offset)})
+			add(collector, node.name, {kind = .Foreign_Library, flags = flags_of_library(node.attributes[:], inherited), start = u32(node.pos.offset), end = u32(node.end.offset)})
 		}
 	case ^ast.Foreign_Block_Decl:
 		collect(collector, node.body, flags_of_attributes(node.attributes[:], inherited) + {.Foreign})
