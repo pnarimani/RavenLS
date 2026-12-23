@@ -249,12 +249,13 @@ variants_in :: proc(session: ^Session, type: ^Type) -> []^Type {
 	return variants_of(program_of(session), found) if found != nil else nil
 }
 
+attribute_of :: proc(symbol: ^Symbol, name: string) -> (value: ^ast.Expr, is_set: bool) {
+	declaration := node_as(symbol.node, ^ast.Value_Decl) or_return
+	return attribute_value(declaration.attributes[:], name)
+}
+
 is_class_method :: proc(symbol: ^Symbol) -> bool {
-	declaration, is_declared := node_as(symbol.node, ^ast.Value_Decl)
-	if !is_declared {
-		return false
-	}
-	value, is_set := attribute_value(declaration.attributes[:], "objc_is_class_method")
+	value, is_set := attribute_of(symbol, "objc_is_class_method")
 	ident := ident_of(value) or_else nil
 	return is_set && (ident == nil || ident.name != "false")
 }
@@ -308,6 +309,18 @@ declaration_of :: proc(session: ^Session, symbol: ^Symbol) -> (site: Site, ok: b
 		return
 	}
 	return {documented.file, documented.ident.pos.offset, documented.ident.end.offset}, true
+}
+
+files_in_package :: proc(session: ^Session, package_: ^Package, allocator := context.allocator) -> []^syntax.File {
+	if package_ == nil {
+		return nil
+	}
+	load_package(program_of(session), package_)
+	files := make([]^syntax.File, len(package_.files), allocator)
+	for file, i in package_.files {
+		files[i] = file.file
+	}
+	return files
 }
 
 package_site :: proc(session: ^Session, package_: ^Package) -> (site: Site, ok: bool) {
