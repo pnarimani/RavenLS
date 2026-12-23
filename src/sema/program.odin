@@ -164,16 +164,18 @@ is_current :: proc(c: ^Program, package_: ^Package, now: time.Tick) -> bool {
 		return true
 	}
 	note_check(c, package_, now)
-	paths := snapshot.package_files(c.session.files.view, package_.directory)
-	if len(paths) != len(package_.files) {
-		return false
-	}
-	for path, i in paths {
-		if package_.files[i].file.path != path || snapshot.hold_file(c.session.files, path) != package_.files[i].file {
+	count := 0
+	for path in snapshot.package_files(c.session.files.view, package_.directory) {
+		file := snapshot.hold_file(c.session.files, path)
+		if file == nil {
+			continue
+		}
+		if count == len(package_.files) || package_.files[count].file != file {
 			return false
 		}
+		count += 1
 	}
-	return true
+	return count == len(package_.files)
 }
 
 @(private = "file")
