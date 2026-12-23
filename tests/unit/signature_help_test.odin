@@ -393,3 +393,46 @@ add :: proc(lanes: #simd[4]$T, points: #soa[]int) {}
 main :: proc() { add(<|>) }
 `, "add(<|lanes: #simd[4]$T|>, points: #soa[]int)")
 }
+
+@(test)
+signature_help_stays_in_the_last_statement_of_a_case :: proc(t: ^testing.T) {
+	expect_signatures(t, `
+package game
+
+heal :: proc(name: string, amount: int) {}
+
+main :: proc(count: int) {
+	switch count {
+	case 1:
+		heal("a", <|>
+	}
+}
+`, "heal(name: string, <|amount: int|>)")
+	expect_signatures(t, `
+package game
+
+heal :: proc(name: string, amount: int) {}
+
+main :: proc(count: int) {
+	switch count {
+	case 1:
+		heal("a",   <|>
+	case 2:
+		return
+	}
+}
+`, "heal(name: string, <|amount: int|>)")
+	expect_no_signatures(t, `
+package game
+
+heal :: proc(name: string, amount: int) {}
+
+main :: proc(count: int) {
+	switch count {
+	case 1:
+		heal("a", 1)
+		<|>
+	}
+}
+`)
+}
