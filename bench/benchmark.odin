@@ -134,6 +134,10 @@ milliseconds :: proc(duration: time.Duration) -> string {
 }
 
 main :: proc() {
+	if os.base(os.args[0]) == PRETENDED_COMPILER {
+		pretend_to_be_compiler()
+		return
+	}
 	if len(os.args) == 3 && os.args[1] == MEASURE_MEMORY {
 		measure_memory(os.args[2])
 		return

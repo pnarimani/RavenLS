@@ -150,8 +150,6 @@ local function check_settings_problem(row)
   local start = assert(before:find(place, 1, true), 'the file does not contain ' .. place) + row.at:find('|', 1, true) - 1
   local after = before:sub(1, start - 1) .. row.type .. before:sub(start)
   eventually(function()
-    vim.fn.delete(path)
-    vim.wait(500)
     vim.fn.writefile(vim.split(after, '\n'), path, 'b')
     vim.wait(1000, function()
       return #messages > 0
@@ -286,6 +284,70 @@ editor_checks['another project gets its own server'] = function(_, client)
   end, 10))
 end
 
+local server_checks = {}
+
+local function health_definitions()
+  local buffer = open('main.odin')
+  local client = attached_client(buffer)
+  vim.api.nvim_buf_set_lines(buffer, 0, -1, true, {
+    'package main',
+    '',
+    'import "engine:health"',
+    '',
+    'main :: proc() {',
+    '\thealth.heal()',
+    '}',
+  })
+  local function definition()
+    local parameters = { textDocument = { uri = vim.uri_from_bufnr(buffer) }, position = { line = 5, character = 9 } }
+    local answer = assert(client:request_sync('textDocument/definition', parameters, patience_ms, buffer))
+    assert(not answer.err, vim.inspect(answer.err))
+    local result = answer.result or {}
+    local place = result.uri and result or result[1]
+    return place and vim.uri_to_fname(place.uri or place.targetUri) or 'none'
+  end
+  return definition, client
+end
+
+server_checks['odinls.json is created, changed, deleted and created again'] = function()
+  local path = project .. '/odinls.json'
+  local before = read(path)
+  local definition = health_definitions()
+  local function use(collection)
+    vim.fn.writefile({ ('{"collections": {"engine": "../libraries/%s"}}'):format(collection) }, path)
+  end
+  vim.fn.delete(path)
+  eventually(definition, 'none')
+  eventually(function()
+    use('first')
+    vim.wait(500)
+    return definition()
+  end, 'first/health/health.odin')
+  use('second')
+  eventually(definition, 'second/health/health.odin')
+  vim.fn.delete(path)
+  eventually(definition, 'none')
+  use('first')
+  eventually(definition, 'first/health/health.odin')
+  vim.fn.writefile(vim.split(before, '\n'), path, 'b')
+  eventually(definition, 'none')
+end
+
+server_checks['a workspace folder is added and removed'] = function()
+  local path = project .. '/odinls.json'
+  local before = read(path)
+  local definition, client = health_definitions()
+  vim.fn.delete(path)
+  eventually(definition, 'none')
+  local folder = vim.env.ODINLS_LIBRARIES .. '/configured'
+  vim.lsp.buf.add_workspace_folder(folder)
+  eventually(definition, 'first/health/health.odin')
+  vim.lsp.buf.remove_workspace_folder(folder)
+  eventually(definition, 'none')
+  assert(attached_client(vim.api.nvim_get_current_buf()).id == client.id, 'another server is running')
+  vim.fn.writefile(vim.split(before, '\n'), path, 'b')
+end
+
 local failures = 0
 local function run(name, action)
   local passed, problem = xpcall(action, debug.traceback)
@@ -313,6 +375,11 @@ if is_canned then
       local buffer = open('main.odin')
       editor_check(buffer, attached_client(buffer))
     end)
+  end
+end
+if not is_canned then
+  for name, server_check in vim.spairs(server_checks) do
+    run(name, server_check)
   end
 end
 return failures == 0

@@ -23,14 +23,26 @@ write_completion_item :: proc(output: ^strings.Builder, item: Completion_Item) -
 	strings.write_string(output, `{"label":`)
 	write_text(output, item.label)
 	if details, has_details := item.label_details.?; has_details {
-		strings.write_string(output, `,"labelDetails":`)
-		write_value(output, details) or_return
+		strings.write_string(output, `,"labelDetails":{"detail":`)
+		write_text(output, details.detail)
+		write_optional_text(output, `,"description":`, details.description)
+		strings.write_byte(output, '}')
 	}
 	if kind, has_kind := item.kind.?; has_kind {
 		strings.write_string(output, `,"kind":`)
 		strings.write_int(output, int(kind))
 	}
 	write_optional_text(output, `,"detail":`, item.detail)
+	if is_deprecated, is_set := item.is_deprecated.?; is_set {
+		strings.write_string(output, `,"deprecated":true` if is_deprecated else `,"deprecated":false`)
+	}
+	for tag, i in item.tags {
+		strings.write_string(output, `,"tags":[` if i == 0 else `,`)
+		strings.write_int(output, int(tag))
+	}
+	if len(item.tags) > 0 {
+		strings.write_byte(output, ']')
+	}
 	if documentation, has_documentation := item.documentation.?; has_documentation {
 		strings.write_string(output, `,"documentation":{"kind":`)
 		write_text(output, documentation.kind)
@@ -59,6 +71,13 @@ write_completion_item :: proc(output: ^strings.Builder, item: Completion_Item) -
 		}
 		strings.write_byte(output, ']')
 	}
+	for character, i in item.commit_characters {
+		strings.write_string(output, `,"commitCharacters":[` if i == 0 else `,`)
+		write_text(output, character)
+	}
+	if len(item.commit_characters) > 0 {
+		strings.write_byte(output, ']')
+	}
 	if provider, is_tagged := item.provider.?; is_tagged {
 		strings.write_string(output, `,"data":{"provider":`)
 		strings.write_int(output, provider)
@@ -77,21 +96,32 @@ write_data :: proc(output: ^strings.Builder, data: json.Value) -> bool {
 		return true
 	}
 	strings.write_string(output, `,"data":`)
+	if text, is_text := data.(json.String); is_text {
+		write_text(output, text)
+		return true
+	}
 	return write_value(output, data)
 }
 
-@(private = "file")
+@(private)
 write_edit :: proc(output: ^strings.Builder, edit: Text_Edit) {
-	strings.write_string(output, `{"range":{"start":`)
-	write_position(output, edit.range.start)
-	strings.write_string(output, `,"end":`)
-	write_position(output, edit.range.end)
-	strings.write_string(output, `},"newText":`)
+	strings.write_string(output, `{"range":`)
+	write_range(output, edit.range)
+	strings.write_string(output, `,"newText":`)
 	write_text(output, edit.new_text)
 	strings.write_byte(output, '}')
 }
 
-@(private = "file")
+@(private)
+write_range :: proc(output: ^strings.Builder, range: Range) {
+	strings.write_string(output, `{"start":`)
+	write_position(output, range.start)
+	strings.write_string(output, `,"end":`)
+	write_position(output, range.end)
+	strings.write_byte(output, '}')
+}
+
+@(private)
 write_position :: proc(output: ^strings.Builder, position: Position) {
 	strings.write_string(output, `{"line":`)
 	write_number(output, position.line)
@@ -100,7 +130,7 @@ write_position :: proc(output: ^strings.Builder, position: Position) {
 	strings.write_byte(output, '}')
 }
 
-@(private = "file")
+@(private)
 write_number :: proc(output: ^strings.Builder, number: u32) {
 	digits: [10]byte
 	first := len(digits)
@@ -111,7 +141,7 @@ write_number :: proc(output: ^strings.Builder, number: u32) {
 	append(&output.buf, ..digits[first:])
 }
 
-@(private = "file")
+@(private)
 write_optional_text :: proc(output: ^strings.Builder, key, value: string) {
 	if value != "" {
 		strings.write_string(output, key)
@@ -119,16 +149,33 @@ write_optional_text :: proc(output: ^strings.Builder, key, value: string) {
 	}
 }
 
-@(private = "file")
+@(private)
 write_text :: proc(output: ^strings.Builder, value: string) {
+	start := strings.builder_len(output^)
+	strings.write_byte(output, '"')
+	written := 0
 	for i in 0 ..< len(value) {
+		escaped: string
 		switch value[i] {
-		case 0 ..< ' ', '"', '\\', 0x7f ..= 0xff:
+		case '"':
+			escaped = `\"`
+		case '\\':
+			escaped = `\\`
+		case '\n':
+			escaped = `\n`
+		case '\t':
+			escaped = `\t`
+		case 0 ..< ' ', 0x7f ..= 0xff:
+			resize(&output.buf, start)
 			write_value(output, value)
 			return
+		case:
+			continue
 		}
+		strings.write_string(output, value[written:i])
+		strings.write_string(output, escaped)
+		written = i + 1
 	}
-	strings.write_byte(output, '"')
-	strings.write_string(output, value)
+	strings.write_string(output, value[written:])
 	strings.write_byte(output, '"')
 }

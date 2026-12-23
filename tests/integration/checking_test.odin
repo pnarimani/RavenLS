@@ -1,0 +1,548 @@
+#+build darwin, linux
+package integration_tests
+
+import "../../src/services/checking"
+import "../../src/lsp"
+import "../../src/workspace"
+import "../testkit"
+import "base:runtime"
+import "core:fmt"
+import "core:mem"
+import "core:os"
+import "core:strconv"
+import "core:strings"
+import "core:sync"
+import "core:sys/posix"
+import "core:testing"
+import "core:time"
+
+@(private = "file")
+HANGING :: "sleep 1000"
+
+@(private = "file")
+open_with_compiler :: proc(t: ^testing.T, script: string, code := "package game\n", help := testkit.NEW_COMPILER_HELP, allocator := runtime.Allocator{}, loc := #caller_location) -> ^testkit.Client {
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project(code)
+	options := testkit.default_options()
+	options.services = {checking.SERVICE}
+	if allocator.procedure != nil {
+		options.allocator = allocator
+	}
+	client := testkit.connect_in_process(t, files, options)
+	testkit.install_fake_compiler(client, script, help)
+	testkit.initialize(client, options, loc)
+	testkit.open_document(client, files[0].path, files[0].source.text)
+	return client
+}
+
+@(private = "file")
+process_of :: proc(run: string) -> posix.pid_t {
+	number, _, _ := strings.partition(run, " ")
+	pid, _ := strconv.parse_int(number)
+	return posix.pid_t(pid)
+}
+
+@(private = "file")
+expect_group_gone :: proc(t: ^testing.T, group: posix.pid_t, loc := #caller_location) {
+	started := time.tick_now()
+	for posix.killpg(group, .NONE) == .OK && time.tick_since(started) < testkit.ANSWER_TIMEOUT {
+		time.sleep(time.Millisecond)
+	}
+	testing.expect(t, posix.killpg(group, .NONE) != .OK, "a compiler is still running", loc = loc)
+}
+
+@(private = "file")
+running_compilers :: proc(client: ^testkit.Client) -> (count: int) {
+	for run in testkit.compiler_runs(client) {
+		if posix.kill(process_of(run), .NONE) == .OK {
+			count += 1
+		}
+	}
+	return
+}
+
+@(private = "file")
+expect_messages :: proc(client: ^testkit.Client, expected: ..string, loc := #caller_location) {
+	for text in expected {
+		message, arrived := testkit.wait_for_call(client, .Notification, "window/showMessage")
+		if testing.expectf(client.t, arrived, "nobody said %q", text, loc = loc) {
+			testing.expectf(client.t, strings.contains(message.params, text), "%q does not contain %q", message.params, text, loc = loc)
+		}
+	}
+	message, arrived := testkit.wait_for_call(client, .Notification, "window/showMessage", testkit.QUIET_TIME)
+	testing.expectf(client.t, !arrived, "one message too many: %s", message.params, loc = loc)
+}
+
+@(private = "file")
+type_and_wait :: proc(client: ^testkit.Client, code: string, loc := #caller_location) {
+	testkit.change_document(client, "main.odin", code)
+	expect_no_diagnostics(client, code, loc = loc)
+}
+
+@(private = "file")
+wait_until_received :: proc(client: ^testkit.Client, loc := #caller_location) {
+	id := testkit.send_request(client, "test/noSuchMethod", struct {}{})
+	_, answered := testkit.wait_for_answer(client, id)
+	testing.expect(client.t, answered, "the server did not answer", loc = loc)
+}
+
+@(test)
+a_file_opened_meanwhile_is_checked_before_the_rest_of_the_workspace :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "while [ ! -e opened ]; do sleep 0.01; done", `
+=== main.odin
+package game
+=== menu/menu.odin
+package menu
+=== zoo/zoo.odin
+package zoo
+
+import ".."
+`)
+	defer testkit.disconnect(client)
+	testkit.wait_for_compiler_runs(client, 1)
+	testkit.change_document(client, "main.odin", "package game\n\nx := 1\n")
+	testkit.wait_for_compiler_runs(client, 2)
+	testkit.open_document(client, "menu/menu.odin", "package menu\n")
+	testkit.save_document(client, "menu/menu.odin")
+	wait_until_received(client)
+	testkit.write_file(client.directory, "odin/opened", "")
+	runs: []string
+	started := time.tick_now()
+	for len(runs) == 0 || !strings.contains(runs[len(runs) - 1], "/zoo ") {
+		if !testing.expect(t, time.tick_since(started) < testkit.ANSWER_TIMEOUT, "the importer was not checked") {
+			return
+		}
+		time.sleep(time.Millisecond)
+		runs = testkit.compiler_runs(client)
+	}
+	testing.expect_value(t, len(runs), 4)
+	testing.expect(t, len(runs) > 2 && strings.contains(runs[2], "/menu "))
+}
+
+@(test)
+a_newer_edit_replaces_the_running_check :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, HANGING)
+	defer testkit.disconnect(client)
+	testkit.wait_for_compiler_runs(client, 1)
+	for i in 1 ..= 4 {
+		testkit.change_document(client, "main.odin", fmt.tprintf("package game\n\nx := %d\n", i))
+		testkit.wait_for_compiler_runs(client, i + 1)
+		testing.expect_value(t, running_compilers(client), 1)
+	}
+	testkit.replace_fake_compiler(client, "exit 0")
+	type_and_wait(client, "package game\n\nx := 5\n")
+	testing.expect_value(t, running_compilers(client), 0)
+}
+
+@(test)
+no_compiler_outlives_the_server :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "sleep 1000 &\nwait")
+	testkit.wait_for_compiler_runs(client, 1)
+	compiler := process_of(testkit.compiler_runs(client)[0])
+	started := time.tick_now()
+	testkit.disconnect(client)
+	testing.expect(t, time.tick_since(started) < testkit.ANSWER_TIMEOUT)
+	testing.expect(t, posix.kill(compiler, .NONE) != .OK)
+	expect_group_gone(t, compiler)
+}
+
+@(test)
+new_settings_restart_the_check :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, HANGING)
+	defer testkit.disconnect(client)
+	testkit.wait_for_compiler_runs(client, 1)
+	testkit.change_on_disk(client, "odinls.json", `{"odin_root": "odin", "check_flags": ["-vet"]}`)
+	testkit.wait_for_compiler_runs(client, 2)
+	testing.expect_value(t, running_compilers(client), 1)
+	testing.expect(t, strings.contains(testkit.compiler_runs(client)[1], "-vet"))
+}
+
+@(test)
+the_user_hears_once_about_ignored_flags :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "exit 0")
+	defer testkit.disconnect(client)
+	testkit.change_on_disk(client, "odinls.json", `{"odin_root": "odin", "check_flags": ["-help", "-vet", "-show-timings"]}`)
+	type_and_wait(client, "package game\n\nx := 1\n")
+	type_and_wait(client, "package game\n\nx := 2\n")
+	expect_messages(client, "-help, -show-timings")
+	runs := testkit.compiler_runs(client)
+	testing.expect(t, strings.contains(runs[len(runs) - 1], "-vet"))
+	testing.expect(t, !strings.contains(runs[len(runs) - 1], "-help"))
+}
+
+@(test)
+nothing_runs_when_nothing_changed :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "exit 0")
+	defer testkit.disconnect(client)
+	type_and_wait(client, "package game\n\nx := 1\n")
+	count := len(testkit.compiler_runs(client))
+	testkit.save_document(client, "main.odin")
+	testkit.change_document(client, "main.odin", "package game\n\nx := 1\n")
+	testkit.change_on_disk(client, "main.odin", "package game\n\nx := 1\n")
+	testkit.open_document(client, "main.odin", "package game\n\nx := 1\n")
+	time.sleep(2 * checking.TYPING_PAUSE)
+	testing.expect_value(t, len(testkit.compiler_runs(client)), count)
+}
+
+@(test)
+an_edit_and_its_undo_in_one_message_publish_the_new_version :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "exit 0")
+	defer testkit.disconnect(client)
+	expect_no_diagnostics(client, "package game\n")
+	runs := len(testkit.compiler_runs(client))
+	testkit.change_document(client, "main.odin", "package game\n")
+	expect_no_diagnostics(client, "package game\n")
+	testing.expect_value(t, len(testkit.compiler_runs(client)), runs)
+}
+
+@(test)
+an_undo_does_not_bring_back_errors_that_the_compiler_refuted :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "exit 0", "package game\n\nx := )\n")
+	defer testkit.disconnect(client)
+	expect_no_diagnostics(client, "package game\n\nx := )\n")
+	testkit.change_document(client, "main.odin", "package game\n\nx := )\n")
+	expect_no_diagnostics(client, "package game\n\nx := )\n")
+}
+
+@(test)
+an_empty_file_is_checked_like_any_other :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "exit 0", "\n=== main.odin\npackage game\n=== empty.odin\n")
+	defer testkit.disconnect(client)
+	expect_no_diagnostics(client, "package game\n")
+	testkit.open_document(client, "new.odin", "")
+	type_and_wait(client, "package game\n\nx := 1\n")
+	testing.expect(t, "new.odin" in client.diagnostics, "nothing was published about the empty file")
+}
+
+@(test)
+fast_typing_starts_one_check :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "exit 0")
+	defer testkit.disconnect(client)
+	expect_no_diagnostics(client, "package game\n")
+	testing.expect_value(t, len(testkit.compiler_runs(client)), 1)
+	started := time.tick_now()
+	for i in 0 ..< 200 {
+		testkit.change_document(client, "main.odin", fmt.tprintf("package game\n\nx := %d\n", i))
+	}
+	wait_until_received(client)
+	wait_until_received(client)
+	possible_pauses := int(time.tick_since(started) / checking.TYPING_PAUSE)
+	expect_no_diagnostics(client, "package game\n\nx := 199\n")
+	runs := len(testkit.compiler_runs(client)) - 1
+	testing.expectf(t, runs >= 1 && runs <= 1 + possible_pauses, "%d checks with at most %d pauses", runs, possible_pauses)
+}
+
+@(test)
+the_compiler_waits_until_typing_pauses :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "exit 0")
+	defer testkit.disconnect(client)
+	expect_no_diagnostics(client, "package game\n")
+	for i in 0 ..< 5 {
+		runs := len(testkit.compiler_runs(client))
+		edited := time.tick_now()
+		testkit.change_document(client, "main.odin", fmt.tprintf("package game\n\nx := %d\n", i))
+		testkit.wait_for_compiler_runs(client, runs + 1)
+		testing.expect(t, time.tick_since(edited) >= checking.TYPING_PAUSE)
+		expect_no_diagnostics(client, fmt.tprintf("package game\n\nx := %d\n", i))
+	}
+}
+
+@(test)
+a_crash_is_mentioned_once_and_keeps_the_last_errors :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	code := "package game\n\nx := <error: Undeclared name|y|>\n"
+	client := open_with_compiler(t, "exit 0", "package game\n\nx := y\n")
+	defer testkit.disconnect(client)
+	testkit.replace_fake_compiler(client, testkit.compiler_error(client, "main.odin", code, "Undeclared name: y"))
+	testkit.change_document(client, "main.odin", "package game\n\nx := y \n")
+	expect_diagnostics(client, "package game\n\nx := <error: Undeclared name|y|> \n")
+	testkit.replace_fake_compiler(client, "kill -SEGV $$")
+	for i in 0 ..< 3 {
+		edited := strings.concatenate({"package game\n\nx := <error: Undeclared name|y|> \n", strings.repeat("\n", i + 1, context.temp_allocator)}, context.temp_allocator)
+		marked, _ := testkit.parse_markers(edited)
+		testkit.change_document(client, "main.odin", marked.text)
+		expect_diagnostics(client, edited)
+	}
+	expect_messages(client, "crashed")
+	testkit.replace_fake_compiler(client, "exit 0")
+	type_and_wait(client, "package game\n\nx := y\n")
+}
+
+@(test)
+nonsense_from_the_compiler_is_mentioned_once :: proc(t: ^testing.T) {
+	cases := []struct {script, message: string}{
+		{"echo 'Unknown flag: -nonsense'; exit 1", "Unknown flag: -nonsense"},
+		{"printf '{\\n\"errors\": [{'; exit 1", "unexpected"},
+		{"exit 1", "nothing at all"},
+	}
+	for c in cases {
+		client := open_with_compiler(t, c.script)
+		defer testkit.disconnect(client)
+		for i in 0 ..< 3 {
+			type_and_wait(client, fmt.tprintf("package game\n\nx := %d\n", i))
+		}
+		expect_messages(client, c.message)
+	}
+}
+
+@(test)
+an_old_compiler_checks_saved_code :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "exit 0", help = testkit.OLD_COMPILER_HELP)
+	defer testkit.disconnect(client)
+	expect_no_diagnostics(client, "package game\n")
+	runs := len(testkit.compiler_runs(client))
+	testkit.replace_fake_compiler(client, testkit.compiler_error(client, "main.odin", "package game\n\nx := <error|y|>\n", "Undeclared name: y"), testkit.OLD_COMPILER_HELP)
+	testkit.change_document(client, "main.odin", "package game\n\nx := y\n")
+	expect_no_diagnostics(client, "package game\n\nx := y\n")
+	testing.expect_value(t, len(testkit.compiler_runs(client)), runs)
+	testkit.save_document(client, "main.odin")
+	expect_diagnostics(client, "package game\n\nx := <error: Undeclared name|y|>\n")
+	testkit.change_document(client, "main.odin", "package game\n\n\nx := y\n")
+	expect_diagnostics(client, "package game\n\n\nx := <error: Undeclared name|y|>\n")
+	for run in testkit.compiler_runs(client) {
+		testing.expect(t, !strings.contains(run, "-overlay"))
+	}
+	expect_messages(client, "too old")
+}
+
+@(test)
+a_compiler_without_a_report_is_too_old :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "exit 0", help = "\t-vet\n")
+	defer testkit.disconnect(client)
+	type_and_wait(client, "package game\n\nx := 1\n")
+	expect_messages(client, "update Odin")
+	testing.expect_value(t, len(testkit.compiler_runs(client)), 0)
+}
+
+@(test)
+a_linked_compiler_is_found :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := open_with_compiler(t, HANGING)
+	defer testkit.disconnect(client)
+	testkit.wait_for_compiler_runs(client, 1)
+	installed := testkit.path_in(client.directory, "odin/odin")
+	elsewhere := testkit.path_in(client.directory, "odin/odin-2026")
+	testing.expect_value(t, os.rename(installed, elsewhere), nil)
+	testing.expect_value(t, os.symlink(elsewhere, installed), nil)
+	testkit.change_document(client, "main.odin", "package game\n\nx := 1\n")
+	testkit.wait_for_compiler_runs(client, 2)
+}
+
+@(test)
+errors_appear_once_the_compiler_is_updated :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "exit 0", help = "\t-vet\n")
+	defer testkit.disconnect(client)
+	type_and_wait(client, "package game\n\nx := 1\n")
+	testkit.replace_fake_compiler(client, testkit.compiler_error(client, "main.odin", "package game\n\nx := <error|y|>\n", "Undeclared name: y"))
+	testkit.change_document(client, "main.odin", "package game\n\nx := y\n")
+	expect_diagnostics(client, "package game\n\nx := <error: Undeclared name|y|>\n")
+}
+
+@(private = "file")
+UNDECLARED :: "package game\n\nx := <error: Undeclared name: y|y|>\n"
+
+@(private = "file")
+expect_undeclared_name :: proc(client: ^testkit.Client, loc := #caller_location) {
+	testkit.replace_fake_compiler(client, testkit.compiler_error(client, "main.odin", UNDECLARED, "Undeclared name: y"))
+	testkit.change_document(client, "main.odin", "package game\n\nx := y\n")
+	expect_diagnostics(client, UNDECLARED, loc = loc)
+}
+
+@(test)
+a_refused_command_line_clears_the_errors :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "exit 0")
+	defer testkit.disconnect(client)
+	expect_undeclared_name(client)
+	testkit.replace_fake_compiler(client, "echo 'Unknown flag: -nonsense'; exit 1")
+	type_and_wait(client, "package game\n\nx := y\n\n")
+}
+
+@(test)
+a_compiler_that_cannot_be_started_clears_the_errors :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "exit 0")
+	defer testkit.disconnect(client)
+	expect_undeclared_name(client)
+	_ = os.change_mode(testkit.path_in(client.directory, "odin/odin", context.temp_allocator), {.Read_User, .Write_User})
+	type_and_wait(client, "package game\n\nx := y\n\n")
+	expect_messages(client, "was not found")
+}
+
+@(test)
+a_compiler_that_hangs_over_its_help_ends_with_the_server :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "exit 0")
+	expect_no_diagnostics(client, "package game\n")
+	runs := len(testkit.compiler_runs(client))
+	testkit.write_compiler(client, "#!/bin/sh\ncd \"$(dirname \"$0\")\"\necho \"$$ $*\" >> started\nsleep 1000 &\nwait\n")
+	testkit.change_document(client, "main.odin", "package game\n\nx := 1\n")
+	testkit.wait_for_compiler_runs(client, runs + 1)
+	started := testkit.compiler_runs(client)[runs]
+	testing.expect(t, strings.has_suffix(started, "help check"))
+	began := time.tick_now()
+	testkit.disconnect(client)
+	testing.expect(t, time.tick_since(began) < 15 * time.Second)
+	expect_group_gone(t, process_of(started))
+}
+
+@(test)
+a_result_for_a_file_that_changed_meanwhile_is_not_used :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "sleep 1000", "\n=== main.odin\npackage game\n=== other.odin\npackage game\n\nx := y\n")
+	defer testkit.disconnect(client)
+	testkit.wait_for_compiler_runs(client, 1)
+	outdated := testkit.compiler_error(client, "other.odin", UNDECLARED, "Undeclared name: y")
+	testkit.replace_fake_compiler(client, fmt.tprintf("if [ -e changed ]; then exit 0; fi\ntouch changed\nprintf 'package game\\n\\nlonger_name := 1\\n' > ../other.odin\n%s", outdated))
+	type_and_wait(client, "package game\n\nz := 1\n")
+	testing.expect_value(t, len(testkit.compiler_runs(client)), 3)
+	testing.expect(t, "other.odin" not_in client.diagnostics, "the outdated error was shown")
+}
+
+@(test)
+closing_a_file_stops_its_check_and_forgets_its_text :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, HANGING)
+	defer testkit.disconnect(client)
+	testkit.wait_for_compiler_runs(client, 1)
+	testkit.change_document(client, "main.odin", "package game\n\nx := )\n")
+	expect_diagnostics(client, "package game\n\nx := <error|)|>\n")
+	testkit.wait_for_compiler_runs(client, 2)
+	testkit.close_document(client, "main.odin")
+	started := time.tick_now()
+	for running_compilers(client) > 0 && time.tick_since(started) < testkit.ANSWER_TIMEOUT {
+		time.sleep(time.Millisecond)
+	}
+	testing.expect_value(t, running_compilers(client), 0)
+	expect_no_diagnostics(client, "package game\n\nx := )\n")
+}
+
+@(private = "file")
+create_library :: proc(client: ^testkit.Client) -> (directory: string) {
+	context.allocator = context.temp_allocator
+	directory = workspace.canonical_path(testkit.create_directory(nil))
+	testkit.write_file(directory, "lib.odin", "package lib\n\nx := y\n")
+	testkit.change_on_disk(client, "odinls.json", fmt.tprintf(`{{"odin_root": "odin", "collections": {{"mine": "%s"}}}}`, directory))
+	return
+}
+
+@(test)
+errors_in_a_library_are_shown_but_its_warnings_are_not :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "exit 0")
+	defer testkit.disconnect(client)
+	directory := create_library(client)
+	defer testkit.remove_directory(directory)
+	path := testkit.path_in(directory, "lib.odin", context.temp_allocator)
+	LIBRARY :: "package lib\n\nx := <error: Undeclared name: y|y|>\n"
+	script := testkit.compiler_error(client, fmt.tprintf("../%s/lib.odin", os.base(directory)), LIBRARY, "Undeclared name: y")
+	warning, is_replaced := strings.replace(script, "\"type\": \"error\"", "\"type\": \"warning\"", 1, context.temp_allocator)
+	testing.expect(t, is_replaced)
+	testkit.replace_fake_compiler(client, warning)
+	type_and_wait(client, "package game\n\nz := 1\n")
+	testing.expect(t, path not_in client.diagnostics, "the warning is shown")
+	testkit.replace_fake_compiler(client, script)
+	type_and_wait(client, "package game\n\nz := 2\n")
+	expect_diagnostics(client, fmt.tprintf("\n=== %s\n%s", path, LIBRARY))
+}
+
+@(test)
+a_file_for_another_target_keeps_its_syntax_errors :: proc(t: ^testing.T) {
+	OTHER :: "main_windows.odin" when ODIN_OS != .Windows else "main_linux.odin"
+	client := open_with_compiler(t, "exit 0", "\n=== main.odin\npackage game\n=== " + OTHER + "\npackage game\n")
+	defer testkit.disconnect(client)
+	expect_no_diagnostics(client, "package game\n")
+	testkit.open_document(client, OTHER, "package game\n\nx := )\n")
+	type_and_wait(client, "package game\n\nz := 1\n")
+	expect_diagnostics(client, "\n=== " + OTHER + "\npackage game\n\nx := <error|)|>\n")
+}
+
+@(test)
+a_list_that_was_cut_does_not_clear_other_files :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "exit 0", "\n=== main.odin\npackage game\n=== other.odin\npackage game\n\nx := y\n")
+	defer testkit.disconnect(client)
+	testkit.change_on_disk(client, "odinls.json", `{"odin_root": "odin", "check_flags": ["-max-error-count:1"]}`)
+	expect_no_diagnostics(client, "package game\n")
+	testkit.replace_fake_compiler(client, testkit.compiler_error(client, "other.odin", UNDECLARED, "Undeclared name: y"))
+	testkit.change_document(client, "main.odin", "package game\n\nz := )\n")
+	expect_diagnostics(client, "\n=== other.odin\n" + UNDECLARED)
+	for testkit.receive_diagnostics(client, testkit.QUIET_TIME) {}
+	expect_diagnostics(client, "package game\n\nz := <error|)|>\n")
+}
+
+@(test)
+an_open_library_file_is_checked_once_it_belongs_to_the_project :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "exit 0")
+	defer testkit.disconnect(client)
+	directory := create_library(client)
+	defer testkit.remove_directory(directory)
+	uri := fmt.tprintf("file://%s/lib.odin", directory)
+	testkit.notify(client, "textDocument/didOpen", lsp.Did_Open_Params{{uri, "odin", 1, "package lib\n\nx := y\n"}})
+	type_and_wait(client, "package game\n\nz := 1\n")
+	was_checked :: proc(client: ^testkit.Client, directory: string) -> bool {
+		for run in testkit.compiler_runs(client) {
+			if strings.contains(run, fmt.tprintf(" %s ", directory)) {
+				return true
+			}
+		}
+		return false
+	}
+	testing.expect(t, !was_checked(client, directory))
+	testkit.change_on_disk(client, "odinls.json", `{"odin_root": "odin"}`)
+	started := time.tick_now()
+	for !was_checked(client, directory) && time.tick_since(started) < testkit.ANSWER_TIMEOUT {
+		time.sleep(time.Millisecond)
+	}
+	testing.expect(t, was_checked(client, directory))
+}
+
+@(test)
+a_session_gives_back_all_its_memory :: proc(t: ^testing.T) {
+	tracker: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&tracker, runtime.heap_allocator(), runtime.heap_allocator())
+	defer mem.tracking_allocator_destroy(&tracker)
+	client := open_with_compiler(t, "exit 0", "\n=== main.odin\npackage game\n\nimport \"tools\"\n\nx := y\n=== tools/tools.odin\npackage tools\n", allocator = mem.tracking_allocator(&tracker))
+	expect_no_diagnostics(client, "package game\n\nimport \"tools\"\n\nx := y\n")
+	marked := "package game\n\nimport \"tools\"\n\nx := <error|y|>\n\n"
+	testkit.replace_fake_compiler(client, testkit.compiler_error(client, "main.odin", marked, "Undeclared name: y\n\tat main"))
+	for code in ([]string{"package game\n\nimport \"tools\"\n\nx := )\n", "package game\n\nimport \"tools\"\n\nx := y\n\n"}) {
+		testkit.change_document(client, "main.odin", code)
+		time.sleep(checking.TYPING_PAUSE / 2)
+	}
+	expect_diagnostics(client, "package game\n\nimport \"tools\"\n\nx := <error: Undeclared name|y|>\n\n")
+	testkit.change_on_disk(client, "odinls.json", `{"odin_root": "odin", "check_flags": ["-vet"]}`)
+	testkit.change_on_disk(client, "tools/tools.odin", "package tools\n\nz := 1\n")
+	testkit.change_document(client, "main.odin", "package game\n\nx := (\n")
+	testkit.close_document(client, "main.odin")
+	testkit.open_document(client, "tools/tools.odin", "package tools\n\nz := 2\n")
+	testkit.wait_for_compiler_runs(client, 3)
+	testkit.disconnect(client)
+	testing.expect_value(t, len(tracker.allocation_map), 0)
+	testing.expect_value(t, len(tracker.bad_free_array), 0)
+	for _, leak in tracker.allocation_map {
+		testing.expectf(t, false, "%v leaked %d bytes", leak.location, leak.size)
+	}
+}
+
+@(test)
+memory_does_not_grow_over_thousands_of_edits :: proc(t: ^testing.T) {
+	EDITS :: 5_000
+	tracker: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&tracker, runtime.heap_allocator(), runtime.heap_allocator())
+	defer mem.tracking_allocator_destroy(&tracker)
+	client := open_with_compiler(t, "exit 0", allocator = mem.tracking_allocator(&tracker))
+	defer testkit.disconnect(client)
+	early: i64
+	for i in 0 ..= EDITS {
+		problem := " )" if i % 3 == 0 else ""
+		testkit.change_document(client, "main.odin", fmt.tprintf("package game\n\nx := %04d%s\n", i, problem))
+		if i == EDITS / 10 || i == EDITS {
+			code := fmt.tprintf("package game\n\ny := %d\n", i)
+			type_and_wait(client, code)
+			sync.guard(&tracker.mutex)
+			if i < EDITS {
+				early = tracker.current_memory_allocated
+			} else {
+				testing.expectf(t, tracker.current_memory_allocated < early + 64 << 10, "grew from %d to %d bytes", early, tracker.current_memory_allocated)
+			}
+		}
+		if i % 100 == 0 {
+			wait_until_received(client)
+			free_all(context.temp_allocator)
+		}
+	}
+}

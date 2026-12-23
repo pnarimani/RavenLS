@@ -41,8 +41,32 @@ expect_rename :: proc(target: Target, to: string, diff: string, loc := #caller_l
 	}
 }
 
-expect_quick_fix :: proc(target: Target, title: string, diff: string, loc := #caller_location) {
-	expect_code_action(target, lsp.QUICK_FIX, title, diff, "", loc)
+expect_quick_fix :: proc(target: Target, title: string, diff: string, is_open := true, solves := "", loc := #caller_location) {
+	expect_code_action(target, lsp.QUICK_FIX, title, diff, "", loc, is_open, solves)
+}
+
+expect_source_action :: proc(target: Target, kind, title, diff: string, loc := #caller_location) {
+	expect_code_action(target, kind, title, diff, "", loc)
+}
+
+expect_no_code_action :: proc(target: Target, title: string, source: string, is_open := true, loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	t := tester_of(target)
+	session, ok := begin_session(target, parse_or_report(t, source, loc), loc, is_open = is_open)
+	defer end_session(session)
+	if !ok {
+		return
+	}
+	params, has_place := code_action_params(&session, loc)
+	if !has_place {
+		return
+	}
+	actions, answered := request_result(session.client, "textDocument/codeAction", params, []lsp.Code_Action, loc)
+	for action in actions {
+		if answered && action.title == title {
+			report(t, loc, "%q should not be offered here:\n%s", title, render_project(session.files))
+		}
+	}
 }
 
 expect_refactoring :: proc(target: Target, title: string, diff: string, name := "", loc := #caller_location) {
@@ -83,31 +107,15 @@ code_after_refactoring :: proc(target: Target, title, source: string, loc := #ca
 	return ""
 }
 
-expect_no_code_action :: proc(target: Target, title: string, source: string, loc := #caller_location) {
-	context.allocator = context.temp_allocator
-	t := tester_of(target)
-	session, ok := begin_session(target, parse_or_report(t, source, loc), loc)
-	defer end_session(session)
-	if !ok {
-		return
-	}
-	actions, answered := request_code_actions(&session, nil, loc)
-	for action in actions {
-		if answered && action.title == title {
-			report(t, loc, "%q should not be offered here:\n%s", title, render_project(session.files))
-		}
-	}
-}
-
 @(private = "file")
-expect_code_action :: proc(target: Target, kind, title, diff, name: string, loc: runtime.Source_Code_Location) {
+expect_code_action :: proc(target: Target, kind, title, diff, name: string, loc: runtime.Source_Code_Location, is_open := true, solves := "") {
 	context.allocator = context.temp_allocator
 	t := tester_of(target)
 	change, is_valid := parse_change_or_report(t, diff, loc)
 	if !is_valid {
 		return
 	}
-	session, ok := begin_session(target, change.before, loc)
+	session, ok := begin_session(target, change.before, loc, is_open = is_open)
 	defer end_session(session)
 	if !ok {
 		return
@@ -119,6 +127,9 @@ expect_code_action :: proc(target: Target, kind, title, diff, name: string, loc:
 	if disabled, is_refused := action.disabled.?; is_refused {
 		report(t, loc, "%q is refused: %s", title, disabled.reason)
 		return
+	}
+	if solves != "" && (len(action.diagnostics) != 1 || !strings.contains(action.diagnostics[0].message, solves)) {
+		report(t, loc, "%q should solve %q instead of %v", title, solves, action.diagnostics)
 	}
 	edit, has_edit := action.edit.?
 	provider, _ := session.client.capabilities.code_action_provider.?
@@ -141,7 +152,7 @@ expect_code_action :: proc(target: Target, kind, title, diff, name: string, loc:
 }
 
 @(private = "file")
-request_code_actions :: proc(session: ^Session, only: []string, loc: runtime.Source_Code_Location) -> (actions: []lsp.Code_Action, ok: bool) {
+code_action_params :: proc(session: ^Session, loc: runtime.Source_Code_Location) -> (params: lsp.Code_Action_Params, ok: bool) {
 	source := session.main.source
 	start, end, has_selection := selection_in(source)
 	if !has_selection {
@@ -152,18 +163,20 @@ request_code_actions :: proc(session: ^Session, only: []string, loc: runtime.Sou
 		}
 		start, end = cursor, cursor
 	}
-	params := lsp.Code_Action_Params {
+	params = {
 		text_document = {uri_in(session.client, session.main.path)},
 		range         = {position_in(session.client, source.text, start), position_in(session.client, source.text, end)},
 	}
 	params.ctx.diagnostics = session.client.diagnostics[session.main.path].items
-	params.ctx.only = only
-	return request_result(session.client, "textDocument/codeAction", params, []lsp.Code_Action, loc)
+	return params, true
 }
 
 @(private = "file")
 request_code_action :: proc(session: ^Session, kind, title: string, loc: runtime.Source_Code_Location) -> (action: lsp.Code_Action, ok: bool) {
-	actions := request_code_actions(session, {kind}, loc) or_return
+	params := code_action_params(session, loc) or_return
+	params.ctx.only = make([]string, 1)
+	params.ctx.only[0] = kind
+	actions := request_result(session.client, "textDocument/codeAction", params, []lsp.Code_Action, loc) or_return
 	titles := make([dynamic]string)
 	for candidate in actions {
 		if candidate.title == title {

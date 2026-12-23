@@ -147,7 +147,6 @@ place_locations :: proc(session: ^Session, locations: []lsp.Location, label: str
 	return placed[:]
 }
 
-@(private)
 position_in :: proc(client: ^Client, code: string, offset: int) -> lsp.Position {
 	return text.position_at(code, text.line_starts(code), offset, client.encoding)
 }

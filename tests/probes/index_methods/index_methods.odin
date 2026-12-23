@@ -67,7 +67,7 @@ find_mentions :: proc(ctx: ^request.Context, params: Text_Params) -> []string {
 	found, _ := snapshot.files_mentioning(ctx.view, params.text)
 	uris := make([]string, len(found))
 	for file, i in found {
-		uris[i] = workspace.uri_in_editor(ctx.view.sources.aliases, file.path)
+		uris[i] = workspace.uri_in_editor(ctx.view.sources, file.path)
 	}
 	return uris
 }
@@ -80,7 +80,7 @@ describe :: proc(ctx: ^request.Context, declarations: []index.Declaration) -> []
 			name      = declaration.name,
 			signature = declaration.signature,
 			import_of = strings.clone(declaration.pkg.import_path),
-			location  = {workspace.uri_in_editor(ctx.view.sources.aliases, declaration.path), index.name_range(declaration, ctx.client.encoding)},
+			location  = {workspace.uri_in_editor(ctx.view.sources, declaration.path), index.name_range(declaration, ctx.client.encoding)},
 		}
 	}
 	return found

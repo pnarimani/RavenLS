@@ -52,6 +52,10 @@ contents :: proc(snapshot: ^index.Snapshot) -> []string {
 		})
 		append(&lines, fmt.tprintf("%s in %v", name, mentions))
 	}
+	importers := index.importers_of(snapshot, "/work/game")
+	for pkg in index.packages(snapshot, "") {
+		append(&lines, fmt.tprintf("%s reaches game: %v", pkg.directory, index.is_importer(importers, pkg.directory)))
+	}
 	return lines[:]
 }
 
@@ -122,6 +126,7 @@ many_edits_leave_the_same_index_as_a_fresh_one :: proc(t: ^testing.T) {
 		files[file.path] = file.source.text
 	}
 	paths := []string{"main.odin", "game/player.odin", "game/enemy.odin", "game/boss.odin", "tools/tool.odin", "core/fmt/fmt.odin", "core/fmt/other.odin"}
+	imports := []string{"../game", "game", "../tools", "core:fmt"}
 	for step in 0 ..< 200 {
 		path := rand.choice(paths)
 		if rand.float32() < 0.2 {
@@ -130,7 +135,7 @@ many_edits_leave_the_same_index_as_a_fresh_one :: proc(t: ^testing.T) {
 		} else {
 			folder := path[:max(0, strings.last_index_byte(path, '/'))]
 			name := folder[strings.last_index_byte(folder, '/') + 1:]
-			code := fmt.tprintf("package %s\n\nstep_%d :: proc(amount: int) {{}}\nBody :: struct {{}}\nheal :: proc(body: Body) {{}}\n", name if name != "" else "main", step)
+			code := fmt.tprintf("package %s\n\nimport \"%s\"\n\nstep_%d :: proc(amount: int) {{}}\nBody :: struct {{}}\nheal :: proc(body: Body) {{}}\n", name if name != "" else "main", rand.choice(imports), step)
 			files[path] = code
 			change_in_index(indexed, path, code)
 		}
