@@ -52,13 +52,13 @@ edits_for_names :: proc(ctx: ^request.Context, target: Using) -> (edits: []lsp.T
 @(private = "file")
 prefix_for :: proc(code: string, target: Using, exposure: sema.Exposure) -> string {
 	for expression in target.expressions {
-		if expression == exposure.expression {
+		if exposure.expression != nil && expression.pos.offset == exposure.expression.pos.offset {
 			return code[expression.pos.offset:expression.end.offset]
 		}
 	}
 	if exposure.variable != nil {
 		for name in target.names {
-			if name == exposure.variable.ident {
+			if exposure.variable.ident != nil && name.pos.offset == exposure.variable.ident.pos.offset {
 				return exposure.variable.name
 			}
 		}

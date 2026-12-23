@@ -69,8 +69,8 @@ expect_no_code_action :: proc(target: Target, title: string, source: string, is_
 	}
 }
 
-expect_refactoring :: proc(target: Target, title: string, diff: string, name := "", loc := #caller_location) {
-	expect_code_action(target, lsp.REFACTOR, title, diff, name, loc)
+expect_refactoring :: proc(target: Target, title: string, diff: string, name := "", is_open := true, loc := #caller_location) {
+	expect_code_action(target, lsp.REFACTOR, title, diff, name, loc, is_open)
 }
 
 expect_refused_refactoring :: proc(target: Target, title: string, reason: string, source: string, loc := #caller_location) {

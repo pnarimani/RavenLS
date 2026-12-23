@@ -112,6 +112,21 @@ rewrite_replaces_a_using_statement :: proc(t: ^testing.T) {
 }
 
 @(test)
+rewrite_works_in_a_file_that_is_not_open :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = EXPLICIT, is_open = false, diff = `
+ package game
+ 
+ Point :: struct { x, y: int }
+ 
+ sum :: proc(point: Point) -> int {
+-	us<|>ing point
+-	return x + y
++	return point.x + point.y
+ }
+`)
+}
+
+@(test)
 rewrite_keeps_what_shares_the_line_with_using :: proc(t: ^testing.T) {
 	expect_refactoring(t, title = EXPLICIT, diff = `
  package game
