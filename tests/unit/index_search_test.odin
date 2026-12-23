@@ -93,3 +93,12 @@ a_cancelled_search_finds_nothing :: proc(t: ^testing.T) {
 	cancellation.cancel(&token)
 	testing.expect_value(t, len(index.search(indexed.snapshot, {text = "split"}, &token)), 0)
 }
+
+@(test)
+a_package_is_searched_by_the_name_that_code_uses :: proc(t: ^testing.T) {
+	source := "\n=== core/encoding/json/json.odin\npackage encoding_json\n\nunmarshal :: 1\n=== core/encoding/xml/xml.odin\npackage encoding_xml\n\nunmarshal :: 1\n"
+	expect_found(t, source, {text = "json.unmarshal"}, {"encoding_json.unmarshal"})
+	expect_found(t, source, {text = "encoding_xml.unm"}, {"encoding_xml.unmarshal"})
+	expect_found(t, source, {text = "core:encoding/json.unm"}, {"encoding_json.unmarshal"})
+	expect_found(t, source, {text = "yaml.unm"}, {})
+}

@@ -239,7 +239,15 @@ declaration_of :: proc(segment: ^Segment, id: Symbol_Id) -> Declaration {
 @(private)
 package_of :: proc(segment: ^Segment, id: Package_Id) -> Package {
 	row := segment.packages[id]
-	return {text_of(segment, row.name), text_of(segment, row.import_path), text_of(segment, row.directory), row.is_in_workspace, row.is_outside}
+	directory, import_path := text_of(segment, row.directory), text_of(segment, row.import_path)
+	return {
+		name            = text_of(segment, row.name),
+		import_name     = import_name_of(directory, import_path),
+		import_path     = import_path,
+		directory       = directory,
+		is_in_workspace = row.is_in_workspace,
+		is_outside      = row.is_outside,
+	}
 }
 
 @(private)

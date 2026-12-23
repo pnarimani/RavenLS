@@ -53,8 +53,29 @@ find_package :: proc(snapshot: ^Snapshot, directory: string) -> (found: Package,
 	return
 }
 
-@(private = "file")
+@(private)
 matches_prefix :: proc(candidate: Package, prefix: string) -> bool {
-	last_folder := candidate.import_path[strings.last_index_any(candidate.import_path, ":/") + 1:]
-	return has_folded_prefix(candidate.name, prefix) || has_folded_prefix(candidate.import_path, prefix) || has_folded_prefix(last_folder, prefix)
+	return has_folded_prefix(candidate.name, prefix) || has_folded_prefix(candidate.import_path, prefix) || has_folded_prefix(last_folder(candidate.import_path), prefix) || has_folded_prefix(candidate.import_name, prefix)
+}
+
+@(private)
+import_name_of :: proc(directory, import_path: string) -> string {
+	name := last_folder(import_path)
+	if name == "" || name == "." {
+		name = last_folder(directory)
+	}
+	if name == "" || name[0] >= '0' && name[0] <= '9' {
+		return ""
+	}
+	for i in 0 ..< len(name) {
+		if !is_word_byte(name[i]) {
+			return ""
+		}
+	}
+	return name
+}
+
+@(private = "file")
+last_folder :: proc(path: string) -> string {
+	return path[strings.last_index_any(path, `:/\`) + 1:]
 }

@@ -69,7 +69,7 @@ packages_to_search :: proc(segment: ^Segment, query: Search_Query, pattern: stri
 	accepted := make([]bool, len(segment.packages), context.temp_allocator)
 	for row, i in segment.packages {
 		is_in_scope := row.is_in_workspace || !query.is_only_in_workspace
-		accepted[i] = is_in_scope && (pattern == "" || has_folded_prefix(text_of(segment, row.name), pattern))
+		accepted[i] = is_in_scope && (pattern == "" || matches_prefix(package_of(segment, Package_Id(i)), pattern))
 	}
 	return accepted
 }

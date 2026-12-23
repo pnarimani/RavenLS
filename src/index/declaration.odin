@@ -34,6 +34,7 @@ Flags :: bit_set[Flag;u16]
 
 Package :: struct {
 	name:            string,
+	import_name:     string,
 	import_path:     string,
 	directory:       string,
 	is_in_workspace: bool,

@@ -1,6 +1,7 @@
 package unit_tests
 
 import "../../src/index"
+import "../../src/syntax"
 import "core:fmt"
 import "core:testing"
 
@@ -76,4 +77,30 @@ one_package_is_found_by_its_directory :: proc(t: ^testing.T) {
 	testing.expect_value(t, found.import_path, "core:encoding/json")
 	_, is_known = index.find_package(indexed.snapshot, "/odin/core/nothing")
 	testing.expect(t, !is_known)
+}
+
+@(test)
+a_package_tells_the_name_that_an_import_gets :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	indexed := start_index(t, "package main\n")
+	defer stop_index(indexed)
+	cases := []struct {place: index.Place, expected: string}{
+		{{directory = "/odin/core/encoding/json", import_path = "core:encoding/json"}, "json"},
+		{{directory = "/odin/vendor/raylib", import_path = "vendor:raylib"}, "raylib"},
+		{{directory = "/libs/engine", import_path = "mine:."}, "engine"},
+		{{directory = "/libs/real", import_path = "mine:linked"}, "linked"},
+		{{directory = "/work/game", is_in_workspace = true}, "game"},
+		{{directory = "/libs/my-lib", import_path = "mine:my-lib"}, ""},
+		{{directory = "/libs/9lives", import_path = "mine:9lives"}, ""},
+	}
+	for c in cases {
+		file := syntax.create(&indexed.sources, fmt.tprintf("%s/code.odin", c.place.directory), 1, "package other_name\n\nvalue :: 1\n")
+		defer syntax.release(file)
+		segment := index.create_segment(&indexed.indexes, {index.draft_file(file, c.place, &indexed.settings)})
+		defer index.release_segment(segment)
+		snapshot := index.create(&indexed.indexes, {segment})
+		defer index.release(snapshot)
+		found, _ := index.find_package(snapshot, c.place.directory)
+		testing.expect_value(t, found.import_name, c.expected)
+	}
 }
