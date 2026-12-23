@@ -82,6 +82,7 @@ Server_Capabilities :: struct {
 	execute_command_provider:    Maybe(Execute_Command_Options) `json:"executeCommandProvider,omitempty"`,
 	hover_provider:              bool `json:"hoverProvider"`,
 	definition_provider:         bool `json:"definitionProvider"`,
+	declaration_provider:        bool `json:"declarationProvider"`,
 	type_definition_provider:    bool `json:"typeDefinitionProvider"`,
 	implementation_provider:     bool `json:"implementationProvider"`,
 	references_provider:         bool `json:"referencesProvider"`,

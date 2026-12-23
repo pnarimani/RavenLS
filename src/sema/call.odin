@@ -38,6 +38,7 @@ Outcome :: enum u8 {
 }
 
 Call_Resolution :: struct {
+	group:      ^Symbol,
 	candidates: []Candidate,
 	outcome:    Outcome,
 }
@@ -112,7 +113,7 @@ check_call_of :: proc(c: ^Program, scope: ^Scope, node: ^ast.Call_Expr, callee: 
 		return INVALID
 	}
 	candidate := match_procedure(c, scope, callee.symbol, dereferenced(callee.type), arguments)
-	remember_call(c, scope, node, {single_candidate(c, candidate), .Selected})
+	remember_call(c, scope, node, {candidates = single_candidate(c, candidate), outcome = .Selected})
 	settle_arguments(c, scope, candidate.type, arguments)
 	return result_of_call(c, candidate.type)
 }
@@ -661,6 +662,7 @@ check_group_call :: proc(c: ^Program, scope: ^Scope, node: ^ast.Call_Expr, group
 	}
 	slice.stable_sort_by(candidates, is_better)
 	resolution := Call_Resolution {
+		group      = group,
 		candidates = candidates,
 		outcome    = outcome_of(c, candidates),
 	}

@@ -29,6 +29,7 @@ Member :: struct {
 
 Call :: struct {
 	node:       ^ast.Call_Expr,
+	group:      ^Symbol,
 	candidates: []Candidate,
 	argument:   int,
 	outcome:    Outcome,
@@ -279,7 +280,7 @@ call_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> Call {
 		if !is_resolved {
 			return {node = call, argument = argument_at(call, file.text, offset)}
 		}
-		return {call, resolution.candidates, argument_at(call, file.text, offset), resolution.outcome}
+		return {call, resolution.group, resolution.candidates, argument_at(call, file.text, offset), resolution.outcome}
 	}
 	return {}
 }
