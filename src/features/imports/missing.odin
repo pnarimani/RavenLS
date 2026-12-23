@@ -63,12 +63,33 @@ is_declared :: proc(ctx: ^request.Context, base: ^ast.Ident, imported: []syntax.
 }
 
 @(private)
+imports_package :: proc(ctx: ^request.Context, directory, wanted: string) -> bool {
+	for path in request.package_files(ctx, directory) {
+		file := request.file_at(ctx, path)
+		if file == nil {
+			continue
+		}
+		for declaration in syntax.tree(file).imports {
+			quoted := syntax.quoted_text(declaration.relpath.text, 0, context.temp_allocator) or_continue
+			imported := workspace.resolve_path(ctx.view.settings, directory, quoted.value, context.temp_allocator) or_continue
+			if imported == wanted {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+@(private)
 find_candidates :: proc(ctx: ^request.Context, name, field: string) -> []Candidate {
 	own_directory := workspace.directory_of(ctx.file.path)
 	candidates := make([dynamic]Candidate)
 	for pkg in index.packages(ctx.view.index, name, context.temp_allocator) {
 		is_named := pkg.import_name == name || pkg.import_name == "" && pkg.name == name
 		if !is_named || !pkg.is_for_target || pkg.directory == own_directory {
+			continue
+		}
+		if pkg.is_in_workspace && imports_package(ctx, pkg.directory, own_directory) {
 			continue
 		}
 		append(&candidates, Candidate{

@@ -495,6 +495,34 @@ a_closed_file_knows_its_local_names :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_package_that_imports_this_one_is_not_offered :: proc(t: ^testing.T) {
+	client := start_indexed_server(t, `
+=== start.odin
+package start
+=== tools/tools.odin
+package tools
+=== tools/more.odin
+package tools
+
+import "../game"
+=== shapes/shapes.odin
+package shapes
+
+import "../art"
+`)
+	defer testkit.disconnect(client)
+	expect_no_code_action(client, `Import "../tools"`, "=== game/a.odin\npackage game\n\nx := <|>tools.y\n")
+	expect_quick_fix(client, `Import "../shapes"`, `
+=== game/b.odin
+ package game
+ 
++import "../shapes"
++
+ x := <|>shapes.y
+`)
+}
+
+@(test)
 quick_fixes_name_the_compiler_errors_that_they_solve :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	client := start_with_packages(t)
