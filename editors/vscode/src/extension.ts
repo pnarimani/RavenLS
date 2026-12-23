@@ -22,7 +22,6 @@ export function activate(context: vscode.ExtensionContext): Extension {
 		vscode.commands.registerCommand('odinls.showOutput', () => output.show()),
 		vscode.commands.registerCommand('odinls.rename', startRename),
 		vscode.workspace.onDidGrantWorkspaceTrust(restart),
-		vscode.workspace.onDidChangeWorkspaceFolders(restart),
 		vscode.workspace.onDidChangeConfiguration((change) => {
 			if (change.affectsConfiguration('odinls.server')) {
 				void restart();
