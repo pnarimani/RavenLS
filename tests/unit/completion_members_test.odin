@@ -213,3 +213,8 @@ every_target_of_an_assignment_offers_members :: proc(t: ^testing.T) {
 		expect_after(t, code, {"health"})
 	}
 }
+
+@(test)
+components_are_reached_through_using :: proc(t: ^testing.T) {
+	expect_completions(t, "package game\n\nBody :: struct { using position: [3]f32, mass: f32 }\n\nmain :: proc(body: ^Body) {\n\tbody.<|>\n}\n", {"position", "mass", "x", "y", "z"}, {"w"})
+}

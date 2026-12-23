@@ -163,6 +163,7 @@ members_of :: proc(session: ^Session, type: ^Type, allocator := context.allocato
 	level := make([dynamic]Member, context.temp_allocator)
 	append(&level, Member{})
 	methods := make([dynamic]Member, context.temp_allocator)
+	components := make([dynamic]Member, context.temp_allocator)
 	for _ in 0 ..= MAX_USING_DEPTH {
 		next := make([dynamic]Member, context.temp_allocator)
 		for outer in level {
@@ -177,7 +178,9 @@ members_of :: proc(session: ^Session, type: ^Type, allocator := context.allocato
 					append(&members, Member{symbol = field, path = path})
 				}
 				if .Using in field.flags {
-					append(&next, Member{symbol = field, path = path})
+					used := Member{symbol = field, path = path}
+					append(&next, used)
+					collect_components(c, type_of_symbol(c, field), &components, extended_path(used, allocator))
 				}
 			}
 		}
@@ -191,7 +194,13 @@ members_of :: proc(session: ^Session, type: ^Type, allocator := context.allocato
 			append(&members, Member{symbol = value})
 		}
 	}
-	collect_components(c, type, &members)
+	collect_components(c, type, &members, nil)
+	for component in components {
+		if component.symbol.name not_in seen {
+			seen[component.symbol.name] = true
+			append(&members, component)
+		}
+	}
 	for method in methods {
 		if method.method_name not_in seen {
 			seen[method.method_name] = true
@@ -723,10 +732,10 @@ extended_path :: proc(member: Member, allocator := context.allocator) -> []^Symb
 }
 
 @(private = "file")
-collect_components :: proc(c: ^Program, type: ^Type, members: ^[dynamic]Member) {
+collect_components :: proc(c: ^Program, type: ^Type, members: ^[dynamic]Member, path: []^Symbol) {
 	for name in ([]string{"x", "y", "z", "w", "r", "g", "b", "a", "xyz", "allocator", "data", "id"}) {
 		if component := find_component(c, type, name); component != nil {
-			append(members, Member{symbol = component})
+			append(members, Member{symbol = component, path = path})
 		}
 	}
 }
