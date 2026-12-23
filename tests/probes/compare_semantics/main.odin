@@ -1,0 +1,60 @@
+package main
+
+import "../../semantics"
+import "../../testkit"
+import "core:fmt"
+import "core:os"
+import "core:strconv"
+import "core:strings"
+
+main :: proc() {
+	if len(os.args) < 2 {
+		fmt.eprintln("usage: compare-semantics [-examples:<count>] <collection:package or directory> ...")
+		os.exit(2)
+	}
+	examples := 2
+	root := root_of_compiler()
+	total: semantics.Counts
+	all := make([dynamic]semantics.Difference)
+	resolver := testkit.open_resolver(root)
+	fmt.printfln("%-40s %8s %12s %8s %8s", "package", "names", "declaration", "kind", "type")
+	for argument in os.args[1:] {
+		if strings.has_prefix(argument, "-examples:") {
+			examples, _ = strconv.parse_int(argument[len("-examples:"):])
+			continue
+		}
+		directory, _ := strings.replace(argument, ":", "/", 1)
+		path := argument if strings.has_prefix(argument, "/") else testkit.path_in(root, directory)
+		report := semantics.compare_package(resolver, argument, path)
+		testkit.end_resolving(resolver)
+		testkit.begin_resolving(resolver)
+		free_all(context.temp_allocator)
+		if report.problem != "" {
+			fmt.printfln("%-40s %s", argument, report.problem)
+			continue
+		}
+		print_counts(argument, report.counts)
+		semantics.add_counts(&total, report.counts)
+		append(&all, ..report.differences[:])
+	}
+	print_counts("total", total)
+	for group in semantics.group_differences(all[:], examples) {
+		fmt.printfln("\n%6d %v: %s", group.count, group.aspect, group.cause)
+		for example in group.examples {
+			fmt.printfln("       %s %s\n         ours   %s\n         theirs %s", example.place, example.name, example.ours, example.theirs)
+		}
+	}
+}
+
+print_counts :: proc(name: string, counts: semantics.Counts) {
+	fmt.printfln("%-40s %8d %11.2f%% %7.2f%% %7.2f%%", name, counts.names, semantics.rate(counts, .Declaration), semantics.rate(counts, .Kind), semantics.rate(counts, .Type))
+}
+
+root_of_compiler :: proc() -> string {
+	_, output, _, error := os.process_exec({command = {"odin", "root"}}, context.allocator)
+	if error != nil {
+		fmt.eprintln("could not run the compiler")
+		os.exit(1)
+	}
+	return strings.trim_space(string(output))
+}

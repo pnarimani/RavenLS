@@ -314,7 +314,7 @@ values_equal :: proc(c: ^Program, a, b: Value) -> bool {
 		return same && are_identical(c, left, right)
 	case ^Compound:
 		right, same := b.(^Compound)
-		return same && left.node == right.node
+		return same && (left == right || left != nil && right != nil && left.node == right.node)
 	}
 	return b == nil
 }

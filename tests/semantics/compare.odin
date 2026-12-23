@@ -1,0 +1,254 @@
+package semantics
+
+import "../../src/sema"
+import "../../src/snapshot"
+import "../../src/syntax"
+import "../testkit"
+import "core:fmt"
+import export "core:odin/tool-format"
+import "core:os"
+import "core:slice"
+import "core:strings"
+
+Aspect :: enum {
+	Declaration,
+	Kind,
+	Type,
+}
+
+Counts :: struct {
+	names:    int,
+	agreed:   [Aspect]int,
+	accepted: [Aspect]int,
+}
+
+Difference :: struct {
+	aspect:      Aspect,
+	place, name: string,
+	cause:       string,
+	ours:        string,
+	theirs:      string,
+}
+
+Report :: struct {
+	package_name: string,
+	counts:       Counts,
+	differences:  [dynamic]Difference,
+	problem:      string,
+}
+
+compare_package :: proc(resolver: ^testkit.Resolver, name, directory: string, allocator := context.allocator) -> (report: Report) {
+	context.allocator = allocator
+	report.package_name = name
+	report.differences = make([dynamic]Difference)
+	answers, problem := ask_compiler(directory)
+	if problem != "" {
+		report.problem = problem
+		return
+	}
+	for exported in answers.exported {
+		path := answers.files[exported.file]
+		file := snapshot.hold_file(&resolver.files, path)
+		if file == nil {
+			append(&report.differences, Difference{place = path, cause = "unreadable file"})
+			continue
+		}
+		compare_file(resolver, &answers, exported, file, &report)
+	}
+	return
+}
+
+rate :: proc(counts: Counts, aspect: Aspect) -> f64 {
+	return 100 * f64(counts.agreed[aspect] + counts.accepted[aspect]) / f64(max(counts.names, 1))
+}
+
+add_counts :: proc(total: ^Counts, counts: Counts) {
+	total.names += counts.names
+	for aspect in Aspect {
+		total.agreed[aspect] += counts.agreed[aspect]
+		total.accepted[aspect] += counts.accepted[aspect]
+	}
+}
+
+@(private)
+ask_compiler :: proc(directory: string) -> (answers: export.Semantics, problem: string) {
+	output, error := os.create_temp_file("", "odinls-semantics-*", {})
+	if error != nil {
+		return {}, "could not create a temporary file"
+	}
+	path := os.name(output)
+	path = strings.clone(path)
+	os.close(output)
+	defer os.remove(path)
+	command := []string{"odin", "check", directory, "-no-entry-point", "-export-semantics:json", fmt.aprintf("-export-semantics-file:%s", path), "-max-error-count:100000"}
+	_, _, errors, run_error := os.process_exec({command = command}, context.allocator)
+	if run_error != nil {
+		return {}, "could not run the compiler"
+	}
+	content, read_error := os.read_entire_file(path, context.allocator)
+	if read_error != nil || len(content) == 0 {
+		return {}, fmt.aprintf("the compiler exported nothing: %s", string(errors)[:min(len(errors), 300)])
+	}
+	if export.unmarshal_semantics(content, &answers) != nil {
+		return {}, "the export is unreadable"
+	}
+	return
+}
+
+@(private)
+compare_file :: proc(resolver: ^testkit.Resolver, answers: ^export.Semantics, exported: export.Exported_File, file: ^syntax.File, report: ^Report) {
+	session := &resolver.session
+	ours := make(map[int]^sema.Symbol)
+	for name in sema.names_in(session, file) {
+		ours[name.start] = name.symbol
+	}
+	for pairs, order in ([][]i32{exported.uses, exported.definitions}) {
+		follows_aliases := order == 0
+		for i := 0; i < len(pairs); {
+			offset := int(pairs[i])
+			entities := make([dynamic]^export.Entity)
+			for ; i < len(pairs) && int(pairs[i]) == offset; i += 2 {
+				append(&entities, &answers.entities[pairs[i + 1]])
+			}
+			compare_name(session, answers, file, offset, ours[offset], entities[:], follows_aliases, report)
+		}
+	}
+}
+
+@(private = "file")
+Answer :: struct {
+	facts:    [Aspect]string,
+	accepted: [Aspect]bool,
+}
+
+@(private = "file")
+compare_name :: proc(session: ^sema.Session, answers: ^export.Semantics, file: ^syntax.File, offset: int, symbol: ^sema.Symbol, entities: []^export.Entity, follows_aliases: bool, report: ^Report) {
+	end := offset
+	for end < len(file.text) && (file.text[end] == '_' || file.text[end] >= 0x80 || ('0' <= file.text[end] && file.text[end] <= '9') || ('a' <= file.text[end] && file.text[end] <= 'z') || ('A' <= file.text[end] && file.text[end] <= 'Z')) {
+		end += 1
+	}
+	name := file.text[offset:end]
+	if name == "" || name == "_" {
+		return
+	}
+	report.counts.names += 1
+	ours := describe_symbol(session, symbol, follows_aliases)
+	for aspect in Aspect {
+		is_agreed, is_accepted: bool
+		theirs: string
+		for entity in entities {
+			described := describe_entity(answers, entity)
+			is_agreed ||= ours[aspect] == described[aspect]
+			is_accepted ||= is_accepted_difference(aspect, symbol, entity, ours, described)
+			theirs = described[aspect]
+		}
+		if is_agreed {
+			report.counts.agreed[aspect] += 1
+			continue
+		}
+		if is_accepted {
+			report.counts.accepted[aspect] += 1
+			continue
+		}
+		line := strings.count(file.text[:offset], "\n") + 1
+		append(
+			&report.differences,
+			Difference {
+				aspect = aspect,
+				place = fmt.aprintf("%s(%d)", file.path, line),
+				name = strings.clone(name),
+				ours = ours[aspect],
+				theirs = theirs,
+				cause = cause_of(aspect, symbol, entities[len(entities) - 1], ours, theirs),
+			},
+		)
+	}
+}
+
+@(private = "file")
+describe_symbol :: proc(session: ^sema.Session, symbol: ^sema.Symbol, follows_aliases: bool) -> (facts: [Aspect]string) {
+	if symbol == nil {
+		return {.Declaration = "nothing", .Kind = "nothing", .Type = "nothing"}
+	}
+	declared := aliased_procedure(symbol) if follows_aliases else symbol
+	facts[.Kind] = fmt.aprint(declared.kind)
+	facts[.Declaration] = declared.name
+	site, is_declared := sema.declaration_of(session, declared)
+	if is_declared && declared.file != nil && declared.kind != .Builtin && declared.kind != .Import {
+		start := site.start
+		facts[.Declaration] = fmt.aprintf("%s at %s:%d", declared.name, base_name(site.file.path), start)
+	}
+	type := sema.type_of(session, declared)
+	facts[.Type] = "none" if type == nil else sema.text_of_definition(session, type) if declared.kind == .Type else sema.text_of_type(session, type)
+	return
+}
+
+@(private = "file")
+aliased_procedure :: proc(symbol: ^sema.Symbol) -> ^sema.Symbol {
+	declared := symbol
+	for declared.kind == .Procedure && declared.alias != nil {
+		declared = declared.alias
+	}
+	return declared
+}
+
+@(private = "file")
+describe_entity :: proc(answers: ^export.Semantics, entity: ^export.Entity) -> (facts: [Aspect]string) {
+	facts[.Kind] = fmt.aprint(entity.kind)
+	facts[.Declaration] = entity.name
+	if entity.file >= 0 && entity.kind != .Builtin {
+		facts[.Declaration] = fmt.aprintf("%s at %s:%d", entity.name, base_name(answers.files[entity.file]), entity.offset)
+	}
+	facts[.Type] = answers.types[entity.type] if entity.type >= 0 else "none"
+	return
+}
+
+@(private = "file")
+base_name :: proc(path: string) -> string {
+	return path[strings.last_index_byte(path, '/') + 1:]
+}
+
+@(private = "file")
+cause_of :: proc(aspect: Aspect, symbol: ^sema.Symbol, entity: ^export.Entity, ours: [Aspect]string, theirs: string) -> string {
+	if symbol == nil {
+		return fmt.aprintf("%v is unknown to us", entity.kind)
+	}
+	switch aspect {
+	case .Declaration:
+		return fmt.aprintf("%s instead of %v", ours[.Kind], entity.kind)
+	case .Kind:
+		return fmt.aprintf("%s instead of %s", ours[.Kind], theirs)
+	case .Type:
+		return fmt.aprintf("type of %v", entity.kind) if ours[.Type] != "none" && ours[.Type] != "unknown" else fmt.aprintf("no type for %v", entity.kind)
+	}
+	return ""
+}
+
+Group :: struct {
+	aspect:   Aspect,
+	cause:    string,
+	count:    int,
+	examples: [dynamic]Difference,
+}
+
+group_differences :: proc(differences: []Difference, examples_per_group: int) -> []Group {
+	indices := make(map[string]int)
+	groups := make([dynamic]Group)
+	for difference in differences {
+		key := fmt.aprintf("%v/%s", difference.aspect, difference.cause)
+		index, is_known := indices[key]
+		if !is_known {
+			index = len(groups)
+			indices[key] = index
+			append(&groups, Group{aspect = difference.aspect, cause = difference.cause, examples = make([dynamic]Difference)})
+		}
+		groups[index].count += 1
+		if len(groups[index].examples) < examples_per_group {
+			append(&groups[index].examples, difference)
+		}
+	}
+	slice.sort_by(groups[:], proc(a, b: Group) -> bool {
+		return a.count > b.count
+	})
+	return groups[:]
+}

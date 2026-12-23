@@ -86,3 +86,19 @@ main :: proc() {
 }
 `)
 }
+
+@(test)
+variables_in_place_of_constants_give_the_rest_of_the_type :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+fill :: proc($COUNT: int, value: $T) -> (T, [COUNT]T) { return value, {} }
+
+main :: proc(count: int) {
+	a, b := fill(count, "a")
+	c, d := fill(count, "b")
+	<type: string|a|>
+	<type: string|c|>
+}
+`)
+}
