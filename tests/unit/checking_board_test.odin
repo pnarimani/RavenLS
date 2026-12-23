@@ -421,3 +421,16 @@ a_finished_request_confirms_only_what_it_has_seen :: proc(t: ^testing.T) {
 	checking.settle(&trial.board, trial.current["/game/main.odin"].id)
 	expect_published(&trial, "/game/main.odin version 2: package game\nx := 1\n")
 }
+
+@(test)
+a_file_without_any_code_has_no_errors :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	for code, i in ([]string{"", "\n", " \t\r\n\r\n"}) {
+		type_version(&trial, i, code)
+		testing.expectf(t, len(trial.last.diagnostics) == 0, "%q has errors", code)
+	}
+	type_version(&trial, 3, "\nx := 1\n")
+	testing.expect(t, len(trial.last.diagnostics) > 0, "the package declaration is not missed")
+}

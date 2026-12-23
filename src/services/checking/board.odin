@@ -287,7 +287,7 @@ is_documentation :: proc(path: string) -> bool {
 
 @(private = "file")
 add_parse_errors :: proc(list: ^Problem_List, file: ^syntax.File) {
-	if is_documentation(file.path) {
+	if is_documentation(file.path) || strings.trim_space(file.text) == "" {
 		return
 	}
 	for error in syntax.errors(file) {
