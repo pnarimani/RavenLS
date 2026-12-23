@@ -142,6 +142,7 @@ complete_code :: proc(recorder: ^Recorder, situations: []Typed) {
 			begin(recorder)
 			complete(editor)
 			end(recorder)
+			recorder.is_failed ||= !strings.contains(editor.answer, situation.expected)
 			free_all(context.temp_allocator)
 		}
 	}
