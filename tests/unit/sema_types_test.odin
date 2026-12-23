@@ -257,6 +257,28 @@ main :: proc() {
 }
 
 @(test)
+loops_over_calls_tell_iterators_from_optional_results :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+import "core:strings"
+
+Problem :: enum { None, Missing }
+next :: proc(index: ^int) -> (value: f32, ok: bool) #optional_ok { return }
+names :: proc() -> (all: []string, problem: Problem) #optional_allocator_error { return }
+
+main :: proc() {
+	index: int
+	for a in next(&index) { <type: f32|a|> }
+	for b in names() { <type: string|b|> }
+	for c, i in strings.split_lines("text") { <type: string|c|>; <type: int|i|> }
+	table: map[string][]u8
+	for d in table["a"] { <type: u8|d|> }
+}
+`)
+}
+
+@(test)
 implicit_selectors_follow_the_expected_type :: proc(t: ^testing.T) {
 	expect_resolution(t, `
 package game

@@ -844,9 +844,18 @@ visit_assembly :: proc(v: ^Visit, scope: ^Scope, node: ^ast.Asm_Template) {
 	}
 }
 
+@(private = "file")
+is_iterator :: proc(type: ^Type) -> bool {
+	results, is_tuple := exact_variant(type, Tuple)
+	return is_tuple && len(results.types) > 0 && .Boolean in families_of(results.types[len(results.types) - 1])
+}
+
 @(private)
 resolve_loop_variable :: proc(c: ^Program, symbol: ^Symbol, expression: ^ast.Expr, count: int) {
 	operand := check_expression(c, symbol.scope, expression)
+	if !is_iterator(operand.type) {
+		operand = single_value(c, operand)
+	}
 	index := symbol.index
 	if binary, is_binary := ast.unparen_expr(expression).derived.(^ast.Binary_Expr); is_binary {
 		#partial switch binary.op.kind {
