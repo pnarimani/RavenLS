@@ -119,7 +119,7 @@ score: int = <error: Cannot convert|"one"|>
 package game
 
 score: int = <error: Cannot convert|"one"|>
-`, timeout = 3 * time.Second)
+`)
 }
 
 @(test)
@@ -151,7 +151,7 @@ score: int = <error: Cannot convert|"one"|>
 	time.sleep(checking.TYPING_PAUSE / 3)
 	testkit.close_document(client, "player.odin")
 	for testkit.receive_diagnostics(client, 4 * checking.TYPING_PAUSE) {}
-	expect_diagnostics(client, expected, timeout = 3 * time.Second)
+	expect_diagnostics(client, expected)
 }
 
 @(test)
@@ -371,16 +371,25 @@ heal :: proc() {}
 `
 
 @(private = "file")
-wait_for_messages :: proc(client: ^testkit.Client) -> string {
+expect_message :: proc(client: ^testkit.Client, expected: string, loc := #caller_location) -> (messages: string) {
 	context.allocator = context.temp_allocator
-	for testkit.receive_diagnostics(client, 4 * checking.TYPING_PAUSE) {}
-	messages := make([dynamic]string)
-	for _, published in client.diagnostics {
-		for item in published.items {
-			append(&messages, item.message)
+	quiet := testkit.DIAGNOSTICS_TIMEOUT
+	for {
+		shown := make([dynamic]string)
+		for _, published in client.diagnostics {
+			for item in published.items {
+				append(&shown, item.message)
+			}
+		}
+		messages = strings.join(shown[:], "\n")
+		if strings.contains(messages, expected) {
+			quiet = 4 * checking.TYPING_PAUSE
+		}
+		if !testkit.receive_diagnostics(client, quiet) {
+			testing.expectf(client.t, strings.contains(messages, expected), "got %q", messages, loc = loc)
+			return
 		}
 	}
-	return strings.join(messages[:], "\n")
 }
 
 @(test)
@@ -408,7 +417,7 @@ package app
 
 import "../game"
 <error: Path does not exist|import "../mat"|>
-`, timeout = 3 * time.Second)
+`)
 }
 
 @(test)
@@ -416,8 +425,7 @@ a_half_typed_package_name_does_not_split_the_package :: proc(t: ^testing.T) {
 	client := open_checked(t, HEALING)
 	defer testkit.disconnect(client)
 	testkit.open_document(client, "new.odin", "package ga\n")
-	messages := wait_for_messages(client)
-	testing.expectf(t, strings.contains(messages, "Different package name"), "got %q", messages)
+	messages := expect_message(client, "Different package name")
 	testing.expectf(t, !strings.contains(messages, "Undeclared"), "got %q", messages)
 }
 
@@ -431,8 +439,7 @@ a_second_main_is_reported_even_once_it_is_saved :: proc(t: ^testing.T) {
 	testkit.save_document(client, "new.odin")
 	testkit.change_document(client, "new.odin", strings.concatenate({code, "\n"}, context.temp_allocator))
 	testkit.save_document(client, "new.odin")
-	messages := wait_for_messages(client)
-	testing.expectf(t, strings.contains(messages, "Redeclaration of 'main'"), "got %q", messages)
+	expect_message(client, "Redeclaration of 'main'")
 }
 
 @(test)

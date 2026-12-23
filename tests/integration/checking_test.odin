@@ -71,6 +71,35 @@ type_and_wait :: proc(client: ^testkit.Client, code: string, loc := #caller_loca
 }
 
 @(test)
+a_file_opened_meanwhile_is_checked_before_the_rest_of_the_workspace :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "sleep 0.5", `
+=== main.odin
+package game
+=== menu/menu.odin
+package menu
+=== zoo/zoo.odin
+package zoo
+
+import ".."
+`)
+	defer testkit.disconnect(client)
+	testkit.change_document(client, "main.odin", "package game\n\nx := 1\n")
+	testkit.wait_for_compiler_runs(client, 1)
+	testkit.open_document(client, "menu/menu.odin", "package menu\n")
+	runs: []string
+	started := time.tick_now()
+	for len(runs) == 0 || !strings.contains(runs[len(runs) - 1], "/zoo ") {
+		if !testing.expect(t, time.tick_since(started) < 10 * time.Second, "the importer was not checked") {
+			return
+		}
+		time.sleep(time.Millisecond)
+		runs = testkit.compiler_runs(client)
+	}
+	testing.expect_value(t, len(runs), 3)
+	testing.expect(t, len(runs) > 1 && strings.contains(runs[1], "/menu "))
+}
+
+@(test)
 a_newer_edit_replaces_the_running_check :: proc(t: ^testing.T) {
 	client := open_with_compiler(t, HANGING)
 	defer testkit.disconnect(client)
@@ -142,7 +171,7 @@ an_edit_and_its_undo_in_one_message_publish_the_new_version :: proc(t: ^testing.
 	expect_no_diagnostics(client, "package game\n")
 	runs := len(testkit.compiler_runs(client))
 	testkit.change_document(client, "main.odin", "package game\n")
-	expect_no_diagnostics(client, "package game\n", timeout = 2 * time.Second)
+	expect_no_diagnostics(client, "package game\n")
 	testing.expect_value(t, len(testkit.compiler_runs(client)), runs)
 }
 
