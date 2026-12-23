@@ -230,7 +230,7 @@ publish_everything :: proc(build: ^Build, owner: ^service.Owner) {
 	replace_index(indexing, owner, create_snapshot(build, build.chunks, true))
 	indexing.build = nil
 	release_build(build)
-	start_update(indexing)
+	start_update(indexing, owner)
 }
 
 @(private = "file")

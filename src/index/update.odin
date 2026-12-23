@@ -2,6 +2,7 @@ package index
 
 import "../arenas"
 import "core:slice"
+import "core:strings"
 
 Update :: struct {
 	changed_paths: []string,
@@ -66,17 +67,32 @@ apply_update :: proc(pool: ^arenas.Pool, current: ^Snapshot, update: Update) -> 
 	return create_from_parts(pool, parts[:], current.is_complete)
 }
 
-files_under :: proc(snapshot: ^Snapshot, directory: string, allocator := context.allocator) -> []string {
+files_under :: proc(snapshot: ^Snapshot, directories: []string, allocator := context.allocator) -> []string {
 	found := make([dynamic]string, allocator)
+	wanted := make(map[string]bool, context.temp_allocator)
+	for directory in directories {
+		wanted[directory] = true
+	}
 	for part in snapshot.parts {
 		for file, i in part.segment.files {
 			path := text_of(part.segment, file.path)
-			if !is_hidden(part, File_Id(i)) && len(path) > len(directory) && path[:len(directory)] == directory && (path[len(directory)] == '/' || path[len(directory)] == '\\') {
-				append(&found, path)
+			if is_hidden(part, File_Id(i)) {
+				continue
+			}
+			for parent := parent_of(path); parent != ""; parent = parent_of(parent) {
+				if parent in wanted {
+					append(&found, path)
+					break
+				}
 			}
 		}
 	}
 	return found[:]
+}
+
+@(private = "file")
+parent_of :: proc(path: string) -> string {
+	return path[:max(0, strings.last_index_any(path, `/\`))]
 }
 
 @(private = "file")

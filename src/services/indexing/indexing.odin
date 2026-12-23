@@ -79,7 +79,7 @@ settings_changed :: proc(data: rawptr, owner: ^service.Owner, settings: ^workspa
 document_changed :: proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File) {
 	indexing := (^Indexing)(data)
 	remember(indexing, file.path, file)
-	start_update(indexing)
+	start_update(indexing, owner)
 }
 
 @(private)
@@ -89,7 +89,7 @@ file_changed :: proc(data: rawptr, owner: ^service.Owner, path: string) {
 		return
 	}
 	remember(indexing, path, nil)
-	start_update(indexing)
+	start_update(indexing, owner)
 }
 
 @(private)

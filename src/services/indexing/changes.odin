@@ -15,12 +15,13 @@ Update_Job :: struct {
 	settings: ^workspace.Settings,
 	base:     ^index.Snapshot,
 	pending:  map[string]^syntax.File,
+	open:     map[string]bool,
 	paths:    []string,
 	update:   index.Update,
 }
 
 @(private)
-start_update :: proc(indexing: ^Indexing) {
+start_update :: proc(indexing: ^Indexing, owner: ^service.Owner) {
 	if indexing.build != nil || indexing.is_updating || len(indexing.pending) == 0 {
 		return
 	}
@@ -30,6 +31,10 @@ start_update :: proc(indexing: ^Indexing) {
 	job.settings = workspace.retain_settings(indexing.settings)
 	job.base = index.retain(indexing.current)
 	job.pending = indexing.pending
+	job.open = make(map[string]bool, indexing.host.allocator)
+	for file in service.current_view(owner).open_files {
+		job.open[strings.clone(file.path, indexing.host.allocator)] = true
+	}
 	indexing.pending = make(map[string]^syntax.File, indexing.host.allocator)
 	indexing.is_updating = true
 	service.submit(job.host, read_changes, job, release_job, .Requested)
@@ -51,6 +56,10 @@ release_job :: proc(job: ^Update_Job) {
 		delete(path, allocator)
 	}
 	delete(job.pending)
+	for path in job.open {
+		delete(path, allocator)
+	}
+	delete(job.open)
 	index.release(job.base)
 	workspace.release_settings(job.settings)
 	free(job, allocator)
@@ -58,19 +67,22 @@ release_job :: proc(job: ^Update_Job) {
 
 @(private = "file")
 Change_Reading :: struct {
-	job:    ^Update_Job,
-	reader: workspace.Bulk_Reader,
-	paths:  [dynamic]string,
-	drafts: [dynamic]index.Draft,
+	job:     ^Update_Job,
+	reader:  workspace.Bulk_Reader,
+	visited: map[string]bool,
+	paths:   [dynamic]string,
+	drafts:  [dynamic]index.Draft,
 }
 
 @(private = "file")
 read_changes :: proc(job: ^Update_Job, stop: ^cancellation.Token) {
 	reading := Change_Reading {
-		job    = job,
-		paths  = make([dynamic]string, job.host.allocator),
-		drafts = make([dynamic]index.Draft, context.temp_allocator),
+		job     = job,
+		visited = make(map[string]bool, context.temp_allocator),
+		paths   = make([dynamic]string, job.host.allocator),
+		drafts  = make([dynamic]index.Draft, context.temp_allocator),
 	}
+	directories := make([dynamic]string, context.temp_allocator)
 	workspace.init_bulk_reader(&reading.reader, allocator = job.host.allocator)
 	defer workspace.destroy_bulk_reader(&reading.reader)
 	for path, file in job.pending {
@@ -86,9 +98,10 @@ read_changes :: proc(job: ^Update_Job, stop: ^cancellation.Token) {
 		case strings.has_suffix(path, ".odin"):
 			read_again(&reading, path)
 		case:
-			read_directory_again(&reading, path, stop)
+			append(&directories, path)
 		}
 	}
+	read_directories_again(&reading, directories[:], stop)
 	job.paths = reading.paths[:]
 	if cancellation.is_cancelled(stop) {
 		release_job(job)
@@ -109,12 +122,14 @@ publish_update :: proc(job: ^Update_Job, owner: ^service.Owner) {
 	if len(job.paths) > 0 {
 		replace_index(indexing, owner, index.apply_update(job.host.index_pool, indexing.current, job.update))
 	}
-	start_update(indexing)
+	start_update(indexing, owner)
 }
 
 @(private = "file")
 change :: proc(reading: ^Change_Reading, path: string) {
-	append(&reading.paths, strings.clone(path, reading.job.host.allocator))
+	kept := strings.clone(path, reading.job.host.allocator)
+	reading.visited[kept] = true
+	append(&reading.paths, kept)
 }
 
 @(private = "file")
@@ -141,23 +156,32 @@ read_again :: proc(reading: ^Change_Reading, path: string) {
 }
 
 @(private = "file")
-read_directory_again :: proc(reading: ^Change_Reading, path: string, stop: ^cancellation.Token) {
-	job := reading.job
-	for known in index.files_under(job.base, path, context.temp_allocator) {
-		if known not_in job.pending && !os.exists(known) {
+read_directories_again :: proc(reading: ^Change_Reading, directories: []string, stop: ^cancellation.Token) {
+	if len(directories) == 0 {
+		return
+	}
+	for known in index.files_under(reading.job.base, directories, context.temp_allocator) {
+		if !is_up_to_date(reading, known) && !os.exists(known) {
 			change(reading, known)
 		}
 	}
-	if !os.is_directory(path) {
-		return
-	}
-	for pkg in workspace.survey_packages(path, stop, context.temp_allocator) {
-		for file in pkg.files {
-			if file.path not_in job.pending {
-				read_again(reading, file.path)
+	for directory in directories {
+		if !os.is_directory(directory) {
+			continue
+		}
+		for pkg in workspace.survey_packages(directory, stop, context.temp_allocator) {
+			for file in pkg.files {
+				if !is_up_to_date(reading, file.path) {
+					read_again(reading, file.path)
+				}
 			}
 		}
 	}
+}
+
+@(private = "file")
+is_up_to_date :: proc(reading: ^Change_Reading, path: string) -> bool {
+	return path in reading.visited || path in reading.job.open
 }
 
 @(private = "file")

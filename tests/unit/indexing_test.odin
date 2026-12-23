@@ -3,6 +3,7 @@ package unit_tests
 import "../../src/arenas"
 import "../../src/cancellation"
 import "../../src/index"
+import "../../src/lsp"
 import "../../src/request"
 import "../../src/service"
 import "../../src/services"
@@ -17,6 +18,7 @@ import "core:fmt"
 import "core:os"
 import "core:slice"
 import "core:strings"
+import "core:sync"
 import "core:testing"
 import "core:time"
 
@@ -409,4 +411,67 @@ the_index_never_waits_behind_other_programs :: proc(t: ^testing.T) {
 	run_all_work(fake)
 	indexing.SERVICE.file_changed(fake.service, &fake.owner, "/anywhere/file.odin")
 	expect_urgent(t, fake)
+}
+
+@(private = "file")
+tell_all_changed_on_disk :: proc(client: ^testkit.Client, paths: ..string) {
+	events := make([]lsp.File_Event, len(paths), context.temp_allocator)
+	for path, i in paths {
+		events[i] = {testkit.uri_in(client, path), .Changed}
+	}
+	testkit.notify(client, "workspace/didChangeWatchedFiles", lsp.Did_Change_Watched_Files_Params{events})
+}
+
+@(private = "file")
+expect_settled_names :: proc(client: ^testkit.Client, expected: ..string, loc := #caller_location) {
+	@(static) count: int
+	marker := fmt.tprintf("marker_%d", sync.atomic_add(&count, 1))
+	testkit.change_on_disk(client, "marker.odin", fmt.tprintf("package main\n\n%s :: 1\n", marker))
+	expect_indexed(client, marker, loc)
+	names, _ := testkit.request_result(client, "test/namesInIndex", struct {}{}, []string, loc)
+	own := make([dynamic]string, context.temp_allocator)
+	for name in names {
+		if !strings.contains(name, ":") && name != marker {
+			append(&own, name)
+		}
+	}
+	expect_lines(client.t, own[:], expected, loc)
+}
+
+@(private = "file")
+FOLDERS :: "\n=== main.odin\npackage main\n=== a/one.odin\npackage a\n\nsaved :: 1\n=== a/b/two.odin\npackage b\n\ndeep :: 1\n"
+
+@(test)
+a_folder_event_leaves_unsaved_text_alone :: proc(t: ^testing.T) {
+	client := connect_with_index(t, FOLDERS)
+	defer testkit.disconnect(client)
+	expect_indexed(client, "core:fmt")
+	testkit.open_document(client, "a/one.odin", "package a\n\ntyped :: 1\n")
+	expect_indexed(client, "typed")
+	tell_all_changed_on_disk(client, "a")
+	expect_settled_names(client, "main", "a", "b", "deep", "typed")
+	delete_on_disk(client, "a")
+	expect_settled_names(client, "main", "a", "typed")
+	testkit.close_document(client, "a/one.odin")
+	expect_settled_names(client, "main")
+}
+
+@(test)
+events_for_a_folder_and_what_is_inside_index_every_file_once :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project := create_project(FOLDERS)
+	defer testkit.remove_directory(project)
+	library := create_project("")
+	defer testkit.remove_directory(library)
+	fake := start_fake_server()
+	defer stop_fake_server(t, fake)
+	use_settings(fake, project, library)
+	run_all_work(fake)
+	clear(&fake.published)
+	root := workspace.canonical_path(project)
+	for folder in ([]string{"main.odin", "a/b", "a"}) {
+		indexing.SERVICE.file_changed(fake.service, &fake.owner, testkit.path_in(root, folder))
+	}
+	run_all_work(fake)
+	expect_lines(t, fake.published[:], {"deep saved", "deep saved"})
 }

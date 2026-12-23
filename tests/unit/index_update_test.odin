@@ -107,7 +107,7 @@ files_are_found_by_a_directory_above_them :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	indexed := start_index(t, "\n=== game/player.odin\npackage game\n=== game/ai/enemy.odin\npackage ai\n=== games/other.odin\npackage games\n")
 	defer stop_index(indexed)
-	found := index.files_under(indexed.snapshot, "/work/game")
+	found := index.files_under(indexed.snapshot, {"/work/game"})
 	slice.sort(found)
 	expect_lines(t, found, {"/work/game/ai/enemy.odin", "/work/game/player.odin"})
 }
