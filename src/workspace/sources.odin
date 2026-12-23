@@ -5,7 +5,7 @@ import "../syntax"
 import "core:strings"
 import "core:sync"
 
-DEFAULT_SOURCE_BUDGET :: 96 << 20
+DEFAULT_SOURCE_BUDGET :: 64 << 20
 
 Root_Alias :: struct {
 	given:     string,
