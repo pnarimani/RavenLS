@@ -18,7 +18,7 @@ FUZZY_SEARCH :: Benchmark{"fuzzy search over every symbol", Latency{10 * time.Mi
 EXPORTED_NAMES :: Benchmark{"exported names by name and prefix", Latency{1 * time.Millisecond, 2_000, look_up_exported_names}}
 RECEIVERS :: Benchmark{"procedures by first parameter", Latency{10 * time.Millisecond, 500, find_fake_methods}}
 INDEX_UPDATE :: Benchmark{"index update after an edit", Latency{5 * time.Millisecond, 1_000, update_index}}
-LARGE_CHANGE :: Benchmark{"index update after 4,000 files changed", Latency{400 * time.Millisecond, 20, update_after_a_large_change}}
+LARGE_CHANGE :: Benchmark{"index update after 4,000 files changed", Latency{300 * time.Millisecond, 20, update_after_a_large_change}}
 INDEX_MEMORY :: Benchmark{"memory of the server with a full index", Memory{300 << 20, hold_an_index}}
 
 MIN_INDEXED_SYMBOLS :: 50_000

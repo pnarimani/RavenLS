@@ -537,3 +537,21 @@ a_survey_lists_the_files_and_sizes_of_every_package_at_once :: proc(t: ^testing.
 		fmt.tprintf("game /game/player.odin %d", len("package game\n")),
 	})
 }
+
+@(test)
+many_changed_paths_are_resolved_like_single_ones :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	directory := testkit.create_directory({})
+	defer testkit.remove_directory(directory)
+	elsewhere := testkit.create_directory({})
+	defer testkit.remove_directory(elsewhere)
+	testkit.write_file(directory, "main.odin", "package main\n")
+	testkit.write_file(elsewhere, "shared.odin", "package shared\n")
+	testing.expect_value(t, os.symlink(join(elsewhere, "shared.odin"), join(directory, "linked.odin")), nil)
+	testing.expect_value(t, os.symlink(elsewhere, join(directory, "folder")), nil)
+	directories := make(map[string]string)
+	for name in ([]string{"main.odin", "linked.odin", "folder", "folder/shared.odin", "folder/missing.odin", "gone/missing.odin", "main.odin"}) {
+		path := join(directory, name)
+		testing.expect_value(t, workspace.canonical_path_of_change(&directories, path), workspace.canonical_path(path))
+	}
+}

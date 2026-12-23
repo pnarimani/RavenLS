@@ -12,6 +12,8 @@ import "core:sync"
 
 @(private = "file")
 CHUNK_BYTES :: 1 << 20
+@(private = "file")
+MAX_FILES_IN_CHUNK :: 128
 
 @(private)
 Build :: struct {
@@ -154,7 +156,8 @@ divide :: proc(build: ^Build, sources: []Source) {
 		is_last := i == len(sources) - 1
 		is_last_of_package := is_last || sources[i + 1].place.directory != source.place.directory
 		is_last_of_workspace := source.place.is_in_workspace && (is_last || !sources[i + 1].place.is_in_workspace)
-		if size >= CHUNK_BYTES && is_last_of_package || is_last || is_last_of_workspace {
+		is_full := size >= CHUNK_BYTES || i - first + 1 >= MAX_FILES_IN_CHUNK
+		if is_full && is_last_of_package || is_last || is_last_of_workspace {
 			append(&chunks, Chunk{build = build, sources = sources[first:i + 1], size = size})
 			build.workspace_chunks += 1 if source.place.is_in_workspace else 0
 			first, size = i + 1, 0

@@ -24,6 +24,20 @@ canonical_path :: proc(path: string, allocator := context.allocator) -> string {
 	return joined
 }
 
+canonical_path_of_change :: proc(directories: ^map[string]string, path: string, allocator := context.allocator) -> string {
+	directory, name := os.split_path(path)
+	if is_link(path) || directory == "" || name == "" || name == "." || name == ".." {
+		return canonical_path(path, allocator)
+	}
+	resolved, is_known := directories[directory]
+	if !is_known {
+		resolved = canonical_path(directory, directories.allocator)
+		directories[directory] = resolved
+	}
+	joined, _ := os.join_path({resolved, name}, allocator)
+	return joined
+}
+
 read_from_disk :: proc(pool: ^arenas.Pool, path, uri: string) -> ^syntax.File {
 	handle, open_error := os.open(path)
 	if open_error != nil {

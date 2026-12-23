@@ -210,7 +210,7 @@ receive_notification :: proc(server: ^Server, message: lsp.Message, arena: ^virt
 	case "textDocument/didSave":
 		params: lsp.Text_Document_Params
 		if lsp.decode(message.params, &params, allocator) {
-			file_changed_on_disk(server, params.text_document.uri)
+			file_changed_on_disk(server, path_of_uri(server, params.text_document.uri, context.temp_allocator))
 			if document := find_document(server, params.text_document.uri); document != nil {
 				tell_document_saved(server, current_file(server, document))
 			}
@@ -218,9 +218,11 @@ receive_notification :: proc(server: ^Server, message: lsp.Message, arena: ^virt
 	case "workspace/didChangeWatchedFiles":
 		params: lsp.Did_Change_Watched_Files_Params
 		if lsp.decode(message.params, &params, allocator) {
+			directories := make(map[string]string, context.temp_allocator)
 			for change in params.changes {
-				if can_affect_code(server, change.uri) {
-					file_changed_on_disk(server, change.uri)
+				path := path_of_change(server, &directories, change.uri)
+				if can_affect_code(server, path) {
+					file_changed_on_disk(server, path)
 				}
 			}
 		}
@@ -293,8 +295,7 @@ show_problems :: proc(server: ^Server, settings: ^workspace.Settings) {
 }
 
 @(private = "file")
-can_affect_code :: proc(server: ^Server, uri: string) -> bool {
-	path := path_of_uri(server, uri, context.temp_allocator)
+can_affect_code :: proc(server: ^Server, path: string) -> bool {
 	if strings.has_suffix(path, ".odin") || os.base(path) == workspace.CONFIG_NAME {
 		return true
 	}
@@ -307,8 +308,13 @@ can_affect_code :: proc(server: ^Server, uri: string) -> bool {
 }
 
 @(private = "file")
-file_changed_on_disk :: proc(server: ^Server, uri: string) {
-	path := path_of_uri(server, uri, context.temp_allocator)
+path_of_change :: proc(server: ^Server, directories: ^map[string]string, uri: string) -> string {
+	path, is_file := workspace.path_from_uri(uri, context.temp_allocator)
+	return workspace.canonical_path_of_change(directories, path, context.temp_allocator) if is_file else path
+}
+
+@(private = "file")
+file_changed_on_disk :: proc(server: ^Server, path: string) {
 	workspace.forget_source(&server.sources, path)
 	drop_listings(&server.state)
 	drop_view(&server.state)
