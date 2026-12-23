@@ -1,0 +1,242 @@
+package unit_tests
+
+import "../../src/arenas"
+import "../../src/syntax"
+import "../../src/text"
+import "../testkit"
+import "core:fmt"
+import "core:mem/virtual"
+import "core:odin/ast"
+import "core:reflect"
+import "core:strings"
+import "core:testing"
+import "core:thread"
+
+@(private = "file")
+Parsed :: struct {
+	pool:   arenas.Pool,
+	file:   ^syntax.File,
+	marked: testkit.Marked_Source,
+}
+
+@(private = "file")
+parse_marked :: proc(t: ^testing.T, parsed: ^Parsed, source: string) {
+	problem: string
+	parsed.marked, problem = testkit.parse_markers(source)
+	testing.expect_value(t, problem, "")
+	arenas.init(&parsed.pool, syntax.ARENA_LIMITS)
+	parsed.file = syntax.create(&parsed.pool, "main.odin", 1, parsed.marked.text)
+}
+
+@(private = "file")
+destroy_parsed :: proc(t: ^testing.T, parsed: ^Parsed) {
+	syntax.release(parsed.file)
+	testing.expect_value(t, arenas.live_count(&parsed.pool), 0)
+	arenas.destroy(&parsed.pool)
+}
+
+@(private = "file")
+expect_path :: proc(t: ^testing.T, source: string, expected: string, loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	parsed: Parsed
+	parse_marked(t, &parsed, source)
+	defer destroy_parsed(t, &parsed)
+
+	names := make([dynamic]string)
+	for node in syntax.path_at(parsed.file, parsed.marked.cursor.?) {
+		append(&names, describe_node(node))
+	}
+	testing.expect_value(t, strings.join(names[:], " > "), expected, loc = loc)
+}
+
+@(private = "file")
+describe_node :: proc(node: ^ast.Node) -> string {
+	if ident, is_ident := node.derived.(^ast.Ident); is_ident {
+		return ident.name
+	}
+	kind := fmt.tprint(reflect.union_variant_typeid(node.derived))
+	return strings.trim_prefix(kind, "^")
+}
+
+@(private = "file")
+expect_ident :: proc(t: ^testing.T, source: string, loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	parsed: Parsed
+	parse_marked(t, &parsed, source)
+	defer destroy_parsed(t, &parsed)
+
+	cursor := parsed.marked.cursor.?
+	expected := parsed.marked.ranges[0]
+	ident := syntax.ident_at(parsed.file, cursor)
+	if testing.expect(t, ident != nil, "found no identifier", loc = loc) {
+		testing.expect_value(t, ident.pos.offset, expected.start, loc = loc)
+		testing.expect_value(t, ident.end.offset, expected.end, loc = loc)
+	}
+}
+
+@(test)
+a_file_exposes_its_declarations :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	parsed: Parsed
+	parse_marked(t, &parsed, "package game\n\nimport \"core:fmt\"\n\nscore := 1\n\nmain :: proc() {}\n")
+	defer destroy_parsed(t, &parsed)
+
+	tree := syntax.tree(parsed.file)
+	testing.expect_value(t, tree.pkg_name, "game")
+	testing.expect_value(t, len(tree.imports), 1)
+	testing.expect_value(t, len(tree.decls), 3)
+	testing.expect_value(t, len(syntax.errors(parsed.file)), 0)
+}
+
+@(test)
+syntax_errors_carry_their_place_and_message :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	parsed: Parsed
+	parse_marked(t, &parsed, "package game\n\nscore := <error|)|>\n")
+	defer destroy_parsed(t, &parsed)
+
+	errors := syntax.errors(parsed.file)
+	if testing.expect(t, len(errors) > 0) {
+		testing.expect_value(t, errors[0].offset, parsed.marked.ranges[0].start)
+		testing.expect(t, errors[0].message != "")
+	}
+}
+
+@(test)
+half_typed_code_keeps_its_other_declarations :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	bodies := []string{"player.", "heal(1,", "if player.", "x := Foo{a = ", "for i in "}
+	for body in bodies {
+		parsed: Parsed
+		parse_marked(t, &parsed, fmt.tprintf("package game\n\nbefore :: 1\n\nmain :: proc() {{\n\t%s\n}}\n\nafter :: 2\n", body))
+		defer destroy_parsed(t, &parsed)
+		testing.expectf(t, len(syntax.tree(parsed.file).decls) >= 2, "%q lost its neighbours", body)
+	}
+}
+
+@(test)
+empty_and_headerless_files_have_an_empty_tree :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	for source in ([]string{"", "\n", "// only a comment", "score := 1", "package"}) {
+		parsed: Parsed
+		parse_marked(t, &parsed, source)
+		defer destroy_parsed(t, &parsed)
+		testing.expect_value(t, len(syntax.tree(parsed.file).decls), 0)
+		testing.expect_value(t, len(syntax.path_at(parsed.file, 0, context.temp_allocator)), 0)
+	}
+}
+
+@(test)
+the_path_leads_from_the_declaration_to_the_innermost_node :: proc(t: ^testing.T) {
+	expect_path(
+		t,
+		`package game
+
+main :: proc() {
+	player.hea<|>lth += 1
+}
+`,
+		"Value_Decl > Proc_Lit > Block_Stmt > Assign_Stmt > Selector_Expr > health",
+	)
+}
+
+@(test)
+identifiers_are_found_inside_and_at_both_ends :: proc(t: ^testing.T) {
+	expect_ident(t, "package game\nmain :: proc() { <ident|<|>heal|>(player) }\n")
+	expect_ident(t, "package game\nmain :: proc() { <ident|he<|>al|>(player) }\n")
+	expect_ident(t, "package game\nmain :: proc() { <ident|heal<|>|>(player) }\n")
+	expect_ident(t, "package game\nmain :: proc() { x := a*<ident|<|>b|> }\n")
+	expect_ident(t, "package game\nmain :: proc() { x := <ident|a<|>|>*b }\n")
+}
+
+@(test)
+identifiers_are_found_in_every_part_of_a_declaration :: proc(t: ^testing.T) {
+	expect_ident(t, "package game\n@(<ident|pri<|>vate|>)\nscore: int\n")
+	expect_ident(t, "package game\n@<ident|buil<|>tin|>\n@(private)\nscore: int\n")
+	expect_ident(t, "package game\nTransform :: #row_major matrix[4, 4]<ident|f<|>32|>\n")
+	expect_ident(t, "package game\n@(private=<ident|pri<|>vate|>, test)\nmain :: proc() {}\n")
+	expect_ident(t, "package game\nPlayer :: struct { using entity: ^<ident|En<|>tity|>, }\n")
+	expect_ident(t, "package game\nPlayer :: struct { <ident|na<|>me|>: string }\n")
+	expect_ident(t, "package game\nheal :: proc(player: ^$T/<ident|En<|>tity|>) -> (ok: bool) where size_of(T) > 1 { return }\n")
+	expect_ident(t, "package game\nheal :: proc(player: ^$T/Entity) -> (ok: bool) where <ident|si<|>ze_of|>(T) > 1 { return }\n")
+	expect_ident(t, "package game\nflags: bit_set[<ident|Fl<|>ag|>; u8]\n")
+	expect_ident(t, "package game\nforeign <ident|li<|>bc|> { puts :: proc(s: cstring) --- }\n")
+	expect_ident(t, "package game\nforeign libc { puts :: proc(s: <ident|cs<|>tring|>) --- }\n")
+	expect_ident(t, "package game\nmain :: proc() { <ident|ou<|>ter|>: for { break outer } }\n")
+	expect_ident(t, "package game\nmain :: proc() { x := #simd[<ident|WI<|>DTH|>]f32{} }\n")
+	expect_ident(t, "package game\nwhen <ident|ODIN<|>_DEBUG|> { x :: 1 }\n")
+}
+
+@(test)
+a_file_stays_readable_until_its_last_holder_releases_it :: proc(t: ^testing.T) {
+	pool: arenas.Pool
+	arenas.init(&pool, syntax.ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+
+	file := syntax.create(&pool, "main.odin", 1, "package game\nscore := 1\n")
+	reader := syntax.retain(file)
+	syntax.release(file)
+	testing.expect_value(t, arenas.live_count(&pool), 1)
+	testing.expect_value(t, len(syntax.tree(reader).decls), 1)
+	syntax.release(reader)
+	testing.expect_value(t, arenas.live_count(&pool), 0)
+}
+
+@(test)
+threads_that_ask_together_share_one_tree :: proc(t: ^testing.T) {
+	Reader :: struct {
+		file: ^syntax.File,
+		tree: ^ast.File,
+	}
+	pool: arenas.Pool
+	arenas.init(&pool, syntax.ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+	file := syntax.create(&pool, "main.odin", 1, "package game\nscore := 1\n")
+	defer syntax.release(file)
+
+	readers: [8]Reader
+	threads: [8]^thread.Thread
+	for &reader, i in readers {
+		reader.file = file
+		threads[i] = thread.create_and_start_with_poly_data(&reader, proc(reader: ^Reader) {
+			reader.tree = syntax.tree(reader.file)
+		})
+	}
+	for worker in threads {
+		thread.join(worker)
+		thread.destroy(worker)
+	}
+	for reader in readers {
+		testing.expect_value(t, reader.tree, readers[0].tree)
+	}
+}
+
+@(test)
+a_snapshot_of_a_buffer_does_not_follow_later_edits :: proc(t: ^testing.T) {
+	pool: arenas.Pool
+	arenas.init(&pool, syntax.ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+
+	buffer: text.Buffer
+	defer text.destroy_buffer(&buffer)
+	text.set_content(&buffer, "package game\n")
+	file := syntax.create_from_buffer(&pool, "main.odin", 1, buffer)
+	defer syntax.release(file)
+	text.replace(&buffer, 0, len(buffer.content), "something else")
+	testing.expect_value(t, file.text, "package game\n")
+	testing.expect_value(t, len(file.lines), 2)
+	testing.expect_value(t, virtual.arena_total_used(file.arena) > 0, true)
+}
+
+@(test)
+every_prefix_of_a_program_parses_without_crashing :: proc(t: ^testing.T) {
+	program := #load("../../src/text/position.odin", string)
+	pool: arenas.Pool
+	arenas.init(&pool, syntax.ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+	for length in 0 ..= len(program) {
+		file := syntax.create(&pool, "main.odin", 1, program[:length])
+		defer syntax.release(file)
+		_ = syntax.path_at(file, length, context.temp_allocator)
+	}
+}

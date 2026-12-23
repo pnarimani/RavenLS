@@ -1,0 +1,115 @@
+package syntax
+
+import "../arenas"
+import "../text"
+import "core:fmt"
+import "core:mem/virtual"
+import "core:odin/ast"
+import "core:odin/parser"
+import "core:odin/tokenizer"
+import "core:slice"
+import "core:strings"
+import "core:sync"
+
+ARENA_LIMITS :: arenas.Limits {
+	reserve    = 1 << 30,
+	keep_bytes = 8 << 20,
+	max_free   = 6,
+}
+
+MAX_PARSED_LENGTH :: 16 << 20
+
+Error :: struct {
+	offset:  int,
+	message: string,
+}
+
+File :: struct {
+	path:            string,
+	version:         int,
+	text:            string,
+	lines:           []i32,
+	arena:           ^virtual.Arena,
+	pool:            ^arenas.Pool,
+	reference_count: int,
+	parsed:          sync.Once,
+	parsed_tree:     ast.File,
+	parse_errors:    [dynamic]Error,
+}
+
+create :: proc(pool: ^arenas.Pool, path: string, version: int, code: string) -> ^File {
+	file := allocate_file(pool, path, version)
+	allocator := virtual.arena_allocator(file.arena)
+	file.text = strings.clone(code, allocator)
+	file.lines = text.line_starts(file.text, allocator)
+	return file
+}
+
+create_from_buffer :: proc(pool: ^arenas.Pool, path: string, version: int, buffer: text.Buffer) -> ^File {
+	file := allocate_file(pool, path, version)
+	allocator := virtual.arena_allocator(file.arena)
+	file.text = strings.clone(text.content(buffer), allocator)
+	file.lines = slice.clone(buffer.lines[:], allocator)
+	return file
+}
+
+retain :: proc(file: ^File) -> ^File {
+	sync.atomic_add(&file.reference_count, 1)
+	return file
+}
+
+release :: proc(file: ^File) {
+	if sync.atomic_sub(&file.reference_count, 1) == 1 {
+		arenas.release(file.pool, file.arena)
+	}
+}
+
+is_shared :: proc(file: ^File) -> bool {
+	return sync.atomic_load(&file.reference_count) > 1
+}
+
+tree :: proc(file: ^File) -> ^ast.File {
+	sync.once_do(&file.parsed, parse, file)
+	return &file.parsed_tree
+}
+
+errors :: proc(file: ^File) -> []Error {
+	sync.once_do(&file.parsed, parse, file)
+	return file.parse_errors[:]
+}
+
+@(private = "file")
+allocate_file :: proc(pool: ^arenas.Pool, path: string, version: int) -> ^File {
+	arena := arenas.acquire(pool)
+	allocator := virtual.arena_allocator(arena)
+	file := new(File, allocator)
+	file.path = strings.clone(path, allocator)
+	file.version = version
+	file.arena = arena
+	file.pool = pool
+	file.reference_count = 1
+	return file
+}
+
+@(private = "file")
+parse :: proc(data: rawptr) {
+	file := (^File)(data)
+	context.allocator = virtual.arena_allocator(file.arena)
+	context.user_ptr = file
+	file.parse_errors = make([dynamic]Error)
+	file.parsed_tree.fullpath = file.path
+	file.parsed_tree.src = file.text
+	if len(file.text) > MAX_PARSED_LENGTH {
+		return
+	}
+	state := parser.default_parser()
+	state.err = record_error
+	state.warn = nil
+	parser.parse_file(&state, &file.parsed_tree)
+}
+
+@(private = "file")
+record_error :: proc(position: tokenizer.Pos, message: string, arguments: ..any) {
+	file := (^File)(context.user_ptr)
+	append(&file.parse_errors, Error{position.offset, fmt.aprintf(message, ..arguments)})
+}
