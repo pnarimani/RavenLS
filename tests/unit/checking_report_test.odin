@@ -162,3 +162,35 @@ garbage_is_no_report :: proc(t: ^testing.T) {
 		testing.expectf(t, !ok, "%q was accepted", output)
 	}
 }
+
+@(test)
+the_callers_of_a_generic_procedure_become_related_locations :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	source, _ := testkit.parse_markers("total := <error: Operator '+' is not allowed|a + b|>")
+	problems := read_problems(t, source, {"\t/game/größe (1)/player.odin(3:1) instantiated as 'add($T=string)'", "\t/game/gone.odin(3:1) instantiated as 'add($T=string)'"})
+	testing.expect_value(t, problems[0].message, "Operator '+' is not allowed\ninstantiated as 'add($T=string)'\n\t/game/gone.odin(3:1) instantiated as 'add($T=string)'")
+	if testing.expect_value(t, len(problems[0].related), 1) {
+		related := problems[0].related[0]
+		testing.expect_value(t, related.path, "/game/größe (1)/player.odin")
+		testing.expect_value(t, related.message, "instantiated as 'add($T=string)'")
+		code := "package game\n\nheal :: proc() {}\n"
+		testing.expect_value(t, code[related.start:related.end], "heal")
+	}
+}
+
+@(test)
+a_single_character_at_the_start_of_a_word_covers_the_word :: proc(t: ^testing.T) {
+	expect_read(t, `
+<error: No such field|p|>layer.health = 1
+x := <error: Not a boolean|g|>rößer
+a <error: Not allowed|+|> b
+pla<error: Unexpected|y|>er
+names<error: Not a map|[|>0]
+`, `
+<error: No such field|player|>.health = 1
+x := <error: Not a boolean|größer|>
+a <error: Not allowed|+|> b
+pla<error: Unexpected|y|>er
+names<error: Not a map|[|>0]
+`)
+}

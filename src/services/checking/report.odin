@@ -133,18 +133,23 @@ range_of :: proc(position: format.Diagnostic_Pos, code: string) -> (start, end: 
 		_, size := utf8.decode_rune_in_string(code[end:])
 		end += size
 	}
+	if width == 1 && end > start && !ends_with_word(code[:start]) {
+		end = start + max(word_length(code[start:]), end - start)
+	}
 	return
 }
 
 @(private = "file")
+ends_with_word :: proc(code: string) -> bool {
+	_, width := utf8.decode_last_rune_in_string(code)
+	return width > 0 && word_length(code[len(code) - width:]) > 0
+}
+
+@(private = "file")
 related_place :: proc(line: string, files: Code_Lookup) -> (related: Related, ok: bool) {
-	location := strings.trim_right_space(line)
-	if !strings.has_suffix(location, ")") {
-		return
-	}
-	at := strings.index(location, "at /") if ODIN_OS != .Windows else strings.index(location, "at ")
+	location, description := split_place(line) or_return
 	bracket := strings.last_index_byte(location, '(')
-	if at < 0 || bracket < at || at > 0 && !is_space(location[at - 1]) {
+	if bracket < 0 || !strings.has_suffix(location, ")") {
 		return
 	}
 	line_text, _, column_text := strings.partition(location[bracket + 1:len(location) - 1], ":")
@@ -153,11 +158,24 @@ related_place :: proc(line: string, files: Code_Lookup) -> (related: Related, ok
 	if !has_line || !has_column {
 		return
 	}
-	related.path = location[at + len("at "):bracket]
+	related.path = location[:bracket]
 	code := files.find(files.data, related.path) or_return
-	related.message = location[:at]
+	related.message = description
 	related.start, related.end = range_at(code, offset_of(code, line_number, column))
 	return related, true
+}
+
+@(private = "file")
+split_place :: proc(line: string) -> (location, description: string, ok: bool) {
+	if at := strings.index(line, ") instantiated as "); at >= 0 {
+		return strings.trim_space(line[:at + 1]), strings.trim_space(line[at + 1:]), true
+	}
+	trimmed := strings.trim_right_space(line)
+	at := strings.index(trimmed, "at /") if ODIN_OS != .Windows else strings.index(trimmed, "at ")
+	if at < 0 || at > 0 && !is_space(trimmed[at - 1]) {
+		return
+	}
+	return trimmed[at + len("at "):], trimmed[:at], true
 }
 
 @(private = "file")
