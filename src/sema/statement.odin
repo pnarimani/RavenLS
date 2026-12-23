@@ -499,6 +499,7 @@ visit_type_switch :: proc(v: ^Visit, parent: ^Scope, node: ^ast.Type_Switch_Stmt
 		if !is_known {
 			holder = open_scope(c, .Block, scope, tag)
 			declare(holder, {name = ident.name, kind = .Variable, state = .Resolved, ident = ident, node = node, type = subject.type})
+			forget_unfinished(c, scope, tag)
 		}
 		record(c, scope, ident, operand_of_symbol(c, holder.symbols[0]), nil)
 	}

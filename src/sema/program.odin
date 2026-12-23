@@ -23,7 +23,6 @@ RESOLVED_SHARE :: 3
 @(private)
 MAX_DEPTH :: 200
 
-@(private)
 MAX_STEPS :: 20_000_000
 
 @(private)
@@ -399,11 +398,10 @@ begin_step :: proc(c: ^Program) -> bool {
 		return false
 	}
 	c.steps += 1
-	if c.steps % STEPS_PER_CANCELLATION_CHECK == 0 {
-		if c.steps > MAX_STEPS || cancellation.is_cancelled(c.session.token) {
-			c.is_aborted = true
-			return false
-		}
+	is_checked := c.steps % STEPS_PER_CANCELLATION_CHECK == 0
+	if c.steps > c.session.cache.step_limit || is_checked && cancellation.is_cancelled(c.session.token) {
+		c.is_aborted = true
+		return false
 	}
 	c.depth += 1
 	return true
