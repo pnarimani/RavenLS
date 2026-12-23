@@ -10,23 +10,31 @@ edits_after_typing :: proc(code: string, typed: byte, offset: int, style := DEFA
 	careful.keeps_braces = true
 	careful.keeps_semicolons = true
 	careful.keeps_last_commas = true
+	tokens := scan(code)
+	start := offset
 	switch typed {
 	case '\n':
-		return edits_after_line_break(code, offset, careful, known)
+		return edits_after_line_break(code, tokens, offset, careful, known)
 	case ';':
-		if ends_token_at(code, offset, .Semicolon) {
-			return edits_in(code, {offset - 1, offset}, careful, known)
+		if !ends_token_at(tokens, offset, .Semicolon) {
+			return nil
 		}
 	case '}':
-		if opener, found := opener_before(code, offset); found {
-			return edits_in(code, {opener, offset}, careful, known)
+		opener, found := opener_before(tokens, offset)
+		if !found {
+			return nil
 		}
+		start = opener
+	case:
+		return nil
 	}
-	return nil
+	lines := whole_lines(code, {start, offset})
+	edits, _ := edits_in_window(window_around(code, tokens, lines, careful, known), lines)
+	return edits
 }
 
 @(private = "file")
-edits_after_line_break :: proc(code: string, offset: int, style: Style, known: Known) -> []Edit {
+edits_after_line_break :: proc(code: string, tokens: []Token, offset: int, style: Style, known: Known) -> []Edit {
 	line_start := strings.last_index_byte(code[:offset], '\n') + 1
 	if line_start == 0 {
 		return nil
@@ -36,17 +44,20 @@ edits_after_line_break :: proc(code: string, offset: int, style: Style, known: K
 	above_start := strings.last_index_byte(code[:line_start - 1], '\n') + 1
 	above := code[above_start:line_start - 1]
 	line := code[line_start:line_end]
+	window := window_around(code, tokens, {above_start, line_end}, style, known)
 	if strings.trim_space(line) != "" {
-		return edits_in(code, {above_start, line_end}, style, known)
+		edits, _ := edits_in_window(window, whole_lines(code, {above_start, line_end}))
+		return edits
 	}
 
 	edits := make([dynamic]Edit)
-	indentation, is_known := indentation_for_new_line(code, line_start, style)
+	indentation, is_known := indentation_for_new_line(window, line_start - window.start)
 	if !is_known {
 		return nil
 	}
 	if strings.trim_space(above) != "" {
-		append(&edits, ..edits_in(code, {above_start, line_start}, style, known))
+		edits_above, _ := edits_in_window(window, {above_start, line_start})
+		append(&edits, ..edits_above)
 	} else if kept_end := len(strings.trim_right(above, "\r")); kept_end > 0 {
 		append(&edits, Edit{above_start, above_start + kept_end, ""})
 	}
@@ -58,15 +69,14 @@ edits_after_line_break :: proc(code: string, offset: int, style: Style, known: K
 STAND_IN :: "_"
 
 @(private = "file")
-indentation_for_new_line :: proc(code: string, line_start: int, style: Style) -> (indentation: string, ok: bool) {
-	filled := strings.concatenate({code[:line_start], STAND_IN, code[line_start:]})
+indentation_for_new_line :: proc(window: Window, line_start: int) -> (indentation: string, ok: bool) {
+	filled := strings.concatenate({window.code[:line_start], STAND_IN, window.code[line_start:]})
 	state := State {
-		code   = filled,
-		style  = style,
-		tokens = scan(filled),
+		code       = filled,
+		style      = window.style,
+		tokens     = scan(filled),
+		space_unit = window.known.space_unit.? or_else 0,
 	}
-	state.space_unit = find_space_unit(filled, state.tokens)
-	follow_file_indentation(&state)
 	for &token in state.tokens {
 		token.is_locked = int(token.start) != line_start
 	}
@@ -81,8 +91,8 @@ indentation_for_new_line :: proc(code: string, line_start: int, style: Style) ->
 }
 
 @(private = "file")
-ends_token_at :: proc(code: string, offset: int, kind: tokenizer.Token_Kind) -> bool {
-	for token in scan(code) {
+ends_token_at :: proc(tokens: []Token, offset: int, kind: tokenizer.Token_Kind) -> bool {
+	for token in tokens {
 		if int(token.end) >= offset {
 			return int(token.end) == offset && token.kind == kind
 		}
@@ -91,9 +101,9 @@ ends_token_at :: proc(code: string, offset: int, kind: tokenizer.Token_Kind) -> 
 }
 
 @(private = "file")
-opener_before :: proc(code: string, offset: int) -> (opener: int, found: bool) {
+opener_before :: proc(tokens: []Token, offset: int) -> (opener: int, found: bool) {
 	openers := make([dynamic]int, 0, 16)
-	for token in scan(code) {
+	for token in tokens {
 		if int(token.start) >= offset {
 			return
 		}

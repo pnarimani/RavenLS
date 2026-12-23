@@ -13,6 +13,8 @@ Line :: struct {
 	old_indentation: string,
 	indentation:     Indentation,
 	sibling:         i32,
+	has_wide_gap:    bool,
+	has_column:      bool,
 	reached_token:   i32,
 	reached_column:  i32,
 }
@@ -49,21 +51,6 @@ split_indentation :: proc(state: ^State, old: string) -> (indentation: Indentati
 		indentation.rest = indentation.rest[len(unit):]
 	}
 	return
-}
-
-@(private)
-follow_file_indentation :: proc(state: ^State) {
-	if state.space_unit > 0 {
-		state.style.indents_with_spaces = true
-		state.style.tab_width = state.space_unit
-		return
-	}
-	for token in state.tokens {
-		if token.starts_line && token.start > 0 && state.code[token.start - 1] == '\t' {
-			state.style.indents_with_spaces = false
-			return
-		}
-	}
 }
 
 @(private = "file")

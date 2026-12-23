@@ -52,7 +52,7 @@ lock_broken_chunks :: proc(state: ^State, error_offsets: []int) {
 	next_error := 0
 	for start := 0; start < len(state.tokens); {
 		end := start + 1
-		for end < len(state.tokens) && !starts_chunk(state, end) {
+		for end < len(state.tokens) && !starts_chunk(state.code, state.tokens, end) {
 			end += 1
 		}
 		chunk := state.tokens[start:end]
@@ -71,11 +71,11 @@ lock_broken_chunks :: proc(state: ^State, error_offsets: []int) {
 	}
 }
 
-@(private = "file")
-starts_chunk :: proc(state: ^State, index: int) -> bool {
-	token := state.tokens[index]
-	before := state.tokens[index - 1]
-	if !token.starts_line || token.start > 0 && state.code[token.start - 1] != '\n' {
+@(private)
+starts_chunk :: proc(code: string, tokens: []Token, index: int) -> bool {
+	token := tokens[index]
+	before := tokens[index - 1]
+	if token.line_breaks == 0 || code[token.start - 1] != '\n' {
 		return false
 	}
 	#partial switch token.kind {

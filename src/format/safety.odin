@@ -8,12 +8,12 @@ import "core:slice"
 import "core:strings"
 
 keep_if_safe :: proc(code: string, edits: []Edit) -> (safe: []Edit, ok: bool) {
-	return keep_if_tokens_stay(code, edits, scan(code), nil)
+	return keep_if_words_stay(code, edits, significant_words(code, scan(code)), nil)
 }
 
 @(private)
-keep_if_tokens_stay :: proc(code: string, edits: []Edit, tokens: []Token, tree: ^ast.File) -> (safe: []Edit, ok: bool) {
-	if len(edits) == 0 || tokens_mean_the_same(code, apply(code, edits), tokens, tree) {
+keep_if_words_stay :: proc(code: string, edits: []Edit, words: []Word, tree: ^ast.File) -> (safe: []Edit, ok: bool) {
+	if len(edits) == 0 || words_mean_the_same(code, apply(code, edits), words, tree) {
 		return edits, true
 	}
 	return nil, false
@@ -32,12 +32,11 @@ apply :: proc(code: string, edits: []Edit) -> string {
 }
 
 means_the_same :: proc(old_code, new_code: string) -> bool {
-	return tokens_mean_the_same(old_code, new_code, scan(old_code), nil)
+	return words_mean_the_same(old_code, new_code, significant_words(old_code, scan(old_code)), nil)
 }
 
 @(private = "file")
-tokens_mean_the_same :: proc(old_code, new_code: string, old_tokens: []Token, old_tree: ^ast.File) -> bool {
-	old_words := significant_words(old_code, old_tokens)
+words_mean_the_same :: proc(old_code, new_code: string, old_words: []Word, old_tree: ^ast.File) -> bool {
 	new_words := significant_words(new_code, scan(new_code))
 	if len(old_words) != len(new_words) {
 		return false
@@ -67,7 +66,7 @@ tokens_mean_the_same :: proc(old_code, new_code: string, old_tokens: []Token, ol
 	return new_shape == shape_of(excerpt_of(old_code, old_words, changed[:]))
 }
 
-@(private = "file")
+@(private)
 Word :: struct {
 	kind:       tokenizer.Token_Kind,
 	form:       Form,
@@ -111,7 +110,7 @@ starts_declaration :: proc(words: []Word, index: int) -> bool {
 	return false
 }
 
-@(private = "file")
+@(private)
 significant_words :: proc(code: string, tokens: []Token) -> []Word {
 	words := make([dynamic]Word, 0, len(tokens) + len(tokens) / 4)
 	has_ended, has_dropped := false, false

@@ -98,6 +98,9 @@ measure :: proc(state: ^State) {
 			}
 		}
 		token.old_column = column
+		if is_wide_at(state, i32(index)) {
+			state.lines[line].has_wide_gap = true
+		}
 		column += width_of(state.code[token.start:token.end], is_ascii)
 		token.width = column - token.old_column
 		if token.is_locked && !token.starts_line {
@@ -186,6 +189,9 @@ first_cell :: proc(state: ^State, line: int) -> i32 {
 
 @(private = "file")
 link_lines :: proc(state: ^State, members: ^[dynamic]Member, upper, lower: int) {
+	if !state.lines[upper].has_wide_gap && !state.lines[lower].has_wide_gap && !state.lines[upper].has_column {
+		return
+	}
 	a, b := first_cell(state, upper), first_cell(state, lower)
 	a_end := end_of_line(state, upper)
 	b_end := end_of_line(state, lower)
@@ -270,6 +276,9 @@ MAX_DISTANCE :: 16
 @(private = "file")
 link_distant_lines :: proc(state: ^State, members: ^[dynamic]Member) {
 	for line, number in state.lines {
+		if !line.has_wide_gap {
+			continue
+		}
 		for index in line.first_token + 1 ..< end_of_line(state, number) {
 			token := state.tokens[index]
 			if token.column != 0 || token.old_gap < 2 {
@@ -378,6 +387,7 @@ link :: proc(state: ^State, members: ^[dynamic]Member, a, b: i32, upper, lower: 
 		left.column = i32(len(state.columns))
 		append(&state.columns, Column{side = side, part = part, old_start = left.old_column, old_end = end, last_member = i32(len(members))})
 		append(members, Member{a, i32(upper), -1})
+		state.lines[upper].has_column = true
 		link_lines_above(state, members, left.column, upper)
 	}
 	column := &state.columns[left.column]
@@ -391,6 +401,7 @@ link :: proc(state: ^State, members: ^[dynamic]Member, a, b: i32, upper, lower: 
 		return
 	}
 	right.column = left.column
+	state.lines[lower].has_column = true
 	append(members, Member{b, i32(lower), column.last_member})
 	column.last_member = i32(len(members) - 1)
 }
@@ -428,6 +439,7 @@ link_lines_above :: proc(state: ^State, members: ^[dynamic]Member, id: i32, star
 					column.side = .Left if starts_there else .Right
 				}
 				token.column = id
+				state.lines[line].has_column = true
 				append(members, Member{index, line, column.last_member})
 				column.last_member = i32(len(members) - 1)
 				found = true

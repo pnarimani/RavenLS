@@ -1,7 +1,6 @@
 package format
 
 import "core:odin/ast"
-import "core:slice"
 import "core:strings"
 
 Edit :: struct {
@@ -30,6 +29,7 @@ State :: struct {
 Known :: struct {
 	tree:          ^ast.File,
 	error_offsets: []int,
+	space_unit:    Maybe(int),
 }
 
 edits_of :: proc(code: string, style := DEFAULT_STYLE, known := Known{}, allocator := context.allocator) -> (edits: []Edit, ok: bool) #optional_ok {
@@ -42,20 +42,22 @@ edits_of :: proc(code: string, style := DEFAULT_STYLE, known := Known{}, allocat
 
 edits_in :: proc(code: string, selection: Range, style := DEFAULT_STYLE, known := Known{}, allocator := context.allocator) -> (edits: []Edit, ok: bool) #optional_ok {
 	context.allocator = allocator
-	return safe_edits(code, style, whole_lines(code, selection), known)
+	lines := whole_lines(code, selection)
+	return edits_in_window(window_around(code, scan(code), lines, style, known), lines)
 }
 
 @(private)
 safe_edits :: proc(code: string, style: Style, selection: Maybe(Range), known: Known) -> (edits: []Edit, ok: bool) {
 	tokens := scan(code)
-	edits, ok = keep_if_tokens_stay(code, find_edits(code, slice.clone(tokens), style, selection, known), tokens, known.tree)
+	words := significant_words(code, tokens)
+	edits, ok = keep_if_words_stay(code, find_edits(code, tokens, style, selection, known), words, known.tree)
 	if !ok {
 		careful := style
 		careful.line_width = 0
 		careful.keeps_braces = true
 		careful.keeps_semicolons = true
 		careful.keeps_last_commas = true
-		edits, ok = keep_if_tokens_stay(code, find_edits(code, slice.clone(tokens), careful, selection, known), tokens, known.tree)
+		edits, ok = keep_if_words_stay(code, find_edits(code, scan(code), careful, selection, known), words, known.tree)
 	}
 	return
 }
@@ -73,10 +75,7 @@ find_edits :: proc(code: string, tokens: []Token, style: Style, selection: Maybe
 	first_break := strings.index_byte(code, '\n')
 	state.has_carriage_returns = first_break > 0 && code[first_break - 1] == '\r'
 	lock_regions(&state, selection, known.error_offsets)
-	state.space_unit = find_space_unit(state.code, state.tokens)
-	if selection != nil {
-		follow_file_indentation(&state)
-	}
+	state.space_unit = known.space_unit.? or_else find_space_unit(state.code, state.tokens)
 	lay_out_within_width(&state)
 	return list_edits(&state)
 }

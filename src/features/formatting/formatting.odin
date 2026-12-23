@@ -55,7 +55,7 @@ known_about :: proc(file: ^syntax.File) -> format.Known {
 	for error, i in errors {
 		offsets[i] = error.offset
 	}
-	return {syntax.tree(file), offsets}
+	return {tree = syntax.tree(file), error_offsets = offsets}
 }
 
 @(private)

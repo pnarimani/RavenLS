@@ -18,6 +18,9 @@ FORMAT_BRACE :: Benchmark{"format after typing a closing brace", Latency{5 * tim
 URI :: "file:///bench.odin"
 
 @(private = "file")
+FEATURES := []request.Feature{formatting.FEATURE}
+
+@(private = "file")
 Editor :: struct {
 	running:  ^server.Server,
 	answered: sync.Sema,
@@ -32,9 +35,7 @@ open_editor :: proc(editor: ^Editor, code: string) -> bool {
 		editor.length = len(body)
 		sync.post(&editor.answered)
 	}
-	@(static) features: []request.Feature
-	features = []request.Feature{formatting.FEATURE}
-	editor.running = server.start({features, nil, 8, {editor, note_answer}})
+	editor.running = server.start({FEATURES, nil, 8, {editor, note_answer}})
 	server.post(editor.running, lsp.encode_request(i64(0), "initialize", struct {}{}))
 	is_ready := sync.wait_with_timeout(&editor.answered, 5 * time.Second)
 	server.post(editor.running, lsp.encode_notification("textDocument/didOpen", lsp.Did_Open_Params{{URI, "odin", 0, code}}))
@@ -80,16 +81,19 @@ format_untidy_file :: proc(recorder: ^Recorder) {
 }
 
 format_after_line_break :: proc(recorder: ^Recorder) {
-	format_after_typing(recorder, TYPED_AFTER, "\n")
+	format_after_typing(recorder, real_code(), TYPED_AFTER, "\n")
 }
 
 format_after_brace :: proc(recorder: ^Recorder) {
-	format_after_typing(recorder, "\tp.line_comment     = nil\n", "}")
+	code := real_code()
+	start := strings.index(code, TYPED_AFTER)
+	brace := start + strings.index(code[start:], "\n}\n") + 1
+	without_brace := strings.concatenate({code[:brace], code[brace + 1:]})
+	format_after_typing(recorder, without_brace, code[start:brace], "}")
 }
 
 @(private = "file")
-format_after_typing :: proc(recorder: ^Recorder, after, typed: string) {
-	code := real_code()
+format_after_typing :: proc(recorder: ^Recorder, code, after, typed: string) {
 	editor: Editor
 	recorder.is_failed ||= !open_editor(&editor, code)
 	defer server.finish(editor.running)
