@@ -152,8 +152,9 @@ divide :: proc(build: ^Build, sources: []Source) {
 	for source, i in sources {
 		size += source.size
 		is_last := i == len(sources) - 1
+		is_last_of_package := is_last || sources[i + 1].place.directory != source.place.directory
 		is_last_of_workspace := source.place.is_in_workspace && (is_last || !sources[i + 1].place.is_in_workspace)
-		if size >= CHUNK_BYTES || is_last || is_last_of_workspace {
+		if size >= CHUNK_BYTES && is_last_of_package || is_last || is_last_of_workspace {
 			append(&chunks, Chunk{build = build, sources = sources[first:i + 1], size = size})
 			build.workspace_chunks += 1 if source.place.is_in_workspace else 0
 			first, size = i + 1, 0

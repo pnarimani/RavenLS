@@ -207,6 +207,8 @@ Fake_Server :: struct {
 	published: [dynamic]string,
 	latest:    ^index.Snapshot,
 	service:   rawptr,
+
+	arenas_made_by_owner: int,
 }
 
 @(private = "file")
@@ -230,7 +232,17 @@ start_fake_server :: proc() -> ^Fake_Server {
 				append(&(^Fake_Server)(host.server).submitted, Work{run, discard, data, urgency})
 			},
 			post_to_owner = proc(host: ^service.Host, run: proc(data: rawptr, owner: ^service.Owner), data: rawptr, discard: proc(data: rawptr)) {
-				run(data, &(^Fake_Server)(host.server).owner)
+				fake := (^Fake_Server)(host.server)
+				kept := fake.latest
+				if kept != nil {
+					index.retain(kept)
+				}
+				before := arenas.live_count(&fake.indexes)
+				run(data, &fake.owner)
+				fake.arenas_made_by_owner += max(0, arenas.live_count(&fake.indexes) - before)
+				if kept != nil {
+					index.release(kept)
+				}
 			},
 		},
 	}
@@ -524,4 +536,79 @@ a_linked_file_belongs_to_one_package :: proc(t: ^testing.T) {
 	indexing.SERVICE.file_changed(fake.service, &fake.owner, home)
 	run_all_work(fake)
 	expect_home(t, fake, "late", home)
+}
+
+@(test)
+all_files_of_a_package_know_its_own_types :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	filler := strings.repeat("// nothing to see here\n", 1 << 16)
+	project := create_project(strings.concatenate({"\n=== a/large.odin\npackage a\n\nint :: i32\n", filler, "=== a/small.odin\npackage a\n\nheal :: proc(amount: int) {}\n"}))
+	defer testkit.remove_directory(project)
+	library := create_project("")
+	defer testkit.remove_directory(library)
+	fake := start_fake_server()
+	defer stop_fake_server(t, fake)
+	use_settings(fake, project, library)
+	run_all_work(fake)
+	testing.expect_value(t, len(index.procedures_accepting(fake.latest, {type = "i32"})), 1)
+	testing.expect_value(t, len(index.procedures_accepting(fake.latest, {type = "int"})), 0)
+}
+
+@(test)
+the_owner_only_swaps_the_index_after_an_edit :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project := create_project(FOLDERS)
+	defer testkit.remove_directory(project)
+	library := create_project("")
+	defer testkit.remove_directory(library)
+	fake := start_fake_server()
+	defer stop_fake_server(t, fake)
+	use_settings(fake, project, library)
+	run_all_work(fake)
+	fake.arenas_made_by_owner = 0
+	indexing.SERVICE.file_changed(fake.service, &fake.owner, testkit.path_in(workspace.canonical_path(project), "a/one.odin"))
+	run_all_work(fake)
+	testing.expect_value(t, fake.arenas_made_by_owner, 0)
+}
+
+@(test)
+a_change_of_many_files_is_shared_by_all_workers :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	for tells_folder in ([]bool{false, true}) {
+		project := create_project("package main\n\nstart :: 1\n")
+		defer testkit.remove_directory(project)
+		library := create_project("")
+		defer testkit.remove_directory(library)
+		fake := start_fake_server()
+		defer stop_fake_server(t, fake)
+		use_settings(fake, project, library)
+		run_all_work(fake)
+		root := workspace.canonical_path(project)
+		open := syntax.create(&fake.sources, testkit.path_in(root, "main.odin"), 1, "package main\n\ntyped :: 1\n")
+		defer syntax.release(open)
+		fake.view.open_files = slice.clone([]^syntax.File{open})
+		indexing.SERVICE.document_changed(fake.service, &fake.owner, open)
+		for i in 0 ..< 500 {
+			path := fmt.tprintf("many/file_%d.odin", i)
+			testkit.write_file(project, path, fmt.tprintf("package many\n\nname_%d :: 1\n", i))
+			if !tells_folder {
+				indexing.SERVICE.file_changed(fake.service, &fake.owner, testkit.path_in(root, path))
+			}
+		}
+		if tells_folder {
+			indexing.SERVICE.file_changed(fake.service, &fake.owner, testkit.path_in(root, "many"))
+		}
+		run_work(fake, 0)
+		run_work(fake, 0)
+		testing.expectf(t, len(fake.submitted) > 0, "one task read all files (folder: %v)", tells_folder)
+		for _ in 0 ..< 20 {
+			if len(fake.submitted) > 0 {
+				run_work(fake, 0)
+			}
+		}
+		testing.expect_value(t, len(fake.submitted), 0)
+		testing.expect_value(t, len(index.exported(fake.latest, {name = "name_", is_prefix = true})), 500)
+		testing.expect_value(t, len(index.exported(fake.latest, {name = "typed"})), 1)
+		testing.expect_value(t, len(index.exported(fake.latest, {name = "start"})), 0)
+	}
 }

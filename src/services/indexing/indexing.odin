@@ -64,12 +64,18 @@ settings_changed :: proc(data: rawptr, owner: ^service.Owner, settings: ^workspa
 			return
 		}
 	}
+	rebuild(indexing, owner)
+}
+
+@(private)
+rebuild :: proc(indexing: ^Indexing, owner: ^service.Owner) {
 	if indexing.build != nil {
 		cancellation.cancel(&indexing.build.token)
 		release_build(indexing.build)
 	}
 	indexing.is_updating = false
 	indexing.build = start_build(indexing)
+	forget_pending(indexing)
 	for file in service.current_view(owner).open_files {
 		remember(indexing, file.path, file)
 	}

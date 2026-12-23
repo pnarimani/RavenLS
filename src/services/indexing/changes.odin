@@ -8,6 +8,9 @@ import "../../workspace"
 import "core:os"
 import "core:strings"
 
+@(private = "file")
+MAX_FILES_IN_UPDATE :: 128
+
 @(private)
 Update_Job :: struct {
 	indexing: ^Indexing,
@@ -18,11 +21,17 @@ Update_Job :: struct {
 	open:     map[string]bool,
 	paths:    []string,
 	update:   index.Update,
+	next:     ^index.Snapshot,
+	is_large: bool,
 }
 
 @(private)
 start_update :: proc(indexing: ^Indexing, owner: ^service.Owner) {
 	if indexing.build != nil || indexing.is_updating || len(indexing.pending) == 0 {
+		return
+	}
+	if len(indexing.pending) > MAX_FILES_IN_UPDATE + len(service.current_view(owner).open_files) {
+		rebuild(indexing, owner)
 		return
 	}
 	job := new(Update_Job, indexing.host.allocator)
@@ -44,6 +53,9 @@ start_update :: proc(indexing: ^Indexing, owner: ^service.Owner) {
 release_job :: proc(job: ^Update_Job) {
 	allocator := job.host.allocator
 	index.release_update(job.update)
+	if job.next != nil {
+		index.release(job.next)
+	}
 	delete(job.update.dropped, allocator)
 	for path in job.paths {
 		delete(path, allocator)
@@ -107,7 +119,10 @@ read_changes :: proc(job: ^Update_Job, stop: ^cancellation.Token) {
 		release_job(job)
 		return
 	}
-	job.update = index.plan_update(job.host.index_pool, job.base, job.paths, reading.drafts[:], job.host.allocator)
+	if len(job.paths) > 0 && !job.is_large {
+		job.update = index.plan_update(job.host.index_pool, job.base, job.paths, reading.drafts[:], job.host.allocator)
+		job.next = index.apply_update(job.host.index_pool, job.base, job.update)
+	}
 	service.post_to_owner(job.host, publish_update, job, release_job)
 }
 
@@ -119,8 +134,12 @@ publish_update :: proc(job: ^Update_Job, owner: ^service.Owner) {
 		return
 	}
 	indexing.is_updating = false
-	if len(job.paths) > 0 {
-		replace_index(indexing, owner, index.apply_update(job.host.index_pool, indexing.current, job.update))
+	if job.is_large {
+		rebuild(indexing, owner)
+		return
+	}
+	if job.next != nil {
+		replace_index(indexing, owner, index.retain(job.next))
 	}
 	start_update(indexing, owner)
 }
@@ -160,21 +179,38 @@ read_directories_again :: proc(reading: ^Change_Reading, directories: []string, 
 	if len(directories) == 0 {
 		return
 	}
-	for known in index.files_under(reading.job.base, directories, context.temp_allocator) {
-		if !is_up_to_date(reading, known) && !os.exists(known) {
-			change(reading, known)
+	Found_File :: struct {
+		path, directory: string,
+	}
+	context.allocator = context.temp_allocator
+	found := make([dynamic]Found_File)
+	for known in index.files_under(reading.job.base, directories) {
+		if !os.exists(known) {
+			append(&found, Found_File{path = known})
 		}
 	}
 	for directory in directories {
 		if !os.is_directory(directory) {
 			continue
 		}
-		for pkg in workspace.survey_packages(directory, stop, context.temp_allocator) {
+		for pkg in workspace.survey_packages(directory, stop) {
 			for file in pkg.files {
-				if !is_up_to_date(reading, file.path) {
-					read_again(reading, file.path, pkg.directory)
-				}
+				append(&found, Found_File{file.path, pkg.directory})
 			}
+		}
+	}
+	if len(found) > MAX_FILES_IN_UPDATE {
+		reading.job.is_large = true
+		return
+	}
+	for file in found {
+		if is_up_to_date(reading, file.path) {
+			continue
+		}
+		if file.directory == "" {
+			change(reading, file.path)
+		} else {
+			read_again(reading, file.path, file.directory)
 		}
 	}
 }

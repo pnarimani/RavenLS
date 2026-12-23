@@ -54,10 +54,7 @@ apply_update :: proc(pool: ^arenas.Pool, current: ^Snapshot, update: Update) -> 
 		if slice.contains(update.dropped, part.segment) {
 			continue
 		}
-		changed := part
-		for path in update.changed_paths {
-			hide(&changed, path)
-		}
+		changed := hide_files(part, update.changed_paths)
 		if changed.hidden_count < len(part.segment.files) {
 			append(&parts, changed)
 		}
@@ -108,18 +105,21 @@ parent_of :: proc(path: string) -> string {
 }
 
 @(private = "file")
-hide :: proc(part: ^Part, path: string) {
-	id, is_known := find_file(part.segment, path)
-	if !is_known || is_hidden(part^, id) {
-		return
+hide_files :: proc(part: Part, paths: []string) -> Part {
+	changed := part
+	for path in paths {
+		id := find_file(part.segment, path) or_continue
+		if is_hidden(changed, id) {
+			continue
+		}
+		if changed.hidden_count == part.hidden_count {
+			changed.hidden = make([]u64, (len(part.segment.files) + 63) / 64, context.temp_allocator)
+			copy(changed.hidden, part.hidden)
+		}
+		changed.hidden[id / 64] |= 1 << (id % 64)
+		changed.hidden_count += 1
 	}
-	if part.hidden_count == 0 {
-		part.hidden = make([]u64, (len(part.segment.files) + 63) / 64, context.temp_allocator)
-	} else {
-		part.hidden = slice.clone(part.hidden, context.temp_allocator)
-	}
-	part.hidden[id / 64] |= 1 << (id % 64)
-	part.hidden_count += 1
+	return changed
 }
 
 @(private = "file")
