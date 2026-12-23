@@ -212,6 +212,15 @@ drafts_of :: proc(part: Part, changed_paths: []string) -> []Draft {
 		draft_numbers[i] = len(drafts)
 		append(&drafts, draft)
 	}
+	imports := make([][dynamic]u64, len(drafts))
+	for row in segment.imports {
+		if number := draft_numbers[row.file]; number >= 0 {
+			append(&imports[number], row.key)
+		}
+	}
+	for &draft, i in drafts {
+		draft.imports = imports[i][:]
+	}
 	for link in segment.links {
 		symbol := segment.symbols[link.symbol]
 		if number := draft_numbers[symbol.file]; number >= 0 && (symbol.kind == .Procedure_Group || symbol.kind == .Union) {
