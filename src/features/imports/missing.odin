@@ -65,14 +65,11 @@ is_declared :: proc(ctx: ^request.Context, base: ^ast.Ident, imported: []syntax.
 @(private)
 find_candidates :: proc(ctx: ^request.Context, name, field: string) -> []Candidate {
 	own_directory := workspace.directory_of(ctx.file.path)
-	importers := request.find_likely_importers(ctx, own_directory)
+	importers := index.importers_of(ctx.view.index, own_directory, context.temp_allocator)
 	candidates := make([dynamic]Candidate)
 	for pkg in index.packages(ctx.view.index, name, context.temp_allocator) {
 		is_named := pkg.import_name == name || pkg.import_name == "" && pkg.name == name
-		if !is_named || !pkg.is_for_target || pkg.directory == own_directory {
-			continue
-		}
-		if pkg.is_in_workspace && request.imports_package(ctx, &importers, pkg.directory, own_directory) {
+		if !is_named || !pkg.is_for_target || index.is_importer(importers, pkg.directory) {
 			continue
 		}
 		append(&candidates, Candidate{

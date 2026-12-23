@@ -39,8 +39,7 @@ Completer :: struct {
 	candidates:    [dynamic]Candidate,
 	visible:       []sema.Visible_Name,
 	imports:       request.Import_Names,
-	importers:     request.Importers,
-	is_importer:   map[string]bool,
+	importers:     index.Importers,
 	import_edits:  map[request.New_Import][]lsp.Text_Edit,
 	is_incomplete: bool,
 }

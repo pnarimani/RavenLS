@@ -46,7 +46,6 @@ offer_other_packages :: proc(c: ^Completer) {
 	}
 	find_visible_names(c)
 	find_imports(c)
-	own_directory := workspace.directory_of(c.ctx.file.path)
 	accesses := make(map[string]Access, context.temp_allocator)
 	expected := type_text(c, c.expected) if c.expected != nil else ""
 	query := index.Search_Query {
@@ -59,7 +58,7 @@ offer_other_packages :: proc(c: ^Completer) {
 	c.is_incomplete ||= len(found) == MAX_FOUND
 	for &declaration in found {
 		pkg := &declaration.pkg
-		if !is_importable(c, pkg, own_directory) {
+		if !is_importable(c, pkg) {
 			continue
 		}
 		access, is_known := accesses[pkg.directory]
@@ -77,7 +76,7 @@ offer_other_packages :: proc(c: ^Completer) {
 			detail      = access.source,
 		}, bonus - IMPORT_PENALTY - deprecated_penalty(&declaration))
 	}
-	offer_packages(c, own_directory)
+	offer_packages(c)
 }
 
 @(private = "file")
@@ -92,25 +91,8 @@ kinds_for :: proc(slot: Slot) -> bit_set[index.Kind;u16] {
 }
 
 @(private = "file")
-is_importable :: proc(c: ^Completer, pkg: ^index.Package, own_directory: string) -> bool {
-	if !pkg.is_for_target || pkg.is_outside || pkg.directory == own_directory || pkg.name == "main" {
-		return false
-	}
-	return !pkg.is_in_workspace || !imports_this_package(c, pkg.directory, own_directory)
-}
-
-@(private = "file")
-imports_this_package :: proc(c: ^Completer, directory, own_directory: string) -> bool {
-	if known, is_known := c.is_importer[directory]; is_known {
-		return known
-	}
-	if c.is_importer == nil {
-		c.importers = request.find_likely_importers(c.ctx, own_directory)
-		c.is_importer = make(map[string]bool, context.temp_allocator)
-	}
-	is_importer := request.imports_package(c.ctx, &c.importers, directory, own_directory)
-	c.is_importer[directory] = is_importer
-	return is_importer
+is_importable :: proc(c: ^Completer, pkg: ^index.Package) -> bool {
+	return pkg.is_for_target && !pkg.is_outside && pkg.name != "main" && !index.is_importer(c.importers, pkg.directory)
 }
 
 @(private = "file")
@@ -128,9 +110,9 @@ deprecated_penalty :: proc(declaration: ^index.Declaration) -> i32 {
 }
 
 @(private = "file")
-offer_packages :: proc(c: ^Completer, own_directory: string) {
+offer_packages :: proc(c: ^Completer) {
 	for &pkg in index.packages(c.ctx.view.index, c.prefix, context.temp_allocator) {
-		if !is_importable(c, &pkg, own_directory) {
+		if !is_importable(c, &pkg) {
 			continue
 		}
 		access := access_to(c, &pkg)
@@ -150,10 +132,9 @@ offer_names_of_missing_package :: proc(c: ^Completer, name: string) {
 		return
 	}
 	find_imports(c)
-	own_directory := workspace.directory_of(c.ctx.file.path)
 	kinds := kinds_for(c.purpose)
 	for &pkg in index.packages(c.ctx.view.index, name, context.temp_allocator) {
-		if !is_importable(c, &pkg, own_directory) {
+		if !is_importable(c, &pkg) {
 			continue
 		}
 		access := access_to(c, &pkg)
@@ -200,6 +181,7 @@ access_to :: proc(c: ^Completer, pkg: ^index.Package) -> (access: Access) {
 @(private = "file")
 find_imports :: proc(c: ^Completer) {
 	c.imports = request.read_import_names(c.ctx, c.ctx.file)
+	c.importers = index.importers_of(c.ctx.view.index, workspace.directory_of(c.ctx.file.path), context.temp_allocator)
 	for visible in c.visible {
 		if visible.symbol.kind == .Import {
 			continue

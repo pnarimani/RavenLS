@@ -2,6 +2,7 @@ package unit_tests
 
 import "../../src/lsp"
 import "../testkit"
+import "core:strings"
 import "core:testing"
 
 @(private = "file")
@@ -212,6 +213,10 @@ launch_tools :: proc() { engine.launch_engine() }
 package old
 
 launch_old :: proc() {}
+=== spare/spare.odin
+package spare
+
+launch_spare :: proc() {}
 `
 
 @(test)
@@ -219,7 +224,7 @@ packages_that_import_this_one_are_not_offered :: proc(t: ^testing.T) {
 	inside :: proc(code: string) -> string {
 		return testkit.join_source("=== game/main.odin\npackage game\n\nmain :: proc() {\n\t", code, "\n}", IMPORTERS)
 	}
-	expect_offered(t, inside("laun<|>"), {"tools.launch_tools", "old.launch_old"}, {"engine.launch_engine"})
+	expect_offered(t, inside("laun<|>"), {"spare.launch_spare", "old.launch_old"}, {"engine.launch_engine", "tools.launch_tools"})
 	expect_offered(t, inside("eng<|>"), {}, {"engine"})
 	expect_offered(t, inside("engine.<|>"), {}, {"launch_engine"})
 	expect_offered(t, inside("old.<|>"), {"launch_old"})
@@ -231,7 +236,7 @@ folders_that_a_project_leaves_out_are_not_offered :: proc(t: ^testing.T) {
 		return testkit.join_source("=== game/main.odin\npackage game\n\nmain :: proc() {\n\t", code, "\n}", IMPORTERS)
 	}
 	settings := `"exclude": ["old"]`
-	expect_offered(t, inside("laun<|>"), {"tools.launch_tools"}, {"old.launch_old"}, settings)
+	expect_offered(t, inside("laun<|>"), {"spare.launch_spare"}, {"old.launch_old"}, settings)
 	expect_offered(t, inside("old<|>"), {}, {"old"}, settings)
 	expect_offered(t, inside("old.<|>"), {}, {"launch_old"}, settings)
 }
@@ -335,4 +340,46 @@ imported_procedures_become_calls_too :: proc(t: ^testing.T) {
 +	fmt.println($1)$0
  }
 `, {snippets = true})
+}
+
+@(private = "file")
+CYCLES :: `
+=== game/game.odin
+package game
+
+x := <|>
+=== mid/mid.odin
+package mid
+
+import "../game"
+
+mid_thing :: 1
+=== far/far.odin
+package far
+
+import "../mid"
+
+far_thing :: 1
+=== game/parts/parts.odin
+package parts
+
+import up ".."
+
+part_thing :: 1
+=== tools/tools.odin
+package tools
+
+import engine "eng:."
+
+tool_thing :: 1
+=== free/free.odin
+package free
+
+free_thing :: 1
+`
+
+@(test)
+packages_that_reach_this_one_are_not_offered :: proc(t: ^testing.T) {
+	source, _ := strings.replace(CYCLES, "<|>", "thing<|>", 1, context.temp_allocator)
+	expect_offered(t, source, {"free.free_thing"}, {"mid.mid_thing", "far.far_thing", "parts.part_thing", "tools.tool_thing"}, `"collections": {"eng": "game"}`)
 }
