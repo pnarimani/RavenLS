@@ -59,7 +59,7 @@ report_syntax_error :: proc(data: rawptr, owner: ^service.Owner, file: ^syntax.F
 		diagnostics[0] = {
 			range    = text.range_at(file.text, file.lines, extra + 2, extra + 3, .Utf16),
 			severity = .Error,
-			message  = "Expected ')'",
+			message  = "expected ')'",
 		}
 		count = 1
 	}
