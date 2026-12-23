@@ -1,0 +1,105 @@
+#+build darwin, linux
+package unit_tests
+
+import "../../src/services/checking"
+import "core:strconv"
+import "core:strings"
+import "core:sys/posix"
+import "core:testing"
+import "core:thread"
+import "core:time"
+
+@(private = "file")
+LIMITS :: checking.Process_Limits{10 * time.Second, 4 << 20}
+
+@(private = "file")
+run_script :: proc(slot: ^checking.Process_Slot, script: string, limits := LIMITS) -> checking.Outcome {
+	return checking.run_program(slot, {command = {"/bin/sh", "-c", script}, directory = "/", odin_root = "/some odin"}, limits, context.temp_allocator)
+}
+
+@(private = "file")
+expect_gone :: proc(t: ^testing.T, output: string, loc := #caller_location) {
+	pid, is_number := strconv.parse_int(strings.trim_space(output))
+	testing.expectf(t, is_number, "no process id in %q", output, loc = loc)
+	started := time.tick_now()
+	for posix.kill(posix.pid_t(pid), .NONE) == .OK {
+		if time.tick_since(started) > 5 * time.Second {
+			testing.expect(t, false, "the process is still there", loc = loc)
+			return
+		}
+		time.sleep(time.Millisecond)
+	}
+}
+
+@(test)
+a_program_returns_everything_it_wrote :: proc(t: ^testing.T) {
+	slot: checking.Process_Slot
+	outcome := run_script(&slot, `pwd; echo "$ODIN_ROOT" >&2; cat; exit 3`)
+	testing.expect_value(t, outcome.ending, checking.Ending.Finished)
+	testing.expect_value(t, outcome.exit_code, 3)
+	testing.expect_value(t, outcome.output, "/\n/some odin\n")
+}
+
+@(test)
+a_long_report_arrives_completely :: proc(t: ^testing.T) {
+	slot: checking.Process_Slot
+	outcome := run_script(&slot, "head -c 1000000 /dev/zero | tr '\\0' x")
+	testing.expect_value(t, len(outcome.output), 1_000_000)
+}
+
+@(test)
+a_crash_is_told_apart_from_an_exit :: proc(t: ^testing.T) {
+	slot: checking.Process_Slot
+	outcome := run_script(&slot, "kill -SEGV $$")
+	testing.expect_value(t, outcome.ending, checking.Ending.Finished)
+	testing.expect_value(t, outcome.signal, int(posix.Signal.SIGSEGV))
+}
+
+@(test)
+a_missing_program_is_reported :: proc(t: ^testing.T) {
+	slot: checking.Process_Slot
+	outcome := checking.run_program(&slot, {command = {"/no/such/odin"}}, LIMITS, context.temp_allocator)
+	testing.expect_value(t, outcome.ending, checking.Ending.Not_Started)
+}
+
+@(test)
+cancelling_ends_a_program_and_its_children_at_once :: proc(t: ^testing.T) {
+	slot: checking.Process_Slot
+	canceller := thread.create_and_start_with_poly_data(&slot, proc(slot: ^checking.Process_Slot) {
+		time.sleep(50 * time.Millisecond)
+		checking.cancel_process(slot)
+	})
+	defer thread.destroy(canceller)
+	started := time.tick_now()
+	outcome := run_script(&slot, "sleep 100 & echo $!; wait")
+	testing.expect(t, time.tick_since(started) < 5 * time.Second)
+	testing.expect_value(t, outcome.ending, checking.Ending.Cancelled)
+	expect_gone(t, outcome.output)
+}
+
+@(test)
+nothing_starts_once_cancelled_until_it_is_allowed_again :: proc(t: ^testing.T) {
+	slot: checking.Process_Slot
+	checking.cancel_process(&slot)
+	testing.expect_value(t, run_script(&slot, "echo started"), checking.Outcome{ending = .Cancelled})
+	checking.allow_process(&slot)
+	testing.expect_value(t, run_script(&slot, "echo started").output, "started\n")
+}
+
+@(test)
+a_program_that_hangs_is_stopped :: proc(t: ^testing.T) {
+	slot: checking.Process_Slot
+	outcome := run_script(&slot, "echo $$; sleep 100", {50 * time.Millisecond, 1 << 20})
+	testing.expect_value(t, outcome.ending, checking.Ending.Timed_Out)
+	expect_gone(t, outcome.output)
+	outcome = run_script(&slot, "exec >&- 2>&-; sleep 100", {50 * time.Millisecond, 1 << 20})
+	testing.expect_value(t, outcome.ending, checking.Ending.Timed_Out)
+}
+
+@(test)
+endless_output_is_stopped :: proc(t: ^testing.T) {
+	slot: checking.Process_Slot
+	outcome := run_script(&slot, "yes", {10 * time.Second, 1 << 20})
+	testing.expect_value(t, outcome.ending, checking.Ending.Flooded)
+	testing.expect(t, len(outcome.output) <= 1 << 20)
+}
