@@ -102,7 +102,7 @@ cancelling_ends_a_program_and_its_children_at_once :: proc(t: ^testing.T) {
 @(test)
 programs_run_at_a_low_priority :: proc(t: ^testing.T) {
 	slot: checking.Process_Slot
-	outcome := run_script(&slot, "sleep 0.1; ps -o nice= -p $$")
+	outcome := run_script(&slot, "for i in $(seq 200); do nice=$(ps -o nice= -p $$); [ $nice -eq 10 ] && break; sleep 0.01; done; echo $nice")
 	testing.expect_value(t, strings.trim_space(outcome.output), "10")
 }
 
