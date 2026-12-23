@@ -18,9 +18,10 @@ MEMBERS_OF_A_TYPE :: Benchmark{"list the members of a type", Latency{2 * time.Mi
 FIRST_SYMBOL :: Benchmark{"resolve a symbol with nothing cached", Latency{15 * time.Millisecond, 50, resolve_from_nothing}}
 EVERY_NAME :: Benchmark{"resolve every name of 5,000 lines", Latency{60 * time.Millisecond, 100, resolve_every_name}}
 DEFINITION_AFTER_EDIT :: Benchmark{"edit to definition through the server", Latency{10 * time.Millisecond, 500, edit_to_definition}}
-RESOLVE_BASE_AND_CORE :: Benchmark{"memory to resolve base and core in turn", Memory{300 << 20, visit_base_and_core}}
-SEARCH_BASE_AND_CORE :: Benchmark{"memory of one request that reads base and core", Memory{300 << 20, search_base_and_core}}
+RESOLVE_BASE_AND_CORE :: Benchmark{"memory to resolve base and core in turn", Memory{RESOLVER_MEMORY, visit_base_and_core}}
+SEARCH_BASE_AND_CORE :: Benchmark{"memory of one request that reads base and core", Memory{RESOLVER_MEMORY, search_base_and_core}}
 ANSWER_DEFINITIONS :: Benchmark{"memory of a server that finds definitions", Memory{300 << 20, answer_definitions}}
+RESOLVER_MEMORY :: 275 << 20
 
 LARGE_IMPORTS :: "\nimport rl \"vendor:raylib\"\nimport \"vendor:sdl3\"\nimport \"core:os\"\nimport \"core:net\"\n"
 

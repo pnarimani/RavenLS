@@ -10,7 +10,7 @@ import "core:time"
 
 TABLE_BUDGET :: 16 << 20
 MAX_IDLE_PROGRAMS :: 2
-PROGRAM_BUDGET :: 64 << 20
+PROGRAM_BUDGET :: 128 << 20
 LIBRARY_INTERVAL :: 5 * time.Second
 
 TABLE_ARENA_LIMITS :: arenas.Limits {

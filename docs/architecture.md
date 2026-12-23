@@ -50,7 +50,7 @@ Features and services never import each other or `server`. A feature sees the wo
 | Disk files in `workspace.Sources` | Least-recently-used cache, 64 MB of arenas including trees | Evicted, or changed on disk. Files that something else holds are never evicted: it would free nothing |
 | `workspace.Listings` | Reference count | A document opens or closes, a file or the configuration changes |
 | `sema` declaration tables | Least-recently-used cache of 16 MB, and the programs that use them | Evicted, once no program uses them |
-| `sema` programs: symbols, types, resolved code | The session, and two idle ones in the cache. Each keeps what its last request used, and other packages up to 64 MB with their files. Resolved code alone may take a third of that | A file or dependency changes, the settings change, or the budget is exceeded |
+| `sema` programs: symbols, types, resolved code | The session, and two idle ones in the cache. Each keeps what its last request used, and other packages up to 128 MB with their files. Resolved code alone, with the bodies that were parsed for it, may take a fifth of that. A request that needs room gives up idle programs, then packages that it does not use. Idle programs share one budget, in which a file that several hold counts once | A file or dependency changes, the settings change, or the budget is exceeded |
 | Files in a `workspace.Bulk_Reader` | The callback | The callback returns |
 | Edit buffers | The owner thread | The document closes |
 
@@ -208,7 +208,7 @@ A method registered twice stops the server at startup, and so does registering o
 - Results are allocated in `context.allocator`. Symbols and types belong to the session: use them until the handler returns, never store them.
 - A nil symbol or type means "not known". Half-typed code gives such holes, and so does a cancelled request.
 - `call.outcome` tells whether the compiler would choose `candidates[0]` (`.Selected`), several fit equally well (`.Ambiguous`) or none fits (`.None`). `candidates` always starts with the best fit.
-- A request that reads many files must call `sema.trim(session)` after each of them. Everything a session has read stays in memory until then: all of core takes 1.7 GB without it, and 290 MB with it.
+- A request that reads many files must call `sema.trim(session)` after each of them. Everything a session has read stays in memory until then: all of core takes 1.7 GB without it, and 272 MB with it.
 - After `trim`, no symbol, type, `Site` or file from `hold_file` may be used, except open documents. Keep a `Target`, which is a path and an offset, and ask `is_target` whether a new symbol is the same one.
 - Prefer `names_in` over many calls of `symbol_at` in one file.
 
@@ -301,4 +301,4 @@ Two tests type into code the way an editor does. Their probes in `tests/probes` 
 ### Benchmarks
 `make bench` runs five rounds and prints them all. The median round must stay within the limit, so one busy moment does not fail the build and one lucky round does not pass it.
 
-To add a benchmark, create one file in `bench` with a `Benchmark` constant, and add it to `ALL` in `bench/benchmarks.odin`. `Latency` measures many runs of one action, and `Memory` the peak of a fresh process.
+To add a benchmark, create one file in `bench` with a `Benchmark` constant, and add it to `ALL` in `bench/benchmarks.odin`. `Latency` measures many runs of one action, and `Memory` the peak of a fresh process. The two benchmarks that resolve all of base and core are limited to 275 MB, because the index needs another 25 MB within the 300 MB for the whole server.

@@ -21,7 +21,7 @@ PROGRAM_ARENA_LIMITS :: arenas.Limits {
 
 @(private)
 VISITS_BETWEEN_CHECKS :: 64
-RESOLVED_SHARE :: 3
+RESOLVED_SHARE :: 5
 
 @(private)
 MAX_DEPTH :: 600

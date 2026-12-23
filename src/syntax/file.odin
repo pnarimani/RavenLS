@@ -14,7 +14,7 @@ import "core:sync"
 ARENA_LIMITS :: arenas.Limits {
 	reserve    = 1 << 30,
 	keep_bytes = 8 << 20,
-	max_free   = 6,
+	max_free   = 2,
 }
 
 MAX_PARSED_LENGTH :: 16 << 20
