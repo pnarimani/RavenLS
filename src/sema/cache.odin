@@ -7,7 +7,7 @@ import "base:runtime"
 import "core:mem/virtual"
 import "core:sync"
 
-TABLE_CAPACITY :: 1024
+TABLE_BUDGET :: 16 << 20
 MAX_IDLE_PROGRAMS :: 2
 PROGRAM_BUDGET :: 64 << 20
 
@@ -19,15 +19,16 @@ TABLE_ARENA_LIMITS :: arenas.Limits {
 }
 
 Cache :: struct {
-	allocator: runtime.Allocator,
-	tables:    arenas.Pool,
-	programs:  arenas.Pool,
-	mutex:     sync.Mutex,
-	known:     map[syntax.File_Id]Known_Table,
-	idle:      [dynamic]^Program,
-	capacity:  int,
-	budget:    int,
-	clock:     int,
+	allocator:    runtime.Allocator,
+	tables:       arenas.Pool,
+	programs:     arenas.Pool,
+	mutex:        sync.Mutex,
+	known:        map[syntax.File_Id]Known_Table,
+	idle:         [dynamic]^Program,
+	table_budget: int,
+	table_memory: int,
+	budget:       int,
+	clock:        int,
 }
 
 @(private)
@@ -44,11 +45,11 @@ Declaration_Table :: struct {
 	reference_count:    int,
 }
 
-init_cache :: proc(cache: ^Cache, capacity := TABLE_CAPACITY, budget := PROGRAM_BUDGET, allocator := context.allocator) {
+init_cache :: proc(cache: ^Cache, table_budget := TABLE_BUDGET, budget := PROGRAM_BUDGET, allocator := context.allocator) {
 	arenas.init(&cache.tables, TABLE_ARENA_LIMITS, allocator)
 	arenas.init(&cache.programs, PROGRAM_ARENA_LIMITS, allocator)
 	cache.allocator = allocator
-	cache.capacity = capacity
+	cache.table_budget = table_budget
 	cache.budget = budget
 	cache.known = make(map[syntax.File_Id]Known_Table, allocator)
 	cache.idle = make([dynamic]^Program, allocator)
@@ -127,12 +128,24 @@ take_table :: proc(cache: ^Cache, file: ^syntax.File) -> ^Declaration_Table {
 		release_table(table)
 		return retain_table(winner.table)
 	}
-	if len(cache.known) >= cache.capacity {
-		forget_least_used(cache)
-	}
 	cache.clock += 1
 	cache.known[file.id] = {table, cache.clock}
-	return retain_table(table)
+	cache.table_memory += memory_of_table(table)
+	retain_table(table)
+	for cache.table_memory > cache.table_budget && len(cache.known) > 0 {
+		forget_least_used(cache)
+	}
+	return table
+}
+
+remembered_declarations :: proc(cache: ^Cache) -> int {
+	sync.guard(&cache.mutex)
+	return cache.table_memory
+}
+
+@(private = "file")
+memory_of_table :: proc(table: ^Declaration_Table) -> int {
+	return int(table.arena.total_used)
 }
 
 @(private)
@@ -169,6 +182,7 @@ forget_least_used :: proc(cache: ^Cache) {
 			oldest, oldest_use = id, known.last_used
 		}
 	}
+	cache.table_memory -= memory_of_table(cache.known[oldest].table)
 	release_table(cache.known[oldest].table)
 	delete_key(&cache.known, oldest)
 }

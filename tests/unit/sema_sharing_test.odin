@@ -256,6 +256,19 @@ one_huge_request_does_not_fill_the_cache :: proc(t: ^testing.T) {
 	testing.expect(t, !resolve_fmt(shared, directory).is_loaded)
 }
 
+@(test)
+declarations_of_unused_files_stay_within_their_budget :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	shared := open_shared()
+	defer close_shared(shared)
+	cache := &shared.resolver.cache
+	cache.table_budget = 256 << 10
+	visit_packages(shared)
+	sema.forget_programs(cache)
+	testing.expect(t, sema.remembered_declarations(cache) > 0)
+	testing.expect(t, sema.remembered_declarations(cache) <= cache.table_budget)
+}
+
 @(private = "file")
 visit_packages :: proc(shared: Shared) {
 	session := &shared.resolver.session
