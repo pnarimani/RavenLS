@@ -65,7 +65,7 @@ collect_packages :: proc(search: ^Package_Search, directory, name: string) {
 	}
 }
 
-@(private = "file")
+@(private)
 type_of_entry :: proc(directory: string, entry: os.File_Info) -> os.File_Type {
 	if entry.type != .Symlink {
 		return entry.type
@@ -74,13 +74,13 @@ type_of_entry :: proc(directory: string, entry: os.File_Info) -> os.File_Type {
 	return .Undetermined if error != nil else followed.type
 }
 
-@(private = "file")
+@(private)
 path_of_entry :: proc(directory: string, entry: os.File_Info, allocator := context.allocator) -> string {
 	path := join(directory, entry.name, allocator)
 	return canonical_path(path, allocator) if entry.type == .Symlink else path
 }
 
-@(private = "file")
+@(private)
 read_directory :: proc(directory: string) -> []os.File_Info {
 	entries, _ := os.read_all_directory_by_path(directory, context.temp_allocator)
 	return entries

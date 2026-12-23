@@ -394,6 +394,52 @@ linked_directories_are_followed_without_going_in_circles :: proc(t: ^testing.T) 
 }
 
 @(test)
+a_walk_continues_where_it_was_interrupted :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project: Project
+	open_project(t, &project, `
+=== odinls.json
+{"exclude": ["build", "vendored/old"]}
+=== app/app.odin
+package app
+=== app/build/made.odin
+package made
+=== app/deep/down/down.odin
+package down
+=== .cache/hidden.odin
+package hidden
+=== vendored/new/new.odin
+package new
+=== vendored/old/old.odin
+package old
+=== zoo/zoo.odin
+package zoo
+`)
+	defer close_project(&project)
+	testing.expect_value(t, len(project.settings.problems), 0)
+	walk: workspace.Package_Walk
+	workspace.begin_walk(&walk, project.settings)
+	defer workspace.end_walk(&walk)
+	stop: cancellation.Token
+	names := make([dynamic]string)
+	for _ in 0 ..< 100 {
+		stop = {}
+		directory, progress := workspace.next_package(&walk, &stop)
+		if progress == .Finished {
+			break
+		}
+		if progress == .Found {
+			append(&names, strings.trim_prefix(directory, project.directory))
+			testkit.write_file(project.directory, "app/late/late.odin", "package late\n")
+		}
+		cancellation.cancel(&stop)
+		_, interrupted := workspace.next_package(&walk, &stop)
+		testing.expect(t, interrupted != .Found)
+	}
+	testing.expect_value(t, strings.join(names[:], " "), "/app /app/deep/down /vendored/new /zoo")
+}
+
+@(test)
 listing_packages_can_be_stopped :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	stop: cancellation.Token

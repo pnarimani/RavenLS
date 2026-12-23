@@ -1,0 +1,91 @@
+package workspace
+
+import "../cancellation"
+import "base:runtime"
+import "core:os"
+import "core:slice"
+import "core:strings"
+
+Walk_Progress :: enum {
+	Found,
+	Interrupted,
+	Finished,
+}
+
+Package_Walk :: struct {
+	excluded:  []string,
+	waiting:   [dynamic]string,
+	visited:   map[string]bool,
+	allocator: runtime.Allocator,
+}
+
+begin_walk :: proc(walk: ^Package_Walk, settings: ^Settings, allocator := context.allocator) {
+	walk.allocator = allocator
+	walk.excluded = slice.clone(settings.excluded, allocator)
+	for &folder in walk.excluded {
+		folder = strings.clone(folder, allocator)
+	}
+	walk.waiting = make([dynamic]string, allocator)
+	walk.visited = make(map[string]bool, allocator)
+	#reverse for root in settings.roots {
+		append(&walk.waiting, strings.clone(root, allocator))
+	}
+}
+
+end_walk :: proc(walk: ^Package_Walk) {
+	for folder in walk.excluded {
+		delete(folder, walk.allocator)
+	}
+	delete(walk.excluded, walk.allocator)
+	for directory in walk.waiting {
+		delete(directory, walk.allocator)
+	}
+	delete(walk.waiting)
+	for directory in walk.visited {
+		delete(directory, walk.allocator)
+	}
+	delete(walk.visited)
+	walk^ = {}
+}
+
+next_package :: proc(walk: ^Package_Walk, stop: ^cancellation.Token = nil) -> (directory: string, progress: Walk_Progress) {
+	for len(walk.waiting) > 0 {
+		if stop != nil && cancellation.is_cancelled(stop) {
+			return "", .Interrupted
+		}
+		directory = pop(&walk.waiting)
+		if directory in walk.visited {
+			delete(directory, walk.allocator)
+			continue
+		}
+		walk.visited[directory] = true
+		if visit_folder(walk, directory) {
+			return directory, .Found
+		}
+	}
+	return "", .Finished
+}
+
+@(private = "file")
+visit_folder :: proc(walk: ^Package_Walk, directory: string) -> (holds_code: bool) {
+	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD(ignore = walk.allocator == context.temp_allocator)
+	entries := read_directory(directory)
+	slice.sort_by(entries, proc(a, b: os.File_Info) -> bool {
+		return a.name > b.name
+	})
+	for entry in entries {
+		if strings.has_prefix(entry.name, ".") {
+			continue
+		}
+		#partial switch type_of_entry(directory, entry) {
+		case .Regular:
+			holds_code ||= strings.has_suffix(entry.name, ".odin")
+		case .Directory:
+			path := path_of_entry(directory, entry, context.temp_allocator)
+			if !slice.contains(walk.excluded, entry.name) && !slice.contains(walk.excluded, path) {
+				append(&walk.waiting, strings.clone(path, walk.allocator))
+			}
+		}
+	}
+	return
+}

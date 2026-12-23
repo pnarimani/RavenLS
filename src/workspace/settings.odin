@@ -34,6 +34,7 @@ Settings :: struct {
 	target:          Target,
 	defines:         []Define,
 	check_flags:     []string,
+	excluded:        []string,
 	problems:        []string,
 	is_readable:     bool,
 	arena:           ^virtual.Arena,
@@ -48,6 +49,7 @@ Config_File :: struct {
 	target:      string,
 	defines:     map[string]json.Value,
 	check_flags: []string,
+	exclude:     []string,
 }
 
 load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
@@ -95,6 +97,7 @@ load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
 	settings.collections = list_collections(settings.odin_root, config_directory, config.collections)
 	settings.defines = list_defines(config.defines, &problems)
 	settings.check_flags = config.check_flags
+	settings.excluded = list_excluded(config_directory, config.exclude)
 	settings.problems = problems[:]
 	return settings
 }
@@ -194,6 +197,16 @@ list_collections :: proc(odin_root, config_directory: string, configured: map[st
 		return a.name < b.name
 	})
 	return collections[:]
+}
+
+@(private = "file")
+list_excluded :: proc(config_directory: string, configured: []string) -> []string {
+	excluded := make([]string, len(configured))
+	for folder, i in configured {
+		is_name := !strings.contains_any(folder, "/\\")
+		excluded[i] = folder if is_name else canonical_path(join(config_directory, folder))
+	}
+	return excluded
 }
 
 @(private = "file")
