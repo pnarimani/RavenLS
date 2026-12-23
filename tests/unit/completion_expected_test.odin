@@ -137,3 +137,75 @@ literals_offer_the_fields_that_are_not_set :: proc(t: ^testing.T) {
 	expect_completions(t, with_types("x := Entity{health = 1, <|>}"), {"name", "facing"}, {"health"})
 	expect_completions(t, with_types("x := Entity{1, <|>}"), {"direction"}, {"name"})
 }
+
+@(test)
+arguments_can_be_named :: proc(t: ^testing.T) {
+	expect_completions(t, with_types("turn(<|>"), {"direction =", "amount =", "force ="})
+	expect_completions(t, with_types("turn(.North, <|>)"), {"amount =", "force ="}, {"direction ="})
+	expect_completions(t, with_types("turn(amount = 1, <|>)"), {"direction =", "force ="}, {"amount ="})
+	expect_completions(t, with_types("turn(am<|>)"), {"amount ="}, {"direction ="})
+	expect_completions(t, with_types("painting(<|>)"), {"color =", "count ="})
+	expect_completions(t, with_types("painting(.Red, <|>)"), {"count ="}, {"color ="})
+	expect_completions(t, with_types("x := 1 + (<|>)"), {"zone"}, {"direction ="})
+	expect_completion_edit(t, "amount =", `
+ package game
+ 
+ heal :: proc(amount: int) {}
+ 
+ main :: proc() {
+-	heal(am<|>)
++	heal(amount = )
+ }
+`)
+	expect_completion_edit(t, "amount =", `
+ package game
+ 
+ heal :: proc(amount: int) {}
+ 
+ main :: proc() {
+-	heal(am<|> = 3)
++	heal(amount = 3)
+ }
+`)
+}
+
+@(test)
+what_fits_the_type_comes_first :: proc(t: ^testing.T) {
+	expect_first_completions(t, `
+package game
+
+health_text :: proc() -> string { return "" }
+health_limit :: proc() -> int { return 1 }
+
+heal :: proc(healer: string, health: int) {
+	amount: int = he<|>
+}
+`, {"health", "health_limit", "healer", "heal", "health_text"})
+	expect_first_completions(t, `
+package game
+
+Player :: struct { name: string, nation: int, near: ^Player }
+
+main :: proc(player: Player) {
+	other: ^Player = player.<|>
+}
+`, {"near", "name", "nation"})
+	expect_first_completions(t, `
+package game
+
+main :: proc() {
+	length := 1
+	len<|>
+}
+`, {"len", "length"})
+	expect_first_completions(t, `
+package game
+
+health := 1
+
+main :: proc() {
+	hp := 1
+	h<|>
+}
+`, {"hp", "health"})
+}

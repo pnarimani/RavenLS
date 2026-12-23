@@ -12,6 +12,7 @@ offer_members :: proc(c: ^Completer) {
 		return
 	}
 	c.purpose = slot_before(c, receiver.pos.offset)
+	c.expected = sema.expected_type_at(c.session, c.ctx.file, receiver.pos.offset) if c.purpose != .Type && c.purpose != .Statement else nil
 	operand, _ := sema.operand_between(c.session, c.ctx.file, receiver.pos.offset, receiver.end.offset)
 	#partial switch operand.mode {
 	case .Import:
@@ -49,7 +50,7 @@ offer_names_in_package :: proc(c: ^Completer, package_: ^sema.Package) {
 		}
 		sema.type_of(c.session, symbol)
 		if fits_slot(c, symbol) && symbol.kind != .Library {
-			offer(c, {label = symbol.name, kind = kind_of(symbol), symbol = symbol})
+			offer(c, {label = symbol.name, kind = kind_of(symbol), symbol = symbol}, bonus_of_type(c, symbol))
 		}
 	}
 }
@@ -98,7 +99,7 @@ offer_members_of_value :: proc(c: ^Completer, type: ^sema.Type) {
 			kind   = .Method if is_method else .Field,
 			symbol = symbol,
 			order  = i32(i),
-		})
+		}, bonus_of_type(c, symbol))
 	}
 	if c.slot == .Member {
 		offer_swizzles(c, type)

@@ -24,7 +24,10 @@ complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> lsp.Co
 		if !offer_missing_variants(&c) {
 			offer_names(&c)
 		}
-	case .Statement, .Expression, .Definition, .Type, .Argument, .Procedure_Name:
+	case .Argument:
+		offer_names(&c)
+		offer_parameters(&c)
+	case .Statement, .Expression, .Definition, .Type, .Procedure_Name:
 		offer_names(&c)
 	case .Selector:
 		offer_selectors(&c)
