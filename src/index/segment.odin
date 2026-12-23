@@ -42,6 +42,10 @@ File :: struct {
 	pkg:         Package_Id,
 	first_entry: u32,
 	entry_count: u32,
+
+	first_filter:  u32,
+	filter_length: u32,
+	is_active:     bool,
 }
 
 @(private)
@@ -70,6 +74,7 @@ Segment :: struct {
 	packages:        []Package_Row,
 	files:           []File,
 	entries:         []Symbol_Id,
+	filters:         []u64,
 	names:           []String_Id,
 	letters:         []u64,
 	first_symbols:   []Symbol_Id,
@@ -105,9 +110,19 @@ create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
 	name_numbers := make([]u32, symbol_count, context.temp_allocator)
 	number_of_name := make(map[string]u32, symbol_count, context.temp_allocator)
 	packages := make([dynamic]Package_Row, context.temp_allocator)
+	filters := make([dynamic]u64, context.temp_allocator)
 	entry := 0
 	for draft, i in drafts {
-		segment.files[i] = {intern(&strings_seen, draft.path), package_row(&packages, &strings_seen, draft), u32(entry), u32(len(draft.declarations))}
+		segment.files[i] = {
+			path          = intern(&strings_seen, draft.path),
+			pkg           = package_row(&packages, &strings_seen, draft),
+			first_entry   = u32(entry),
+			entry_count   = u32(len(draft.declarations)),
+			first_filter  = u32(len(filters)),
+			filter_length = u32(len(draft.filter)),
+			is_active     = draft.is_active,
+		}
+		append(&filters, ..draft.filter)
 		for declaration in draft.declarations {
 			number, is_known := number_of_name[declaration.name]
 			if !is_known {
@@ -119,6 +134,7 @@ create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
 			entry += 1
 		}
 	}
+	segment.filters = slice.clone(filters[:], allocator)
 	segment.packages = slice.clone(packages[:], allocator)
 	for row in segment.packages {
 		segment.has_workspace_files ||= row.is_in_workspace

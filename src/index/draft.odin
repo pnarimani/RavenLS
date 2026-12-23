@@ -5,6 +5,7 @@ import "../text"
 import "../workspace"
 import "core:odin/ast"
 import "core:odin/parser"
+import "core:os"
 import "core:strings"
 
 Place :: struct {
@@ -18,6 +19,7 @@ Draft :: struct {
 	place:        Place,
 	package_name: string,
 	is_active:    bool,
+	filter:       []u64,
 	declarations: [dynamic]Draft_Declaration,
 	members:      [dynamic]Draft_Member,
 	promotions:   [dynamic]Draft_Promotion,
@@ -73,8 +75,11 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 	collector.declarations = make([dynamic]Draft_Declaration, 0, len(collector.tree.decls))
 	collector.members = make([dynamic]Draft_Member)
 	collector.promotions = make([dynamic]Draft_Promotion)
+	if place.is_in_workspace {
+		collector.filter = filter_of_words(file.text)
+	}
 	tags := tags_of_file(file)
-	collector.is_active = parser.match_build_tags(tags, {os = settings.target.os, arch = settings.target.arch})
+	collector.is_active = workspace.is_package_file(os.base(file.path), settings.target) && parser.match_build_tags(tags, {os = settings.target.os, arch = settings.target.arch})
 	if !collector.is_active {
 		return collector.draft
 	}
