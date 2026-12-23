@@ -306,6 +306,7 @@ visit_statement :: proc(v: ^Visit, scope: ^Scope, statement: ^ast.Stmt) {
 	if statement == nil || c.is_aborted {
 		return
 	}
+	defer skip_too_deep(c)
 	if !touches(v, statement) || !begin_step(c) {
 		return
 	}
@@ -593,6 +594,7 @@ visit_expression :: proc(v: ^Visit, scope: ^Scope, expression: ^ast.Expr, expect
 	} else if expected != nil {
 		check_expression(v.c, scope, expression, expected)
 	}
+	skip_too_deep(v.c)
 	visit_nested(v, scope, expression)
 }
 
@@ -689,6 +691,7 @@ is_expression :: proc(node: ^ast.Node) -> bool {
 check_unknown :: proc(v: ^Visit, scope: ^Scope, expression: ^ast.Expr) {
 	if _, is_known := scope.file.package_.memo[expression]; !is_known {
 		check_expression(v.c, scope, expression)
+		skip_too_deep(v.c)
 	}
 }
 

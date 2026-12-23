@@ -21,7 +21,7 @@ PROGRAM_ARENA_LIMITS :: arenas.Limits {
 RESOLVED_SHARE :: 3
 
 @(private)
-MAX_DEPTH :: 200
+MAX_DEPTH :: 600
 
 MAX_STEPS :: 20_000_000
 
@@ -29,23 +29,28 @@ MAX_STEPS :: 20_000_000
 STEPS_PER_CANCELLATION_CHECK :: 256
 
 Program :: struct {
-	session:    ^Session,
-	pool:       ^arenas.Pool,
-	settings:   ^workspace.Settings,
-	arena:      ^virtual.Arena,
-	allocator:  runtime.Allocator,
-	heap:       runtime.Allocator,
-	packages:   map[string]^Package,
-	universe:   map[string]^Symbol,
-	runtime:    ^Package,
-	intrinsics: ^Package,
-	builtin:    ^Package,
-	owner:      ^Package,
-	scratch:    Package,
-	depth:      int,
-	steps:      int,
-	clock:      int,
-	is_aborted: bool,
+	session:      ^Session,
+	pool:         ^arenas.Pool,
+	settings:     ^workspace.Settings,
+	arena:        ^virtual.Arena,
+	allocator:    runtime.Allocator,
+	heap:         runtime.Allocator,
+	packages:     map[string]^Package,
+	universe:     map[string]^Symbol,
+	runtime:      ^Package,
+	intrinsics:   ^Package,
+	builtin:      ^Package,
+	owner:        ^Package,
+	scratch:      Package,
+	depth:        int,
+	steps:        int,
+	clock:        int,
+	depth_limit:  int,
+	resolving:    ^Symbol,
+	blocked:      ^Symbol,
+	is_retrying:  bool,
+	is_too_deep:  bool,
+	is_aborted:   bool,
 	is_undecided: bool,
 }
 
@@ -115,6 +120,10 @@ begin_program :: proc(c: ^Program, session: ^Session) {
 	c.depth = 0
 	c.steps = 0
 	c.is_aborted = false
+	c.is_too_deep = false
+	c.is_retrying = false
+	c.resolving = nil
+	c.depth_limit = MAX_DEPTH
 	c.clock += 1
 	for _, package_ in c.packages {
 		package_.is_stale = package_.is_loaded && !is_current(c, package_)
@@ -394,7 +403,10 @@ begin_step :: proc(c: ^Program) -> bool {
 	if c.is_aborted {
 		return false
 	}
-	if c.depth >= MAX_DEPTH {
+	if c.depth >= c.depth_limit {
+		c.is_aborted = true
+		c.is_too_deep = true
+		c.blocked = c.resolving
 		return false
 	}
 	c.steps += 1
@@ -405,6 +417,14 @@ begin_step :: proc(c: ^Program) -> bool {
 	}
 	c.depth += 1
 	return true
+}
+
+@(private)
+skip_too_deep :: proc(c: ^Program) {
+	if c.is_too_deep {
+		c.is_too_deep = false
+		c.is_aborted = false
+	}
 }
 
 @(private)

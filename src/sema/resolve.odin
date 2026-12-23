@@ -1,6 +1,7 @@
 package sema
 
 import "core:odin/ast"
+import "core:slice"
 
 @(private)
 type_of_symbol :: proc(c: ^Program, symbol: ^Symbol) -> ^Type {
@@ -10,10 +11,48 @@ type_of_symbol :: proc(c: ^Program, symbol: ^Symbol) -> ^Type {
 
 @(private)
 resolve_symbol :: proc(c: ^Program, symbol: ^Symbol) {
+	if symbol.state != .Unresolved {
+		return
+	}
+	if c.is_retrying || c.depth > MAX_DEPTH / 2 {
+		try_symbol(c, symbol)
+		return
+	}
+	limit := c.depth_limit
+	c.depth_limit = c.depth + MAX_DEPTH / 2
+	c.is_retrying = true
+	defer {
+		c.depth_limit = limit
+		c.is_retrying = false
+	}
+	waiting := make([dynamic]^Symbol, context.temp_allocator)
+	append(&waiting, symbol)
+	for len(waiting) > 0 && !c.is_aborted {
+		current := waiting[len(waiting) - 1]
+		try_symbol(c, current)
+		if !c.is_too_deep {
+			pop(&waiting)
+			continue
+		}
+		skip_too_deep(c)
+		if slice.contains(waiting[:], c.blocked) {
+			current.state = .Resolved
+			pop(&waiting)
+		} else {
+			append(&waiting, c.blocked)
+		}
+	}
+}
+
+@(private = "file")
+try_symbol :: proc(c: ^Program, symbol: ^Symbol) {
 	if symbol.state != .Unresolved || !begin_step(c) {
 		return
 	}
 	defer end_step(c)
+	outer := c.resolving
+	c.resolving = symbol
+	defer c.resolving = outer
 	before := symbol^
 	previous_owner := c.owner
 	c.owner = symbol.scope.owner
