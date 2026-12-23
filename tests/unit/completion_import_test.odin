@@ -383,3 +383,10 @@ packages_that_reach_this_one_are_not_offered :: proc(t: ^testing.T) {
 	source, _ := strings.replace(CYCLES, "<|>", "thing<|>", 1, context.temp_allocator)
 	expect_offered(t, source, {"free.free_thing"}, {"mid.mid_thing", "far.far_thing", "parts.part_thing", "tools.tool_thing"}, `"collections": {"eng": "game"}`)
 }
+
+@(test)
+an_import_that_a_local_name_hides_is_not_used :: proc(t: ^testing.T) {
+	for code in ([]string{"main :: proc(strings: int) {\n\tto_up<|>\n}\n", "main :: proc() {\n\tstrings := 1\n\tx := to_up<|>\n}\n"}) {
+		expect_offered(t, testkit.join_source("package game\n\nimport \"core:strings\"\n\n", code), {"core_strings.to_upper"}, {"strings.to_upper"})
+	}
+}

@@ -216,7 +216,7 @@ offer_fields :: proc(c: ^Completer) -> (are_values_excluded: bool) {
 
 @(private)
 is_assigned :: proc(c: ^Completer) -> bool {
-	return is_followed_by(c, "=") && !is_followed_by(c, "==")
+	return is_followed_by(c, "=")
 }
 
 @(private)

@@ -121,3 +121,19 @@ to_upper :: proc() {}
 `
 	expect_first(t, "to_upper<|>", {"text.to_upper", "big.to_upper", "strings.to_upper"}, libraries)
 }
+
+@(test)
+imports_that_give_the_expected_type_come_first :: proc(t: ^testing.T) {
+	libraries := `
+=== a/a.odin
+package a
+
+to_length :: proc() -> string { return "" }
+=== b/b.odin
+package b
+
+to_length :: proc() -> int { return 1 }
+`
+	expect_first(t, "x: int = to_len<|>", {"b.to_length", "a.to_length"}, libraries)
+	expect_first(t, "x: string = to_len<|>", {"a.to_length", "b.to_length"}, libraries)
+}

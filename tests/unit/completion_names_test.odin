@@ -162,3 +162,15 @@ parameters_without_a_name_are_types :: proc(t: ^testing.T) {
 	expect_completions(t, testkit.join_source(declarations, "find :: proc(<|>) {}\n"), {"using"}, {"Entity", "speed"})
 	expect_completions(t, testkit.join_source(declarations, "Player :: struct { on_hit: proc(amount: int, <|>) }\n"), {"using"}, {"Entity", "speed"})
 }
+
+@(test)
+a_name_is_not_offered_in_its_own_declaration :: proc(t: ^testing.T) {
+	for code in ([]string{"value := val<|>", "val<|> := 1", "value, other := val<|>", "val<|> :: 1", "value :: val<|>", "for value in val<|>", "if value := val<|>", "val<|>: int"}) {
+		expect_completions(t, testkit.join_source("package game\n\nmain :: proc() {\n\t", code, "\n}\n"), {"expand_values"}, {"value", "val"})
+	}
+	for code in ([]string{"value := val<|>", "value :: val<|>", "value: int = val<|>"}) {
+		expect_completions(t, testkit.join_source("package game\n\n", code, "\n"), {"expand_values"}, {"value"})
+	}
+	expect_completions(t, "package game\n\nvalue :: proc() {\n\tval<|>\n}\n", {"value"})
+	expect_completions(t, "package game\n\nmain :: proc() {\n\tvalue :: struct { next: ^val<|> }\n}\n", {"value"})
+}

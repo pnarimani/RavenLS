@@ -153,6 +153,7 @@ documentation_survives_what_is_typed_after_the_list :: proc(t: ^testing.T) {
 	for typed in ([]string{"heal", "h", "heal()\n\theal", "healer(); healer(); healer(); heal"}) {
 		expect_completion_item(t, source, "heal", expected, edited = testkit.join_source(start, "main :: proc() {\n\t", typed, "\n}\n\n", after))
 	}
+	expect_completion_item(t, source, "heal", expected, edited = testkit.join_source(start, "main :: proc() {\n\the\n}\n\nhealers :: proc() {}\n\n", after))
 	expect_completion_item(t, source, "heal", {kind = .Function, detail = "proc()"}, edited = "package game\n")
 	expect_completion_item(t, source, "heal", {kind = .Function, detail = "proc()"}, edited = "package game\n\nmain :: proc() {\n\theal()\n}\n")
 }
