@@ -1,5 +1,7 @@
 package unit_tests
 
+import "../../src/lsp"
+import "../testkit"
 import "core:testing"
 
 @(test)
@@ -165,4 +167,91 @@ package game
 @(link_section="game")
 fi<|>nd :: proc() -> int { return 1 }
 `, "```odin\n@(require_results, deprecated=\"use find_player\", private=\"file\")\nfind :: proc() -> int\n```")
+}
+
+@(test)
+hover_shows_the_comment_above_a_declaration :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+// not about heal
+
+// Heals the player
+// a little.
+@(require_results)
+heal :: proc() -> int { return 1 }
+
+health := he<|>al()
+`, "-> int\n```\n\n---\n\nHeals the player\na little.")
+}
+
+@(test)
+hover_shows_the_comments_of_fields_and_enum_values :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+Player :: struct {
+	name: string, // the name in the menu
+	// how much is left
+	health: int, // in percent
+}
+
+main :: proc(player: Player) { player.hea<|>lth }
+`, "\n\n---\n\nhow much is left\n\nin percent")
+	expect_hover(t, `
+package game
+
+Direction :: enum {
+	North, // up
+	South, // down
+}
+
+main :: proc() { Direction.Sou<|>th }
+`, "\n\n---\n\ndown")
+}
+
+@(test)
+hover_ignores_comments_that_belong_to_something_else :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+first := 1 // the first
+second := 2
+
+main :: proc() { sec<|>ond }
+`, "```odin\nsecond: int = 2\n```")
+	expect_no_hover_text(t, `
+package game
+
+first := 1 // the first
+second := 2
+
+main :: proc() { sec<|>ond }
+`, "the first")
+	expect_no_hover_text(t, `
+package game
+
+// adds two numbers
+add :: proc(a: int, b: int) -> int { return a + <|>b }
+`, "adds two")
+}
+
+@(test)
+hover_answers_in_plain_text_when_the_editor_wants_that :: proc(t: ^testing.T) {
+	source := `
+package game
+
+// Heals `+"`the player`"+`.
+heal :: proc() {}
+
+main :: proc() { he<|>al() }
+`
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project(source)
+	options := testkit.default_options()
+	options.markup = {lsp.PLAIN_TEXT}
+	client := testkit.start_in_process_server(t, files, options)
+	defer testkit.disconnect(client)
+	expect_hover(client, source, "heal :: proc()\n\nHeals `the player`.")
+	expect_no_hover_text(client, source, "```")
 }

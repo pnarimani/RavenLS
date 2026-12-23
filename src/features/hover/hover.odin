@@ -4,7 +4,6 @@ import "../../documentation"
 import "../../lsp"
 import "../../request"
 import "../../sema"
-import "core:strings"
 
 FEATURE := request.Feature {
 	methods   = METHODS,
@@ -23,6 +22,14 @@ explain :: proc(ctx: ^request.Context, params: lsp.Text_Document_Position_Params
 	if symbol == nil {
 		return nil
 	}
-	code := documentation.declaration_of(session, symbol)
-	return lsp.Hover{contents = {lsp.MARKDOWN, strings.concatenate({"```odin\n", code, "\n```"})}}
+	sheet := Sheet {
+		code = documentation.declaration_of(session, symbol),
+		text = documentation.comment_of(symbol),
+	}
+	return lsp.Hover{contents = render(sheet, markup_for(ctx.client))}
+}
+
+@(private = "file")
+markup_for :: proc(client: ^lsp.Client) -> string {
+	return documentation.preferred_markup(client.capabilities.text_document.hover.content_format)
 }

@@ -17,7 +17,7 @@ A package may import only the packages listed next to it, plus `base` and `core`
 | `src/index` | The immutable symbol index: reading declarations from a file, versions, queries | `arenas`, `cancellation`, `syntax`, `text`, `workspace` |
 | `src/snapshot` | The `View`: settings, open files, disk files, listings and index at one moment | `index`, `syntax`, `workspace` |
 | `src/sema` | The resolver: a session per request and a cache shared by all of them | `arenas`, `cancellation`, `index`, `snapshot`, `syntax`, `workspace` |
-| `src/documentation` | Declarations as their author wrote them, and doc comments as Markdown or plain text | `sema`, `syntax` |
+| `src/documentation` | Declarations as their author wrote them, and doc comments as Markdown or plain text | `lsp`, `sema`, `syntax` |
 | `src/request` | What a handler sees: the context, method and provider registration | everything above, except `arenas`, `tasks` and `threads` |
 | `src/features/<name>` | One editor feature | everything above, except `arenas`, `tasks` and `threads` |
 | `src/features` | The table of all features | `request`, `features/<name>` |
