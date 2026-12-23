@@ -182,9 +182,32 @@ completion_lists_are_written_exactly_like_other_values :: proc(t: ^testing.T) {
 		},
 	}
 	for list in ([]lsp.Completion_List{{}, {items = items}, {is_incomplete = true, items = items}}) {
-		written, error := json.marshal(list, {spec = .JSON, sort_maps_by_key = true})
-		testing.expect(t, error == nil)
-		expected := strings.concatenate({`{"jsonrpc":"2.0","id":1,"result":`, string(written), `}`})
-		testing.expect_value(t, lsp.encode_result(i64(1), list), expected)
+		expect_written_like_other_values(t, list)
 	}
+}
+
+@(test)
+outlines_and_folds_are_written_exactly_like_other_values :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	leaf := lsp.Document_Symbol{name = "größe \"x\"", detail = "", kind = .Field, range = {{1, 2}, {3, 40}}, selection_range = {{1, 2}, {1, 3}}}
+	root := leaf
+	root.detail = "proc()\n"
+	root.tags = {.Deprecated}
+	root.children = {leaf, leaf}
+	for symbols in ([][]lsp.Document_Symbol{{}, {leaf}, {root, leaf}}) {
+		expect_written_like_other_values(t, lsp.Document_Symbols(symbols))
+	}
+	expect_written_like_other_values(t, lsp.Document_Symbols([]lsp.Workspace_Symbol{{name = "heal", kind = .Function, container_name = "game"}}))
+	exact := lsp.Folding_Range{1, 0, 20, 345, lsp.FOLD_COMMENT}
+	for folds in ([][]lsp.Folding_Range{{}, {exact}, {{start_line = 1, end_line = 2}, exact}}) {
+		expect_written_like_other_values(t, folds)
+	}
+}
+
+@(private = "file")
+expect_written_like_other_values :: proc(t: ^testing.T, value: any, loc := #caller_location) {
+	written, error := json.marshal(value, {spec = .JSON, sort_maps_by_key = true})
+	testing.expect(t, error == nil, loc = loc)
+	expected := strings.concatenate({`{"jsonrpc":"2.0","id":1,"result":`, string(written), `}`})
+	testing.expect_value(t, lsp.encode_result(i64(1), value), expected, loc = loc)
 }

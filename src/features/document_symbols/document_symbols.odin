@@ -21,13 +21,7 @@ METHODS := []request.Method{request.method("textDocument/documentSymbol", answer
 Symbols :: [dynamic]lsp.Document_Symbol
 
 @(private)
-Answer :: union {
-	[]lsp.Document_Symbol,
-	[]lsp.Workspace_Symbol,
-}
-
-@(private)
-answer_symbols :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> Answer {
+answer_symbols :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> lsp.Document_Symbols {
 	symbols := list_symbols(ctx)
 	if ctx.client.capabilities.text_document.document_symbol.hierarchical {
 		return symbols

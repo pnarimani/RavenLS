@@ -54,3 +54,8 @@ Workspace_Symbol :: struct {
 	container_name: string `json:"containerName,omitempty"`,
 	location:       Location,
 }
+
+Document_Symbols :: union {
+	[]Document_Symbol,
+	[]Workspace_Symbol,
+}
