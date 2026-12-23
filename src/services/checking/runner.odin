@@ -276,6 +276,10 @@ run_check :: proc(runner: ^Runner, view: ^snapshot.View, check: Check, due: time
 		return .Failed
 	}
 
+	if separate_programs(&runner.graph, view, check, package_conflicts(report)) {
+		return .Done
+	}
+
 	broken := make([dynamic]string)
 	outdated := collect_problems(runner, view, &result, report, stamps, &broken)
 	if len(outdated) > 0 {

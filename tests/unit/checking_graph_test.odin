@@ -19,6 +19,7 @@ Trial_Workspace :: struct {
 	sources:                   workspace.Sources,
 	view:                      ^snapshot.View,
 	open:                      [dynamic]^syntax.File,
+	conflicts:                 []string,
 	graph:                     checking.Graph,
 }
 
@@ -115,6 +116,13 @@ check_everything :: proc(trial: ^Trial_Workspace, broken: []string = nil) -> str
 			append(&names, inside(trial, check.single_file))
 		}
 		append(&checks, strings.join(names[:], " "))
+		conflicts := make([dynamic]string)
+		for name in trial.conflicts {
+			append(&conflicts, path_of(trial, name))
+		}
+		if checking.separate_programs(&trial.graph, trial.view, check, conflicts[:]) {
+			continue
+		}
 		broken_paths := make([dynamic]string)
 		for name in broken {
 			append(&broken_paths, path_of(trial, name))
@@ -226,10 +234,8 @@ an_error_in_a_library_file_does_not_repeat_the_check_forever :: proc(t: ^testing
 	testing.expect_value(t, check_everything(&trial, broken = {"/odin/core/fmt/fmt.odin"}), "tools")
 }
 
-@(test)
-independent_programs_in_one_folder_are_checked_file_by_file :: proc(t: ^testing.T) {
-	trial: Trial_Workspace
-	open_workspace(&trial, t, `
+@(private = "file")
+SCRIPTS :: `
 === scripts/build.odin
 package main
 main :: proc() {}
@@ -240,14 +246,53 @@ main :: proc() {}
 package one
 === mixed/two.odin
 package two
-`)
+=== game/game.odin
+package game
+main :: proc() {}
+`
+
+@(test)
+independent_programs_in_one_folder_are_checked_file_by_file :: proc(t: ^testing.T) {
+	trial: Trial_Workspace
+	open_workspace(&trial, t, SCRIPTS)
 	defer close_workspace(&trial)
+	trial.conflicts = {"scripts/clean.odin", "mixed/one.odin"}
 	open_saved(&trial, "scripts/build.odin")
-	testing.expect_value(t, check_everything(&trial), "scripts/build.odin")
+	testing.expect_value(t, check_everything(&trial), "scripts, scripts/build.odin")
 	open_saved(&trial, "scripts/clean.odin")
 	open_saved(&trial, "mixed/two.odin")
-	testing.expect_value(t, check_everything(&trial), "mixed/two.odin, scripts/clean.odin")
+	testing.expect_value(t, check_everything(&trial), "mixed, mixed/two.odin, scripts/clean.odin")
 	testing.expect_value(t, check_everything(&trial), "")
+	type(&trial, "scripts/clean.odin", "package main\nmain :: proc() { }\n")
+	testing.expect_value(t, check_everything(&trial), "scripts/build.odin, scripts/clean.odin")
+}
+
+@(test)
+folders_that_only_look_like_scripts_are_checked_as_packages :: proc(t: ^testing.T) {
+	trial: Trial_Workspace
+	open_workspace(&trial, t, SCRIPTS)
+	defer close_workspace(&trial)
+	open_saved(&trial, "scripts/build.odin")
+	testing.expect_value(t, check_everything(&trial), "scripts")
+	trial.conflicts = {"game/game.odin"}
+	type(&trial, "game/new.odin", "package game\nmain :: proc() {}\n")
+	testing.expect_value(t, check_everything(&trial), "game")
+	testkit.write_file(trial.directory, "game/new.odin", "package game\nmain :: proc() {}\n")
+	type(&trial, "game/new.odin", "package game\nmain :: proc() { }\n")
+	testing.expect_value(t, check_everything(&trial), "game")
+}
+
+@(test)
+scripts_that_become_a_package_are_checked_together :: proc(t: ^testing.T) {
+	trial: Trial_Workspace
+	open_workspace(&trial, t, SCRIPTS)
+	defer close_workspace(&trial)
+	trial.conflicts = {"scripts/clean.odin"}
+	open_saved(&trial, "scripts/build.odin")
+	testing.expect_value(t, check_everything(&trial), "scripts, scripts/build.odin")
+	trial.conflicts = nil
+	type(&trial, "scripts/build.odin", "package main\n")
+	testing.expect_value(t, check_everything(&trial), "scripts")
 }
 
 @(test)

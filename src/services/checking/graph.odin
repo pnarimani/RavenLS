@@ -30,6 +30,8 @@ Node :: struct {
 	is_open:         bool,
 	is_tainted:      bool,
 	reports_library: bool,
+	is_script:       bool,
+	is_package:      bool,
 	state:           State,
 	mark:            int,
 }
@@ -141,6 +143,7 @@ forget_uninteresting :: proc(graph: ^Graph, view: ^snapshot.View, allocator := c
 	for _, node in graph.nodes {
 		if node.mark != mark {
 			forget_check(node)
+			node.is_package = false
 		}
 	}
 	return marked_directories(graph, mark, allocator)
@@ -288,6 +291,35 @@ load_node :: proc(graph: ^Graph, view: ^snapshot.View, node: ^Node) {
 	}
 }
 
+@(private)
+holds_saved_programs :: proc(graph: ^Graph, view: ^snapshot.View, node: ^Node) -> bool {
+	Search :: struct {
+		view:         ^snapshot.View,
+		package_name: string,
+		is_mixed:     bool,
+		entry_points: int,
+	}
+
+	search := Search {
+		view = view,
+	}
+	for file in node.files {
+		workspace.visit_in_bulk(&graph.reader, file.path, &search, proc(file: ^syntax.File, search: ^Search) {
+			target := search.view.settings.target
+			header := read_header(file.text, target, context.temp_allocator)
+			if !header.is_included || !workspace.is_package_file(os.base(file.path), target) {
+				return
+			}
+			if search.package_name == "" {
+				search.package_name = strings.clone(header.package_name, context.temp_allocator)
+			}
+			search.is_mixed ||= header.package_name != search.package_name
+			search.entry_points += int(header.declares_main)
+		})
+	}
+	return search.is_mixed || search.entry_points > 1
+}
+
 @(private = "file")
 record_from_disk :: proc(graph: ^Graph, view: ^snapshot.View, node: ^Node, path: string) -> Change {
 	Reading :: struct {
@@ -308,6 +340,7 @@ record_from_disk :: proc(graph: ^Graph, view: ^snapshot.View, node: ^Node, path:
 		if file.path == path {
 			destroy_file(graph, file)
 			ordered_remove(&node.files, i)
+			node.is_script = false
 			return .Removed
 		}
 	}
@@ -333,8 +366,12 @@ record_file :: proc(graph: ^Graph, view: ^snapshot.View, node: ^Node, path, code
 	was_included: bool
 	if file == nil {
 		append(&node.files, recorded)
+		node.is_script = false
 	} else {
 		was_included = file.is_included
+		if file.package_name != recorded.package_name || file.declares_main != recorded.declares_main {
+			node.is_script = false
+		}
 		destroy_file(graph, file^)
 		file^ = recorded
 	}

@@ -358,6 +358,81 @@ main :: proc() {}
 `)
 }
 
+@(private = "file")
+HEALING :: `
+=== main.odin
+package game
+
+main :: proc() { heal() }
+=== heal.odin
+package game
+
+heal :: proc() {}
+`
+
+@(private = "file")
+wait_for_messages :: proc(client: ^testkit.Client) -> string {
+	context.allocator = context.temp_allocator
+	for testkit.receive_diagnostics(client, 4 * checking.TYPING_PAUSE) {}
+	messages := make([dynamic]string)
+	for _, published in client.diagnostics {
+		for item in published.items {
+			append(&messages, item.message)
+		}
+	}
+	return strings.join(messages[:], "\n")
+}
+
+@(test)
+a_half_typed_package_name_does_not_split_the_package :: proc(t: ^testing.T) {
+	client := open_checked(t, HEALING)
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "new.odin", "package ga\n")
+	messages := wait_for_messages(client)
+	testing.expectf(t, strings.contains(messages, "Different package name"), "got %q", messages)
+	testing.expectf(t, !strings.contains(messages, "Undeclared"), "got %q", messages)
+}
+
+@(test)
+a_second_main_is_reported_even_once_it_is_saved :: proc(t: ^testing.T) {
+	client := open_checked(t, HEALING)
+	defer testkit.disconnect(client)
+	expect_no_diagnostics(client, HEALING)
+	code := "package game\n\nmain :: proc() { heal() }\n"
+	testkit.open_document(client, "new.odin", code)
+	testkit.save_document(client, "new.odin")
+	testkit.change_document(client, "new.odin", strings.concatenate({code, "\n"}, context.temp_allocator))
+	testkit.save_document(client, "new.odin")
+	messages := wait_for_messages(client)
+	testing.expectf(t, strings.contains(messages, "Redeclaration of 'main'"), "got %q", messages)
+}
+
+@(test)
+programs_inside_raw_strings_are_not_programs :: proc(t: ^testing.T) {
+	project := `
+=== menu.odin
+package game
+
+MENU :: ~
+main :: proc() {}
+~
+
+open :: proc() { heal() }
+=== player.odin
+package game
+
+PLAYER :: ~
+main :: proc() {}
+~
+
+heal :: proc() {}
+`
+	source, _ := strings.replace_all(project, "~", "`", context.temp_allocator)
+	client := open_checked(t, source)
+	defer testkit.disconnect(client)
+	expect_no_diagnostics(client, source)
+}
+
 @(test)
 unusual_paths_and_characters_do_not_shift_errors :: proc(t: ^testing.T) {
 	client := open_checked(t, `

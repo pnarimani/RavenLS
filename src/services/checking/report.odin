@@ -104,6 +104,20 @@ range_at :: proc(code: string, offset: int) -> (start, end: int) {
 	return start, start + word
 }
 
+package_conflicts :: proc(report: format.Diagnostics, allocator := context.allocator) -> []string {
+	paths := make([dynamic]string, allocator)
+	for reported in report.errors {
+		if reported.pos.file == "" || len(reported.msgs) == 0 {
+			continue
+		}
+		message := reported.msgs[0]
+		if strings.has_prefix(message, "Redeclaration of 'main'") || strings.contains(message, "Different package name") {
+			append(&paths, reported.pos.file)
+		}
+	}
+	return paths[:]
+}
+
 @(private = "file")
 range_of :: proc(position: format.Diagnostic_Pos, code: string) -> (start, end: int) {
 	width := position.end_column - position.column

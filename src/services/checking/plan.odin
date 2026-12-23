@@ -81,16 +81,34 @@ finish_check :: proc(graph: ^Graph, check: Check, broken_paths: []string) {
 			continue
 		}
 		node.state = .Checked
+		node.is_package = true
 		for &file in node.files {
 			file.is_checked = true
 		}
 	}
 }
 
+separate_programs :: proc(graph: ^Graph, view: ^snapshot.View, check: Check, conflicts: []string) -> (any_separated: bool) {
+	if check.single_file != "" {
+		return
+	}
+	for path in conflicts {
+		node := find_node(graph, os.dir(path))
+		if node == nil || node.is_package || node.is_script || !slice.contains(check.nodes, node) {
+			continue
+		}
+		if holds_saved_programs(graph, view, node) {
+			node.is_script = true
+			any_separated = true
+		}
+	}
+	return
+}
+
 @(private = "file")
 urgency_of :: proc(node: ^Node) -> Urgency {
 	switch {
-	case is_script_folder(node):
+	case node.is_script:
 		return .Script
 	case node.is_open:
 		return .Open_And_Broken if node.is_tainted else .Open
@@ -100,7 +118,7 @@ urgency_of :: proc(node: ^Node) -> Urgency {
 
 @(private = "file")
 has_work :: proc(node: ^Node) -> bool {
-	if is_script_folder(node) {
+	if node.is_script {
 		return unchecked_script(node) != nil
 	}
 	return takes_part(node)
@@ -114,23 +132,4 @@ unchecked_script :: proc(node: ^Node) -> ^Code_File {
 		}
 	}
 	return nil
-}
-
-@(private = "file")
-is_script_folder :: proc(node: ^Node) -> bool {
-	package_name: string
-	entry_points := 0
-	for file in node.files {
-		if !file.is_included {
-			continue
-		}
-		if package_name != "" && file.package_name != "" && file.package_name != package_name {
-			return true
-		}
-		if file.package_name != "" {
-			package_name = file.package_name
-		}
-		entry_points += int(file.declares_main)
-	}
-	return entry_points > 1
 }
