@@ -59,7 +59,7 @@ text_of_node :: proc(compound: ^Compound) -> string {
 	return file_of(compound.scope).text[node.pos.offset:node.end.offset]
 }
 
-@(private = "file")
+@(private)
 write_type :: proc(c: ^Program, b: ^strings.Builder, type: ^Type, depth := 0) {
 	if type == nil {
 		strings.write_string(b, "unknown")
@@ -151,7 +151,7 @@ write_type :: proc(c: ^Program, b: ^strings.Builder, type: ^Type, depth := 0) {
 	}
 }
 
-@(private = "file")
+@(private)
 write_separator :: proc(b: ^strings.Builder, index: int) {
 	if index > 0 {
 		strings.write_string(b, ", ")
@@ -286,13 +286,13 @@ size_of_bit_field :: proc(c: ^Program, field: ^Symbol) -> i64 {
 
 @(private = "file")
 write_procedure :: proc(c: ^Program, b: ^strings.Builder, procedure: ^Procedure, depth: int) {
-	strings.write_string(b, "proc")
-	if procedure.convention != "odin" && procedure.convention != "" {
-		fmt.sbprintf(b, " %q ", procedure.convention)
-	}
+	write_convention(b, procedure)
 	strings.write_string(b, "(")
 	for parameter, i in procedure.parameters {
 		write_separator(b, i)
+		if .C_Variadic in parameter.flags {
+			strings.write_string(b, "#c_vararg ")
+		}
 		write_parameter(c, b, parameter, depth)
 	}
 	strings.write_string(b, ")")
@@ -316,7 +316,15 @@ write_procedure :: proc(c: ^Program, b: ^strings.Builder, procedure: ^Procedure,
 	}
 }
 
-@(private = "file")
+@(private)
+write_convention :: proc(b: ^strings.Builder, procedure: ^Procedure) {
+	strings.write_string(b, "proc")
+	if procedure.convention != "odin" && procedure.convention != "" {
+		fmt.sbprintf(b, " %q ", procedure.convention)
+	}
+}
+
+@(private)
 write_parameter :: proc(c: ^Program, b: ^strings.Builder, parameter: ^Symbol, depth: int) {
 	type := type_of_symbol(c, parameter)
 	if .Polymorphic in parameter.flags {
@@ -332,9 +340,6 @@ write_parameter :: proc(c: ^Program, b: ^strings.Builder, parameter: ^Symbol, de
 		}
 	}
 	if .Variadic in parameter.flags {
-		if .C_Variadic in parameter.flags {
-			strings.write_string(b, "#c_vararg ")
-		}
 		write_wrapped(c, b, "..", element_of(type), depth)
 		return
 	}

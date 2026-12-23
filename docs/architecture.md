@@ -144,6 +144,7 @@ A method registered twice stops the server at startup, and so does registering o
 | Which procedures can this call mean? | `call_at(session, file, offset) -> Call` |
 | What does every name in a file mean? | `names_in(session, file) -> []Name` |
 | How is a type or value written? | `text_of_type`, `text_of_definition`, `text_of_value` |
+| How is a procedure called? | `signature_of(session, type) -> (Signature, ok)`: the text with names and default values, and where each parameter stands in it. `candidate.type` works too |
 | How can I find a symbol again later? | `target_of(session, symbol) -> (Target, ok)`, `find_target(session, target)`, `is_target(session, symbol, target)` |
 
 - Results are allocated in `context.allocator`. Symbols and types belong to the session: use them until the handler returns, never store them.

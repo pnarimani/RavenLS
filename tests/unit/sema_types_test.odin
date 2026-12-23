@@ -710,3 +710,21 @@ main :: proc(slice: #soa[]Entity) {
 }
 `)
 }
+
+@(test)
+values_of_a_distinct_enum_have_the_distinct_type :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+Protocol :: enum { <def: inet|INET|>, INET6 }
+Address :: distinct Protocol
+
+main :: proc(address: Address) {
+	first := Address.<ref: inet|INET|>; <type: Address|first|>
+	second: Address = <type: Address|.INET|>
+	switch address {
+	case <type: Address|.<ref: inet|INET|>|>:
+	}
+}
+`)
+}

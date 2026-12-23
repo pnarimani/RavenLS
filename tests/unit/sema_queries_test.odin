@@ -33,7 +33,6 @@ close_example :: proc(example: Example) {
 	testkit.remove_directory(example.directory)
 }
 
-@(private = "file")
 expect_names :: proc(t: ^testing.T, actual: []string, expected: []string, loc := #caller_location) {
 	testing.expectf(t, slice.equal(actual, expected), "expected %q, got %q", expected, actual, loc = loc)
 }
