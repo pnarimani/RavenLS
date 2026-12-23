@@ -413,3 +413,43 @@ another_name_leads_to_its_latest_type :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(found), 1)
 	testing.expect_value(t, found[0].name, "take_b")
 }
+
+@(test)
+a_type_that_borrows_from_a_larger_one_ends :: proc(t: ^testing.T) {
+	expect_methods(t, `
+package game
+
+heal :: proc(node: Node(int)) {}
+Node :: struct($T: typeid) { using next: ^Node([]T) }
+`, {type = `"/work".Node(int)`}, {"heal"})
+}
+
+@(test)
+a_name_for_two_of_itself_ends :: proc(t: ^testing.T) {
+	expect_methods(t, `
+package game
+
+open :: proc(pair: Pair) {}
+Pair :: map[Pair]Pair
+`, {type = `"/work".Pair`}, {"open"})
+}
+
+@(test)
+a_type_that_borrows_from_twice_itself_ends :: proc(t: ^testing.T) {
+	expect_methods(t, `
+package game
+
+heal :: proc(node: Node(int)) {}
+Node :: struct($T: typeid) { using next: ^Node(map[T]T), using last: ^Node([]T) }
+`, {type = `"/work".Node(int)`}, {"heal"})
+}
+
+@(test)
+names_that_double_at_every_step_end :: proc(t: ^testing.T) {
+	source := strings.builder_make(context.temp_allocator)
+	strings.write_string(&source, "package game\n\nopen :: proc(value: Name_0) {}\n")
+	for i in 0 ..< 60 {
+		fmt.sbprintf(&source, "Name_%d :: map[Name_%d]Name_%d\n", i, i + 1, i + 1)
+	}
+	expect_methods(t, strings.to_string(source), {type = `"/work".Name_0`}, {"open"})
+}

@@ -2,8 +2,8 @@ package index
 
 import "core:strings"
 
-@(private = "file")
-MAX_STEPS :: 32
+@(private)
+MAX_TYPE_LENGTH :: 4096
 
 @(private)
 Names_Of_Types :: struct {
@@ -17,13 +17,14 @@ begin_names :: proc(snapshot: ^Snapshot) -> Names_Of_Types {
 }
 
 @(private)
-without_aliases :: proc(names: ^Names_Of_Types, type: string, steps := MAX_STEPS) -> string {
-	if !strings.contains_rune(type, '"') || steps == 0 {
+without_aliases :: proc(names: ^Names_Of_Types, type: string) -> string {
+	if !strings.contains_rune(type, '"') {
 		return type
 	}
 	if plain, is_known := names.known[type]; is_known {
 		return plain
 	}
+	names.known[type] = type
 	written := strings.builder_make(context.temp_allocator)
 	for rest := type; rest != ""; {
 		length := length_of_name(rest)
@@ -33,11 +34,15 @@ without_aliases :: proc(names: ^Names_Of_Types, type: string, steps := MAX_STEPS
 			continue
 		}
 		name := rest[:length]
-		target := target_of_alias(names.snapshot, name) if rest[0] == '"' else ""
-		strings.write_string(&written, without_aliases(names, target, steps - 1) if target != "" else name)
+		if name != type {
+			strings.write_string(&written, without_aliases(names, name))
+		} else {
+			target := target_of_alias(names.snapshot, name)
+			strings.write_string(&written, without_aliases(names, target) if target != "" else name)
+		}
 		rest = rest[length:]
 	}
-	plain := strings.to_string(written)
+	plain := strings.to_string(written) if strings.builder_len(written) <= MAX_TYPE_LENGTH else type
 	names.known[type] = plain
 	return plain
 }

@@ -34,6 +34,9 @@ Receiver_Match :: struct {
 }
 
 @(private = "file")
+MAX_OFFERED_TYPES :: 128
+
+@(private = "file")
 Offer :: struct {
 	type:       string,
 	adjustment: Adjustment,
@@ -110,10 +113,13 @@ procedures_accepting :: proc(snapshot: ^Snapshot, query: Receiver_Query, token: 
 @(private = "file")
 offer_type :: proc(offers: ^Offers, written_type: string, fit: Fit) {
 	type := without_aliases(&offers.names, written_type)
-	if type == "" || type in offers.visited {
+	if type == "" || type in offers.visited || len(offers.visited) == MAX_OFFERED_TYPES || len(type) > MAX_TYPE_LENGTH {
 		return
 	}
 	offers.visited[type] = true
+	if written_type != type {
+		append(&offers.list, Offer{written_type, .None, fit, .Only_Its_Name})
+	}
 	is_pointer := strings.has_prefix(type, "^")
 	value := type[1:] if is_pointer else type
 	offer_spellings(offers, type, .None, fit, .Everything)
