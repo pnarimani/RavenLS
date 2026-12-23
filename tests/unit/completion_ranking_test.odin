@@ -106,3 +106,18 @@ many_names_of_this_package_hide_no_other_package :: proc(t: ^testing.T) {
 	defer testkit.stop_server(client)
 	expect_completions(client, source, {"files.read_entire_file"})
 }
+
+@(test)
+equal_names_come_from_the_nearest_package_first :: proc(t: ^testing.T) {
+	libraries := `
+=== math/big/big.odin
+package big
+
+to_upper :: proc() {}
+=== text/text.odin
+package text
+
+to_upper :: proc() {}
+`
+	expect_first(t, "to_upper<|>", {"text.to_upper", "big.to_upper", "strings.to_upper"}, libraries)
+}

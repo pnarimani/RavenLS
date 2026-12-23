@@ -74,6 +74,7 @@ offer_other_packages :: proc(c: ^Completer) {
 			declaration = &declaration,
 			needed      = access.needed,
 			detail      = access.source,
+			order       = distance_of(access.source, pkg),
 		}, bonus - penalty_of_import(access, pkg) - deprecated_penalty(&declaration))
 	}
 	offer_packages(c)
@@ -104,6 +105,15 @@ penalty_of_import :: proc(access: Access, pkg: ^index.Package) -> i32 {
 }
 
 @(private = "file")
+distance_of :: proc(import_path: string, pkg: ^index.Package) -> i32 {
+	folders := i32(strings.count(import_path, "/") - strings.count(import_path, "../"))
+	if pkg.is_in_workspace {
+		return folders
+	}
+	return folders + (100 if strings.has_prefix(import_path, "core:") else 101)
+}
+
+@(private = "file")
 gives_type :: proc(declaration: ^index.Declaration, expected: string) -> bool {
 	if declaration.kind == .Procedure {
 		_, _, results := strings.partition(declaration.signature, "-> ")
@@ -125,7 +135,7 @@ offer_packages :: proc(c: ^Completer) {
 		}
 		access := access_to(c, &pkg)
 		if access.needed.path != "" {
-			offer(c, {label = access.name, kind = .Module, needed = access.needed, detail = access.source}, -penalty_of_import(access, &pkg))
+			offer(c, {label = access.name, kind = .Module, needed = access.needed, detail = access.source, order = distance_of(access.source, &pkg)}, -penalty_of_import(access, &pkg))
 		}
 	}
 }
