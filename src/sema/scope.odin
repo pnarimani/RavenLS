@@ -48,6 +48,16 @@ create_scope :: proc(c: ^Program, kind: Scope_Kind, parent: ^Scope, node: ^ast.N
 }
 
 @(private)
+create_instance_scope :: proc(c: ^Program, kind: Scope_Kind, parent: ^Scope, node: ^ast.Node) -> ^Scope {
+	scope := create_scope(c, kind, parent, node)
+	scope.is_instance = true
+	scope.owner = c.owner
+	scope.symbols.allocator = c.owner.allocator
+	scope.usings.allocator = c.owner.allocator
+	return scope
+}
+
+@(private)
 forget_unfinished :: proc(c: ^Program, parent: ^Scope, node: ^ast.Node) {
 	if !c.is_aborted || parent.is_instance {
 		return

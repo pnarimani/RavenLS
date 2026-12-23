@@ -533,8 +533,7 @@ resolve_procedure_type :: proc(c: ^Program, scope: ^Scope, node: ^ast.Proc_Type,
 		}
 	}
 	type := create_type(c, Procedure{node = node, tags = node.tags, is_generic = node.generic && !scope.is_instance && bindings == nil, is_diverging = node.diverging})
-	inner := create_scope(c, .Signature, scope, node)
-	inner.is_instance ||= bindings != nil
+	inner := create_instance_scope(c, .Signature, scope, node) if bindings != nil else create_scope(c, .Signature, scope, node)
 	inner.procedure = type
 	if symbol != nil {
 		inner.name = symbol.name

@@ -392,8 +392,7 @@ instantiate_record :: proc(c: ^Program, generic: ^Symbol, arguments: []Type_Argu
 	remember_instance(c, generic, arguments, type)
 	declaration := generic.node.derived.(^ast.Value_Decl)
 	expression := declaration.values[generic.index]
-	scope := create_scope(c, .Record, generic.scope, expression)
-	scope.is_instance = true
+	scope := create_instance_scope(c, .Record, generic.scope, expression)
 	parameters := generic_parameters(c, generic)
 	for argument, i in bound {
 		symbol := declare(scope, {name = argument.name, kind = parameters[i].kind, state = .Resolved, type = argument.type, value = argument.value, ident = parameters[i].ident, node = parameters[i].node})
