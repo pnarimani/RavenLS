@@ -4,6 +4,7 @@ import "../testkit"
 import "core:fmt"
 import "core:math/rand"
 import "core:os"
+import "core:slice"
 import "core:strings"
 import "core:testing"
 
@@ -167,11 +168,13 @@ rewritten_random_procedures_print_the_same :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	b := strings.builder_make()
 	strings.write_string(&b, SURROUNDINGS)
+	drawn := slice.clone(statements)
 	for i in 0 ..< PROCEDURES_WITH_USING {
 		beginning := rand.choice(beginnings)
 		fmt.sbprintf(&b, "\nrun_%d :: proc() {{\n\t%s\n", i, beginning[0])
-		for _ in 0 ..< 4 {
-			fmt.sbprintf(&b, "\t{{ %s }}\n", rand.choice(statements))
+		rand.shuffle(drawn)
+		for statement in drawn[:4] {
+			fmt.sbprintf(&b, "\t{{ %s }}\n", statement)
 		}
 		fmt.sbprintf(&b, "\tresult := %s; out(result.x, result.y, result.k, result.items)\n}}\n", beginning[1])
 	}
