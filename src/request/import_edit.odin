@@ -48,35 +48,49 @@ use_import :: proc(ctx: ^Context, file: ^syntax.File, directory: string) -> (nam
 
 use_imports :: proc(ctx: ^Context, file: ^syntax.File, directories: []string) -> (names: []string, edits: []lsp.Text_Edit) {
 	names = make([]string, len(directories))
-	taken := names_at_top_level(ctx, file)
+	used := read_import_names(ctx, file)
+	wanted := make([dynamic]New_Import, context.temp_allocator)
+	for directory, i in directories {
+		if directory not_in used.known {
+			pkg := find_package(ctx, directory) or_continue
+			name, needed := name_new_import(ctx, file, &used, pkg)
+			used.taken[name] = true
+			used.known[directory] = name
+			append(&wanted, needed)
+		}
+		names[i] = used.known[directory]
+	}
+	return names, add_imports(ctx, file, wanted[:])
+}
+
+Import_Names :: struct {
+	taken: map[string]bool,
+	known: map[string]string,
+}
+
+read_import_names :: proc(ctx: ^Context, file: ^syntax.File) -> (used: Import_Names) {
+	used.taken = names_at_top_level(ctx, file)
+	used.known = make(map[string]string, context.temp_allocator)
 	own_directory := workspace.directory_in_editor(ctx.view.sources, ctx.view.settings, file, context.temp_allocator)
-	known := make(map[string]string, context.temp_allocator)
 	for imported in syntax.list_imports(file, context.temp_allocator) {
 		name := imported.alias if imported.alias != "" else index.import_name_of("", imported.path)
 		if name == "" || name == "_" || imported.path == "" {
 			continue
 		}
-		taken[name] = true
-		if directory, is_resolved := workspace.resolve_path(ctx.view.settings, own_directory, imported.path, context.temp_allocator); is_resolved && directory not_in known {
-			known[directory] = name
+		used.taken[name] = true
+		if directory, is_resolved := workspace.resolve_path(ctx.view.settings, own_directory, imported.path, context.temp_allocator); is_resolved && directory not_in used.known {
+			used.known[directory] = name
 		}
 	}
-	wanted := make([dynamic]New_Import, context.temp_allocator)
-	for directory, i in directories {
-		if directory not_in known {
-			pkg := find_package(ctx, directory) or_continue
-			path := path_to_package(ctx, file, pkg)
-			name := pkg.import_name if pkg.import_name != "" else pkg.name
-			if name in taken {
-				name = strings.concatenate({qualifier_of(pkg.import_path if pkg.import_path != "" else directory), "_", name})
-			}
-			taken[name] = true
-			known[directory] = name
-			append(&wanted, New_Import{path, name if name != pkg.import_name else ""})
-		}
-		names[i] = known[directory]
+	return
+}
+
+name_new_import :: proc(ctx: ^Context, file: ^syntax.File, used: ^Import_Names, pkg: index.Package) -> (name: string, needed: New_Import) {
+	name = pkg.import_name if pkg.import_name != "" else pkg.name
+	if name in used.taken {
+		name = strings.concatenate({qualifier_of(pkg.import_path if pkg.import_path != "" else pkg.directory), "_", name})
 	}
-	return names, add_imports(ctx, file, wanted[:])
+	return name, {path_to_package(ctx, file, pkg), name if name != pkg.import_name else ""}
 }
 
 path_to_package :: proc(ctx: ^Context, file: ^syntax.File, pkg: index.Package) -> string {

@@ -5,7 +5,6 @@ import "base:intrinsics"
 @(private)
 MAX_PATTERN_LENGTH :: 1024
 
-@(private)
 NO_MATCH :: min(i32) / 2
 
 @(private = "file")
@@ -235,7 +234,7 @@ has_piece :: proc "contextless" (name, pattern: string) -> bool #no_bounds_check
 	return false
 }
 
-@(private = "file")
+@(private)
 starts_word :: #force_inline proc "contextless" (previous, character: byte) -> bool {
 	return previous == '_' && character != '_' || is_upper(character) && !is_upper(previous)
 }
@@ -245,12 +244,12 @@ is_upper :: #force_inline proc "contextless" (character: byte) -> bool {
 	return character >= 'A' && character <= 'Z'
 }
 
-@(private = "file")
+@(private)
 letter_bit :: #force_inline proc "contextless" (character: byte) -> u64 {
 	return 1 << (fold(character) & 63)
 }
 
-@(private = "file")
+@(private)
 pair_bit :: #force_inline proc "contextless" (first, second: byte) -> u64 {
 	return 1 << (((u64(fold(first)) << 8 | u64(fold(second))) * 0x9E3779B97F4A7C15) >> 58)
 }

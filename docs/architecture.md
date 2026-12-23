@@ -88,6 +88,7 @@ Queries never touch the disk. The strings they return live as long as the view, 
 | Query | Answers |
 | --- | --- |
 | `index.search(snapshot, {text, limit, ...}, &ctx.cancellation)` | The best fuzzy matches, best first. `strings.up` only looks into packages whose name, last folder or import path starts with `strings`. An empty text lists the workspace |
+| `index.search_importable(snapshot, {text, limit, kinds, importers, imported}, &ctx.cancellation)` | Names of other packages that an import makes usable, best first, without scattered letters. Packages in `importers` are left out, those in `imported` come first |
 | `index.exported(snapshot, {name, is_prefix, from, limit, leaves_out_builtin})` | Declarations with this name, or starting with it in any case, in every package |
 | `index.packages(snapshot, prefix)` | Packages whose import path, name or last folder starts with the prefix |
 | `index.find_package(snapshot, directory)` | One package |
@@ -108,6 +109,8 @@ Queries never touch the disk. The strings they return live as long as the view, 
 ### Imports and paths
 - `request.use_import(ctx, file, directory) -> (name, edits)` answers how a file can use a package: by the name it already imports it with, or with the edit that adds the import. The new import gets another name if its own is taken at the top level of the package. `request.use_imports` does the same for several packages at once, so that they form one block. A folder without a package has no name.
 - `request.add_import(ctx, file, path, alias)` only gives the edit, sorted into its group or below the package clause. Everything that imports a package must use one of these, so that all of them agree. `request.path_to_package(ctx, file, pkg)` gives the path that the import needs.
+- To offer many packages that exclude each other, read the names in use once with `request.read_import_names(ctx, file)` and ask `request.name_new_import` for each package. Add names that hide others at the cursor to `taken`. This is what `use_imports` is built from.
+- `index.importers_of(ctx.view.index, directory)` lists the packages that reach a directory through their imports, and the directory itself. None of them may be imported there: `index.is_importer(importers, pkg.directory)`. It reads the imports in the index, never the disk.
 - `workspace.resolve_path(settings, directory, path)` resolves the path in an `import`, `foreign import` or `#load` and refuses what the compiler refuses. Pass `directory_in_editor` as the folder. `system:` libraries have no path.
 - `syntax.quoted_text` and `syntax.quoted_expression` give the value of a string literal and the place of its contents.
 - `syntax.list_imports` lists the imports of a file with their comments and attributes.
@@ -195,6 +198,13 @@ A completion provider must filter by the prefix typed before the cursor before i
 Expensive details belong in the provider's `resolve` procedure. The server remembers which provider made an item and calls that one's `resolve`, with `data` exactly as the provider set it.
 Resolve requests name no document, so `ctx.file` is nil: put the path into `data` and use `request.file_at`. Without a `resolve` procedure, the item comes back unchanged.
 
+### How `src/features/completion` works
+- `find_place` reads the tokens of the declaration up to the cursor, and decides from the open brackets and the last token what may follow: a `Slot`. The tree is not asked, because it is unreliable exactly where someone types.
+- Each source offers light `Candidate`s for that slot, which are scored by `index.match_score` plus a bonus. Only the best 1,000 become items with details and edits.
+- `match_score` puts the kind of match first: the same name, a name that begins with the letters, letters that begin words, scattered letters. Classes are `index.CLASS` apart, so keep a bonus far below that. Names that need an import rank one class lower.
+- A `Candidate` with a `start` replaces the code from there on, and `edits` change other places. Set `is_incomplete` on the `Completer` if more letters can bring new names. A feature of its own can call `completion.begin`, `offer` and `finish`.
+- Another source of members belongs into `offer_members`, next to `offer_members_of_value`, with a lower bonus than the fields.
+
 A method registered twice stops the server at startup, and so does registering one of these four shared methods directly.
 
 ### Resolving names
@@ -207,9 +217,13 @@ A method registered twice stops the server at startup, and so does registering o
 | Where is it declared? | `declaration_of(session, symbol) -> (Site, ok)`, `package_site(session, package)` |
 | Of what type is a symbol, or the code in a range? | `type_of(session, symbol)`, `type_between(session, file, start, end)` |
 | Which constant is it? | `value_between(session, file, start, end)`, or `symbol.value` |
+| Is the code in a range a type, a package or a value? | `operand_between(session, file, start, end) -> (Operand, ok)` |
 | Which type is expected at the cursor? | `expected_type_at(session, file, offset)`, nil if any type is fine |
 | Which names are visible, and why? | `visible_names(session, file, offset) -> []Visible_Name` |
-| What can follow a dot? | `members_of(session, type) -> []Member`, whose `path` lists the `using` fields on the way |
+| Does a symbol, or the result of calling it, fit a type? | `agreement_of(session, symbol, type)`: `.Same`, `.Converted` or `.None` |
+| What can follow a dot? | `members_of(session, type) -> []Member`, whose `path` lists the `using` fields on the way. Methods have a `method_name`; `is_class_method` tells which belong to the class itself |
+| What can a union hold? | `variants_in(session, type) -> []^Type` |
+| Which attributes does a declaration have? | `attribute_of(symbol, name) -> (value, is_set)` |
 | What does a package export? | `names_in_package(session, package)`, with `symbol.imported` or `package_in(session, directory)` |
 | Which procedures can this call mean? | `call_at(session, file, offset) -> Call` |
 | What does every name in a file mean? | `names_in(session, file) -> []Name` |

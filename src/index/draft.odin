@@ -22,6 +22,7 @@ Draft :: struct {
 	package_name: string,
 	is_active:    bool,
 	filter:       []u64,
+	imports:      []u64,
 	declarations: [dynamic]Draft_Declaration,
 	links:        [dynamic]Draft_Link,
 	promotions:   [dynamic]Draft_Promotion,
@@ -62,7 +63,7 @@ Collector :: struct {
 	file:        ^syntax.File,
 	tree:        ^ast.File,
 	settings:    ^workspace.Settings,
-	imports:     []Imported,
+	imported:    []Imported,
 	elsewhere:   map[string]bool,
 }
 
@@ -88,6 +89,7 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 		return collector.draft
 	}
 	collect_imports(&collector)
+	collector.draft.imports = keys_of_imports(&collector)
 	visibility := flags_of_file(tags)
 	if place.import_path == "base:builtin" {
 		visibility += {.Builtin}

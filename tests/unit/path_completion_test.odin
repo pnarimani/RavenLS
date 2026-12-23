@@ -40,9 +40,9 @@ expect_paths :: proc(t: ^testing.T, code: string, includes: []string = nil, excl
 	defer testkit.disconnect(client)
 	source := testkit.join_source("\n=== game/main.odin\npackage game\n\n", code, "\n")
 	if includes == nil && excludes == nil {
-		expect_no_completions(client, source, loc)
+		expect_no_completions(client, source, loc = loc)
 	} else {
-		expect_completions(client, source, includes, excludes, loc)
+		expect_completions(client, source, includes, excludes, loc = loc)
 	}
 }
 

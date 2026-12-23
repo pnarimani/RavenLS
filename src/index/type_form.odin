@@ -329,7 +329,7 @@ write_element_of_set :: proc(writer: ^Writer, element: ^ast.Expr) {
 
 @(private = "file")
 path_of_import :: proc(collector: ^Collector, name: string) -> string {
-	for imported in collector.imports {
+	for imported in collector.imported {
 		if imported.name == name {
 			return imported.path
 		}
@@ -339,21 +339,26 @@ path_of_import :: proc(collector: ^Collector, name: string) -> string {
 
 @(private)
 directory_of_import :: proc(collector: ^Collector, name: string) -> string {
-	for &imported in collector.imports {
+	for &imported in collector.imported {
 		if imported.name != name {
 			continue
 		}
-		if imported.directory == "" {
-			imported.directory, _ = workspace.resolve_import(collector.settings, collector.place.directory, imported.path)
-		}
-		return imported.directory
+		return resolved_directory(collector, &imported)
 	}
 	return ""
 }
 
 @(private)
+resolved_directory :: proc(collector: ^Collector, imported: ^Imported) -> string {
+	if imported.directory == "" {
+		imported.directory, _ = workspace.resolve_import(collector.settings, collector.place.directory, imported.path)
+	}
+	return imported.directory
+}
+
+@(private)
 collect_imports :: proc(collector: ^Collector) {
-	collector.imports = make([]Imported, len(collector.tree.imports), context.temp_allocator)
+	collector.imported = make([]Imported, len(collector.tree.imports), context.temp_allocator)
 	for node, i in collector.tree.imports {
 		path := node.relpath.text
 		if len(path) < 2 {
@@ -364,6 +369,6 @@ collect_imports :: proc(collector: ^Collector) {
 		if name == "" {
 			name = path[strings.last_index_any(path, "/:") + 1:]
 		}
-		collector.imports[i] = {name, path, ""}
+		collector.imported[i] = {name, path, ""}
 	}
 }

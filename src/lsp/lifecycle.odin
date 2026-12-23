@@ -47,9 +47,7 @@ Client_Capabilities :: struct {
 			} `json:"tagSupport"`,
 		} `json:"publishDiagnostics"`,
 		completion:          struct {
-			completion_item: struct {
-				snippet_support: bool `json:"snippetSupport"`,
-			} `json:"completionItem"`,
+			completion_item: Completion_Item_Support `json:"completionItem"`,
 		},
 		document_symbol:     struct {
 			hierarchical: bool `json:"hierarchicalDocumentSymbolSupport"`,

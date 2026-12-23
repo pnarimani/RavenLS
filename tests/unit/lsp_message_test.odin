@@ -173,6 +173,8 @@ completion_lists_are_written_exactly_like_other_values :: proc(t: ^testing.T) {
 			label_details = lsp.Completion_Label_Details{detail = "(a, b)", description = "core:fmt"},
 			kind = .Function,
 			detail = "proc()",
+			is_deprecated = true,
+			tags = {.Deprecated},
 			documentation = lsp.Markup_Content{lsp.MARKDOWN, "# push\n`x`"},
 			sort_text = "0001",
 			filter_text = "push",
@@ -180,8 +182,10 @@ completion_lists_are_written_exactly_like_other_values :: proc(t: ^testing.T) {
 			insert_text_format = .Snippet,
 			text_edit = edit,
 			additional_text_edits = {edit, {new_text = "import \"core:fmt\"\n"}},
+			commit_characters = {".", "("},
 			data = data,
 		},
+		{label = "pop", data = json.String("12:/a b/ä.odin")},
 	}
 	for list in ([]lsp.Completion_List{{}, {items = items}, {is_incomplete = true, items = items}}) {
 		written, error := json.marshal(list, {spec = .JSON, sort_maps_by_key = true})

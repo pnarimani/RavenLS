@@ -555,7 +555,7 @@ package shapes
 import "../art"
 `)
 	defer testkit.disconnect(client)
-	expect_no_code_action(client, `Import "../tools"`, "=== game/a.odin\npackage game\n\nx := <|>tools.y\n")
+	expect_no_code_action(client, `Import "../tools"`, "=== game/c.odin\npackage game\n\nx := <|>tools.y\n")
 	expect_quick_fix(client, `Import "../shapes"`, `
 === game/b.odin
  package game
@@ -564,6 +564,32 @@ import "../art"
 +
  x := <|>shapes.y
 `)
+}
+
+@(test)
+packages_that_reach_this_one_are_not_offered_as_imports :: proc(t: ^testing.T) {
+	client := start_indexed_server(t, `
+=== mid/mid.odin
+package mid
+
+import "../game"
+=== far/far.odin
+package far
+
+import "../mid"
+=== game/parts/parts.odin
+package parts
+
+import up ".."
+=== tools/tools.odin
+package tools
+
+import engine "eng:."
+`, `"collections": {"eng": "game"}`)
+	defer testkit.disconnect(client)
+	expect_no_code_action(client, `Import "../far"`, "=== game/a.odin\npackage game\n\nx := <|>far.y\n")
+	expect_no_code_action(client, `Import "parts"`, "=== game/b.odin\npackage game\n\nx := <|>parts.y\n")
+	expect_no_code_action(client, `Import "../tools"`, "=== game/c.odin\npackage game\n\nx := <|>tools.y\n")
 }
 
 @(test)

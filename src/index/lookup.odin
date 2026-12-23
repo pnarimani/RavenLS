@@ -11,7 +11,7 @@ Global_Symbol :: struct {
 }
 
 @(private)
-range_of_key :: proc(rows: []Keyed_Symbol, key: u64) -> (first, last: int) #no_bounds_check {
+range_of_key :: proc(rows: []$T, key: u64) -> (first, last: int) #no_bounds_check {
 	low, high := 0, len(rows)
 	for low < high {
 		middle := low + (high - low) / 2
@@ -56,6 +56,21 @@ first_name_from :: proc(segment: ^Segment, prefix: string) -> Name_Id {
 		}
 	}
 	return Name_Id(low)
+}
+
+@(private)
+names_with_prefix :: proc(segment: ^Segment, prefix: string) -> (first, last: Name_Id) {
+	first = first_name_from(segment, prefix)
+	low, high := int(first), len(segment.names)
+	for low < high {
+		middle := low + (high - low) / 2
+		if has_folded_prefix(text_of(segment, segment.names[middle]), prefix) {
+			low = middle + 1
+		} else {
+			high = middle
+		}
+	}
+	return first, Name_Id(low)
 }
 
 @(private)
@@ -104,7 +119,7 @@ links_to :: proc(segment: ^Segment, key: u64) -> []Keyed_Symbol {
 }
 
 @(private)
-rows_with_key :: proc(rows: []Keyed_Symbol, filter: []u64, key: u64) -> []Keyed_Symbol {
+rows_with_key :: proc(rows: []$T, filter: []u64, key: u64) -> []T {
 	bit := key & u64(len(filter) * 64 - 1)
 	if filter[bit / 64] & (1 << (bit % 64)) == 0 {
 		return nil
@@ -114,7 +129,7 @@ rows_with_key :: proc(rows: []Keyed_Symbol, filter: []u64, key: u64) -> []Keyed_
 }
 
 @(private)
-filter_of_keys :: proc(rows: []Keyed_Symbol, allocator := context.allocator) -> []u64 {
+filter_of_keys :: proc(rows: []$T, allocator := context.allocator) -> []u64 {
 	length := 1
 	for length * 64 < len(rows) * 8 {
 		length *= 2
