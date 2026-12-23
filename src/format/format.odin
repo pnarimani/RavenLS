@@ -31,7 +31,7 @@ edits_of :: proc(code: string, allocator := context.allocator) -> []Edit {
 	}
 	lay_out(&state)
 	line_up(&state)
-	return list_edits(&state)
+	return keep_if_safe(code, list_edits(&state))
 }
 
 @(private = "file")
