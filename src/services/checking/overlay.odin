@@ -69,7 +69,11 @@ write_overlay :: proc(overlay: ^Overlay, files: []^syntax.File) -> (index_path: 
 	if is_index_stale {
 		write_index(overlay) or_return
 	}
-	return overlay.index_path if len(files) > 0 else "", true
+	return active_overlay(overlay), true
+}
+
+active_overlay :: proc(overlay: ^Overlay) -> string {
+	return overlay.index_path if len(overlay.replacements) > 0 else ""
 }
 
 @(private = "file")

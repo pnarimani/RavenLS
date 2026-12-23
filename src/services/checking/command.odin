@@ -1,11 +1,13 @@
 package checking
 
 import "../../workspace"
+import "core:fmt"
 import "core:os"
 import "core:slice"
+import "core:strconv"
 import "core:strings"
 
-DEFAULT_MAX_ERRORS :: "-max-error-count:1000"
+DEFAULT_MAX_ERRORS :: 1000
 
 Ability :: enum {
 	Json_Errors,
@@ -24,11 +26,24 @@ Check :: struct {
 }
 
 @(private = "file")
+MAX_ERRORS_FLAG :: "-max-error-count"
+
+@(private = "file")
 FLAGS := [Ability]string {
 	.Json_Errors      = "-json-errors",
 	.Overlay          = "-overlay",
 	.Several_Packages = "-workspace",
 	.Quiet_Defines    = "-ignore-unused-defineables",
+}
+
+max_errors :: proc(settings: ^workspace.Settings) -> int {
+	for flag in settings.check_flags {
+		if limits_errors(flag) {
+			_, _, count := strings.partition(flag, ":")
+			return strconv.parse_int(count, 10) or_else DEFAULT_MAX_ERRORS
+		}
+	}
+	return DEFAULT_MAX_ERRORS
 }
 
 abilities_in :: proc(help: string) -> (abilities: Abilities) {
@@ -57,7 +72,7 @@ command_for :: proc(compiler: string, settings: ^workspace.Settings, abilities: 
 	}
 	append(&command, FLAGS[.Json_Errors], "-no-entry-point")
 	if !slice.any_of_proc(settings.check_flags, limits_errors) {
-		append(&command, DEFAULT_MAX_ERRORS)
+		append(&command, fmt.aprintf("%s:%d", MAX_ERRORS_FLAG, DEFAULT_MAX_ERRORS, allocator = allocator))
 	}
 	if .Quiet_Defines in abilities {
 		append(&command, FLAGS[.Quiet_Defines])
@@ -99,7 +114,7 @@ is_allowed :: proc(flag: string) -> bool {
 
 @(private = "file")
 limits_errors :: proc(flag: string) -> bool {
-	return flag_name(flag) == "-max-error-count"
+	return flag_name(flag) == MAX_ERRORS_FLAG
 }
 
 @(private = "file")

@@ -127,6 +127,7 @@ complete_graph :: proc(graph: ^Graph, view: ^snapshot.View, stop: ^cancellation.
 }
 
 interesting_directories :: proc(graph: ^Graph, view: ^snapshot.View, allocator := context.allocator) -> []string {
+	load_imported(graph, view)
 	refresh_open_files(graph, view)
 	mark := next_mark(graph)
 	for _, node in graph.nodes {
@@ -357,6 +358,13 @@ want :: proc(node: ^Node) {
 	}
 }
 
+@(private)
+takes_part :: proc(node: ^Node) -> bool {
+	return slice.any_of_proc(node.files[:], proc(file: Code_File) -> bool {
+		return file.is_included
+	})
+}
+
 @(private = "file")
 next_mark :: proc(graph: ^Graph) -> int {
 	graph.last_mark += 1
@@ -415,7 +423,7 @@ mark_imported :: proc(graph: ^Graph, mark: int) {
 marked_directories :: proc(graph: ^Graph, mark: int, allocator := context.allocator) -> []string {
 	directories := make([dynamic]string, allocator)
 	for _, node in graph.nodes {
-		if node.mark == mark && !node.is_library {
+		if node.mark == mark && !node.is_library && takes_part(node) {
 			append(&directories, strings.clone(node.directory, allocator))
 		}
 	}

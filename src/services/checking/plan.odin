@@ -103,9 +103,7 @@ has_work :: proc(node: ^Node) -> bool {
 	if is_script_folder(node) {
 		return unchecked_script(node) != nil
 	}
-	return slice.any_of_proc(node.files[:], proc(file: Code_File) -> bool {
-		return file.is_included
-	})
+	return takes_part(node)
 }
 
 @(private = "file")

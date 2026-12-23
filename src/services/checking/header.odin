@@ -35,12 +35,12 @@ read_header :: proc(code: string, target: workspace.Target, allocator := context
 		comment_depth = comment_depth_after(line, comment_depth)
 	}
 	header.imports = imports[:]
-	header.is_included = strings.trim_space(code) != "" && takes_part(tags, target)
+	header.is_included = strings.trim_space(code) != "" && matches_target(tags, target)
 	return
 }
 
 @(private = "file")
-takes_part :: proc(tags: [dynamic]tokenizer.Token, target: workspace.Target) -> bool {
+matches_target :: proc(tags: [dynamic]tokenizer.Token, target: workspace.Target) -> bool {
 	if len(tags) == 0 {
 		return true
 	}
