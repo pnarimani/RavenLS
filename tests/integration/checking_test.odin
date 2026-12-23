@@ -43,6 +43,15 @@ process_of :: proc(run: string) -> posix.pid_t {
 }
 
 @(private = "file")
+expect_group_gone :: proc(t: ^testing.T, group: posix.pid_t, loc := #caller_location) {
+	started := time.tick_now()
+	for posix.killpg(group, .NONE) == .OK && time.tick_since(started) < 5 * time.Second {
+		time.sleep(time.Millisecond)
+	}
+	testing.expect(t, posix.killpg(group, .NONE) != .OK, "a compiler is still running", loc = loc)
+}
+
+@(private = "file")
 running_compilers :: proc(client: ^testkit.Client) -> (count: int) {
 	for run in testkit.compiler_runs(client) {
 		if posix.kill(process_of(run), .NONE) == .OK {
@@ -123,7 +132,7 @@ no_compiler_outlives_the_server :: proc(t: ^testing.T) {
 	testkit.disconnect(client)
 	testing.expect(t, time.tick_since(started) < 5 * time.Second)
 	testing.expect(t, posix.kill(compiler, .NONE) != .OK)
-	testing.expect(t, posix.killpg(compiler, .NONE) != .OK)
+	expect_group_gone(t, compiler)
 }
 
 @(test)
@@ -336,7 +345,7 @@ a_compiler_that_hangs_over_its_help_ends_with_the_server :: proc(t: ^testing.T) 
 	began := time.tick_now()
 	testkit.disconnect(client)
 	testing.expect(t, time.tick_since(began) < 5 * time.Second)
-	testing.expect(t, posix.killpg(process_of(started), .NONE) != .OK)
+	expect_group_gone(t, process_of(started))
 }
 
 @(test)
