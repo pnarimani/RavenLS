@@ -146,7 +146,7 @@ formatting_keeps_padding_inside_of_braces_even :: proc(t: ^testing.T) {
 -a := Point { 1, 2}
 -b := Point{1, 2 }
 -c := Point{ }
-+a := Point{ 1, 2 }
++a := Point{1, 2}
 +b := Point{1, 2}
 +c := Point{}
  d := Point{ x = 1 }

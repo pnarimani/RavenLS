@@ -12,6 +12,11 @@ Token :: struct {
 	is_gap_verbatim: bool,
 	role:            Role,
 	space:           Space,
+	old_gap:         i32,
+	gap:             i32,
+	old_column:      i32,
+	width:           i32,
+	column:          i32,
 }
 
 @(private)

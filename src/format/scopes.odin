@@ -178,8 +178,7 @@ open_scope :: proc(state: ^State, index: int, scope: ^Scope, is_statement: bool)
 	}
 	next := index + 1
 	if state.tokens[index].kind == .Open_Brace {
-		is_written_dense := state.tokens[next].start == state.tokens[index].end
-		opened.is_padded = opened.kind in STATEMENTS || !is_written_dense && state.tokens[next].line_breaks == 0
+		opened.is_padded = opened.kind in STATEMENTS || is_written_padded(state, index)
 		state.tokens[index].role = .Padded_Opener if opened.is_padded else .Dense_Opener
 	}
 	for state.tokens[next].kind == .Comment && state.tokens[next].line_breaks == 0 {
@@ -187,6 +186,30 @@ open_scope :: proc(state: ^State, index: int, scope: ^Scope, is_statement: bool)
 	}
 	opened.hangs = opened.kind not_in OWN_LINES && state.tokens[next].line_breaks == 0
 	append(&state.scopes, opened)
+}
+
+@(private = "file")
+is_written_padded :: proc(state: ^State, opener: int) -> bool {
+	first := state.tokens[opener + 1]
+	if first.line_breaks > 0 || first.start == state.tokens[opener].end {
+		return false
+	}
+	depth := 0
+	for token, i in state.tokens[opener:] {
+		if i > 0 && token.line_breaks > 0 || token.kind == .EOF {
+			break
+		}
+		#partial switch token.kind {
+		case .Open_Brace:
+			depth += 1
+		case .Close_Brace:
+			depth -= 1
+			if depth == 0 {
+				return token.start > state.tokens[opener + i - 1].end
+			}
+		}
+	}
+	return true
 }
 
 @(private)

@@ -12,6 +12,7 @@ State :: struct {
 	code:            string,
 	tokens:          []Token,
 	lines:           [dynamic]Line,
+	columns:         [dynamic]Column,
 	scopes:          [dynamic]Scope,
 	previous:        Token,
 	before_previous: Token,
@@ -29,6 +30,7 @@ edits_of :: proc(code: string, allocator := context.allocator) -> []Edit {
 		return nil
 	}
 	lay_out(&state)
+	line_up(&state)
 	return list_edits(&state)
 }
 
@@ -51,6 +53,7 @@ lay_out :: proc(state: ^State) {
 		}
 		if index > 0 && token.line_breaks == 0 && token.kind != .EOF {
 			state.tokens[index].space = space_before(state, index)
+			state.tokens[index].is_gap_verbatim ||= state.scopes[len(state.scopes) - 1].is_assembly
 		}
 		if token.kind == .Comment || token.kind == .EOF {
 			continue
@@ -64,40 +67,47 @@ lay_out :: proc(state: ^State) {
 @(private = "file")
 list_edits :: proc(state: ^State) -> []Edit {
 	edits := make([dynamic]Edit)
-	line := 0
+	line := -1
 	previous_end := 0
 	for token, index in state.tokens {
+		old_gap := state.code[previous_end:token.start]
+		start := previous_end
+		previous_end = int(token.end)
 		if token.line_breaks > 0 || index == 0 {
 			line += 1
+		} else if token.kind != .EOF && !token.is_gap_verbatim && len(old_gap) == int(token.gap) && is_blank(old_gap) {
+			continue
 		}
-		old_gap := state.code[previous_end:token.start]
 		if !token.is_gap_verbatim {
-			new_gap := gap_before(token, old_gap, state.lines[line - 1].indentation, index == 0)
-			replace_gap(&edits, previous_end, old_gap, new_gap)
+			replace_gap(&edits, start, old_gap, gap_before(state, index, old_gap, state.lines[line].indentation))
 		}
-		previous_end = int(token.end)
 	}
 	return edits[:]
 }
 
 @(private = "file")
-gap_before :: proc(token: Token, old_gap: string, indentation: Indentation, is_first: bool) -> string {
-	if token.line_breaks == 0 && !is_first && token.kind != .EOF {
-		switch token.space {
-		case .None:
-			return ""
-		case .One:
-			return " "
-		case .As_Written:
-			return old_gap
+is_blank :: proc(gap: string) -> bool {
+	for character in transmute([]byte)gap {
+		if character != ' ' {
+			return false
 		}
+	}
+	return true
+}
+
+@(private = "file")
+gap_before :: proc(state: ^State, index: int, old_gap: string, indentation: Indentation) -> string {
+	token := state.tokens[index]
+	spaces := strings.repeat(" ", int(token.gap))
+	if token.kind != .EOF && token.line_breaks == 0 && index > 0 {
+		return spaces
 	}
 	line_break := "\r\n" if strings.contains(old_gap, "\r\n") else "\n"
 	if token.kind == .EOF {
 		return line_break
 	}
 	line_breaks := strings.repeat(line_break, int(token.line_breaks))
-	return strings.concatenate({line_breaks, strings.repeat("\t", indentation.levels), indentation.rest})
+	return strings.concatenate({line_breaks, strings.repeat("\t", indentation.levels), indentation.rest, spaces})
 }
 
 @(private = "file")

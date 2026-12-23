@@ -8,6 +8,9 @@ Line :: struct {
 	first_token:     i32,
 	old_indentation: string,
 	indentation:     Indentation,
+	sibling:         i32,
+	reached_token:   i32,
+	reached_column:  i32,
 }
 
 @(private)
