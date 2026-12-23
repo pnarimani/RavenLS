@@ -2,7 +2,6 @@ package e2e_tests
 
 import "../testkit"
 import "core:fmt"
-import "core:os"
 import "core:strings"
 import "core:testing"
 
@@ -105,25 +104,9 @@ main :: proc() { game.heal("five") }
 `)
 }
 
-@(private = "file")
-start_with_environment :: proc(t: ^testing.T, environment, source: string) -> ^testkit.Client {
-	context.allocator = context.temp_allocator
-	directory := testkit.create_directory(nil)
-	defer testkit.remove_directory(directory)
-	binary := os.get_env(testkit.ODINLS.variable, context.allocator)
-	if binary == "" {
-		binary = testkit.ODINLS.default_path
-	}
-	absolute, _ := os.get_absolute_path(binary, context.allocator)
-	testkit.write_file(directory, "odinls", fmt.tprintf("#!/bin/sh\n%s exec '%s'\n", environment, absolute))
-	wrapper := testkit.path_in(directory, "odinls")
-	_ = os.change_mode(wrapper, os.Permissions_All)
-	return start_server(t, source, {"", wrapper})
-}
-
 @(test)
 a_missing_compiler_is_mentioned_once :: proc(t: ^testing.T) {
-	client := start_with_environment(t, "PATH=/nowhere", `
+	client := testkit.start_with_environment(t, "PATH=/nowhere", `
 === main.odin
 package game
 === odinls.json
@@ -147,7 +130,7 @@ package base
 
 @(test)
 without_a_temporary_directory_saved_code_is_checked :: proc(t: ^testing.T) {
-	client := start_with_environment(t, "TMPDIR=/nowhere", `
+	client := testkit.start_with_environment(t, "TMPDIR=/nowhere", `
 package game
 
 score: int = 1

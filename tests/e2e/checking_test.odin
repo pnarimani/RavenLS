@@ -2,6 +2,8 @@
 package e2e_tests
 
 import "../testkit"
+import "core:fmt"
+import "core:os"
 import "core:strconv"
 import "core:strings"
 import "core:sys/posix"
@@ -9,16 +11,23 @@ import "core:testing"
 import "core:time"
 
 @(private = "file")
-start_with_hanging_compiler :: proc(t: ^testing.T) -> (client: ^testkit.Client, compiler: posix.pid_t) {
-	client = start_server(t, "package game\n")
+start_with_hanging_compiler :: proc(t: ^testing.T, temporary := "/tmp", suffix := "") -> (client: ^testkit.Client, compiler: posix.pid_t) {
+	client = testkit.start_with_environment(t, fmt.tprintf("TMPDIR='%s'", temporary), "package game\n", suffix)
+	testkit.change_document(client, "main.odin", "package game\n\nx := 1\n")
 	testkit.install_fake_compiler(client, "sleep 1000 &\nwait")
 	testkit.change_on_disk(client, "odinls.json", `{"odin_root": "odin"}`)
 	testkit.wait_for_compiler_runs(client, 1)
+	compiler = latest_compiler(client)
+	testing.expect(t, posix.killpg(compiler, .NONE) == .OK)
+	return
+}
+
+@(private = "file")
+latest_compiler :: proc(client: ^testkit.Client) -> posix.pid_t {
 	runs := testkit.compiler_runs(client)
 	number, _, _ := strings.partition(runs[len(runs) - 1], " ")
 	pid, _ := strconv.parse_int(number)
-	testing.expect(t, posix.killpg(posix.pid_t(pid), .NONE) == .OK)
-	return client, posix.pid_t(pid)
+	return posix.pid_t(pid)
 }
 
 @(private = "file")
@@ -60,4 +69,48 @@ leaving_early_is_not_reported_as_a_problem :: proc(t: ^testing.T) {
 	testkit.notify(client, "exit", struct {}{})
 	message, arrived := testkit.wait_for_call(client, .Notification, "window/showMessage", 5 * time.Second)
 	testing.expectf(t, !arrived, "the user was told: %s", message.params)
+}
+
+@(private = "file")
+expect_empty :: proc(t: ^testing.T, directory: string, loc := #caller_location) {
+	left, _ := os.read_all_directory_by_path(directory, context.temp_allocator)
+	testing.expectf(t, len(left) == 0, "%d temporary directories are left", len(left), loc = loc)
+}
+
+@(test)
+signals_end_the_server_like_an_editor_does :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	for signal in ([]posix.Signal{.SIGTERM, .SIGHUP, .SIGINT}) {
+		temporary := testkit.create_directory(nil)
+		defer testkit.remove_directory(temporary)
+		client, compiler := start_with_hanging_compiler(t, temporary)
+		defer posix.killpg(compiler, .SIGKILL)
+		posix.kill(posix.pid_t(testkit.process_id(client)), signal)
+		expect_group_gone(t, compiler)
+		testing.expect_value(t, testkit.disconnect(client), 1)
+		expect_empty(t, temporary)
+	}
+}
+
+@(test)
+an_editor_that_stops_reading_ends_the_server :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	temporary := testkit.create_directory(nil)
+	defer testkit.remove_directory(temporary)
+	client, _ := start_with_hanging_compiler(t, temporary, "| dd bs=1 count=4000 2>/dev/null")
+	defer testkit.disconnect(client)
+	for i in 0 ..< 200 {
+		if client.is_closed {
+			break
+		}
+		testkit.change_document(client, "main.odin", fmt.tprintf("package game\n\nx := %s\n", ")" if i % 2 == 0 else "1"))
+		time.sleep(5 * time.Millisecond if i % 20 != 0 else 200 * time.Millisecond)
+	}
+	testing.expect(t, client.is_closed)
+	time.sleep(300 * time.Millisecond)
+	testkit.change_document(client, "main.odin", "package game\n\nx := )\n")
+	compiler := latest_compiler(client)
+	defer posix.killpg(compiler, .SIGKILL)
+	expect_group_gone(t, compiler)
+	expect_empty(t, temporary)
 }

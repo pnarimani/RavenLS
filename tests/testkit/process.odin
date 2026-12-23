@@ -55,6 +55,10 @@ send_bytes :: proc(client: ^Client, bytes: string) {
 	_, _ = os.write_string(server.input, bytes)
 }
 
+process_id :: proc(client: ^Client) -> int {
+	return (^Server_Process)(client.transport.data).process.pid
+}
+
 @(private = "file")
 spawn :: proc(server: ^Server_Process, binary: string) {
 	sync.guard(&spawn_mutex)
@@ -107,4 +111,19 @@ close_process :: proc(data: rawptr) -> (exit_code: int) {
 	thread.destroy(server.reader)
 	_ = os.close(server.output)
 	return state.exit_code
+}
+
+start_with_environment :: proc(t: ^testing.T, environment, source: string, suffix := "") -> ^Client {
+	context.allocator = context.temp_allocator
+	directory := create_directory(nil)
+	defer remove_directory(directory)
+	binary := os.get_env(ODINLS.variable, context.allocator)
+	if binary == "" {
+		binary = ODINLS.default_path
+	}
+	absolute, _ := os.get_absolute_path(binary, context.allocator)
+	write_file(directory, "odinls", fmt.tprintf("#!/bin/sh\nexport %s\nexec perl -e '$SIG{{PIPE}} = \"DEFAULT\"; exec @ARGV' '%s' %s\n", environment, absolute, suffix))
+	wrapper := path_in(directory, "odinls")
+	_ = os.change_mode(wrapper, os.Permissions_All)
+	return start_server(t, source, {"", wrapper})
 }
