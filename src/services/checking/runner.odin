@@ -305,7 +305,7 @@ run_check :: proc(runner: ^Runner, view: ^snapshot.View, check: Check, due: time
 		result.covered = settled_directories(check, allocator_of(result))
 	}
 	if len(report.errors) < max_errors(view.settings) {
-		result.verified = verified_files(runner, view, result, broken[:], allocator_of(result))
+		result.accepted = accepted_texts(runner, view, result, broken[:], allocator_of(result))
 	}
 	post_event(checking, {kind = .Checked, result = result})
 	is_posted = true
@@ -497,8 +497,8 @@ settled_directories :: proc(check: Check, allocator := context.allocator) -> []s
 }
 
 @(private = "file")
-verified_files :: proc(runner: ^Runner, view: ^snapshot.View, result: Result, broken: []string, allocator := context.allocator) -> []syntax.File_Id {
-	verified := make([dynamic]syntax.File_Id, allocator)
+accepted_texts :: proc(runner: ^Runner, view: ^snapshot.View, result: Result, broken: []string, allocator := context.allocator) -> []u64 {
+	accepted := make([dynamic]u64, allocator)
 	for file in view.open_files {
 		directory := os.dir(file.path)
 		if file.path != result.single_file && !slice.contains(result.covered, directory) || slice.contains(broken, file.path) {
@@ -510,10 +510,10 @@ verified_files :: proc(runner: ^Runner, view: ^snapshot.View, result: Result, br
 		}
 		record := find_file(node, file.path)
 		if record != nil && record.is_included && (runner.uses_overlay || is_saved(view, file)) {
-			append(&verified, file.id)
+			append(&accepted, fingerprint_of(file.text))
 		}
 	}
-	return verified[:]
+	return accepted[:]
 }
 
 @(private = "file")

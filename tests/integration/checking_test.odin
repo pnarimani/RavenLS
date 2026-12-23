@@ -185,6 +185,15 @@ an_edit_and_its_undo_in_one_message_publish_the_new_version :: proc(t: ^testing.
 }
 
 @(test)
+an_undo_does_not_bring_back_errors_that_the_compiler_refuted :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "exit 0", "package game\n\nx := )\n")
+	defer testkit.disconnect(client)
+	expect_no_diagnostics(client, "package game\n\nx := )\n")
+	testkit.change_document(client, "main.odin", "package game\n\nx := )\n")
+	expect_no_diagnostics(client, "package game\n\nx := )\n")
+}
+
+@(test)
 fast_typing_starts_one_check :: proc(t: ^testing.T) {
 	client := open_with_compiler(t, "exit 0")
 	defer testkit.disconnect(client)

@@ -99,13 +99,20 @@ compile :: proc(trial: ^Board_Trial, source: string, path := "/game/main.odin", 
 	if file == nil || file.text != marked.text {
 		file = hold(trial, path, marked.text)
 	}
+	compile_file(trial, file, source, is_syntax_only, is_library)
+}
+
+@(private = "file")
+compile_file :: proc(trial: ^Board_Trial, file: ^syntax.File, source: string, is_syntax_only := false, is_library := false) {
+	context.allocator = context.temp_allocator
+	marked, _ := testkit.parse_markers(source)
 	problems := marked_problems(marked)
 	for &found in problems {
 		found.is_syntax = is_syntax_only
 	}
 	result := checking.Result {
-		verified       = nil if is_syntax_only && len(problems) > 0 else slice.clone([]syntax.File_Id{file.id}),
-		covered        = slice.clone([]string{os.dir(path)}),
+		accepted       = nil if is_syntax_only && len(problems) > 0 else slice.clone([]u64{checking.fingerprint_of(file.text)}),
+		covered        = slice.clone([]string{os.dir(file.path)}),
 		is_syntax_only = is_syntax_only,
 	}
 	if len(problems) > 0 {
@@ -372,4 +379,31 @@ repeated_checks_reuse_the_memory_of_old_errors :: proc(t: ^testing.T) {
 		compile(&trial, "package game\nx: int = \"a\"\ny: int = <error: Expected|\"b\"|>\n", is_syntax_only = true)
 	}
 	testing.expect(t, entry.found.arena.total_used < 4 * after_one_check)
+}
+
+@(test)
+code_the_compiler_accepted_stays_accepted_after_an_undo :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	type_version(&trial, 1, "package game\nx := )\n")
+	compile(&trial, "package game\nx := )\n")
+	clear(&trial.published)
+	type_version(&trial, 2, "package game\nx := )\n")
+	checking.settle(&trial.board)
+	expect_published(&trial, "/game/main.odin version 2: package game\nx := )\n")
+}
+
+@(test)
+the_compiler_may_accept_a_text_after_it_was_typed_again :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	type_version(&trial, 1, "package game\nx := )\n")
+	checked := syntax.retain(trial.current["/game/main.odin"])
+	defer syntax.release(checked)
+	type_version(&trial, 2, "package game\nx := )\n")
+	clear(&trial.published)
+	compile_file(&trial, checked, "package game\nx := )\n")
+	expect_published(&trial, "/game/main.odin version 2: package game\nx := )\n")
 }

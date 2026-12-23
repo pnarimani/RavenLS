@@ -212,6 +212,10 @@ is_library :: proc(settings: ^workspace.Settings, directory: string) -> bool {
 	return settings.odin_root != "" && is_inside(directory, settings.odin_root)
 }
 
+fingerprint_of :: proc(code: string) -> u64 {
+	return xxhash.XXH3_64(transmute([]byte)code)
+}
+
 @(private)
 is_saved :: proc(view: ^snapshot.View, file: ^syntax.File) -> bool {
 	saved := workspace.load_source(view.sources, file.path)
@@ -372,7 +376,7 @@ record_from_disk :: proc(graph: ^Graph, view: ^snapshot.View, node: ^Node, path:
 
 @(private = "file")
 record_file :: proc(graph: ^Graph, view: ^snapshot.View, node: ^Node, path, code: string) -> Change {
-	fingerprint := xxhash.XXH3_64(transmute([]byte)code)
+	fingerprint := fingerprint_of(code)
 	file := find_file(node, path)
 	if file != nil && file.fingerprint == fingerprint {
 		return .None

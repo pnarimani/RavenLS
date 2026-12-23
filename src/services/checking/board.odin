@@ -26,7 +26,7 @@ PROBLEM_ARENA_LIMITS :: arenas.Limits {
 
 Result :: struct {
 	files:            []File_Result,
-	verified:         []syntax.File_Id,
+	accepted:         []u64,
 	covered:          []string,
 	single_file:      string,
 	is_syntax_only:   bool,
@@ -57,7 +57,8 @@ Entry :: struct {
 	file:           ^syntax.File,
 	is_open:        bool,
 	is_library:     bool,
-	verified:       syntax.File_Id,
+	fingerprint:    u64,
+	accepted:       u64,
 	parsed:         Problem_List,
 	found:          Problem_List,
 	is_unconfirmed: bool,
@@ -117,7 +118,7 @@ close_document :: proc(board: ^Board, path: string) {
 	if entry == nil {
 		return
 	}
-	if entry.verified != entry.file.id {
+	if entry.accepted != entry.fingerprint {
 		drop_repeated_syntax(entry)
 		for problem in entry.parsed.items {
 			add_problem(&entry.found, problem)
@@ -163,8 +164,8 @@ apply_result :: proc(board: ^Board, result: Result) {
 		}
 	}
 	for entry in affected {
-		if slice.contains(result.verified, entry.file.id) {
-			entry.verified = entry.file.id
+		if slice.contains(result.accepted, entry.fingerprint) {
+			entry.accepted = entry.fingerprint
 		}
 		publish_entry(board, entry)
 	}
@@ -227,6 +228,7 @@ entry_for :: proc(board: ^Board, file: ^syntax.File) -> ^Entry {
 	entry := new(Entry, board.allocator)
 	entry.path = strings.clone(file.path, board.allocator)
 	entry.file = syntax.retain(file)
+	entry.fingerprint = fingerprint_of(file.text)
 	entry.parsed = begin_list(board)
 	entry.found = begin_list(board)
 	board.entries[entry.path] = entry
@@ -247,6 +249,7 @@ replace_file :: proc(entry: ^Entry, file: ^syntax.File) {
 	syntax.retain(file)
 	syntax.release(entry.file)
 	entry.file = file
+	entry.fingerprint = fingerprint_of(file.text)
 }
 
 @(private = "file")
@@ -386,7 +389,7 @@ publish_entry :: proc(board: ^Board, entry: ^Entry) {
 @(private = "file")
 visible_problems :: proc(entry: ^Entry) -> []Problem {
 	shown := make([dynamic]Problem)
-	if entry.verified != entry.file.id {
+	if entry.accepted != entry.fingerprint {
 		append(&shown, ..entry.parsed.items[:])
 	}
 	for problem in entry.found.items {
