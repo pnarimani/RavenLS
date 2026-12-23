@@ -5,6 +5,7 @@ import "../text"
 import "../workspace"
 import "base:runtime"
 import "core:odin/ast"
+import "core:odin/parser"
 import "core:strings"
 
 Place :: struct {
@@ -17,6 +18,7 @@ Draft :: struct {
 	path:         string,
 	place:        Place,
 	package_name: string,
+	is_active:    bool,
 	declarations: [dynamic]Draft_Declaration,
 }
 
@@ -54,7 +56,12 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 	collector.place = place
 	collector.package_name = collector.tree.pkg_name
 	collector.declarations = make([dynamic]Draft_Declaration, 0, len(collector.tree.decls))
-	visibility := flags_of_file(tags_of_file(file))
+	tags := tags_of_file(file)
+	collector.is_active = parser.match_build_tags(tags, {os = settings.target.os, arch = settings.target.arch})
+	if !collector.is_active {
+		return collector.draft
+	}
+	visibility := flags_of_file(tags)
 	for statement in collector.tree.decls {
 		collect(&collector, statement, visibility)
 	}
@@ -80,8 +87,15 @@ collect :: proc(collector: ^Collector, statement: ^ast.Stmt, inherited: Flags) {
 			collect(collector, inner, inherited)
 		}
 	case ^ast.When_Stmt:
-		collect(collector, node.body, inherited)
-		collect(collector, node.else_stmt, inherited)
+		switch truth_of(collector, node.cond) {
+		case .True:
+			collect(collector, node.body, inherited)
+		case .False:
+			collect(collector, node.else_stmt, inherited)
+		case .Unknown:
+			collect(collector, node.body, inherited + {.Conditional})
+			collect(collector, node.else_stmt, inherited + {.Conditional})
+		}
 	}
 }
 

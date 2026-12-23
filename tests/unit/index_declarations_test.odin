@@ -65,7 +65,7 @@ when ODIN_OS == .Linux {
 		}
 	}
 } else {
-	<def|other_only|> :: 1
+	other_only :: 1
 }
 `)
 }
