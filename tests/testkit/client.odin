@@ -131,6 +131,11 @@ mark_closed :: proc(client: ^Client) {
 	sync.broadcast(&client.arrived)
 }
 
+has_ended :: proc(client: ^Client) -> bool {
+	sync.guard(&client.mutex)
+	return client.is_closed
+}
+
 send_raw :: proc(client: ^Client, body: string) {
 	client.transport.send(client.transport.data, body)
 }

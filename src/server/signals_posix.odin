@@ -1,6 +1,7 @@
 #+build darwin, linux, freebsd, openbsd, netbsd
 package server
 
+import "../threads"
 import "core:c"
 import "core:io"
 import "core:os"
@@ -11,9 +12,8 @@ wake_up: [2]posix.FD
 
 @(private)
 end_on_signals :: proc() {
-	if posix.pipe(&wake_up) != .OK {
-		return
-	}
+	error := posix.pipe(&wake_up)
+	assert(error == .OK, "could not create a pipe")
 	for end in wake_up {
 		posix.fcntl(end, .SETFD, i32(posix.FD_CLOEXEC))
 	}
@@ -35,14 +35,21 @@ end_on_signals :: proc() {
 @(private = "file")
 request_end :: proc "c" (signal: posix.Signal) {
 	before := posix.errno()
-	signalled := [1]byte{1}
-	posix.write(wake_up[1], raw_data(signalled[:]), 1)
+	end_input()
 	posix.errno(before)
 }
 
+@(private = "file")
+end_input :: proc "c" () {
+	signalled := [1]byte{1}
+	posix.write(wake_up[1], raw_data(signalled[:]), 1)
+}
+
 @(private)
-input_until_signalled :: proc() -> io.Reader {
-	return {data = nil, procedure = read_until_signalled}
+standard_input :: proc() -> Input {
+	return {reader = {data = nil, procedure = read_until_signalled}, wake = proc(data: rawptr, reading: ^threads.Thread) {
+		end_input()
+	}}
 }
 
 @(private = "file")

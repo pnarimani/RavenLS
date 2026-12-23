@@ -212,7 +212,7 @@ The host works on any thread:
 
 Exactly one of `run` and `discard` is called, and it has to free `data`. When the server stops, waiting work is discarded, `stop` is signalled, and posted calls that did not run are discarded.
 
-TERM, HUP, INT and an editor that stops reading end the server in the same way. A second signal kills it at once.
+TERM, HUP, INT and an editor that stops reading end the server in the same way. At the end the reader is woken and joined, even if the editor keeps its side of the input open. A second signal kills it at once.
 `src/services/indexing` shows the whole cycle.
 
 ## Checking

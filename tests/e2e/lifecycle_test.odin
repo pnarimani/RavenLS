@@ -3,6 +3,7 @@ package e2e_tests
 import "../../src/lsp"
 import "../testkit"
 import "core:testing"
+import "core:time"
 
 @(test)
 the_binary_starts_edits_and_shuts_down_cleanly :: proc(t: ^testing.T) {
@@ -75,4 +76,22 @@ the_binary_keeps_up_with_fast_typing :: proc(t: ^testing.T) {
 	id := testkit.send_request(client, "test/noSuchMethod", struct {}{})
 	_, answered := testkit.wait_for_answer(client, id)
 	testing.expect(t, answered)
+}
+
+@(test)
+the_server_ends_although_the_editor_keeps_its_input_open :: proc(t: ^testing.T) {
+	for last_words in ([]string{"", "Content-Length: 100\r\n\r\n{"}) {
+		client := start_server(t, "package game\n")
+		id := testkit.send_request(client, "shutdown", nil)
+		_, answered := testkit.wait_for_answer(client, id)
+		testing.expect(t, answered)
+		testkit.notify(client, "exit", nil)
+		testkit.send_bytes(client, last_words)
+		started := time.tick_now()
+		for !testkit.has_ended(client) && time.tick_since(started) < 5 * time.Second {
+			time.sleep(time.Millisecond)
+		}
+		testing.expect(t, testkit.has_ended(client), "the server is still running")
+		testing.expect_value(t, testkit.disconnect(client), 0)
+	}
 }

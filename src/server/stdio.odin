@@ -5,6 +5,7 @@ import "../lsp"
 import "../request"
 import "../service"
 import "../threads"
+import "core:io"
 import "core:mem/virtual"
 import "core:os"
 
@@ -14,21 +15,32 @@ run_stdio :: proc(features: []request.Feature, services: []service.Service) -> (
 	output: Standard_Output
 	server := start({features, services, worker_count, {&output, write_frame}})
 	output.server = server
-	reader := threads.start(server, read_frames)
+	return serve(server, standard_input())
+}
+
+serve :: proc(server: ^Server, input: Input) -> (exit_code: int) {
+	reading := Reading{server, input.reader}
+	reader := threads.start(&reading, read_frames)
 	exit_code = wait(server)
-	if threads.is_done(reader) {
-		threads.destroy(reader)
-		destroy(server)
-	}
+	input.wake(input.data, reader)
+	threads.destroy(reader)
+	destroy(server)
 	return
 }
 
 @(private = "file")
-read_frames :: proc(server: ^Server) {
+Reading :: struct {
+	server: ^Server,
+	source: io.Reader,
+}
+
+@(private = "file")
+read_frames :: proc(reading: ^Reading) {
 	threads.set_urgency(.Interactive)
+	server := reading.server
 	reader := new(lsp.Frame_Reader)
 	defer free(reader)
-	lsp.init_frame_reader(reader, input_until_signalled())
+	lsp.init_frame_reader(reader, reading.source)
 	for {
 		length := lsp.read_frame_header(reader) or_break
 		arena := arenas.acquire(&server.messages)
