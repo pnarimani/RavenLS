@@ -97,6 +97,12 @@ Queries never touch the disk. The strings they return live as long as the view, 
 - The flag `Conditional` marks a name behind a `when` that only the compiler can decide. `Builtin` marks names that need no import; auto import sets `leaves_out_builtin`. The names in `base:intrinsics` need one and are not marked. `Renames` marks another name for `type`.
 - The index follows unsaved text within milliseconds, but a request may still see the version before the last keystroke. Take the open file itself from `ctx.file`.
 
+### Imports and paths
+- `request.add_import(ctx, file, path, alias)` gives the edit that adds an import where it belongs: sorted into its group, or below the package clause. Everything that imports a package must use it, so that all of them agree. `workspace.relative_path` gives the path of a package without `import_path`.
+- `workspace.resolve_path(settings, directory, path)` resolves the path in an `import`, `foreign import` or `#load` like the compiler, and refuses what the compiler refuses. `system:` libraries have no path.
+- `syntax.quoted_text` and `syntax.quoted_expression` give the value of a string literal and the place of its contents.
+- `syntax.list_imports` lists the imports of a file with their comments and attributes.
+
 ### How types are written
 `Declaration.type` is the first parameter of a procedure, what a type stands for, or the written type of a variable or constant. It is empty if only the compiler can tell. Equal types always have equal text:
 
@@ -240,6 +246,11 @@ options.odin_root = testkit.fixture_root(context.temp_allocator)
 client := testkit.start_in_process_server(t, files, options)
 ```
 
+- `testkit.start_indexed_server(t, source, settings)` starts an in-process server with the index and the libraries in `tests/fixtures/odin`, and waits until the index is complete. `settings` is added to its `odinls.json`.
+- `expect_folds` marks folds with `<fold|...|>`, or `<fold: comment|...|>` and `<fold: imports|...|>`. `expect_links` marks links with `<link: target|...|>`, where `odin/` is the fixture root.
+- `expect_symbols` compares an outline with one line per symbol. If the code has `<symbol|...|>` or `<name|...|>` markers, these places must exist too. `expect_symbol_search` lists what a search finds, and waits a moment for the index.
+- `expect_selections` lists the steps from the cursor outwards. The last step, the whole file, is implied.
+- `expect_source_action` takes the kind of the action, and `expect_no_code_action` the title that must be missing.
 - `includes` and `excludes` check completion labels exactly. `expect_hover` checks for contained text.
 - A refactoring that takes a `name` must return the command `odinls.rename` with one `{textDocument, position}` argument. The kit then renames the new symbol as an editor would.
 
