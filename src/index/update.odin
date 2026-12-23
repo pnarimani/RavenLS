@@ -165,8 +165,9 @@ drafts_of :: proc(part: Part, changed_paths: []string) -> []Draft {
 		draft_numbers[i] = len(drafts)
 		append(&drafts, draft)
 	}
-	for membership in segment.memberships {
-		if number := draft_numbers[segment.symbols[membership.symbol].file]; number >= 0 {
+	for membership in segment.links {
+		symbol := segment.symbols[membership.symbol]
+		if number := draft_numbers[symbol.file]; number >= 0 && symbol.kind == .Procedure_Group {
 			append(&drafts[number].members, Draft_Member{entry_of_symbol[membership.symbol], membership.key})
 		}
 	}

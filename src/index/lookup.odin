@@ -95,7 +95,31 @@ is_hidden :: #force_inline proc(part: Part, file: File_Id) -> bool {
 
 @(private)
 key_of_name :: proc(directory, name: string) -> u64 {
-	return hash_text(name, hash_text(directory))
+	return hash_text(name, hash_text(`".`, hash_text(directory, hash_text(`"`))))
+}
+
+@(private)
+links_to :: proc(segment: ^Segment, key: u64) -> []Keyed_Symbol {
+	bit := key & u64(len(segment.link_filter) * 64 - 1)
+	if segment.link_filter[bit / 64] & (1 << (bit % 64)) == 0 {
+		return nil
+	}
+	first, last := range_of_key(segment.links, key)
+	return segment.links[first:last]
+}
+
+@(private)
+filter_of_keys :: proc(rows: []Keyed_Symbol, allocator := context.allocator) -> []u64 {
+	length := 1
+	for length * 64 < len(rows) * 8 {
+		length *= 2
+	}
+	filter := make([]u64, length, allocator)
+	for row in rows {
+		bit := row.key & u64(length * 64 - 1)
+		filter[bit / 64] |= 1 << (bit % 64)
+	}
+	return filter
 }
 
 @(private)

@@ -122,8 +122,7 @@ offer_type :: proc(offers: ^Offers, type: string, is_pointer: bool, fit: Fit, re
 
 	for part in offers.snapshot.parts {
 		segment := part.segment
-		first, last := range_of_key(segment.aliases, hash_text(type))
-		for alias in segment.aliases[first:last] {
+		for alias in links_to(segment, hash_text(type)) {
 			symbol := segment.symbols[alias.symbol]
 			if is_hidden(part, symbol.file) || text_of(segment, symbol.type) != type {
 				continue
@@ -251,19 +250,17 @@ follow_names :: proc(snapshot: ^Snapshot, found: ^Found) {
 		segment := snapshot.parts[waiting[next].part].segment
 		symbol := segment.symbols[waiting[next].symbol]
 		directory, name := directory_of(segment, symbol), text_of(segment, segment.names[symbol.name])
-		alias_key, member_key := key_of_named_type(directory, name), key_of_name(directory, name)
+		key := key_of_name(directory, name)
 		for part, part_number in snapshot.parts {
-			first, last := range_of_key(part.segment.aliases, alias_key)
-			for alias in part.segment.aliases[first:last] {
-				other_name := part.segment.symbols[alias.symbol]
-				if !is_hidden(part, other_name.file) && is_named_type(text_of(part.segment, other_name.type), directory, name) {
-					follow(&waiting, found, {u32(part_number), alias.symbol}, candidate)
+			for link in links_to(part.segment, key) {
+				linked := part.segment.symbols[link.symbol]
+				if is_hidden(part, linked.file) {
+					continue
 				}
-			}
-			first, last = range_of_key(part.segment.memberships, member_key)
-			for membership in part.segment.memberships[first:last] {
-				if !is_hidden(part, part.segment.symbols[membership.symbol].file) {
-					follow(&waiting, found, {u32(part_number), membership.symbol}, group)
+				if linked.kind == .Procedure_Group {
+					follow(&waiting, found, {u32(part_number), link.symbol}, group)
+				} else if is_named_type(text_of(part.segment, linked.type), directory, name) {
+					follow(&waiting, found, {u32(part_number), link.symbol}, candidate)
 				}
 			}
 		}
@@ -292,11 +289,6 @@ name_of_type :: proc(segment: ^Segment, symbol: Symbol) -> string {
 	form := strings.builder_make()
 	write_named_type(&form, directory_of(segment, symbol), text_of(segment, segment.names[symbol.name]))
 	return strings.to_string(form)
-}
-
-@(private = "file")
-key_of_named_type :: proc(directory, name: string) -> u64 {
-	return hash_text(name, hash_text(`".`, hash_text(directory, hash_text(`"`))))
 }
 
 @(private = "file")

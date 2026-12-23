@@ -83,8 +83,8 @@ Segment :: struct {
 	first_symbols:   []Symbol_Id,
 	symbols:         []Symbol,
 	receivers:       []Keyed_Symbol,
-	aliases:         []Keyed_Symbol,
-	memberships:     []Keyed_Symbol,
+	links:           []Keyed_Symbol,
+	link_filter:     []u64,
 	promotions:      []Promotion,
 	arena:           ^virtual.Arena,
 	pool:            ^arenas.Pool,
@@ -147,8 +147,7 @@ create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
 	ranks := rank_names(segment, names[:], &strings_seen, allocator)
 	place_symbols(segment, name_numbers, ranks, allocator)
 	receivers := make([dynamic]Keyed_Symbol, 0, symbol_count, context.temp_allocator)
-	aliases := make([dynamic]Keyed_Symbol, context.temp_allocator)
-	memberships := make([dynamic]Keyed_Symbol, context.temp_allocator)
+	links := make([dynamic]Keyed_Symbol, context.temp_allocator)
 	promotions := make([dynamic]Promotion, context.temp_allocator)
 	entry = 0
 	for draft, i in drafts {
@@ -172,26 +171,25 @@ create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
 				append(&receivers, Keyed_Symbol{shape_key(declaration.type), segment.entries[entry]})
 			}
 			if declaration.type != "" && .Renames in declaration.flags {
-				append(&aliases, Keyed_Symbol{hash_text(declaration.type), segment.entries[entry]})
+				append(&links, Keyed_Symbol{hash_text(declaration.type), segment.entries[entry]})
 			}
 			entry += 1
 		}
 		for link in draft.members {
-			append(&memberships, Keyed_Symbol{link.key, segment.entries[first_entry + link.owner]})
+			append(&links, Keyed_Symbol{link.key, segment.entries[first_entry + link.owner]})
 		}
 		for link in draft.promotions {
 			append(&promotions, Promotion{segment.entries[first_entry + link.owner], intern(&strings_seen, link.type)})
 		}
 	}
 	sort_by_key(receivers[:])
-	sort_by_key(aliases[:])
-	sort_by_key(memberships[:])
+	sort_by_key(links[:])
 	slice.sort_by(promotions[:], proc(a, b: Promotion) -> bool {
 		return a.owner < b.owner
 	})
 	segment.receivers = slice.clone(receivers[:], allocator)
-	segment.aliases = slice.clone(aliases[:], allocator)
-	segment.memberships = slice.clone(memberships[:], allocator)
+	segment.links = slice.clone(links[:], allocator)
+	segment.link_filter = filter_of_keys(links[:], allocator)
 	segment.promotions = slice.clone(promotions[:], allocator)
 	segment.files_by_path = sort_files(strings_seen, segment.files, allocator)
 	segment.characters = slice.clone(strings_seen.characters[:], allocator)
