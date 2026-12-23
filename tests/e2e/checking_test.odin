@@ -31,6 +31,15 @@ latest_compiler :: proc(client: ^testkit.Client) -> posix.pid_t {
 }
 
 @(private = "file")
+kill_group :: proc(t: ^testing.T, group: posix.pid_t, loc := #caller_location) {
+	started := time.tick_now()
+	for posix.killpg(group, .SIGKILL) == .OK && time.tick_since(started) < 5 * time.Second {
+		time.sleep(time.Millisecond)
+	}
+	expect_group_gone(t, group, loc)
+}
+
+@(private = "file")
 expect_group_gone :: proc(t: ^testing.T, group: posix.pid_t, loc := #caller_location) {
 	started := time.tick_now()
 	for posix.killpg(group, .NONE) == .OK {
@@ -124,7 +133,7 @@ a_new_server_removes_what_a_killed_one_left_behind :: proc(t: ^testing.T) {
 	posix.kill(posix.pid_t(testkit.process_id(killed)), .SIGKILL)
 	expect_ended(killed)
 	testkit.disconnect(killed)
-	posix.killpg(compiler, .SIGKILL)
+	kill_group(t, compiler)
 	left, _ := os.read_all_directory_by_path(temporary, context.temp_allocator)
 	testing.expect_value(t, len(left), 1)
 	stop_server(testkit.start_with_environment(t, fmt.tprintf("TMPDIR='%s'", temporary), "package game\n"))
