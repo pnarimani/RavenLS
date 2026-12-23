@@ -33,6 +33,9 @@ soa_fields :: proc(c: ^Program, soa: ^Soa) -> []^Symbol {
 	if soa.has_fields {
 		return soa.fields
 	}
+	previous := c.owner
+	c.owner = soa.owner
+	defer c.owner = previous
 	fields := make([dynamic]^Symbol, 0, 8, c.owner.allocator)
 	if array := variant_of(soa.element, Array); array != nil {
 		for name, i in ([]string{"x", "y", "z", "w"}) {

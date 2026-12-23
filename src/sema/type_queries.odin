@@ -6,6 +6,9 @@ import "core:odin/ast"
 create_type :: proc(c: ^Program, variant: Type_Variant) -> ^Type {
 	type := new(Type, c.owner.allocator)
 	type.variant = variant
+	if soa, is_soa := &type.variant.(Soa); is_soa {
+		soa.owner = c.owner
+	}
 	return type
 }
 

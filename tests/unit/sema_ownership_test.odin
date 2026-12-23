@@ -27,6 +27,14 @@ Entry :: struct($K, $V: typeid) {
 entries_of :: proc(m: $M/map[$K]$V) -> []Entry(K, V) {
 	return nil
 }
+
+Particle :: struct {
+	x, y: f32,
+}
+
+Particles :: struct {
+	all: #soa[]Particle,
+}
 `
 
 @(private = "file")
@@ -65,4 +73,9 @@ nested_generics_of_a_library_survive_edits_of_their_user :: proc(t: ^testing.T) 
 @(test)
 generic_results_of_a_library_survive_edits_of_their_user :: proc(t: ^testing.T) {
 	expect_same_after_edits(t, "Player :: struct { health: int }\nplayers: map[int]Player\n", "library.entries_of(players)[0].value", "struct {health: int}")
+}
+
+@(test)
+columns_of_a_library_survive_edits_of_their_user :: proc(t: ^testing.T) {
+	expect_same_after_edits(t, "particles: library.Particles\n", "particles.all.x", "[^]f32")
 }

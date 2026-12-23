@@ -163,6 +163,7 @@ Soa :: struct {
 	element:       ^Type,
 	count:         i64,
 	generic_count: ^Type,
+	owner:         ^Package,
 	fields:        []^Symbol,
 	has_fields:    bool,
 }
