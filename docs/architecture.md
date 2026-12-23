@@ -183,6 +183,11 @@ A completion provider must filter by the prefix typed before the cursor before i
 Expensive details belong in the provider's `resolve` procedure. The server remembers which provider made an item and calls that one's `resolve`, with `data` exactly as the provider set it.
 Resolve requests name no document, so `ctx.file` is nil: put the path into `data` and use `request.file_at`. Without a `resolve` procedure, the item comes back unchanged.
 
+### How `src/features/completion` works
+- `find_place` reads the tokens of the declaration up to the cursor, and decides from the open brackets and the last token what may follow: a `Slot`. The tree is not asked, because it is unreliable exactly where someone types.
+- Each source offers light `Candidate`s for that slot, which are scored by `index.fuzzy_score` plus a bonus. Only the best 1,000 become items with details and edits.
+- Another source of members belongs into `offer_members`, next to `offer_members_of_value`, with a lower bonus than the fields.
+
 A method registered twice stops the server at startup, and so does registering one of these four shared methods directly.
 
 ### Resolving names
@@ -195,9 +200,13 @@ A method registered twice stops the server at startup, and so does registering o
 | Where is it declared? | `declaration_of(session, symbol) -> (Site, ok)`, `package_site(session, package)` |
 | Of what type is a symbol, or the code in a range? | `type_of(session, symbol)`, `type_between(session, file, start, end)` |
 | Which constant is it? | `value_between(session, file, start, end)`, or `symbol.value` |
+| Is the code in a range a type, a package or a value? | `operand_between(session, file, start, end) -> (Operand, ok)` |
 | Which type is expected at the cursor? | `expected_type_at(session, file, offset)`, nil if any type is fine |
 | Which names are visible, and why? | `visible_names(session, file, offset) -> []Visible_Name` |
-| What can follow a dot? | `members_of(session, type) -> []Member`, whose `path` lists the `using` fields on the way |
+| Does a symbol, or the result of calling it, fit a type? | `agreement_of(session, symbol, type)`: `.Same`, `.Converted` or `.None` |
+| What can follow a dot? | `members_of(session, type) -> []Member`, whose `path` lists the `using` fields on the way. Methods have a `method_name`; `is_class_method` tells which belong to the class itself |
+| What can a union hold? | `variants_in(session, type) -> []^Type` |
+| Which attributes does a declaration have? | `attribute_of(symbol, name) -> (value, is_set)` |
 | What does a package export? | `names_in_package(session, package)`, with `symbol.imported` or `package_in(session, directory)` |
 | Which procedures can this call mean? | `call_at(session, file, offset) -> Call` |
 | What does every name in a file mean? | `names_in(session, file) -> []Name` |
