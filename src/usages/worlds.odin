@@ -37,6 +37,8 @@ WORLD_BUDGET :: 48 << 20
 
 HELD_BUDGET :: 48 << 20
 
+KEPT_BUDGET :: 24 << 20
+
 @(private)
 MAX_WORLDS :: 2
 
@@ -127,7 +129,7 @@ resolve_in_other_worlds :: proc(search: ^Search, file: ^syntax.File, occurrence:
 @(private = "file")
 trim_session :: proc(session: ^sema.Session) {
 	if sema.memory_held(session) > HELD_BUDGET {
-		sema.trim(session)
+		sema.trim(session, KEPT_BUDGET)
 	}
 }
 
