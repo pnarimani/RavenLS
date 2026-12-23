@@ -9,7 +9,10 @@ Import :: struct {
 	path:        string,
 	alias:       string,
 	start, end:  int,
+	end_of_path: int,
 	run:         int,
+	starts_line: bool,
+	ends_line:   bool,
 	is_movable:  bool,
 }
 
@@ -51,19 +54,43 @@ read_import :: proc(file: ^File, declaration: ^ast.Import_Decl) -> (found: Impor
 	start := min(first_offset(declaration), len(code))
 	line := text.line_at(file.lines, start)
 	found.start = int(file.lines[line])
-	is_first_in_line := strings.trim_space(code[found.start:start]) == ""
-	if is_first_in_line && line > 0 {
+	found.starts_line = strings.trim_space(code[found.start:start]) == ""
+	if found.starts_line && line > 0 {
 		found.start = start_of_docs(file, line, found.start)
 	}
 
 	end := min(declaration.relpath.pos.offset + len(declaration.relpath.text), len(code))
 	_, end_of_line := text.line_span(code, file.lines, text.line_at(file.lines, end))
 	found.end = max(end, end_of_line)
-	rest := strings.trim_space(code[end:found.end])
-	rest = strings.trim_space(strings.trim_prefix(rest, ";"))
-	is_last_in_line := rest == "" || strings.has_prefix(rest, "//") || strings.has_prefix(rest, "/*") && strings.index(rest, "*/") == len(rest) - 2
-	found.is_movable = is_quoted && is_first_in_line && is_last_in_line && !declaration.is_using
+	found.end_of_path = end
+	rest := strings.trim_prefix(strings.trim_space(code[end:found.end]), ";")
+	found.ends_line = is_only_comment(rest)
+	found.is_movable = is_quoted && found.starts_line && found.ends_line && !declaration.is_using
 	return
+}
+
+is_only_comment :: proc(text_after: string) -> bool {
+	code := strings.trim_space(text_after)
+	if code == "" || strings.has_prefix(code, "//") {
+		return true
+	}
+	depth := 0
+	for i := 0; i + 1 < len(code); {
+		switch code[i:i + 2] {
+		case "/*":
+			depth += 1
+			i += 2
+		case "*/":
+			depth -= 1
+			i += 2
+		case:
+			i += 1
+		}
+		if depth <= 0 {
+			return depth == 0 && i > 1 && is_only_comment(code[i:])
+		}
+	}
+	return false
 }
 
 @(private = "file")
@@ -73,8 +100,9 @@ start_of_docs :: proc(file: ^File, line, otherwise: int) -> int {
 			break
 		}
 		first, last := text.line_at(file.lines, comment.pos.offset), text.line_at(file.lines, comment.end.offset)
+		is_above := last == line - 1 && strings.trim_space(file.text[comment.end.offset:otherwise]) == ""
 		line_start := int(file.lines[first])
-		if last == line - 1 && strings.trim_space(file.text[line_start:comment.pos.offset]) == "" {
+		if is_above && strings.trim_space(file.text[line_start:comment.pos.offset]) == "" {
 			return line_start
 		}
 	}

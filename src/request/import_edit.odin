@@ -29,15 +29,21 @@ place_of_import :: proc(path: string) -> int {
 add_import :: proc(ctx: ^Context, file: ^syntax.File, path: string, alias := "") -> (edit: lsp.Text_Edit, ok: bool) {
 	newline := syntax.newline_of(file)
 	line := strings.concatenate({"import ", alias, " " if alias != "" else "", "\"", path, "\""})
-	imported := syntax.list_imports(file, context.temp_allocator)
+	imported := make([dynamic]syntax.Import, context.temp_allocator)
+	for candidate in syntax.list_imports(file, context.temp_allocator) {
+		if candidate.path != "" {
+			append(&imported, candidate)
+		}
+	}
 	if len(imported) == 0 {
 		return add_first_import(ctx, file, line, newline)
 	}
-	next, is_before := find_neighbour(imported, path)
-	if is_before {
+	next, is_before := find_neighbour(imported[:], path)
+	if is_before && next.starts_line {
 		return insertion(ctx, file, next.start, {line, newline}), true
 	}
-	return insertion(ctx, file, next.end, {newline, line}), true
+	end := next.end if next.ends_line else next.end_of_path
+	return insertion(ctx, file, end, {newline, line}), true
 }
 
 @(private = "file")
@@ -73,11 +79,14 @@ find_neighbour :: proc(imported: []syntax.Import, path: string) -> (neighbour: s
 @(private = "file")
 add_first_import :: proc(ctx: ^Context, file: ^syntax.File, line, newline: string) -> (edit: lsp.Text_Edit, ok: bool) {
 	clause := syntax.tree(file).pkg_decl
-	if clause == nil {
+	if clause == nil || clause.name == "" {
 		return
 	}
 	number := text.line_at(file.lines, clause.end.offset)
 	_, end := text.line_span(file.text, file.lines, number)
+	if !syntax.is_only_comment(strings.trim_prefix(strings.trim_space(file.text[clause.end.offset:end]), ";")) {
+		return insertion(ctx, file, clause.end.offset, {newline, newline, line}), true
+	}
 	if strings.trim_space(file.text[end:]) == "" {
 		return insertion(ctx, file, end, {newline, newline, line}), true
 	}
