@@ -1,61 +1,14 @@
 package bench
 
-import "../src/arenas"
 import "../src/lsp"
 import "../src/request"
 import "../src/server"
 import "../src/syntax"
-import "../src/text"
-import "core:fmt"
-import "core:os"
 import "core:strings"
 import "core:sync"
 import "core:time"
 
-LINE_COUNT :: 5_000
-TYPED_AFTER :: "parse_file :: proc(p: ^Parser, file: ^ast.File) -> bool {\n"
-
-real_code :: proc() -> string {
-	parser_code := read_library_file("core/odin/parser/parser.odin")
-	format_code := read_library_file("core/fmt/fmt.odin")
-	missing := LINE_COUNT - strings.count(parser_code, "\n")
-	first_declaration := strings.index(format_code, "\nInfo :: struct")
-	rest := format_code[first_declaration + 1:]
-	end := 0
-	for _ in 0 ..< missing {
-		end += strings.index_byte(rest[end:], '\n') + 1
-	}
-	return strings.concatenate({parser_code, rest[:end]})
-}
-
-read_library_file :: proc(path: string) -> string {
-	full_path, _ := os.join_path({ODIN_ROOT, path}, context.allocator)
-	code, error := os.read_entire_file(full_path, context.allocator)
-	fmt.assertf(error == nil, "could not read %s: %v", full_path, error)
-	return string(code)
-}
-
-reparse_after_keystroke :: proc(recorder: ^Recorder) {
-	pool: arenas.Pool
-	arenas.init(&pool, syntax.ARENA_LIMITS)
-	buffer: text.Buffer
-	text.set_content(&buffer, real_code())
-	fmt.assertf(len(buffer.lines) == LINE_COUNT + 1, "the benchmark file has %d lines", len(buffer.lines) - 1)
-	cursor := strings.index(text.content(buffer), TYPED_AFTER) + len(TYPED_AFTER)
-
-	for version := 0; next_sample(recorder); version += 1 {
-		begin(recorder)
-		if version % 2 == 0 {
-			text.replace(&buffer, cursor, cursor, "x")
-		} else {
-			text.replace(&buffer, cursor, cursor + 1, "")
-		}
-		file := syntax.create_from_buffer(&pool, "bench.odin", version, buffer)
-		recorder.is_failed ||= len(syntax.tree(file).decls) < 100
-		syntax.release(file)
-		end(recorder)
-	}
-}
+EDIT_TO_ANSWER :: Benchmark{"edit to answer through the server", Latency{3 * time.Millisecond, 2_000, edit_to_answer}}
 
 edit_to_answer :: proc(recorder: ^Recorder) {
 	URI :: "file:///bench.odin"

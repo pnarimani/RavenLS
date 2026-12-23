@@ -3,7 +3,9 @@ package bench
 import "../src/lsp"
 import "core:fmt"
 import "core:mem/virtual"
+import "core:time"
 
+COMPLETION :: Benchmark{"rank and write 5,000 completions", Latency{3 * time.Millisecond, 2_000, write_completions}}
 OFFERED_COMPLETIONS :: 5_000
 
 write_completions :: proc(recorder: ^Recorder) {

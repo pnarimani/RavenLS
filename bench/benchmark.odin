@@ -16,10 +16,24 @@ Result :: struct {
 }
 
 Benchmark :: struct {
-	name:         string,
+	name: string,
+	kind: Kind,
+}
+
+Kind :: union {
+	Latency,
+	Memory,
+}
+
+Latency :: struct {
 	limit:        time.Duration,
 	sample_count: int,
 	run:          proc(recorder: ^Recorder),
+}
+
+Memory :: struct {
+	limit: int,
+	run:   proc(),
 }
 
 Recorder :: struct {
@@ -54,41 +68,46 @@ run_benchmarks :: proc(benchmarks: []Benchmark, filter: string) -> (found, all_p
 		if !strings.contains(benchmark.name, filter) {
 			continue
 		}
-		if !found {
-			fmt.printfln("%-44s %10s %10s %10s %10s", "benchmark", "p50", "p99", "worst", "p99 limit")
-		}
 		found = true
-		all_passed &&= run_rounds(benchmark)
+		passed: bool
+		switch kind in benchmark.kind {
+		case Latency:
+			passed = run_latency_rounds(benchmark.name, kind)
+		case Memory:
+			passed = run_memory_rounds(benchmark.name, kind)
+		}
+		all_passed &&= passed
 	}
 	return
 }
 
-run_rounds :: proc(benchmark: Benchmark) -> (passed: bool) {
+run_latency_rounds :: proc(name: string, latency: Latency) -> (passed: bool) {
 	rounds: [ROUND_COUNT]time.Duration
+	fmt.printfln("%-44s %10s %10s %10s %10s", "benchmark", "p50", "p99", "worst", "p99 limit")
 	for &p99 in rounds {
-		result := measure(benchmark)
+		result := measure(latency)
 		if !result.is_finished {
-			fmt.printfln("%-44s DID NOT FINISH", benchmark.name)
+			fmt.printfln("%-44s DID NOT FINISH", name)
 			return false
 		}
 		p99 = result.p99
 		fmt.printfln(
 			"%-44s %10s %10s %10s %10s",
-			benchmark.name,
+			name,
 			milliseconds(result.p50),
 			milliseconds(result.p99),
 			milliseconds(result.worst),
-			milliseconds(benchmark.limit),
+			milliseconds(latency.limit),
 		)
 	}
 	slice.sort(rounds[:])
 	typical := rounds[ROUND_COUNT / 2]
-	passed = typical <= benchmark.limit
-	fmt.printfln("%-44s %s: the median p99 is %s", benchmark.name, "PASSED" if passed else "TOO SLOW", milliseconds(typical))
+	passed = typical <= latency.limit
+	fmt.printfln("%-44s %s: the median p99 is %s", name, "PASSED" if passed else "TOO SLOW", milliseconds(typical))
 	return
 }
 
-measure :: proc(benchmark: Benchmark) -> (result: Result) {
+measure :: proc(benchmark: Latency) -> (result: Result) {
 	recorder := Recorder {
 		samples = make([]time.Duration, benchmark.sample_count),
 	}
@@ -115,28 +134,17 @@ milliseconds :: proc(duration: time.Duration) -> string {
 }
 
 main :: proc() {
-	filter := os.args[1] if len(os.args) > 1 else ""
-	if filter == READ_EVERYTHING {
-		read_everything()
+	if len(os.args) == 3 && os.args[1] == MEASURE_MEMORY {
+		measure_memory(os.args[2])
 		return
 	}
+	filter := os.args[1] if len(os.args) > 1 else ""
 	threads.set_urgency(.Interactive)
-	found, is_fast := run_benchmarks(BENCHMARKS, filter)
-	is_small := true
-	if strings.contains(MEMORY_BENCHMARK, filter) {
-		found = true
-		is_small = run_memory_benchmark()
-	}
+	found, all_passed := run_benchmarks(ALL, filter)
 	if !found {
 		fmt.eprintfln("no benchmark is called %q", filter)
 	}
-	if !found || !is_fast || !is_small {
+	if !found || !all_passed {
 		os.exit(1)
 	}
-}
-
-BENCHMARKS := []Benchmark {
-	{"reparse 5,000 lines after a keystroke", 2 * time.Millisecond, 2_000, reparse_after_keystroke},
-	{"edit to answer through the server", 3 * time.Millisecond, 2_000, edit_to_answer},
-	{"rank and write 5,000 completions", 3 * time.Millisecond, 2_000, write_completions},
 }
