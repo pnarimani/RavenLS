@@ -1,21 +1,11 @@
 package request
 
+import "../cancellation"
 import "../lsp"
+import "../sema"
+import "../snapshot"
 import "../syntax"
 import "../text"
-import "../workspace"
-import "core:sync"
-
-Client :: struct {
-	encoding:     text.Encoding,
-	capabilities: lsp.Client_Capabilities,
-}
-
-Cancellation :: enum {
-	None,
-	Cancelled,
-	Content_Modified,
-}
 
 Failure :: struct {
 	code:    lsp.Error_Code,
@@ -23,52 +13,34 @@ Failure :: struct {
 }
 
 Context :: struct {
-	client:       ^Client,
-	view:         ^workspace.View,
+	client:       ^lsp.Client,
+	view:         ^snapshot.View,
 	file:         ^syntax.File,
-	cancellation: Cancellation,
+	resolver:     sema.Session,
+	cancellation: cancellation.Token,
 	failure:      Failure,
 	held_files:   [dynamic]^syntax.File,
+	providers:    ^Providers,
 }
 
-Stale_Policy :: enum {
-	Cancel,
-	Answer,
+begin :: proc(ctx: ^Context, client: ^lsp.Client, view: ^snapshot.View, cache: ^sema.Cache, providers: ^Providers) {
+	ctx.client = client
+	ctx.view = view
+	ctx.providers = providers
+	ctx.held_files = make([dynamic]^syntax.File)
+	ctx.resolver = sema.begin(view, cache, &ctx.cancellation)
 }
 
-Method :: struct {
-	name:  string,
-	stale: Stale_Policy,
-	run:   proc(ctx: ^Context, id: lsp.Request_Id, params: string) -> (response: string),
-}
-
-Feature :: struct {
-	methods:   []Method,
-	advertise: proc(capabilities: ^lsp.Server_Capabilities, client: ^Client),
-}
-
-method :: proc "contextless" (name: string, $handle: proc(ctx: ^Context, params: $P) -> $R, stale := Stale_Policy.Cancel) -> Method {
-	run :: proc(ctx: ^Context, id: lsp.Request_Id, raw_params: string) -> (response: string) {
-		params: P
-		if !lsp.decode(raw_params, &params) {
-			fail(ctx, .Invalid_Params, "the parameters do not fit this method")
-			return ""
-		}
-		result := handle(ctx, params)
-		if is_cancelled(ctx) || ctx.failure.code != .None {
-			return ""
-		}
-		return lsp.encode_result(id, result)
+end :: proc(ctx: ^Context) {
+	sema.end(&ctx.resolver)
+	for file in ctx.held_files {
+		snapshot.return_file(ctx.view, file)
 	}
-	return {name, stale, run}
+	snapshot.release(ctx.view)
 }
 
 is_cancelled :: proc(ctx: ^Context) -> bool {
-	return sync.atomic_load_explicit(&ctx.cancellation, .Relaxed) != .None
-}
-
-cancel :: proc(ctx: ^Context, reason: Cancellation) {
-	sync.atomic_store(&ctx.cancellation, reason)
+	return cancellation.is_cancelled(&ctx.cancellation)
 }
 
 fail :: proc(ctx: ^Context, code: lsp.Error_Code, message: string) {
@@ -76,7 +48,7 @@ fail :: proc(ctx: ^Context, code: lsp.Error_Code, message: string) {
 }
 
 file_at :: proc(ctx: ^Context, path: string) -> ^syntax.File {
-	if file := workspace.find_open_file(ctx.view, path); file != nil {
+	if file := snapshot.find_open_file(ctx.view, path); file != nil {
 		return file
 	}
 	for file in ctx.held_files {
@@ -84,11 +56,33 @@ file_at :: proc(ctx: ^Context, path: string) -> ^syntax.File {
 			return file
 		}
 	}
-	file := workspace.load_source(ctx.view.sources, path)
+	file := snapshot.take_file(ctx.view, path)
 	if file != nil {
 		append(&ctx.held_files, file)
 	}
 	return file
+}
+
+visit_files :: proc(ctx: ^Context, paths: []string, data: ^$T, visit: proc(ctx: ^Context, file: ^syntax.File, data: ^T)) -> (completed: bool) {
+	Visit :: struct {
+		ctx:   ^Context,
+		data:  ^T,
+		visit: proc(ctx: ^Context, file: ^syntax.File, data: ^T),
+	}
+	each := Visit{ctx, data, visit}
+	for path in paths {
+		if is_cancelled(ctx) {
+			return false
+		}
+		snapshot.visit_file(ctx.view, path, &each, proc(file: ^syntax.File, each: ^Visit) {
+			each.visit(each.ctx, file, each.data)
+		})
+	}
+	return !is_cancelled(ctx)
+}
+
+package_files :: proc(ctx: ^Context, directory: string) -> []string {
+	return snapshot.package_files(ctx.view, directory)
 }
 
 offset_at :: proc(ctx: ^Context, position: lsp.Position) -> int {
@@ -104,16 +98,17 @@ location_of :: proc(ctx: ^Context, file: ^syntax.File, start, end: int) -> lsp.L
 }
 
 run :: proc(ctx: ^Context, method: Method, id: lsp.Request_Id, params, path: string) -> (response: string) {
-	if path != "" && !is_cancelled(ctx) {
-		ctx.file = file_at(ctx, path)
-		if ctx.file == nil {
+	if method.needs_document && !is_cancelled(ctx) {
+		if path == "" {
+			fail(ctx, .Invalid_Params, "the parameters name no document")
+		} else if ctx.file = file_at(ctx, path); ctx.file == nil {
 			fail(ctx, .Invalid_Params, "the document is neither open nor readable")
 		}
 	}
 	if !is_cancelled(ctx) && ctx.failure.code == .None {
 		response = method.run(ctx, id, params)
 	}
-	switch sync.atomic_load(&ctx.cancellation) {
+	switch cancellation.reason_of(&ctx.cancellation) {
 	case .Cancelled:
 		return lsp.encode_error(id, .Request_Cancelled, "the request was cancelled")
 	case .Content_Modified:
@@ -124,11 +119,4 @@ run :: proc(ctx: ^Context, method: Method, id: lsp.Request_Id, params, path: str
 		return lsp.encode_error(id, ctx.failure.code, ctx.failure.message)
 	}
 	return response
-}
-
-release :: proc(ctx: ^Context) {
-	for file in ctx.held_files {
-		syntax.release(file)
-	}
-	workspace.release_view(ctx.view)
 }

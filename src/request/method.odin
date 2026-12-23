@@ -1,0 +1,50 @@
+package request
+
+import "../lsp"
+import "base:intrinsics"
+
+Stale_Policy :: enum {
+	Cancel,
+	Answer,
+}
+
+Speed :: enum {
+	Quick,
+	Slow,
+}
+
+Method :: struct {
+	name:           string,
+	stale:          Stale_Policy,
+	speed:          Speed,
+	needs_document: bool,
+	run:            proc(ctx: ^Context, id: lsp.Request_Id, params: string) -> (response: string),
+}
+
+Feature :: struct {
+	methods:      []Method,
+	completion:   Completion_Provider,
+	code_actions: Code_Action_Provider,
+	advertise:    proc(capabilities: ^lsp.Server_Capabilities, client: ^lsp.Client),
+}
+
+method :: proc "contextless" (
+	name: string,
+	$handle: proc(ctx: ^Context, params: $P) -> $R,
+	stale := Stale_Policy.Cancel,
+	speed := Speed.Quick,
+) -> Method {
+	run :: proc(ctx: ^Context, id: lsp.Request_Id, raw_params: string) -> (response: string) {
+		params: P
+		if !lsp.decode(raw_params, &params) {
+			fail(ctx, .Invalid_Params, "the parameters do not fit this method")
+			return ""
+		}
+		result := handle(ctx, params)
+		if is_cancelled(ctx) || ctx.failure.code != .None {
+			return ""
+		}
+		return lsp.encode_result(id, result)
+	}
+	return {name, stale, speed, intrinsics.type_has_field(P, "text_document"), run}
+}

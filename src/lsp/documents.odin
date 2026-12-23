@@ -64,29 +64,3 @@ File_Event :: struct {
 Did_Change_Watched_Files_Params :: struct {
 	changes: []File_Event,
 }
-
-Diagnostic_Severity :: enum {
-	Error       = 1,
-	Warning     = 2,
-	Information = 3,
-	Hint        = 4,
-}
-
-Diagnostic_Tag :: enum {
-	Unnecessary = 1,
-	Deprecated  = 2,
-}
-
-Diagnostic :: struct {
-	range:    Range,
-	severity: Diagnostic_Severity,
-	source:   string `json:"source,omitempty"`,
-	message:  string,
-	tags:     []Diagnostic_Tag `json:"tags,omitempty"`,
-}
-
-Publish_Diagnostics_Params :: struct {
-	uri:         string,
-	version:     Maybe(int) `json:"version,omitempty"`,
-	diagnostics: []Diagnostic,
-}

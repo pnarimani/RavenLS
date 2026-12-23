@@ -44,15 +44,15 @@ uses_of_word_at :: proc(ctx: ^request.Context, position: lsp.Position) -> []Word
 	word := word_at(ctx.file.text, request.offset_at(ctx, position))
 	uses := make([dynamic]Word_Use)
 	for root in ctx.view.settings.roots {
-		for directory in workspace.list_packages(root) {
-			for path in workspace.list_package_files(directory, ctx.view.settings.target) {
+		for found in workspace.list_packages(root) {
+			for path in request.package_files(ctx, found.directory) {
 				file := request.file_at(ctx, path)
 				for start := 0; start < len(file.text); {
-					found := strings.index(file.text[start:], word)
-					if found < 0 {
+					next := strings.index(file.text[start:], word)
+					if next < 0 {
 						break
 					}
-					start += found
+					start += next
 					if word_at(file.text, start) == word {
 						append(&uses, Word_Use{file, start, start + len(word)})
 					}
@@ -145,12 +145,12 @@ WORD_METHODS := []request.Method {
 	request.method("textDocument/references", every_use),
 	request.method("textDocument/rename", rename_every_use),
 	request.method("textDocument/hover", hover_word),
-	request.method("textDocument/completion", complete_words),
-	request.method("textDocument/codeAction", offer_actions),
 }
 
 @(private = "file")
-WORD_FEATURES := []request.Feature{{methods = WORD_METHODS}}
+WORD_FEATURES := []request.Feature {
+	{methods = WORD_METHODS, completion = {complete = complete_words}, code_actions = {offer = offer_actions}},
+}
 
 @(private = "file")
 Trial :: struct {

@@ -81,7 +81,7 @@ TEST_METHODS := []request.Method {
 
 @(private = "file")
 TEST_FEATURES := []request.Feature {
-	{methods = TEST_METHODS, advertise = proc(capabilities: ^lsp.Server_Capabilities, client: ^request.Client) {
+	{methods = TEST_METHODS, advertise = proc(capabilities: ^lsp.Server_Capabilities, client: ^lsp.Client) {
 		capabilities.hover_provider = true
 	}},
 }

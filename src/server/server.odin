@@ -3,6 +3,8 @@ package server
 import "../arenas"
 import "../lsp"
 import "../request"
+import "../sema"
+import "../service"
 import "../syntax"
 import "../tasks"
 import "../workspace"
@@ -14,9 +16,10 @@ import "core:thread"
 VERSION :: "0.1.0"
 
 MESSAGE_ARENA_LIMITS :: arenas.Limits {
-	reserve    = 1 << 30,
+	kind       = .Growing,
+	reserve    = 64 << 10,
 	keep_bytes = 256 << 10,
-	max_free   = 16,
+	max_free   = 64,
 }
 
 Output :: struct {
@@ -26,6 +29,7 @@ Output :: struct {
 
 Options :: struct {
 	features:     []request.Feature,
+	services:     []service.Service,
 	worker_count: int,
 	output:       Output,
 }
@@ -33,10 +37,14 @@ Options :: struct {
 Server :: struct {
 	options:      Options,
 	allocator:    runtime.Allocator,
-	methods:      map[string]request.Method,
+	providers:    request.Providers,
 	files:        arenas.Pool,
 	messages:     arenas.Pool,
+	listings:     arenas.Pool,
 	sources:      workspace.Sources,
+	scopes:       sema.Cache,
+	host:         service.Host,
+	services:     []Running_Service,
 	workers:      tasks.Pool,
 	inbox:        Inbox,
 	output_mutex: sync.Mutex,
@@ -50,18 +58,19 @@ start :: proc(options: Options, allocator := context.allocator) -> ^Server {
 	server := new(Server)
 	server.options = options
 	server.allocator = allocator
-	for feature in options.features {
-		for method in feature.methods {
-			server.methods[method.name] = method
-		}
-	}
+	problem: string
+	server.providers, problem = request.collect_providers(options.features)
+	assert(problem == "", problem)
 	arenas.init(&server.files, syntax.ARENA_LIMITS)
 	arenas.init(&server.messages, MESSAGE_ARENA_LIMITS)
+	arenas.init(&server.listings, workspace.LISTINGS_ARENA_LIMITS)
 	workspace.init_sources(&server.sources, &server.files)
+	sema.init_cache(&server.scopes)
 	tasks.start(&server.workers, options.worker_count)
 	init_inbox(&server.inbox)
 	server.running.jobs = make([dynamic]^Job)
 	init_state(server)
+	init_host(server)
 	server.owner = thread.create_and_start_with_poly_data(server, own_state)
 	return server
 }
@@ -70,7 +79,7 @@ post :: proc(server: ^Server, body: string) {
 	arena := arenas.acquire(&server.messages)
 	content := make([]byte, len(body), virtual.arena_allocator(arena))
 	copy(content, body)
-	deliver(&server.inbox, {arena, string(content)})
+	deliver(&server.inbox, {arena = arena, body = string(content)})
 }
 
 stop :: proc(server: ^Server) -> (exit_code: int) {
@@ -87,12 +96,15 @@ destroy :: proc(server: ^Server) {
 	context.allocator = server.allocator
 	thread.destroy(server.owner)
 	for message in server.inbox.waiting {
-		arenas.release(&server.messages, message.arena)
+		if message.arena != nil {
+			arenas.release(&server.messages, message.arena)
+		}
 	}
 	destroy_inbox(&server.inbox)
 	delete(server.running.jobs)
-	delete(server.methods)
+	request.destroy_providers(server.providers)
 	arenas.destroy(&server.messages)
+	arenas.destroy(&server.listings)
 	arenas.destroy(&server.files)
 	free(server)
 }

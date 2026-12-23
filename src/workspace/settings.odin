@@ -60,7 +60,7 @@ load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
 	settings.is_readable = true
 	settings.roots = make([]string, len(roots))
 	for root, i in roots {
-		settings.roots[i] = strings.clone(root)
+		settings.roots[i] = canonical_path(root)
 	}
 
 	problems := make([dynamic]string)
@@ -113,11 +113,11 @@ release_settings :: proc(settings: ^Settings) {
 resolve_import :: proc(settings: ^Settings, importing_directory, import_path: string, allocator := context.allocator) -> (directory: string, ok: bool) {
 	colon := strings.index_byte(import_path, ':')
 	if colon < 0 {
-		return join(importing_directory, import_path, allocator), true
+		return canonical_path(join(importing_directory, import_path, context.temp_allocator), allocator), true
 	}
 	for collection in settings.collections {
 		if collection.name == import_path[:colon] {
-			return join(collection.path, import_path[colon + 1:], allocator), true
+			return canonical_path(join(collection.path, import_path[colon + 1:], context.temp_allocator), allocator), true
 		}
 	}
 	return "", false
@@ -181,12 +181,12 @@ parse_config :: proc(content: []byte, problems: ^[dynamic]string) -> (config: Co
 list_collections :: proc(odin_root, config_directory: string, configured: map[string]string) -> []Collection {
 	collections := make([dynamic]Collection)
 	for name, path in configured {
-		append(&collections, Collection{name, join(config_directory, path)})
+		append(&collections, Collection{name, canonical_path(join(config_directory, path))})
 	}
 	if odin_root != "" {
 		for name in ([]string{"base", "core", "vendor", "shared"}) {
 			if name not_in configured {
-				append(&collections, Collection{name, join(odin_root, name)})
+				append(&collections, Collection{name, canonical_path(join(odin_root, name))})
 			}
 		}
 	}

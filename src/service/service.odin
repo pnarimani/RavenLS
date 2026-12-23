@@ -1,0 +1,62 @@
+package service
+
+import "../cancellation"
+import "../index"
+import "../lsp"
+import "../snapshot"
+import "../syntax"
+import "../workspace"
+import "base:runtime"
+
+Service :: struct {
+	name:             string,
+	start:            proc(host: ^Host) -> rawptr,
+	settings_changed: proc(service: rawptr, owner: ^Owner, settings: ^workspace.Settings),
+	document_changed: proc(service: rawptr, owner: ^Owner, file: ^syntax.File),
+	document_saved:   proc(service: rawptr, owner: ^Owner, file: ^syntax.File),
+	file_changed:     proc(service: rawptr, owner: ^Owner, path: string),
+	stop:             proc(service: rawptr),
+}
+
+Host :: struct {
+	client:     ^lsp.Client,
+	allocator:  runtime.Allocator,
+	server:     rawptr,
+	procedures: Host_Procedures,
+}
+
+Host_Procedures :: struct {
+	submit:        proc(host: ^Host, run: proc(data: rawptr, stop: ^cancellation.Token), data: rawptr, discard: proc(data: rawptr)),
+	notify:        proc(host: ^Host, method: string, params: any),
+	post_to_owner: proc(host: ^Host, run: proc(data: rawptr, owner: ^Owner), data: rawptr, discard: proc(data: rawptr)),
+}
+
+Owner :: struct {
+	server:     rawptr,
+	procedures: Owner_Procedures,
+}
+
+Owner_Procedures :: struct {
+	current_view:  proc(owner: ^Owner) -> ^snapshot.View,
+	publish_index: proc(owner: ^Owner, new_index: ^index.Snapshot),
+}
+
+submit :: proc(host: ^Host, run: proc(data: ^$T, stop: ^cancellation.Token), data: ^T, discard: proc(data: ^T)) {
+	host.procedures.submit(host, auto_cast run, data, auto_cast discard)
+}
+
+notify :: proc(host: ^Host, method: string, params: any) {
+	host.procedures.notify(host, method, params)
+}
+
+post_to_owner :: proc(host: ^Host, run: proc(data: ^$T, owner: ^Owner), data: ^T, discard: proc(data: ^T)) {
+	host.procedures.post_to_owner(host, auto_cast run, data, auto_cast discard)
+}
+
+current_view :: proc(owner: ^Owner) -> ^snapshot.View {
+	return owner.procedures.current_view(owner)
+}
+
+publish_index :: proc(owner: ^Owner, new_index: ^index.Snapshot) {
+	owner.procedures.publish_index(owner, new_index)
+}

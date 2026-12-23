@@ -2,6 +2,7 @@ package lsp
 
 import "core:encoding/json"
 import "core:strings"
+import "core:unicode/utf8"
 
 Request_Id :: union {
 	i64,
@@ -37,8 +38,12 @@ Message :: struct {
 }
 
 parse_message :: proc(body: string, allocator := context.allocator) -> (message: Message, problem: Error_Code) {
+	body := body
 	if !json.is_valid(transmute([]byte)body, .JSON, true) {
-		return {}, .Parse_Error
+		body = replace_invalid_bytes(body, allocator)
+		if !json.is_valid(transmute([]byte)body, .JSON, true) {
+			return {}, .Parse_Error
+		}
 	}
 	parser := json.make_parser(body, .JSON, true, allocator)
 	if parser.curr_token.kind != .Open_Brace {
@@ -100,6 +105,24 @@ parse_message :: proc(body: string, allocator := context.allocator) -> (message:
 }
 
 @(private = "file")
+replace_invalid_bytes :: proc(body: string, allocator := context.allocator) -> string {
+	if utf8.valid_string(body) {
+		return body
+	}
+	repaired := make([]byte, len(body), allocator)
+	copy(repaired, body)
+	for offset := 0; offset < len(body); {
+		character, width := utf8.decode_rune(body[offset:])
+		if character == utf8.RUNE_ERROR && width <= 1 {
+			repaired[offset] = '?'
+			width = 1
+		}
+		offset += width
+	}
+	return string(repaired)
+}
+
+@(private = "file")
 skip_valid_value :: proc(parser: ^json.Parser) {
 	depth := 0
 	for {
@@ -127,7 +150,15 @@ encode_result :: proc(id: Request_Id, result: any, allocator := context.allocato
 	output := start_message(allocator)
 	write_id(&output, id)
 	strings.write_string(&output, `,"result":`)
-	write_value(&output, result)
+	is_written: bool
+	if list, is_completion := result.(Completion_List); is_completion {
+		is_written = write_completion_list(&output, list)
+	} else {
+		is_written = write_value(&output, result)
+	}
+	if !is_written {
+		return encode_error(id, .Internal_Error, "the result could not be written as JSON", allocator)
+	}
 	return finish_message(&output)
 }
 
@@ -183,11 +214,13 @@ write_call :: proc(output: ^strings.Builder, method: string, params: any) {
 	write_value(output, params)
 }
 
-@(private = "file")
-write_value :: proc(output: ^strings.Builder, value: any) {
+@(private)
+write_value :: proc(output: ^strings.Builder, value: any) -> bool {
 	start := strings.builder_len(output^)
 	if json.marshal_to_builder(output, value, {spec = .JSON, sort_maps_by_key = true, non_finite_as_null = true}) != nil {
 		resize(&output.buf, start)
 		strings.write_string(output, "null")
+		return false
 	}
+	return true
 }

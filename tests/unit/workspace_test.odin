@@ -191,7 +191,7 @@ package hidden
 	defer testkit.remove_directory(directory)
 
 	packages := workspace.list_packages(directory)
-	testing.expect(t, slice.equal(packages, []string{directory, join(directory, "game")}))
+	testing.expect(t, slice.equal(packages, []workspace.Package{{"", directory}, {"game", join(directory, "game")}}))
 	game_files := workspace.list_package_files(join(directory, "game"), workspace.host_target())
 	testing.expect(t, slice.equal(game_files, []string{join(directory, "game", "enemy.odin"), join(directory, "game", "player.odin")}))
 }
@@ -240,11 +240,20 @@ rarely_used_files_make_room_for_new_ones :: proc(t: ^testing.T) {
 	arenas.init(&pool, syntax.ARENA_LIMITS)
 	defer arenas.destroy(&pool)
 	sources: workspace.Sources
-	workspace.init_sources(&sources, &pool, 2 * len("package aaaa\n"))
+	workspace.init_sources(&sources, &pool)
 	defer workspace.destroy_sources(&sources)
 
-	for name in ([]string{"a.odin", "b.odin", "a.odin", "c.odin"}) {
-		syntax.release(workspace.load_source(&sources, join(directory, name)))
+	visit :: proc(sources: ^workspace.Sources, path: string) {
+		file := workspace.load_source(sources, path)
+		_ = syntax.tree(file)
+		workspace.return_source(sources, file)
+	}
+	visit(&sources, join(directory, "a.odin"))
+	one_tree := workspace.loaded_memory(&sources)
+	testing.expect(t, one_tree > 10 * len("package aaaa\n"), "the budget does not count the tree")
+	sources.budget = 2 * one_tree
+	for name in ([]string{"b.odin", "a.odin", "c.odin"}) {
+		visit(&sources, join(directory, name))
 	}
 	testing.expect_value(t, arenas.live_count(&pool), 2)
 	testing.expect(t, workspace.is_source_loaded(&sources, join(directory, "a.odin")))

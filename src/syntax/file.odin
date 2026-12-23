@@ -24,7 +24,13 @@ Error :: struct {
 	message: string,
 }
 
+File_Id :: distinct u64
+
+@(private = "file")
+last_id: File_Id
+
 File :: struct {
+	id:              File_Id,
 	path:            string,
 	uri:             string,
 	version:         int,
@@ -65,6 +71,22 @@ release :: proc(file: ^File) {
 	}
 }
 
+begin_file :: proc(pool: ^arenas.Pool, path: string, size: int, uri := "") -> (file: ^File, code: []byte) {
+	file = allocate_file(pool, path, 0, uri)
+	code = make([]byte, size, virtual.arena_allocator(file.arena))
+	file.text = string(code)
+	return
+}
+
+finish_file :: proc(file: ^File, length: int) {
+	file.text = file.text[:length]
+	file.lines = text.line_starts(file.text, virtual.arena_allocator(file.arena))
+}
+
+memory_of :: proc(file: ^File) -> int {
+	return int(virtual.arena_total_used(file.arena))
+}
+
 is_shared :: proc(file: ^File) -> bool {
 	return sync.atomic_load(&file.reference_count) > 1
 }
@@ -86,6 +108,7 @@ allocate_file :: proc(pool: ^arenas.Pool, path: string, version: int, uri: strin
 	file := new(File, allocator)
 	file.path = strings.clone(path, allocator)
 	file.uri = strings.clone(uri, allocator)
+	file.id = sync.atomic_add(&last_id, 1) + 1
 	file.version = version
 	file.arena = arena
 	file.pool = pool

@@ -19,13 +19,14 @@ Document :: struct {
 
 @(private)
 open_document :: proc(server: ^Server, item: lsp.Text_Document_Item) {
-	path, _ := workspace.path_from_uri(item.uri, context.temp_allocator)
+	path := path_of_uri(server, item.uri, context.temp_allocator)
 	document, is_open := server.state.documents[path]
 	if !is_open {
 		document = new(Document)
 		document.path = strings.clone(path)
 		document.uri = strings.clone(item.uri)
 		server.state.documents[document.path] = document
+		drop_listings(&server.state)
 	}
 	document.version = item.version
 	text.set_content(&document.buffer, item.text)
@@ -62,8 +63,9 @@ close_document :: proc(server: ^Server, uri: string) {
 	}
 	cancel_stale(&server.running, document.path)
 	delete_key(&server.state.documents, document.path)
+	drop_listings(&server.state)
 	drop_view(&server.state)
-	workspace.forget_source(&server.sources, document.path)
+	tell_file_changed(server, document.path)
 	destroy_document(document)
 }
 
@@ -95,6 +97,7 @@ parse_ahead :: proc(server: ^Server) {
 		document.is_parse_queued = true
 		file := syntax.retain(current_file(server, document))
 		tasks.submit(&server.workers, .Interactive, parse_if_still_needed, file)
+		tell_document_changed(server, file)
 	}
 }
 
@@ -107,10 +110,24 @@ parse_if_still_needed :: proc(data: rawptr) {
 	syntax.release(file)
 }
 
-@(private = "file")
+@(private)
 find_document :: proc(server: ^Server, uri: string) -> ^Document {
-	path, _ := workspace.path_from_uri(uri, context.temp_allocator)
-	return server.state.documents[path]
+	for _, document in server.state.documents {
+		if document.uri == uri {
+			return document
+		}
+	}
+	path, is_file := workspace.path_from_uri(uri, context.temp_allocator)
+	return server.state.documents[workspace.canonical_path(path, context.temp_allocator) if is_file else path]
+}
+
+@(private)
+path_of_uri :: proc(server: ^Server, uri: string, allocator := context.allocator) -> string {
+	if document := find_document(server, uri); document != nil {
+		return strings.clone(document.path, allocator)
+	}
+	path, is_file := workspace.path_from_uri(uri, context.temp_allocator)
+	return workspace.canonical_path(path, allocator) if is_file else strings.clone(path, allocator)
 }
 
 @(private = "file")

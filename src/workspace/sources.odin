@@ -2,24 +2,31 @@ package workspace
 
 import "../arenas"
 import "../syntax"
-import "core:os"
+import "core:strings"
 import "core:sync"
 
-DEFAULT_SOURCE_BUDGET :: 4 << 20
+DEFAULT_SOURCE_BUDGET :: 96 << 20
+
+Root_Alias :: struct {
+	given:     string,
+	canonical: string,
+}
 
 Sources :: struct {
 	pool:    ^arenas.Pool,
 	budget:  int,
+	aliases: []Root_Alias,
 	mutex:   sync.Mutex,
 	files:   map[string]Source,
 	loaded:  int,
 	clock:   int,
-	forgets: int,
 }
 
 @(private)
 Source :: struct {
 	file:      ^syntax.File,
+	stamp:     Stamp,
+	memory:    int,
 	last_used: int,
 }
 
@@ -37,39 +44,49 @@ destroy_sources :: proc(sources: ^Sources) {
 }
 
 load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
-	forgets_before_reading: int
-	{
-		sync.guard(&sources.mutex)
-		if source, loaded := touch(sources, path); loaded {
-			return syntax.retain(source)
-		}
-		forgets_before_reading = sources.forgets
-	}
-
-	content, error := os.read_entire_file(path, context.temp_allocator)
-	if error != nil {
+	stamp, exists := stamp_of(path)
+	if !exists {
+		forget_source(sources, path)
 		return nil
 	}
-	file := syntax.create(sources.pool, path, 0, string(content), uri_from_path(path, context.temp_allocator))
+
+	{
+		sync.guard(&sources.mutex)
+		if file := find_current(sources, path, stamp); file != nil {
+			return syntax.retain(file)
+		}
+	}
+	file := read_from_disk(sources.pool, path, uri_in_editor(sources.aliases, path, context.temp_allocator))
+	if file == nil {
+		return nil
+	}
 
 	sync.guard(&sources.mutex)
-	if source, loaded := touch(sources, path); loaded {
+	if winner := find_current(sources, path, stamp); winner != nil {
 		syntax.release(file)
-		return syntax.retain(source)
+		return syntax.retain(winner)
 	}
-	if sources.forgets != forgets_before_reading {
-		return file
-	}
+	remove_source(sources, path)
 	sources.clock += 1
-	sources.files[file.path] = {file, sources.clock}
-	sources.loaded += len(file.text)
+	sources.files[file.path] = {file, stamp, 0, sources.clock}
+	measure_source(sources, &sources.files[file.path])
 	evict_least_used(sources, file)
 	return syntax.retain(file)
 }
 
+return_source :: proc(sources: ^Sources, file: ^syntax.File) {
+	{
+		sync.guard(&sources.mutex)
+		if source := &sources.files[file.path]; source != nil && source.file == file {
+			measure_source(sources, source)
+			evict_least_used(sources, file)
+		}
+	}
+	syntax.release(file)
+}
+
 forget_source :: proc(sources: ^Sources, path: string) {
 	sync.guard(&sources.mutex)
-	sources.forgets += 1
 	remove_source(sources, path)
 }
 
@@ -78,19 +95,44 @@ is_source_loaded :: proc(sources: ^Sources, path: string) -> bool {
 	return path in sources.files
 }
 
+loaded_memory :: proc(sources: ^Sources) -> int {
+	sync.guard(&sources.mutex)
+	return sources.loaded
+}
+
+uri_in_editor :: proc(aliases: []Root_Alias, path: string, allocator := context.allocator) -> string {
+	for alias in aliases {
+		if strings.has_prefix(path, alias.canonical) && (len(path) == len(alias.canonical) || path[len(alias.canonical)] == '/') {
+			given := strings.concatenate({alias.given, path[len(alias.canonical):]}, context.temp_allocator)
+			return uri_from_path(given, allocator)
+		}
+	}
+	return uri_from_path(path, allocator)
+}
+
 @(private = "file")
-touch :: proc(sources: ^Sources, path: string) -> (file: ^syntax.File, loaded: bool) {
-	source := (&sources.files[path]) or_return
+find_current :: proc(sources: ^Sources, path: string, stamp: Stamp) -> ^syntax.File {
+	source := &sources.files[path]
+	if source == nil || source.stamp != stamp {
+		return nil
+	}
 	sources.clock += 1
 	source.last_used = sources.clock
-	return source.file, true
+	return source.file
+}
+
+@(private = "file")
+measure_source :: proc(sources: ^Sources, source: ^Source) {
+	memory := syntax.memory_of(source.file)
+	sources.loaded += memory - source.memory
+	source.memory = memory
 }
 
 @(private = "file")
 remove_source :: proc(sources: ^Sources, path: string) {
 	if source, loaded := sources.files[path]; loaded {
 		delete_key(&sources.files, path)
-		sources.loaded -= len(source.file.text)
+		sources.loaded -= source.memory
 		syntax.release(source.file)
 	}
 }

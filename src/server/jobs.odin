@@ -1,10 +1,11 @@
 package server
 
 import "../arenas"
+import "../cancellation"
 import "../lsp"
 import "../request"
+import "../snapshot"
 import "../tasks"
-import "../workspace"
 import "core:mem/virtual"
 import "core:sync"
 
@@ -26,6 +27,9 @@ Running_Requests :: struct {
 }
 
 @(private)
+MAX_RUNNING_REQUESTS :: 10_000
+
+@(private)
 start_job :: proc(server: ^Server, method: request.Method, message: lsp.Message, arena: ^virtual.Arena) {
 	context.allocator = virtual.arena_allocator(arena)
 	job := new(Job)
@@ -34,15 +38,22 @@ start_job :: proc(server: ^Server, method: request.Method, message: lsp.Message,
 	job.id = message.id
 	job.method = method
 	job.params = message.params
-	job.path = document_path_in(message.params)
-	job.ctx.client = &server.state.client
-	job.ctx.view = workspace.retain_view(current_view(server))
-	job.ctx.held_files.allocator = context.allocator
+	if method.needs_document {
+		job.path = document_path_in(server, message.params)
+	}
+	request.begin(&job.ctx, &server.state.client, snapshot.retain(current_view(server)), &server.scopes, &server.providers)
+
 	{
 		sync.guard(&server.running.mutex)
 		append(&server.running.jobs, job)
 	}
-	tasks.submit(&server.workers, .Interactive, run_job, job)
+	tasks.submit(&server.workers, .Slow if method.speed == .Slow else .Interactive, run_job, job)
+}
+
+@(private)
+is_busy :: proc(running: ^Running_Requests) -> bool {
+	sync.guard(&running.mutex)
+	return len(running.jobs) >= MAX_RUNNING_REQUESTS
 }
 
 @(private)
@@ -50,7 +61,7 @@ cancel_by_id :: proc(running: ^Running_Requests, id: lsp.Request_Id) {
 	sync.guard(&running.mutex)
 	for job in running.jobs {
 		if job.id == id {
-			request.cancel(&job.ctx, .Cancelled)
+			cancellation.cancel(&job.ctx.cancellation, .Cancelled)
 		}
 	}
 }
@@ -60,16 +71,16 @@ cancel_stale :: proc(running: ^Running_Requests, path: string) {
 	sync.guard(&running.mutex)
 	for job in running.jobs {
 		if job.method.stale == .Cancel && job.path == path && !request.is_cancelled(&job.ctx) {
-			request.cancel(&job.ctx, .Content_Modified)
+			cancellation.cancel(&job.ctx.cancellation, .Content_Modified)
 		}
 	}
 }
 
 @(private)
-cancel_all :: proc(running: ^Running_Requests, reason: request.Cancellation) {
+cancel_all :: proc(running: ^Running_Requests, reason: cancellation.Reason) {
 	sync.guard(&running.mutex)
 	for job in running.jobs {
-		request.cancel(&job.ctx, reason)
+		cancellation.cancel(&job.ctx.cancellation, reason)
 	}
 }
 
@@ -82,7 +93,7 @@ run_job :: proc(data: rawptr) {
 	response := request.run(&job.ctx, job.method, job.id, job.params, job.path)
 	remove_job(&server.running, job)
 	send(server, response)
-	request.release(&job.ctx)
+	request.end(&job.ctx)
 	arenas.release(&server.messages, arena)
 }
 
@@ -98,11 +109,10 @@ remove_job :: proc(running: ^Running_Requests, job: ^Job) {
 }
 
 @(private = "file")
-document_path_in :: proc(params: string) -> string {
+document_path_in :: proc(server: ^Server, params: string) -> string {
 	named: lsp.Text_Document_Params
 	if !lsp.decode(params, &named) || named.text_document.uri == "" {
 		return ""
 	}
-	path, _ := workspace.path_from_uri(named.text_document.uri)
-	return path
+	return path_of_uri(server, named.text_document.uri)
 }

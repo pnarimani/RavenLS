@@ -83,8 +83,8 @@ our_parser_agrees_with_the_core_parser_on_every_library :: proc(t: ^testing.T) {
 
 	comparisons := make([dynamic]Comparison)
 	for collection in ([]string{"base", "core", "vendor", "examples"}) {
-		for directory in workspace.list_packages(strings.concatenate({ODIN_ROOT, "/", collection})) {
-			for path in workspace.list_package_files(directory, workspace.host_target()) {
+		for found in workspace.list_packages(strings.concatenate({ODIN_ROOT, "/", collection})) {
+			for path in workspace.list_package_files(found.directory, workspace.host_target()) {
 				append(&comparisons, Comparison{pool = &pool, path = path})
 			}
 		}

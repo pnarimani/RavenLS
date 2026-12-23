@@ -1,0 +1,28 @@
+#+build darwin, linux, freebsd, openbsd, netbsd
+package workspace
+
+import "core:strings"
+import "core:sys/posix"
+
+stamp_of :: proc(path: string) -> (stamp: Stamp, ok: bool) {
+	buffer: [posix.PATH_MAX]byte
+	if len(path) >= len(buffer) {
+		return
+	}
+	copy(buffer[:], path)
+	status: posix.stat_t
+	if posix.stat(cstring(&buffer[0]), &status) != .OK {
+		return
+	}
+	return {i64(status.st_size), i64(status.st_mtim.tv_sec), i64(status.st_mtim.tv_nsec), u64(status.st_ino)}, true
+}
+
+@(private)
+resolve_links :: proc(path: string, allocator := context.allocator) -> (resolved: string, ok: bool) {
+	buffer: [posix.PATH_MAX]byte
+	name := strings.clone_to_cstring(path, context.temp_allocator)
+	if posix.realpath(name, &buffer[0]) == nil {
+		return
+	}
+	return strings.clone(string(cstring(&buffer[0])), allocator), true
+}

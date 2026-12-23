@@ -1,13 +1,17 @@
 package server
 
 import "../arenas"
+import "../index"
 import "../lsp"
 import "../request"
+import "../sema"
+import "../snapshot"
 import "../syntax"
 import "../tasks"
 import "../workspace"
 import "core:mem/virtual"
 import "core:os"
+import "core:slice"
 import "core:strings"
 
 @(private)
@@ -23,11 +27,13 @@ State :: struct {
 	phase:     Phase,
 	exit_code: int,
 	arena:     virtual.Arena,
-	client:    request.Client,
+	client:    lsp.Client,
 	roots:     []string,
 	settings:  ^workspace.Settings,
 	documents: map[string]^Document,
-	view:      ^workspace.View,
+	listings:  ^workspace.Listings,
+	index:     ^index.Snapshot,
+	view:      ^snapshot.View,
 }
 
 @(private)
@@ -44,11 +50,17 @@ own_state :: proc(server: ^Server) {
 
 	for server.state.phase != .Exited && take_all(&server.inbox, &batch) {
 		for incoming in batch {
-			if server.state.phase == .Exited {
+			switch {
+			case server.state.phase == .Exited && incoming.call.run != nil:
+				incoming.call.discard(incoming.call.data)
+			case server.state.phase == .Exited:
 				arenas.release(&server.messages, incoming.arena)
-				continue
+			case incoming.call.run != nil:
+				owner := owner_of(server)
+				incoming.call.run(incoming.call.data, &owner)
+			case:
+				receive(server, incoming)
 			}
-			receive(server, incoming)
 		}
 		if server.state.phase != .Exited && is_empty(&server.inbox) {
 			parse_ahead(server)
@@ -58,7 +70,9 @@ own_state :: proc(server: ^Server) {
 
 	cancel_all(&server.running, .Cancelled)
 	tasks.stop(&server.workers)
+	discard_waiting_calls(&server.inbox)
 	destroy_state(server)
+	stop_services(server)
 }
 
 @(private = "file")
@@ -69,7 +83,12 @@ destroy_state :: proc(server: ^Server) {
 		destroy_document(document)
 	}
 	delete(state.documents)
+	drop_listings(state)
+	if state.index != nil {
+		index.release(state.index)
+	}
 	workspace.destroy_sources(&server.sources)
+	sema.destroy_cache(&server.scopes)
 	if state.settings != nil {
 		workspace.release_settings(state.settings)
 	}
@@ -116,10 +135,14 @@ receive_request :: proc(server: ^Server, message: lsp.Message, arena: ^virtual.A
 		state.phase = .Shut_Down
 		send(server, lsp.encode_result(message.id, nil))
 	case:
-		method, is_known := server.methods[message.method]
+		method, is_known := server.providers.methods[message.method]
 		if !is_known {
 			explanation := strings.concatenate({"this server does not support ", message.method})
 			send(server, lsp.encode_error(message.id, .Method_Not_Found, explanation))
+			return
+		}
+		if is_busy(&server.running) {
+			send(server, lsp.encode_error(message.id, .Request_Failed, "too many requests are waiting"))
 			return
 		}
 		start_job(server, method, message, arena)
@@ -167,6 +190,9 @@ receive_notification :: proc(server: ^Server, message: lsp.Message, arena: ^virt
 		params: lsp.Text_Document_Params
 		if lsp.decode(message.params, &params, allocator) {
 			file_changed_on_disk(server, params.text_document.uri)
+			if document := find_document(server, params.text_document.uri); document != nil {
+				tell_document_saved(server, current_file(server, document))
+			}
 		}
 	case "workspace/didChangeWatchedFiles":
 		params: lsp.Did_Change_Watched_Files_Params
@@ -195,17 +221,21 @@ initialize :: proc(server: ^Server, message: lsp.Message) {
 	}
 
 	roots := make([dynamic]string, session)
-	for folder in params.workspace_folders {
-		if path, is_file := workspace.path_from_uri(folder.uri, session); is_file {
-			append(&roots, path)
-		}
+	aliases := make([dynamic]workspace.Root_Alias, session)
+	folders := slice.to_dynamic(params.workspace_folders, session)
+	if root_uri, has_root := params.root_uri.?; has_root && len(folders) == 0 {
+		append(&folders, lsp.Workspace_Folder{uri = root_uri})
 	}
-	if root_uri, has_root := params.root_uri.?; has_root && len(roots) == 0 {
-		if path, is_file := workspace.path_from_uri(root_uri, session); is_file {
-			append(&roots, path)
+	for folder in folders {
+		given := workspace.path_from_uri(folder.uri, session) or_continue
+		canonical := workspace.canonical_path(given, session)
+		append(&roots, canonical)
+		if canonical != given {
+			append(&aliases, workspace.Root_Alias{given, canonical})
 		}
 	}
 	state.roots = roots[:]
+	server.sources.aliases = aliases[:]
 	state.settings = workspace.load_settings(&server.messages, state.roots)
 	state.phase = .Running
 
@@ -216,12 +246,9 @@ initialize :: proc(server: ^Server, message: lsp.Message) {
 			text_document_sync = {open_close = true, change = .Incremental, save = true},
 		},
 	}
-	for feature in server.options.features {
-		if feature.advertise != nil {
-			feature.advertise(&result.capabilities, &state.client)
-		}
-	}
+	request.advertise(server.providers, &result.capabilities, &state.client)
 	send(server, lsp.encode_result(message.id, result))
+	start_services(server)
 }
 
 @(private = "file")
@@ -244,8 +271,11 @@ show_problems :: proc(server: ^Server, settings: ^workspace.Settings) {
 
 @(private = "file")
 file_changed_on_disk :: proc(server: ^Server, uri: string) {
-	path, _ := workspace.path_from_uri(uri, context.temp_allocator)
+	path := path_of_uri(server, uri, context.temp_allocator)
 	workspace.forget_source(&server.sources, path)
+	drop_listings(&server.state)
+	drop_view(&server.state)
+	tell_file_changed(server, path)
 	if os.base(path) == workspace.CONFIG_NAME {
 		reload_settings(server)
 	}
@@ -262,28 +292,50 @@ reload_settings :: proc(server: ^Server) {
 	}
 	workspace.release_settings(state.settings)
 	state.settings = settings
+	drop_listings(state)
 	drop_view(state)
+	tell_settings_changed(server)
+}
+
+@(private)
+drop_listings :: proc(state: ^State) {
+	if state.listings != nil {
+		workspace.release_listings(state.listings)
+		state.listings = nil
+	}
 }
 
 @(private)
 drop_view :: proc(state: ^State) {
 	if state.view != nil {
-		workspace.release_view(state.view)
+		snapshot.release(state.view)
 		state.view = nil
 	}
 }
 
 @(private)
-current_view :: proc(server: ^Server) -> ^workspace.View {
+current_view :: proc(server: ^Server) -> ^snapshot.View {
 	state := &server.state
 	if state.view == nil {
 		open_files := make([]^syntax.File, len(state.documents), context.temp_allocator)
+		open_paths := make([]string, len(state.documents), context.temp_allocator)
 		i := 0
-		for _, document in state.documents {
+		for path, document in state.documents {
 			open_files[i] = current_file(server, document)
+			open_paths[i] = path
 			i += 1
 		}
-		state.view = workspace.create_view(state.settings, open_files, &server.sources, server.allocator)
+		if state.listings == nil {
+			state.listings = workspace.create_listings(&server.listings, state.settings.target, open_paths)
+		}
+		contents := snapshot.View {
+			settings   = state.settings,
+			open_files = open_files,
+			listings   = state.listings,
+			sources    = &server.sources,
+			index      = state.index,
+		}
+		state.view = snapshot.create(contents, server.allocator)
 	}
 	return state.view
 }

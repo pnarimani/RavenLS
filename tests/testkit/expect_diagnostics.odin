@@ -79,7 +79,7 @@ diagnostic_ranges :: proc(client: ^Client, path, code: string) -> []Marked_Range
 		append(
 			&ranges,
 			Marked_Range {
-				label = LABELS[diagnostic.severity],
+				label = LABELS[diagnostic.severity.? or_else .Error],
 				message = message,
 				start = text.offset_at(code, lines, diagnostic.range.start, client.encoding),
 				end = text.offset_at(code, lines, diagnostic.range.end, client.encoding),

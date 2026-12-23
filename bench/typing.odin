@@ -70,7 +70,7 @@ edit_to_answer :: proc(recorder: ^Recorder) {
 	count_answer :: proc(data: rawptr, body: string) {
 		sync.post((^sync.Sema)(data))
 	}
-	running := server.start({features, 8, {&answered, count_answer}})
+	running := server.start({features, nil, 8, {&answered, count_answer}})
 	defer server.finish(running)
 
 	code := real_code()
