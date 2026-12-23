@@ -47,6 +47,9 @@ TYPES := []Keyword {
 }
 
 @(private = "file", rodata)
+TYPES_IN_VALUES := []Keyword{{"map", "map[$1]$0"}, {"bit_set", "bit_set[$1]$0"}, {"matrix", "matrix[${1:4}, ${2:4}]$0"}, {"struct", ""}, {"union", ""}, {"enum", ""}, {"typeid", ""}}
+
+@(private = "file", rodata)
 PROCEDURE_TYPE := []Keyword{{"proc", "proc($1)$0"}}
 
 @(private = "file", rodata)
@@ -85,6 +88,7 @@ offer_keywords :: proc(c: ^Completer) {
 		offer_words(c, EXPRESSIONS)
 	case .Expression, .Argument, .Literal, .Case:
 		offer_words(c, EXPRESSIONS)
+		offer_words(c, TYPES_IN_VALUES)
 		if kind_at(c, len(c.lexemes) - 1) == .Open_Bracket && innermost(c).bracket == .Count {
 			offer_words(c, DYNAMIC)
 		}
