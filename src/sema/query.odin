@@ -354,14 +354,14 @@ equally_good_candidates :: proc(session: ^Session, file: ^syntax.File, offset: i
 	return nil
 }
 
-@(private = "file")
+@(private)
 Place :: struct {
 	v:    Visit,
 	file: ^Package_File,
 	path: []^ast.Node,
 }
 
-@(private = "file")
+@(private)
 visit_place :: proc(session: ^Session, file: ^syntax.File, offset: int) -> (place: Place, ok: bool) {
 	return visit_range(session, file, offset, offset)
 }

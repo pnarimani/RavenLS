@@ -1,0 +1,105 @@
+package sema
+
+import "../syntax"
+import "core:odin/ast"
+import "core:strings"
+
+name_in_the_way :: proc(session: ^Session, file: ^syntax.File, offset: int, name: string) -> ^Symbol {
+	place, is_found := visit_place(session, file, offset)
+	if !is_found {
+		return nil
+	}
+	c := place.v.c
+	start := place.v.innermost
+	for scope := start; scope != nil && scope.kind != .File; scope = scope.parent {
+		is_declared_here := false
+		for symbol in scope.symbols {
+			is_declared_here ||= symbol.ident != nil && symbol.ident.pos.offset == offset
+		}
+		if is_declared_here {
+			for symbol in scope.symbols {
+				if symbol.kind != .Label && symbol.name == name {
+					return symbol
+				}
+			}
+			break
+		}
+	}
+	c.owner = place.file.package_
+	return find_name(c, start, name, offset)
+}
+
+declaration_in_file :: proc(session: ^Session, file: ^syntax.File, name: string, only_of_package := false) -> (offset: int, ok: bool) {
+	in_program := file_in_program(program_of(session), file)
+	if in_program == nil {
+		return
+	}
+	for declaration in in_program.table.all {
+		if declaration.name != name {
+			continue
+		}
+		_, is_import := declaration.node.derived.(^ast.Import_Decl)
+		if only_of_package && (is_import || declaration.visibility == .File) {
+			continue
+		}
+		return declaration.offset, true
+	}
+	return
+}
+
+member_named :: proc(session: ^Session, type: ^Type, name: string) -> ^Symbol {
+	for member in members_of(session, type, context.temp_allocator) {
+		if member.symbol.name == name && (member.symbol.kind == .Field || .Enum_Value in member.symbol.flags) {
+			return member.symbol
+		}
+	}
+	return nil
+}
+
+Link :: enum u8 {
+	None,
+	Named,
+	Follows_Name,
+	Unknown,
+}
+
+link_of :: proc(symbol: ^Symbol, allocator := context.allocator) -> (link: Link, name: string) {
+	if symbol.node == nil || symbol.kind != .Procedure && symbol.kind != .Variable {
+		return
+	}
+	declaration, is_value := symbol.node.derived.(^ast.Value_Decl)
+	if !is_value {
+		return
+	}
+	_, is_exported := attribute_value(declaration.attributes[:], "export")
+	if symbol.foreign_block == nil && !is_exported {
+		return
+	}
+	if _, is_named := attribute_value(declaration.attributes[:], "link_name"); is_named {
+		return .Named, ""
+	}
+	prefix, suffix: string
+	if symbol.foreign_block != nil {
+		is_known: bool
+		if prefix, is_known = text_attribute(symbol.foreign_block, "link_prefix"); !is_known {
+			return .Unknown, ""
+		}
+		if suffix, is_known = text_attribute(symbol.foreign_block, "link_suffix"); !is_known {
+			return .Unknown, ""
+		}
+	}
+	if len(declaration.names) != 1 {
+		return .Unknown, ""
+	}
+	return .Follows_Name, strings.concatenate({prefix, symbol.name, suffix}, allocator)
+}
+
+@(private = "file")
+text_attribute :: proc(block: ^ast.Foreign_Block_Decl, name: string) -> (text: string, is_known: bool) {
+	value, is_set := attribute_value(block.attributes[:], name)
+	if !is_set {
+		return "", true
+	}
+	literal := node_as(value, ^ast.Basic_Lit) or_return
+	return strings.trim(literal.tok.text, "\"`"), true
+}
