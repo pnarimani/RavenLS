@@ -6,7 +6,7 @@ import "core:odin/tokenizer"
 import "core:strings"
 
 @(private = "file")
-STATEMENT_BONUS :: 100
+STATEMENT_BONUS :: 45
 
 @(private = "file")
 Keyword :: struct {
