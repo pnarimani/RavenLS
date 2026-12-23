@@ -100,6 +100,13 @@ cancelling_ends_a_program_and_its_children_at_once :: proc(t: ^testing.T) {
 }
 
 @(test)
+programs_run_at_a_low_priority :: proc(t: ^testing.T) {
+	slot: checking.Process_Slot
+	outcome := run_script(&slot, "sleep 0.1; ps -o nice= -p $$")
+	testing.expect_value(t, strings.trim_space(outcome.output), "10")
+}
+
+@(test)
 cancelling_does_not_wait_for_a_child_that_escaped :: proc(t: ^testing.T) {
 	directory := temporary_directory()
 	defer testkit.remove_directory(directory)

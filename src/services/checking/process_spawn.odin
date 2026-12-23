@@ -28,8 +28,6 @@ SET_DEFAULT_SIGNALS :: 0x04
 @(private = "file")
 CLOSE_OTHER_FILES :: 0x4000 when ODIN_OS == .Darwin else 0
 @(private = "file")
-QOS_CLASS_UTILITY :: 0x11
-@(private = "file")
 LOW_PRIORITY :: 10
 @(private = "file")
 EXIT_POLL_INTERVAL :: 100 * time.Microsecond
@@ -47,13 +45,6 @@ foreign system {
 	posix_spawnattr_destroy :: proc "c" (attributes: ^Opaque) -> c.int ---
 	posix_spawnattr_setflags :: proc "c" (attributes: ^Opaque, flags: c.short) -> c.int ---
 	posix_spawnattr_setsigdefault :: proc "c" (attributes: ^Opaque, signals: ^posix.sigset_t) -> c.int ---
-}
-
-when ODIN_OS == .Darwin {
-	@(private = "file")
-	foreign system {
-		posix_spawnattr_set_qos_class_np :: proc "c" (attributes: ^Opaque, class: c.uint) -> c.int ---
-	}
 }
 
 @(private)
@@ -125,9 +116,6 @@ spawn :: proc(program: Program) -> (process: Process, output: posix.FD, ok: bool
 	posix.sigemptyset(&broken_pipe)
 	posix.sigaddset(&broken_pipe, .SIGPIPE)
 	posix_spawnattr_setsigdefault(&attributes, &broken_pipe)
-	when ODIN_OS == .Darwin {
-		posix_spawnattr_set_qos_class_np(&attributes, QOS_CLASS_UTILITY)
-	}
 
 	arguments := make([]cstring, len(program.command) + 1, context.temp_allocator)
 	for part, i in program.command {
@@ -138,9 +126,7 @@ spawn :: proc(program: Program) -> (process: Process, output: posix.FD, ok: bool
 		posix.close(ends[0])
 		return
 	}
-	when ODIN_OS != .Darwin {
-		posix.setpriority(.PROCESS, posix.id_t(process), LOW_PRIORITY)
-	}
+	posix.setpriority(.PROCESS, posix.id_t(process), LOW_PRIORITY)
 	return process, ends[0], true
 }
 
