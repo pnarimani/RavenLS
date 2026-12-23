@@ -283,7 +283,7 @@ is_same_number :: proc(ours, theirs: string) -> bool {
 	return is_a_number && is_b_number && abs(a - b) <= 1e-6 * max(abs(a), abs(b))
 }
 
-@(private = "file")
+@(private)
 base_name :: proc(path: string) -> string {
 	return path[strings.last_index_byte(path, '/') + 1:]
 }

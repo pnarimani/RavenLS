@@ -158,6 +158,10 @@ A session borrows a `Program` from `sema.Cache` when the first question is asked
 The next request keeps what is still valid: a package is dropped when one of its files has another id, or when a package it depends on was dropped.
 Tables of the declarations in each file are shared by all programs.
 
+- Libraries that have no open file are only checked for changes every five seconds (`cache.library_interval`), and at once when a changed file in them is reported. Packages of the project are checked for every request.
+- Everything a program remembers belongs to a package, `c.owner`, and dies with it. A package may only point to its own memory and to packages it depends on. Set `c.owner` before you allocate something that is remembered. Debug builds walk all remembered things after each request and stop at the first one that breaks the rule.
+- An answer that was cut off is never remembered, whether the request was cancelled, took too many steps (`MAX_STEPS`) or nested too deeply (`MAX_DEPTH`). Constants and types that refer to each other in long chains are resolved from the far end instead.
+
 The resolver reads files with `snapshot.hold_file(session.files, path)`, never from `workspace.Sources`, so it sees the same versions as the handler.
 
 ## Adding a background service
@@ -229,6 +233,12 @@ Run `make unit ONLY=unit_tests.some_test` for one test, `make test` for all thre
 - A name whose type the compiler does not export counts as not verified, neither as agreed nor as accepted.
 - The integration test compares the packages in `RECORDED`. It fails when there are more differences, more names that could not be verified, or more accepted differences of any one reason than recorded. When agreement improves, lower the numbers there.
 - `type_predicates_agree_with_the_compiler` asks both about every `intrinsics.type_is_*` for many kinds of types.
+
+### Broken and changing code
+Two tests type into code the way an editor does. Their probes in `tests/probes` run longer:
+
+- `insert_half_typed <samples> <file>...` inserts unfinished lines before statements and asks for the type of the receiver there, and in the statement after it. The integration test allows no loss.
+- `edit_randomly <edits> <seed>` edits three packages that use each other, and compares what every name means with the answers of a resolver that starts from nothing. Build it with `-sanitize:address` too. A failure prints the seed and the edit.
 
 ### Benchmarks
 `make bench` runs five rounds and prints them all. The median round must stay within the limit, so one busy moment does not fail the build and one lucky round does not pass it.
