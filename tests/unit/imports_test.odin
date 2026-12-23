@@ -135,6 +135,7 @@ organizing_does_not_touch_what_it_cannot_move_safely :: proc(t: ^testing.T) {
 	expect_no_code_action(t, ORGANIZE, "package game<|>\n\nLIMIT :: 1; import \"core:strings\"\nimport \"core:fmt\"\n")
 	expect_no_code_action(t, ORGANIZE, "package game<|>\n\nimport \"core:strings\"\nimport \"core:fmt\"; LIMIT :: 1\n")
 	expect_no_code_action(t, ORGANIZE, "package game<|>\n\nimport \"core:strings\"\n) half\nimport \"core:fmt\"\n")
+	expect_no_code_action(t, ORGANIZE, "package game<|>\n\n@(require\nimport \"core:strings\"\nimport \"core:fmt\"\n")
 	expect_no_code_action(t, ORGANIZE, "package game<|>\n\nusing import \"core:strings\"\nimport \"core:fmt\"\n")
 	expect_no_code_action(t, ORGANIZE, "package game<|>\n\nimport \"core:strings\"\nimport core\nimport \"core:fmt\"\n")
 }

@@ -69,4 +69,21 @@ a_folder_that_is_linked_from_elsewhere_has_the_name_of_the_link :: proc(t: ^test
 +
  x := <|>thing.stop
 `)
+	testkit.change_on_disk(client, "thing/more.odin", "package lib\n\npause :: proc() {}\n")
+	expect_symbol_search(client, "lib.pause", {"function lib.pause"})
+	expect_quick_fix(client, `Import "../thing"`, `
+=== game/e.odin
+ package game
+ 
++import "../thing"
++
+ x := <|>thing.pause
+`)
+}
+
+@(test)
+a_link_inside_of_the_workspace_does_not_rename_its_target :: proc(t: ^testing.T) {
+	client := start_indexed_server(t, "\n=== game/start.odin\npackage game\n=== lib/lib.odin\npackage lib\n=== alias -> lib\n=== other -> lib\n")
+	defer testkit.disconnect(client)
+	expect_completions(client, "=== game/a.odin\npackage game\n\nimport \"<|>\"\n", {"../lib"}, {"../alias", "../other"})
 }

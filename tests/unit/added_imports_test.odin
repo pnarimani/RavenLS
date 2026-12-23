@@ -201,3 +201,25 @@ an_added_import_is_an_import_in_every_layout :: proc(t: ^testing.T) {
 		}
 	}
 }
+
+@(test)
+only_an_import_with_lines_of_its_own_can_move :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files: arenas.Pool
+	arenas.init(&files, syntax.ARENA_LIMITS)
+	defer arenas.destroy(&files)
+	cases := []struct {code: string, is_movable: bool}{
+		{`import "core:fmt"`, true},
+		{"import text `core:fmt`; // note", true},
+		{`import core`, false},
+		{`using import "core:fmt"`, false},
+		{`X :: 1; import "core:fmt"`, false},
+		{`import "core:fmt"; X :: 1`, false},
+	}
+	for c in cases {
+		file := syntax.create(&files, "/a.odin", 0, testkit.join_source("package game\n\n", c.code, "\n"))
+		defer syntax.release(file)
+		imports := syntax.list_imports(file)
+		testing.expectf(t, len(imports) == 1 && imports[0].is_movable == c.is_movable, "%s: %v", c.code, imports)
+	}
+}
