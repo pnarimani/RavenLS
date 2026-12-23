@@ -10,6 +10,7 @@ import "../../src/workspace"
 import "base:runtime"
 import "core:fmt"
 import "core:mem/virtual"
+import "core:slice"
 import "core:sync"
 import "core:testing"
 import "core:time"
@@ -85,7 +86,7 @@ connect_in_process :: proc(t: ^testing.T, files: []Project_File, options: Option
 	}
 	server_options := server.Options {
 		features     = options.features,
-		services     = options.services,
+		services     = slice.clone(options.services, client.allocator),
 		worker_count = options.worker_count,
 		output       = {client, receive_body},
 	}
