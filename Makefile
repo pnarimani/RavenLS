@@ -15,7 +15,7 @@ define check_test_names
 	done
 endef
 
-.PHONY: all debug release unit integration e2e test asan tsan bench editors canned-server nvim-test vscode-test clean
+.PHONY: all debug release unit integration e2e test asan tsan bench editors canned-server nvim-test vscode-test vsix clean
 
 all: debug test asan tsan bench
 
@@ -64,7 +64,7 @@ bench: | bin
 	$(ODIN) build bench $(VET) -o:speed -out:bin/bench
 	bin/bench $(ONLY)
 
-editors: nvim-test vscode-test
+editors: nvim-test vscode-test vsix
 
 canned-server: | bin
 	$(ODIN) build editors/tests/canned_server $(VET) -out:bin/canned-server
@@ -86,8 +86,10 @@ vscode-test: release canned-server $(VSCODE_PACKAGES)
 	editors/tests/run.sh vscode bin/canned-server canned
 	editors/tests/run.sh vscode bin/odinls
 
+vsix: $(VSCODE_PACKAGES) | bin
+	cd $(VSCODE) && npm run package -- --out $(CURDIR)/bin/odinls.vsix
 else
-vscode-test:
+vscode-test vsix:
 	@echo "SKIPPED: npm is not installed, so the VS Code extension was neither built nor tested"
 endif
 
