@@ -18,6 +18,10 @@ path_at :: proc(file: ^File, offset: int, allocator := context.allocator, bodies
 		if !touches(node, search.offset) {
 			return nil
 		}
+		has_neighbour := len(search.path) > search.depth
+		if has_neighbour && node.pos.offset == search.offset && is_missing(node) {
+			return nil
+		}
 		resize(&search.path, search.depth)
 		append(&search.path, node)
 		search.depth += 1
@@ -49,6 +53,12 @@ ident_of_path :: proc(path: []^ast.Node) -> ^ast.Ident {
 
 extent_of :: proc(node: ^ast.Node) -> (start, end: int) {
 	return first_offset(node), last_offset(node)
+}
+
+@(private = "file")
+is_missing :: proc(node: ^ast.Node) -> bool {
+	ident, is_ident := node.derived.(^ast.Ident)
+	return node.pos.offset == node.end.offset || is_ident && ident.name == ""
 }
 
 @(private = "file")

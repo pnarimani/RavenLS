@@ -168,6 +168,14 @@ identifiers_are_found_in_every_part_of_a_declaration :: proc(t: ^testing.T) {
 }
 
 @(test)
+names_win_over_the_missing_code_behind_them :: proc(t: ^testing.T) {
+	expect_ident(t, "package game\nmain :: proc() { player.<ident|health<|>|>. }\n")
+	expect_ident(t, "package game\nmain :: proc() { <ident|player<|>|>. }\n")
+	expect_ident(t, "package game\nmain :: proc() {\n\tif player.<ident|health<|>|>\n}\n")
+	expect_ident(t, "package game\nmain :: proc() {\n\tfor <ident|running<|>|>\n}\n")
+}
+
+@(test)
 a_file_stays_readable_until_its_last_holder_releases_it :: proc(t: ^testing.T) {
 	pool: arenas.Pool
 	arenas.init(&pool, syntax.ARENA_LIMITS)
