@@ -12,6 +12,7 @@ Place :: struct {
 	directory:       string,
 	import_path:     string,
 	is_in_workspace: bool,
+	is_outside:      bool,
 }
 
 Draft :: struct {
@@ -66,9 +67,9 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 		tree     = syntax.tree(file),
 		settings = settings,
 	}
-	collector.path = file.path
+	collector.path = strings.clone(file.path)
 	collector.place = place
-	collector.package_name = collector.tree.pkg_name
+	collector.package_name = strings.clone(collector.tree.pkg_name)
 	collector.declarations = make([dynamic]Draft_Declaration, 0, len(collector.tree.decls))
 	collector.members = make([dynamic]Draft_Member)
 	collector.promotions = make([dynamic]Draft_Promotion)
@@ -241,11 +242,15 @@ add :: proc(collector: ^Collector, name: ^ast.Expr, declaration: Draft_Declarati
 	start := ident.pos.offset
 	line := text.line_at(collector.file.lines, start)
 	line_start := int(collector.file.lines[line])
-	declaration.name = ident.name
+	declaration.name = strings.clone(ident.name)
 	declaration.name_start = u32(start)
 	declaration.line = u32(line)
 	declaration.column = u32(start - line_start)
 	declaration.utf16 = text.length_in(collector.file.text[line_start:start], .Utf16)
 	append(&collector.declarations, declaration)
 	return true
+}
+
+draft_unread :: proc(path: string, place: Place) -> Draft {
+	return {path = path, place = place}
 }

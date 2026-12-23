@@ -54,6 +54,7 @@ Package_Row :: struct {
 	import_path:     String_Id,
 	directory:       String_Id,
 	is_in_workspace: bool,
+	is_outside:      bool,
 }
 
 @(private)
@@ -237,7 +238,7 @@ declaration_of :: proc(segment: ^Segment, id: Symbol_Id) -> Declaration {
 @(private)
 package_of :: proc(segment: ^Segment, id: Package_Id) -> Package {
 	row := segment.packages[id]
-	return {text_of(segment, row.name), text_of(segment, row.import_path), text_of(segment, row.directory), row.is_in_workspace}
+	return {text_of(segment, row.name), text_of(segment, row.import_path), text_of(segment, row.directory), row.is_in_workspace, row.is_outside}
 }
 
 @(private)
@@ -292,7 +293,7 @@ package_row :: proc(packages: ^[dynamic]Package_Row, strings_seen: ^String_Table
 			return Package_Id(i)
 		}
 	}
-	append(packages, Package_Row{intern(strings_seen, draft.package_name), intern(strings_seen, draft.place.import_path), directory, draft.place.is_in_workspace})
+	append(packages, Package_Row{intern(strings_seen, draft.package_name), intern(strings_seen, draft.place.import_path), directory, draft.place.is_in_workspace, draft.place.is_outside})
 	return Package_Id(len(packages) - 1)
 }
 

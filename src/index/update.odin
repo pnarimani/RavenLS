@@ -1,7 +1,6 @@
 package index
 
 import "../arenas"
-import "core:mem/virtual"
 import "core:slice"
 
 Update :: struct {
@@ -64,7 +63,7 @@ apply_update :: proc(pool: ^arenas.Pool, current: ^Snapshot, update: Update) -> 
 	if update.added != nil {
 		append(&parts, Part{segment = update.added})
 	}
-	return create_from_parts(pool, parts[:])
+	return create_from_parts(pool, parts[:], current.is_complete)
 }
 
 files_under :: proc(snapshot: ^Snapshot, directory: string, allocator := context.allocator) -> []string {
@@ -78,18 +77,6 @@ files_under :: proc(snapshot: ^Snapshot, directory: string, allocator := context
 		}
 	}
 	return found[:]
-}
-
-@(private)
-create_from_parts :: proc(pool: ^arenas.Pool, parts: []Part) -> ^Snapshot {
-	snapshot := create(pool, nil)
-	allocator := virtual.arena_allocator(snapshot.arena)
-	snapshot.parts = slice.clone(parts, allocator)
-	for &part in snapshot.parts {
-		retain_segment(part.segment)
-		part.hidden = slice.clone(part.hidden, allocator)
-	}
-	return snapshot
 }
 
 @(private = "file")
@@ -150,7 +137,7 @@ drafts_of :: proc(part: Part, changed_paths: []string) -> []Draft {
 		pkg := package_of(segment, file.pkg)
 		draft := Draft {
 			path         = path,
-			place        = {pkg.directory, pkg.import_path, pkg.is_in_workspace},
+			place        = {pkg.directory, pkg.import_path, pkg.is_in_workspace, pkg.is_outside},
 			package_name = pkg.name,
 			is_active    = file.is_active,
 			filter       = segment.filters[file.first_filter:][:file.filter_length],

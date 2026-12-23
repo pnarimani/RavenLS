@@ -51,6 +51,10 @@ change_document :: proc(client: ^Client, path, code: string) {
 change_on_disk :: proc(client: ^Client, path, code: string) {
 	context.allocator = client.allocator
 	write_file(client.directory, path, code)
+	tell_changed_on_disk(client, path)
+}
+
+tell_changed_on_disk :: proc(client: ^Client, path: string) {
 	events := []lsp.File_Event{{uri_in(client, path), .Changed}}
 	notify(client, "workspace/didChangeWatchedFiles", lsp.Did_Change_Watched_Files_Params{events})
 }

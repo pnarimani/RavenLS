@@ -37,6 +37,7 @@ Package :: struct {
 	import_path:     string,
 	directory:       string,
 	is_in_workspace: bool,
+	is_outside:      bool,
 }
 
 Declaration :: struct {

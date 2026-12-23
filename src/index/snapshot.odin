@@ -2,7 +2,7 @@ package index
 
 import "../arenas"
 import "core:mem/virtual"
-import "core:strings"
+import "core:slice"
 import "core:sync"
 
 ARENA_LIMITS :: arenas.Limits {
@@ -12,17 +12,11 @@ ARENA_LIMITS :: arenas.Limits {
 	max_free   = 1,
 }
 
-Listed_Package :: struct {
-	collection: string,
-	name:       string,
-	directory:  string,
-}
-
 Snapshot :: struct {
-	packages:        []Listed_Package,
 	arena:           ^virtual.Arena,
 	pool:            ^arenas.Pool,
 	parts:           []Part,
+	is_complete:     bool,
 	reference_count: int,
 }
 
@@ -33,12 +27,12 @@ Part :: struct {
 	hidden_count: int,
 }
 
-create_from_segments :: proc(pool: ^arenas.Pool, segments: []^Segment) -> ^Snapshot {
+create :: proc(pool: ^arenas.Pool, segments: []^Segment, is_complete := true) -> ^Snapshot {
 	parts := make([]Part, len(segments), context.temp_allocator)
 	for segment, i in segments {
 		parts[i].segment = segment
 	}
-	return create_from_parts(pool, parts)
+	return create_from_parts(pool, parts, is_complete)
 }
 
 declarations_in_package :: proc(snapshot: ^Snapshot, directory: string, allocator := context.allocator) -> []Declaration {
@@ -57,14 +51,17 @@ declarations_in_package :: proc(snapshot: ^Snapshot, directory: string, allocato
 	return found[:]
 }
 
-create :: proc(pool: ^arenas.Pool, packages: []Listed_Package) -> ^Snapshot {
+@(private)
+create_from_parts :: proc(pool: ^arenas.Pool, parts: []Part, is_complete: bool) -> ^Snapshot {
 	arena := arenas.acquire(pool)
 	context.allocator = virtual.arena_allocator(arena)
 	snapshot := new(Snapshot)
-	snapshot.packages = make([]Listed_Package, len(packages))
-	for source, i in packages {
-		snapshot.packages[i] = {strings.clone(source.collection), strings.clone(source.name), strings.clone(source.directory)}
+	snapshot.parts = slice.clone(parts)
+	for &part in snapshot.parts {
+		retain_segment(part.segment)
+		part.hidden = slice.clone(part.hidden)
 	}
+	snapshot.is_complete = is_complete
 	snapshot.arena = arena
 	snapshot.pool = pool
 	snapshot.reference_count = 1

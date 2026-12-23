@@ -1,0 +1,383 @@
+package unit_tests
+
+import "../../src/arenas"
+import "../../src/cancellation"
+import "../../src/index"
+import "../../src/request"
+import "../../src/service"
+import "../../src/services"
+import "../../src/services/indexing"
+import "../../src/snapshot"
+import "../../src/syntax"
+import "../../src/workspace"
+import "../testkit"
+import "base:runtime"
+import "core:fmt"
+import "core:os"
+import "core:slice"
+import "core:strings"
+import "core:testing"
+import "core:time"
+
+names_in_index :: proc(ctx: ^request.Context, params: struct {}) -> []string {
+	if ctx.view.index == nil {
+		return nil
+	}
+	names := make([dynamic]string)
+	for pkg in index.packages(ctx.view.index, "") {
+		append(&names, pkg.import_path if pkg.import_path != "" else pkg.name)
+	}
+	for found in index.exported(ctx.view.index, {is_prefix = true}) {
+		append(&names, found.name if found.pkg.import_path == "" else strings.concatenate({found.pkg.import_path, ".", found.name}))
+	}
+	return names[:]
+}
+
+INDEX_READERS := []request.Method{request.method("test/namesInIndex", names_in_index)}
+
+wait_for_names :: proc(client: ^testkit.Client, name: string, should_exist: bool, loc := #caller_location) {
+	started := time.tick_now()
+	for time.tick_since(started) < testkit.ANSWER_TIMEOUT {
+		names, _ := testkit.request_result(client, "test/namesInIndex", struct {}{}, []string, loc)
+		if slice.contains(names, name) == should_exist {
+			return
+		}
+		time.sleep(time.Millisecond)
+	}
+	testing.expectf(client.t, false, "%s %s", name, "was never indexed" if should_exist else "never left the index", loc = loc)
+}
+
+expect_indexed :: proc(client: ^testkit.Client, name: string, loc := #caller_location) {
+	wait_for_names(client, name, true, loc)
+}
+
+expect_forgotten :: proc(client: ^testkit.Client, name: string, loc := #caller_location) {
+	wait_for_names(client, name, false, loc)
+}
+
+@(private = "file")
+connect_with_index :: proc(t: ^testing.T, source: string) -> ^testkit.Client {
+	return connect(t, source, service_options({indexing.SERVICE}, {{methods = INDEX_READERS}}))
+}
+
+@(test)
+the_server_starts_the_index_by_itself :: proc(t: ^testing.T) {
+	testing.expect(t, len(services.ALL) > 0 && services.ALL[0].name == "indexing")
+}
+
+@(test)
+the_index_covers_the_workspace_and_every_collection :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := connect_with_index(t, "\n=== main.odin\npackage main\n\nstart :: 1\n=== game/player.odin\npackage game\n")
+	defer testkit.disconnect(client)
+	expect_indexed(client, "core:strings.to_upper")
+	names, _ := testkit.request_result(client, "test/namesInIndex", struct {}{}, []string)
+	for name in ([]string{"start", "main", "game", "core:encoding/json", "core:encoding/json.Value", "base:runtime.Context", "vendor:raylib.InitWindow"}) {
+		testing.expectf(t, slice.contains(names, name), "%s is missing", name)
+	}
+	testing.expect(t, !slice.contains(names, "core:strings.only_on_windows"))
+}
+
+@(test)
+a_new_collection_or_target_builds_the_index_again :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := connect_with_index(t, "\n=== main.odin\npackage main\n\nwhen CHEATS { fly :: 1 }\nCHEATS :: #config(CHEATS, false)\n=== libs/engine/render/render.odin\npackage render\n=== libs/engine/engine.odin\npackage engine\n")
+	defer testkit.disconnect(client)
+	expect_indexed(client, "core:fmt")
+	settings := fmt.tprintf(`{{"odin_root": %q, "target": "windows_amd64", "defines": {{"CHEATS": true}}, "collections": {{"engine": "libs/engine"}}}}`, testkit.fixture_root())
+	testkit.change_on_disk(client, "odinls.json", settings)
+	expect_indexed(client, "engine:render")
+	expect_indexed(client, "engine:.")
+	expect_indexed(client, "core:strings.only_on_windows")
+	expect_indexed(client, "fly")
+}
+
+@(test)
+the_index_follows_unsaved_text_until_the_file_is_closed :: proc(t: ^testing.T) {
+	client := connect_with_index(t, "\n=== main.odin\npackage main\n\nsaved :: 1\n")
+	defer testkit.disconnect(client)
+	expect_indexed(client, "saved")
+	testkit.open_document(client, "main.odin", "package main\n\nopened :: 1\n")
+	expect_indexed(client, "opened")
+	testkit.change_document(client, "main.odin", "package main\n\ntyped :: 1\n")
+	expect_indexed(client, "typed")
+	expect_forgotten(client, "opened")
+	testkit.change_on_disk(client, "main.odin", "package main\n\nbehind_the_editor :: 1\n")
+	testkit.change_document(client, "main.odin", "package main\n\nlast :: 1\n")
+	expect_indexed(client, "last")
+	expect_forgotten(client, "behind_the_editor")
+	testkit.close_document(client, "main.odin")
+	expect_indexed(client, "behind_the_editor")
+	expect_forgotten(client, "last")
+}
+
+@(test)
+text_typed_before_the_index_is_ready_is_not_lost :: proc(t: ^testing.T) {
+	client := connect_with_index(t, "\n=== main.odin\npackage main\n\nsaved :: 1\n")
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "main.odin", "package main\n\ntyped :: 1\n")
+	expect_indexed(client, "typed")
+	expect_indexed(client, "core:fmt")
+	expect_indexed(client, "typed")
+	expect_forgotten(client, "saved")
+}
+
+@(test)
+saved_text_stays_when_the_file_is_closed :: proc(t: ^testing.T) {
+	client := connect_with_index(t, "\n=== main.odin\npackage main\n\nsaved :: 1\n")
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "main.odin", "package main\n\nnewer :: 1\n")
+	expect_indexed(client, "newer")
+	testkit.save_document(client, "main.odin")
+	testkit.close_document(client, "main.odin")
+	testkit.change_on_disk(client, "other.odin", "package main\n\nmarker :: 1\n")
+	expect_indexed(client, "marker")
+	expect_indexed(client, "newer")
+	expect_forgotten(client, "saved")
+}
+
+@(private = "file")
+delete_on_disk :: proc(client: ^testkit.Client, path: string) {
+	_ = os.remove_all(testkit.path_in(client.directory, path, context.temp_allocator))
+	testkit.tell_changed_on_disk(client, path)
+}
+
+@(test)
+files_and_folders_on_disk_come_and_go :: proc(t: ^testing.T) {
+	client := connect_with_index(t, "\n=== main.odin\npackage main\n=== game/player.odin\npackage game\n\nheal :: 1\n=== game/ai/enemy.odin\npackage ai\n\nattack :: 1\n")
+	defer testkit.disconnect(client)
+	expect_indexed(client, "attack")
+	testkit.change_on_disk(client, "tools/tool.odin", "package tools\n\nhammer :: 1\n")
+	expect_indexed(client, "hammer")
+	expect_indexed(client, "tools")
+	delete_on_disk(client, "tools/tool.odin")
+	expect_forgotten(client, "hammer")
+	expect_forgotten(client, "tools")
+
+	old, new := testkit.path_in(client.directory, "game", context.temp_allocator), testkit.path_in(client.directory, "play", context.temp_allocator)
+	testing.expect(t, os.rename(old, new) == nil)
+	testkit.tell_changed_on_disk(client, "game")
+	expect_forgotten(client, "heal")
+	expect_forgotten(client, "attack")
+	testkit.tell_changed_on_disk(client, "play")
+	expect_indexed(client, "heal")
+	expect_indexed(client, "attack")
+}
+
+@(test)
+hidden_folders_and_unknown_places_stay_out_of_the_index :: proc(t: ^testing.T) {
+	client := connect_with_index(t, "package main\n")
+	defer testkit.disconnect(client)
+	expect_indexed(client, "main")
+	testkit.change_on_disk(client, ".cache/copy.odin", "package copy\n\ncopied :: 1\n")
+	testkit.change_on_disk(client, "../odinls-outside.odin", "package outside\n\noutside :: 1\n")
+	testkit.change_on_disk(client, "last.odin", "package main\n\nmarker :: 1\n")
+	expect_indexed(client, "marker")
+	expect_forgotten(client, "copied")
+	expect_forgotten(client, "outside")
+
+	testkit.open_document(client, "../odinls-outside.odin", "package outside\n\nvisited :: 1\n")
+	expect_indexed(client, "visited")
+	testkit.close_document(client, "../odinls-outside.odin")
+	expect_forgotten(client, "visited")
+	expect_forgotten(client, "outside")
+	_ = os.remove(testkit.path_in(client.directory, "../odinls-outside.odin", context.temp_allocator))
+}
+
+@(private = "file")
+Work :: struct {
+	run:     proc(data: rawptr, stop: ^cancellation.Token),
+	discard: proc(data: rawptr),
+	data:    rawptr,
+}
+
+@(private = "file")
+Fake_Server :: struct {
+	host:      service.Host,
+	owner:     service.Owner,
+	view:      snapshot.View,
+	indexes:   arenas.Pool,
+	settings:  arenas.Pool,
+	sources:   arenas.Pool,
+	submitted: [dynamic]Work,
+	published: [dynamic]string,
+	service:   rawptr,
+}
+
+@(private = "file")
+start_fake_server :: proc() -> ^Fake_Server {
+	context.allocator = runtime.heap_allocator()
+	fake := new(Fake_Server)
+	arenas.init(&fake.indexes, index.ARENA_LIMITS)
+	arenas.init(&fake.settings, workspace.SETTINGS_ARENA_LIMITS)
+	arenas.init(&fake.sources, syntax.ARENA_LIMITS)
+	fake.submitted = make([dynamic]Work)
+	fake.published = make([dynamic]string)
+	fake.host = {
+		allocator = context.allocator,
+		index_pool = &fake.indexes,
+		server = fake,
+		procedures = {
+			submit = proc(host: ^service.Host, run: proc(data: rawptr, stop: ^cancellation.Token), data: rawptr, discard: proc(data: rawptr)) {
+				append(&(^Fake_Server)(host.server).submitted, Work{run, discard, data})
+			},
+			post_to_owner = proc(host: ^service.Host, run: proc(data: rawptr, owner: ^service.Owner), data: rawptr, discard: proc(data: rawptr)) {
+				run(data, &(^Fake_Server)(host.server).owner)
+			},
+		},
+	}
+	fake.owner = {
+		server = fake,
+		procedures = {
+			current_view = proc(owner: ^service.Owner) -> ^snapshot.View {
+				return &(^Fake_Server)(owner.server).view
+			},
+			publish_index = proc(owner: ^service.Owner, published: ^index.Snapshot) {
+				names := make([dynamic]string, context.temp_allocator)
+				for found in index.exported(published, {is_prefix = true}, context.temp_allocator) {
+					append(&names, strings.clone(found.name, context.temp_allocator))
+				}
+				line := strings.join(names[:], " ", context.temp_allocator)
+				append(&(^Fake_Server)(owner.server).published, line if published.is_complete else strings.concatenate({line, " ..."}, context.temp_allocator))
+				index.release(published)
+			},
+		},
+	}
+	fake.service = indexing.SERVICE.start(&fake.host)
+	return fake
+}
+
+@(private = "file")
+stop_fake_server :: proc(t: ^testing.T, fake: ^Fake_Server, loc := #caller_location) {
+	for work in fake.submitted {
+		work.discard(work.data)
+	}
+	indexing.SERVICE.stop(fake.service)
+	testing.expect_value(t, arenas.live_count(&fake.indexes), 0, loc = loc)
+	testing.expect_value(t, arenas.live_count(&fake.settings), 0, loc = loc)
+	testing.expect_value(t, arenas.live_count(&fake.sources), 0, loc = loc)
+	arenas.destroy(&fake.indexes)
+	arenas.destroy(&fake.settings)
+	arenas.destroy(&fake.sources)
+	delete(fake.submitted)
+	delete(fake.published)
+	free(fake, runtime.heap_allocator())
+}
+
+@(private = "file")
+run_work :: proc(fake: ^Fake_Server, number: int) {
+	work := fake.submitted[number]
+	ordered_remove(&fake.submitted, number)
+	stop: cancellation.Token
+	work.run(work.data, &stop)
+}
+
+@(private = "file")
+run_all_work :: proc(fake: ^Fake_Server) {
+	for len(fake.submitted) > 0 {
+		run_work(fake, 0)
+	}
+}
+
+@(private = "file")
+use_settings :: proc(fake: ^Fake_Server, workspace_path, library_path: string, check_flags: []string = nil) {
+	settings := workspace.load_settings(&fake.settings, {workspace_path})
+	defer workspace.release_settings(settings)
+	library := workspace.canonical_path(library_path, context.temp_allocator)
+	settings.collections = slice.clone([]workspace.Collection{{"core", library}}, context.temp_allocator)
+	settings.check_flags = check_flags
+	indexing.SERVICE.settings_changed(fake.service, &fake.owner, settings)
+}
+
+@(private = "file")
+create_project :: proc(source: string) -> string {
+	files, _ := testkit.parse_project(source)
+	return testkit.create_directory(files)
+}
+
+@(test)
+the_workspace_is_published_before_the_libraries_are_read :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project := create_project("package main\n\nstart :: 1\n")
+	defer testkit.remove_directory(project)
+	library := create_project("\n=== fmt/fmt.odin\npackage fmt\n\nprint :: 1\n")
+	defer testkit.remove_directory(library)
+	fake := start_fake_server()
+	defer stop_fake_server(t, fake)
+	use_settings(fake, project, library)
+	run_all_work(fake)
+	expect_lines(t, fake.published[:], {"start ...", "start print"})
+
+	use_settings(fake, project, library, {"-vet"})
+	testing.expect_value(t, len(fake.submitted), 0)
+	other_library := create_project("\n=== os/os.odin\npackage os\n\nexit :: 1\n")
+	defer testkit.remove_directory(other_library)
+	use_settings(fake, project, other_library)
+	run_all_work(fake)
+	expect_lines(t, fake.published[:], {"start ...", "start print", "start exit"})
+}
+
+@(test)
+an_index_of_old_settings_never_replaces_a_newer_one :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project := create_project("package main\n")
+	defer testkit.remove_directory(project)
+	old := create_project("package old\n\nold :: 1\n")
+	defer testkit.remove_directory(old)
+	latest := create_project("package latest\n\nlatest :: 1\n")
+	defer testkit.remove_directory(latest)
+	fake := start_fake_server()
+	defer stop_fake_server(t, fake)
+	use_settings(fake, project, old)
+	run_work(fake, 0)
+	old_work := slice.clone(fake.submitted[:])
+	clear(&fake.submitted)
+	use_settings(fake, project, latest)
+	run_all_work(fake)
+	append(&fake.submitted, ..old_work)
+	run_all_work(fake)
+	testing.expectf(t, slice.contains(fake.published[:], "latest"), "got %q", fake.published)
+	for line in fake.published {
+		testing.expectf(t, !strings.contains(line, "old"), "got %q", fake.published)
+	}
+}
+
+@(test)
+fast_typing_only_indexes_the_latest_text :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project := create_project("package main\n\nstart :: 1\n")
+	defer testkit.remove_directory(project)
+	library := create_project("")
+	defer testkit.remove_directory(library)
+	fake := start_fake_server()
+	defer stop_fake_server(t, fake)
+	use_settings(fake, project, library)
+	run_all_work(fake)
+	clear(&fake.published)
+
+	path := workspace.canonical_path(testkit.path_in(project, "main.odin"))
+	for name in ([]string{"a", "b", "c", "d"}) {
+		file := syntax.create(&fake.sources, path, 1, fmt.tprintf("package main\n\n%s :: 1\n", name))
+		indexing.SERVICE.document_changed(fake.service, &fake.owner, file)
+		syntax.release(file)
+	}
+	run_all_work(fake)
+	expect_lines(t, fake.published[:], {"a", "d"})
+}
+
+@(test)
+work_that_is_discarded_frees_everything :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project := create_project("package main\n")
+	defer testkit.remove_directory(project)
+	library := create_project("\n=== a/a.odin\npackage a\n")
+	defer testkit.remove_directory(library)
+	for steps in 0 ..< 3 {
+		fake := start_fake_server()
+		use_settings(fake, project, library)
+		for _ in 0 ..< steps {
+			run_work(fake, 0)
+		}
+		stop_fake_server(t, fake)
+	}
+}

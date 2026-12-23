@@ -35,11 +35,11 @@ place_in_index :: proc(path: string) -> (full_path: string, place: index.Place) 
 	folder := path[:max(0, strings.last_index_byte(path, '/'))]
 	for collection in ([]string{"base", "core", "vendor"}) {
 		if strings.has_prefix(folder, collection) && strings.has_prefix(folder[len(collection):], "/") {
-			return fmt.tprintf("/odin/%s", path), {fmt.tprintf("/odin/%s", folder), fmt.tprintf("%s:%s", collection, folder[len(collection) + 1:]), false}
+			return fmt.tprintf("/odin/%s", path), {fmt.tprintf("/odin/%s", folder), fmt.tprintf("%s:%s", collection, folder[len(collection) + 1:]), false, false}
 		}
 	}
 	directory := WORKSPACE if folder == "" else fmt.tprintf("%s/%s", WORKSPACE, folder)
-	return fmt.tprintf("%s/%s", WORKSPACE, path), {directory, "", true}
+	return fmt.tprintf("%s/%s", WORKSPACE, path), {directory, "", true, false}
 }
 
 start_index :: proc(t: ^testing.T, source: string, settings := workspace.Settings{}, loc := #caller_location) -> ^Indexed {
@@ -56,7 +56,7 @@ start_index :: proc(t: ^testing.T, source: string, settings := workspace.Setting
 	for file in indexed.files {
 		append(&segments, segment_of(indexed, file.path, file.source.text))
 	}
-	indexed.snapshot = index.create_from_segments(&indexed.indexes, segments[:])
+	indexed.snapshot = index.create(&indexed.indexes, segments[:])
 	for segment in segments {
 		index.release_segment(segment)
 	}
@@ -64,18 +64,13 @@ start_index :: proc(t: ^testing.T, source: string, settings := workspace.Setting
 }
 
 segment_of :: proc(indexed: ^Indexed, path, code: string) -> ^index.Segment {
-	file := parse_for_index(indexed, path, code)
+	return index.create_segment(&indexed.indexes, {draft_for_index(indexed, path, code)})
+}
+
+draft_for_index :: proc(indexed: ^Indexed, path, code: string) -> index.Draft {
+	full_path, place := place_in_index(path)
+	file := syntax.create(&indexed.sources, full_path, 1, code)
 	defer syntax.release(file)
-	return index.create_segment(&indexed.indexes, {draft_for_index(indexed, path, file)})
-}
-
-parse_for_index :: proc(indexed: ^Indexed, path, code: string) -> ^syntax.File {
-	full_path, _ := place_in_index(path)
-	return syntax.create(&indexed.sources, full_path, 1, code)
-}
-
-draft_for_index :: proc(indexed: ^Indexed, path: string, file: ^syntax.File) -> index.Draft {
-	_, place := place_in_index(path)
 	return index.draft_file(file, place, &indexed.settings, context.temp_allocator)
 }
 
@@ -83,9 +78,7 @@ change_in_index :: proc(indexed: ^Indexed, path: string, code: Maybe(string)) {
 	full_path, _ := place_in_index(path)
 	update: index.Update
 	if new_code, exists := code.?; exists {
-		file := parse_for_index(indexed, path, new_code)
-		defer syntax.release(file)
-		update = index.plan_update(&indexed.indexes, indexed.snapshot, {full_path}, {draft_for_index(indexed, path, file)}, context.temp_allocator)
+		update = index.plan_update(&indexed.indexes, indexed.snapshot, {full_path}, {draft_for_index(indexed, path, new_code)}, context.temp_allocator)
 	} else {
 		update = index.plan_update(&indexed.indexes, indexed.snapshot, {full_path}, nil, context.temp_allocator)
 	}
