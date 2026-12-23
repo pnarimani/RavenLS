@@ -52,7 +52,7 @@ Features and services never import each other or `server`. A feature sees the wo
 | `sema` scopes | Least-recently-used cache, and the sessions that use them | Evicted, once the sessions end |
 | Files in a `workspace.Bulk_Reader` | The callback | The callback returns |
 | Diagnostics of a file | The publisher thread of `checking`, in recycled arenas | The file is checked or parsed again, or it closes without problems |
-| Unsaved text for the compiler | The runner thread of `checking`, in one private temporary directory | The text is saved or closed, or the server stops |
+| Unsaved text for the compiler | The runner thread of `checking`, in one private temporary directory | The text is saved or closed, or the server stops. The next server removes what a killed one left behind |
 | Edit buffers | The owner thread | The document closes |
 
 Handlers free nothing. Files from `ctx.file` and `request.file_at` stay valid until the handler returns.
@@ -155,6 +155,8 @@ The host works on any thread:
 - `service.notify(host, method, params)` sends a notification to the editor.
 
 Exactly one of `run` and `discard` is called, and it has to free `data`. When the server stops, waiting work is discarded, `stop` is signalled, and posted calls that did not run are discarded.
+
+TERM, HUP, INT and an editor that stops reading end the server in the same way. A second signal kills it at once.
 `src/services/indexing` shows the whole cycle.
 
 ## Checking
@@ -166,7 +168,7 @@ Exactly one of `run` and `discard` is called, and it has to free `data`. When th
 | `runner.odin` | One request after another: find the compiler, write unsaved text, plan, run, read the report |
 | `graph.odin`, `plan.odin`, `header.odin` | Which packages import which, what a change affects, and what to check next |
 | `command.odin`, `process*.odin` | The command line, and a child process that can be killed at any time |
-| `overlay.odin` | Unsaved text as files, written only when it changed |
+| `overlay.odin`, `leftovers.odin`, `directory_*.odin` | Unsaved text as files that only the user can read, written only when it changed |
 | `report.odin`, `problem.odin` | The compiler's report as problems with exact ranges, and moving them along with edits |
 | `board.odin` | The problems of every file, and what the editor has been told |
 | `failure.odin` | What the user reads when the compiler cannot be used |
@@ -176,7 +178,8 @@ Exactly one of `run` and `discard` is called, and it has to free `data`. When th
 2. The publisher moves the compiler's known problems along with the edit and drops those whose text was touched. It publishes at once if the parser found other errors than before.
 3. The runner waits 150 ms after the last edit, or 20 ms after opening, saving and other events. It prepares the check in the last 3 ms.
 4. It checks until no package is left, one process at a time: open packages first, then broken ones, single files, and last the packages that import a changed one.
-5. The publisher replaces the problems of the checked packages and publishes the files whose diagnostics changed.
+5. Only then it walks the rest of the workspace to find more importers, and checks those. An edit interrupts the walk, which continues later where it stopped.
+6. The publisher replaces the problems of the checked packages and publishes the files whose diagnostics changed.
 
 | State of a package | Next |
 | --- | --- |
@@ -188,10 +191,10 @@ An edit during a check cancels it, so a result always belongs to the text it was
 
 ### Which errors are shown
 - Syntax errors of our parser give way to the compiler's once it has read the same text. Until then, a compiler syntax error on the same line as one of ours is hidden.
-- The compiler skips type checking when any file has a syntax error. Type errors that are already known then stay, and broken packages are checked apart from healthy ones.
+- The compiler skips type checking when any file has a syntax error. Type errors that are already known then stay, and broken packages are checked apart from healthy ones. It reports only one of several missing imports, so open packages without an error of their own are then checked alone.
 - Packages in a collection or the Odin installation are never checked on their own, unless they are inside a workspace folder. Only syntax errors appear when such a file is opened.
 - Files that the target or `#+build` excludes only show syntax errors.
-- A folder with several programs, or with files of different packages, is checked file by file, and only the open ones.
+- Every folder is first checked as one package. Only if the compiler then reports a second `main` or mixed package names, and the saved files already looked like separate programs when the folder was first checked, it is checked file by file, and only the open ones.
 - Files without `main` are fine: `-no-entry-point` is always set.
 
 ### When the compiler cannot be used
