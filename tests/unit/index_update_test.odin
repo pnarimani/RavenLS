@@ -144,3 +144,86 @@ many_edits_leave_the_same_index_as_a_fresh_one :: proc(t: ^testing.T) {
 	defer stop_index(fresh)
 	expect_lines(t, contents(indexed.snapshot), contents(fresh.snapshot))
 }
+
+@(test)
+a_file_changed_again_and_again_takes_no_other_file_along :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	indexed := start_index(t, SOURCE)
+	defer stop_index(indexed)
+	for i in 0 ..< 5 {
+		change_in_index(indexed, "game/player.odin", fmt.tprintf("package game\n\nedit_%d :: 1\n", i))
+	}
+	testing.expect_value(t, len(index.exported(indexed.snapshot, {name = "attack"})), 1)
+	testing.expect_value(t, len(index.exported(indexed.snapshot, {name = "start"})), 1)
+	testing.expect_value(t, len(index.exported(indexed.snapshot, {name = "edit_", is_prefix = true})), 1)
+}
+
+@(test)
+a_version_that_already_hides_a_file_stays_as_it_is :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	indexed := start_index(t, SOURCE)
+	defer stop_index(indexed)
+	change_in_index(indexed, "game/player.odin", "package game\n")
+	old := index.retain(indexed.snapshot)
+	defer index.release(old)
+	before := contents(old)
+	change_in_index(indexed, "game/enemy.odin", "package game\n")
+	testing.expect_value(t, len(index.exported(indexed.snapshot, {name = "attack"})), 0)
+	expect_lines(t, contents(old), before)
+}
+
+@(test)
+edits_of_many_files_leave_few_parts :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	indexed := start_index(t, SOURCE)
+	defer stop_index(indexed)
+	for i in 0 ..< 100 {
+		change_in_index(indexed, fmt.tprintf("game/file_%d.odin", i), fmt.tprintf("package game\n\nname_%d :: 1\n", i))
+	}
+	testing.expect_value(t, len(index.exported(indexed.snapshot, {name = "name_", is_prefix = true})), 100)
+	testing.expectf(t, arenas.live_count(&indexed.indexes) <= 10, "%d parts are alive", arenas.live_count(&indexed.indexes))
+}
+
+@(test)
+names_that_left_a_file_lead_to_no_procedure :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	source := `
+=== game/player.odin
+package game
+
+Player :: struct {}
+Body :: struct {}
+Path :: struct {}
+heal :: proc(player: Player) {}
+move :: proc(body: Body) {}
+join :: proc(items: $T/[]$E) {}
+greet :: proc(hero: Hero) {}
+open :: proc(target: Target) {}
+=== game/names.odin
+package game
+
+everyone :: proc{heal}
+cure :: heal
+Hero :: Player
+Target :: union { Player }
+Knight :: struct { using body: Body }
+Row :: distinct []int
+`
+	indexed := start_index(t, source)
+	defer stop_index(indexed)
+	names_for :: proc(indexed: ^Indexed, type: string) -> string {
+		names := make([dynamic]string)
+		for found in index.procedures_accepting(indexed.snapshot, {type = type}) {
+			append(&names, found.name)
+		}
+		slice.sort(names[:])
+		return strings.join(names[:], " ")
+	}
+	testing.expect_value(t, names_for(indexed, `"/work/game".Player`), "cure everyone greet heal open")
+	testing.expect_value(t, names_for(indexed, `"/work/game".Knight`), "move")
+	testing.expect_value(t, names_for(indexed, `"/work/game".Row`), "join")
+	change_in_index(indexed, "game/names.odin", "package game\n\nother :: 1\n")
+	testing.expect_value(t, names_for(indexed, `"/work/game".Player`), "heal")
+	testing.expect_value(t, names_for(indexed, `"/work/game".Knight`), "")
+	testing.expect_value(t, names_for(indexed, `"/work/game".Row`), "")
+}

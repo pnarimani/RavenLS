@@ -1,5 +1,6 @@
 package unit_tests
 
+import "../../src/cancellation"
 import "../../src/index"
 import "core:fmt"
 import "core:strings"
@@ -350,4 +351,38 @@ add :: proc(value: long) {}
 `
 	expect_methods(t, source, {type = "i64"}, {"c.add"})
 	expect_methods(t, source, {type = "i32"}, {})
+}
+
+@(test)
+a_cancelled_question_finds_no_procedure :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	indexed := start_index(t, "package game\n\nheal :: proc(amount: int) {}\n")
+	defer stop_index(indexed)
+	token: cancellation.Token
+	testing.expect_value(t, len(index.procedures_accepting(indexed.snapshot, {type = "int"}, &token)), 1)
+	cancellation.cancel(&token)
+	testing.expect_value(t, len(index.procedures_accepting(indexed.snapshot, {type = "int"}, &token)), 0)
+}
+
+@(test)
+every_instance_of_a_generic_type_is_accepted_by_its_bare_name :: proc(t: ^testing.T) {
+	expect_methods(t, `
+package game
+
+drain :: proc(pool: ^$T/Pool) {}
+Pool :: struct($E: typeid, $N: int) {}
+`, {type = `^"/work".Pool([]int,4)`}, {"drain"})
+}
+
+@(test)
+types_that_borrow_from_each_other_end :: proc(t: ^testing.T) {
+	expect_methods(t, `
+package game
+
+heal :: proc(a: ^A) {}
+A :: struct { using b: ^B }
+B :: struct { using a: ^A }
+C :: D
+D :: C
+`, {type = `^"/work".B`}, {"heal promoted"})
 }

@@ -87,6 +87,12 @@ a_new_collection_or_target_builds_the_index_again :: proc(t: ^testing.T) {
 	client := connect_with_index(t, "\n=== main.odin\npackage main\n\nwhen CHEATS { fly :: 1 }\nCHEATS :: #config(CHEATS, false)\n=== libs/engine/render/render.odin\npackage render\n=== libs/engine/engine.odin\npackage engine\n")
 	defer testkit.disconnect(client)
 	expect_indexed(client, "core:fmt")
+	target := fmt.tprintf(`{{"odin_root": %q, "target": "windows_amd64"}}`, testkit.fixture_root())
+	testkit.change_on_disk(client, "odinls.json", target)
+	expect_indexed(client, "core:strings.only_on_windows")
+	defines := fmt.tprintf(`{{"odin_root": %q, "target": "windows_amd64", "defines": {{"CHEATS": true}}}}`, testkit.fixture_root())
+	testkit.change_on_disk(client, "odinls.json", defines)
+	expect_indexed(client, "fly")
 	settings := fmt.tprintf(`{{"odin_root": %q, "target": "windows_amd64", "defines": {{"CHEATS": true}}, "collections": {{"engine": "libs/engine"}}}}`, testkit.fixture_root())
 	testkit.change_on_disk(client, "odinls.json", settings)
 	expect_indexed(client, "engine:render")
@@ -196,6 +202,12 @@ Work :: struct {
 }
 
 @(private = "file")
+Posted_Call :: struct {
+	run:  proc(data: rawptr, owner: ^service.Owner),
+	data: rawptr,
+}
+
+@(private = "file")
 Fake_Server :: struct {
 	host:      service.Host,
 	owner:     service.Owner,
@@ -207,7 +219,9 @@ Fake_Server :: struct {
 	published: [dynamic]string,
 	latest:    ^index.Snapshot,
 	service:   rawptr,
+	posted:    [dynamic]Posted_Call,
 
+	holds_posted_calls:   bool,
 	arenas_made_by_owner: int,
 }
 
@@ -220,6 +234,7 @@ start_fake_server :: proc() -> ^Fake_Server {
 	arenas.init(&fake.sources, syntax.ARENA_LIMITS)
 	fake.submitted = make([dynamic]Work)
 	fake.published = make([dynamic]string)
+	fake.posted = make([dynamic]Posted_Call)
 	fake.host = {
 		allocator = context.allocator,
 		index_pool = &fake.indexes,
@@ -233,6 +248,10 @@ start_fake_server :: proc() -> ^Fake_Server {
 			},
 			post_to_owner = proc(host: ^service.Host, run: proc(data: rawptr, owner: ^service.Owner), data: rawptr, discard: proc(data: rawptr)) {
 				fake := (^Fake_Server)(host.server)
+				if fake.holds_posted_calls {
+					append(&fake.posted, Posted_Call{run, data})
+					return
+				}
 				kept := fake.latest
 				if kept != nil {
 					index.retain(kept)
@@ -288,6 +307,7 @@ stop_fake_server :: proc(t: ^testing.T, fake: ^Fake_Server, loc := #caller_locat
 	arenas.destroy(&fake.sources)
 	delete(fake.submitted)
 	delete(fake.published)
+	delete(fake.posted)
 	free(fake, runtime.heap_allocator())
 }
 
@@ -304,6 +324,15 @@ run_all_work :: proc(fake: ^Fake_Server) {
 	for len(fake.submitted) > 0 {
 		run_work(fake, 0)
 	}
+}
+
+@(private = "file")
+run_posted_calls :: proc(fake: ^Fake_Server) {
+	fake.holds_posted_calls = false
+	for call in fake.posted {
+		call.run(call.data, &fake.owner)
+	}
+	clear(&fake.posted)
 }
 
 @(private = "file")
@@ -611,4 +640,100 @@ a_change_of_many_files_is_shared_by_all_workers :: proc(t: ^testing.T) {
 		testing.expect_value(t, len(index.exported(fake.latest, {name = "typed"})), 1)
 		testing.expect_value(t, len(index.exported(fake.latest, {name = "start"})), 0)
 	}
+}
+
+@(private = "file")
+Three_Projects :: struct {
+	project, old, latest: string,
+}
+
+@(private = "file")
+create_three_projects :: proc() -> Three_Projects {
+	return {create_project("package main\n\nstart :: 1\n"), create_project("package old\n\nold :: 1\n"), create_project("package latest\n\nlatest :: 1\n")}
+}
+
+@(private = "file")
+remove_three_projects :: proc(projects: Three_Projects) {
+	testkit.remove_directory(projects.project)
+	testkit.remove_directory(projects.old)
+	testkit.remove_directory(projects.latest)
+}
+
+@(test)
+a_finished_index_of_old_settings_is_not_published :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	projects := create_three_projects()
+	defer remove_three_projects(projects)
+	fake := start_fake_server()
+	defer stop_fake_server(t, fake)
+	fake.holds_posted_calls = true
+	use_settings(fake, projects.project, projects.old)
+	run_all_work(fake)
+	use_settings(fake, projects.project, projects.latest)
+	run_posted_calls(fake)
+	run_all_work(fake)
+	expect_lines(t, fake.published[:], {"start ...", "start latest"})
+}
+
+@(test)
+an_update_of_an_old_index_is_not_published :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	projects := create_three_projects()
+	defer remove_three_projects(projects)
+	for finishes_first in ([]bool{false, true}) {
+		fake := start_fake_server()
+		defer stop_fake_server(t, fake)
+		use_settings(fake, projects.project, projects.old)
+		run_all_work(fake)
+		clear(&fake.published)
+		indexing.SERVICE.file_changed(fake.service, &fake.owner, testkit.path_in(workspace.canonical_path(projects.project), "main.odin"))
+		update := fake.submitted[0]
+		clear(&fake.submitted)
+		use_settings(fake, projects.project, projects.latest)
+		if finishes_first {
+			run_all_work(fake)
+		}
+		inject_at(&fake.submitted, 0, update)
+		run_all_work(fake)
+		expect_lines(t, fake.published[:], {"start latest"})
+	}
+}
+
+@(test)
+new_settings_stop_the_reading_for_old_ones :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	projects := create_three_projects()
+	defer remove_three_projects(projects)
+	fake := start_fake_server()
+	defer stop_fake_server(t, fake)
+	use_settings(fake, projects.project, projects.old)
+	run_work(fake, 0)
+	use_settings(fake, projects.project, projects.latest)
+	before := arenas.live_count(&fake.indexes)
+	run_work(fake, 0)
+	testing.expect_value(t, arenas.live_count(&fake.indexes), before)
+}
+
+@(test)
+a_file_belongs_to_the_innermost_collection :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := connect_with_index(t, "\n=== main.odin\npackage main\n=== libs/engine/render/render.odin\npackage render\n=== libs/tools/tool.odin\npackage tools\n")
+	defer testkit.disconnect(client)
+	settings := fmt.tprintf(`{{"odin_root": %q, "collections": {{"a": "libs", "engine": "libs/engine", "z": "libs"}}}}`, testkit.fixture_root())
+	testkit.change_on_disk(client, "odinls.json", settings)
+	expect_indexed(client, "engine:render")
+	testkit.change_on_disk(client, "libs/engine/sound/sound.odin", "package sound\n")
+	expect_indexed(client, "engine:sound")
+	names, _ := testkit.request_result(client, "test/namesInIndex", struct {}{}, []string)
+	testing.expect(t, !slice.contains(names, "a:engine/render") && !slice.contains(names, "a:engine/sound"))
+}
+
+@(test)
+hidden_files_stay_out_of_the_index :: proc(t: ^testing.T) {
+	client := connect_with_index(t, "\n=== main.odin\npackage main\n=== .copy.odin\npackage main\n\ncopied :: 1\n")
+	defer testkit.disconnect(client)
+	expect_indexed(client, "core:fmt")
+	expect_settled_names(client, "main")
+	testkit.change_on_disk(client, ".copy.odin", "package main\n\ncopied_again :: 1\n")
+	expect_settled_names(client, "main")
 }

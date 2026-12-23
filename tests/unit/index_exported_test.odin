@@ -135,3 +135,14 @@ intrinsics_are_indexed_although_no_build_contains_their_file :: proc(t: ^testing
 	found, _ := index.find_package(indexed.snapshot, "/odin/base/intrinsics")
 	testing.expect(t, found.is_for_target)
 }
+
+@(test)
+a_limit_keeps_names_of_the_workspace_before_shorter_ones :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	indexed := start_index(t, "\n=== main.odin\npackage main\n=== core/fmt/fmt.odin\npackage fmt\n\nput :: 1\nputs :: 1\n")
+	defer stop_index(indexed)
+	change_in_index(indexed, "main.odin", "package main\n\nput_everything :: 1\n")
+	found := index.exported(indexed.snapshot, {name = "pu", is_prefix = true, limit = 1})
+	testing.expect_value(t, len(found), 1)
+	testing.expect_value(t, found[0].name, "put_everything")
+}

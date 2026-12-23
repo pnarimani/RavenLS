@@ -126,3 +126,16 @@ a_name_is_found_in_the_same_moment_as_it_is_typed :: proc(t: ^testing.T) {
 	}
 	testing.expectf(t, missed == 0, "%d of 50 names were missed", missed)
 }
+
+@(test)
+a_file_that_was_not_read_may_contain_every_name :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	indexed := start_index(t, "package main\n")
+	defer stop_index(indexed)
+	path, place := place_in_index("game/unread.odin")
+	update := index.plan_update(&indexed.indexes, indexed.snapshot, {path}, {index.draft_unread(path, place)})
+	defer index.release_update(update)
+	next := index.apply_update(&indexed.indexes, indexed.snapshot, update)
+	defer index.release(next)
+	testing.expect_value(t, len(index.files_mentioning(next, "heal")), 1)
+}

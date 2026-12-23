@@ -123,3 +123,13 @@ a_package_without_files_for_the_target_is_marked :: proc(t: ^testing.T) {
 	change_in_index(indexed, "core/sys/both/b_linux.odin", nil)
 	expect_support(t, indexed, "both", false)
 }
+
+@(test)
+a_file_without_a_package_name_borrows_it_from_the_others :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	indexed := start_index(t, "\n=== game/broken.odin\nheal ::\n=== game/player.odin\npackage game\n")
+	defer stop_index(indexed)
+	found := index.packages(indexed.snapshot, "game")
+	testing.expect_value(t, len(found), 1)
+	testing.expect_value(t, found[0].name, "game")
+}
