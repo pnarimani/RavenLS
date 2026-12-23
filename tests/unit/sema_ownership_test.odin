@@ -38,12 +38,12 @@ Particles :: struct {
 
 LOW :: 3
 
-origin: int
+names := [?]string{"a", "b"}
 
 Packed :: bit_field u32 {
 	low:    u8 | LOW,
 	middle: u8 | len([LOW + 2]int),
-	high:   u8 | size_of(type_of(&origin)),
+	high:   u8 | min(8, len(names[:])),
 }
 
 Aligned :: struct #align(size_of([LOW + 1]u32)) {
@@ -96,6 +96,6 @@ columns_of_a_library_survive_edits_of_their_user :: proc(t: ^testing.T) {
 
 @(test)
 layouts_of_a_library_survive_edits_of_their_user :: proc(t: ^testing.T) {
-	expect_same_after_edits(t, "", "library.Packed{}", "bit_field u32 {low: u8 | 3, middle: u8 | 5, high: u8 | 8 }")
+	expect_same_after_edits(t, "", "library.Packed{}", "bit_field u32 {low: u8 | 3, middle: u8 | 5, high: u8 }")
 	expect_same_after_edits(t, "", "[align_of(library.Aligned)]int{}", "[16]int")
 }

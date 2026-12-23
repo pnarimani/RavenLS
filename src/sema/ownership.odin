@@ -84,7 +84,7 @@ find_foreign_pointer :: proc(c: ^Program) -> string {
 add_regions :: proc(regions: ^[dynamic]Region, arena: ^virtual.Arena, owner: ^Package) {
 	for block := arena.curr_block; block != nil; block = block.prev {
 		start := uintptr(block.base)
-		append(regions, Region{start, start + uintptr(block.used), owner})
+		append(regions, Region{start, start + uintptr(block.committed), owner})
 	}
 }
 
