@@ -287,11 +287,16 @@ call_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> Call {
 
 group_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> ^Symbol {
 	place, is_found := visit_place(session, file, offset)
-	if !is_found || syntax.ident_of_path(place.path) == nil {
+	return group_of_path(place.file, place.path) if is_found else nil
+}
+
+@(private)
+group_of_path :: proc(file: ^Package_File, path: []^ast.Node) -> ^Symbol {
+	if syntax.ident_of_path(path) == nil {
 		return nil
 	}
-	callee := place.path[len(place.path) - 1]
-	#reverse for node in place.path[:len(place.path) - 1] {
+	callee := path[len(path) - 1]
+	#reverse for node in path[:len(path) - 1] {
 		#partial switch parent in node.derived {
 		case ^ast.Selector_Expr:
 			if parent.field != callee {
@@ -299,7 +304,7 @@ group_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> ^Symbol 
 			}
 			callee = parent
 		case ^ast.Call_Expr:
-			return place.file.package_.calls[parent].group if parent.expr == callee else nil
+			return file.package_.calls[parent].group if parent.expr == callee else nil
 		case:
 			return nil
 		}
@@ -435,7 +440,7 @@ finding_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) 
 	return
 }
 
-@(private = "file")
+@(private)
 symbol_of_node :: proc(c: ^Program, file: ^Package_File, node: ^ast.Node) -> ^Symbol {
 	finding := file.package_.memo[node]
 	return finding.symbol if finding != nil else nil
