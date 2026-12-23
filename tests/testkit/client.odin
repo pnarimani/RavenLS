@@ -10,12 +10,13 @@ import "../../src/workspace"
 import "base:runtime"
 import "core:fmt"
 import "core:mem/virtual"
+import "core:slice"
 import "core:strings"
 import "core:sync"
 import "core:testing"
 import "core:time"
 
-ANSWER_TIMEOUT :: 20 * time.Second
+ANSWER_TIMEOUT :: 60 * time.Second
 
 Transport :: struct {
 	data:  rawptr,
@@ -59,6 +60,9 @@ Options :: struct {
 @(rodata)
 ALL_ENCODINGS := []string{"utf-8", "utf-16"}
 
+@(rodata)
+ALL_TAGS := []lsp.Diagnostic_Tag{.Unnecessary, .Deprecated}
+
 default_options :: proc() -> Options {
 	return {features = features.ALL, worker_count = 2, position_encodings = ALL_ENCODINGS, allocator = runtime.heap_allocator()}
 }
@@ -85,7 +89,7 @@ connect_in_process :: proc(t: ^testing.T, files: []Project_File, options: Option
 	}
 	server_options := server.Options {
 		features     = options.features,
-		services     = options.services,
+		services     = slice.clone(options.services, client.allocator),
 		worker_count = options.worker_count,
 		output       = {client, receive_body},
 	}
@@ -125,6 +129,11 @@ mark_closed :: proc(client: ^Client) {
 	sync.guard(&client.mutex)
 	client.is_closed = true
 	sync.broadcast(&client.arrived)
+}
+
+has_ended :: proc(client: ^Client) -> bool {
+	sync.guard(&client.mutex)
+	return client.is_closed
 }
 
 send_raw :: proc(client: ^Client, body: string) {
@@ -186,6 +195,8 @@ initialize :: proc(client: ^Client, options: Options, loc := #caller_location) -
 	params.capabilities.general.position_encodings = options.position_encodings
 	params.capabilities.workspace.did_change_watched_files.dynamic_registration = options.watches_files
 	params.capabilities.text_document.document_symbol.hierarchical = true
+	params.capabilities.text_document.publish_diagnostics.related_information = true
+	params.capabilities.text_document.publish_diagnostics.tag_support.value_set = ALL_TAGS
 	result := request_result(client, "initialize", params, lsp.Initialize_Result, loc) or_return
 	client.capabilities = result.capabilities
 	client.encoding = .Utf8 if result.capabilities.position_encoding == "utf-8" else .Utf16

@@ -88,6 +88,22 @@ a_reported_change_to_a_library_is_seen_at_once :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_renamed_folder_is_seen_in_libraries_at_once :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project := open_library_project()
+	defer close_library_project(project)
+	project.resolver.cache.library_interval = time.Hour
+	expect_type_in_next_request(t, project, "side", "int")
+
+	library := workspace.canonical_path(project.library)
+	workspace.use_aliases(&project.resolver.sources, {{given = "/opened/library", canonical = library}})
+	expect_type_in_next_request(t, project, "side", "int")
+	expect_type_in_next_request(t, project, "side", "int")
+	file := snapshot.hold_file(&project.resolver.files, library_path(project))
+	testing.expect_value(t, file.uri, "file:///opened/library/shapes/shapes.odin")
+}
+
+@(test)
 an_open_library_file_replaces_the_one_on_disk_until_it_is_closed :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	project := open_library_project()
