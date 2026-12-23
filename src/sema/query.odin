@@ -428,7 +428,6 @@ import_at :: proc(c: ^Program, file: ^Package_File, offset: int) -> ^Symbol {
 	return nil
 }
 
-@(private = "file")
 argument_at :: proc(call: ^ast.Call_Expr, text: string, offset: int) -> int {
 	index := 0
 	for argument in call.args {

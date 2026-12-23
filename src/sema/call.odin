@@ -28,6 +28,7 @@ Candidate :: struct {
 	type:        ^Type,
 	suitability: Suitability,
 	fit:         int,
+	position:    int,
 }
 
 Outcome :: enum u8 {
@@ -182,7 +183,7 @@ result_types_of :: proc(c: ^Program, procedure: ^Procedure) -> []^Type {
 	return types
 }
 
-@(private = "file")
+@(private)
 collect_arguments :: proc(c: ^Program, scope: ^Scope, node: ^ast.Call_Expr, receiver: ^Argument) -> []Argument {
 	arguments := make([dynamic]Argument, 0, len(node.args) + 1, context.temp_allocator)
 	if receiver != nil {
@@ -656,6 +657,7 @@ check_group_call :: proc(c: ^Program, scope: ^Scope, node: ^ast.Call_Expr, group
 	candidates := make([]Candidate, len(members), c.owner.allocator)
 	for member, i in members {
 		candidates[i] = match_procedure(c, scope, member, type_of_symbol(c, member), arguments)
+		candidates[i].position = i
 	}
 	slice.stable_sort_by(candidates, is_better)
 	resolution := Call_Resolution {
@@ -683,7 +685,7 @@ is_better :: proc(a, b: Candidate) -> bool {
 	return !is_generic_candidate(a) && is_generic_candidate(b)
 }
 
-@(private = "file")
+@(private)
 is_generic_candidate :: proc(candidate: Candidate) -> bool {
 	procedure := variant_of(candidate.symbol.type, Procedure) if candidate.symbol != nil else nil
 	return procedure != nil && procedure.is_generic
