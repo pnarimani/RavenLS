@@ -1,0 +1,341 @@
+import { appendFileSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import * as vscode from 'vscode';
+import type { LanguageClient } from 'vscode-languageclient/node';
+import type { Extension } from '../src/extension';
+
+type Feature = {
+	check: string;
+	landed: boolean;
+	file: string;
+	at: string;
+	type?: string;
+	select?: number;
+	to?: string;
+	title?: string;
+	expect: string;
+};
+
+type Place = {
+	document: vscode.TextDocument;
+	position: vscode.Position;
+	client: LanguageClient;
+};
+
+const project = realpathSync(process.env.ODINLS_PROJECT!);
+const areAnswersCanned = process.env.ODINLS_ANSWERS === 'canned';
+const patienceMs = 15_000;
+
+export async function run(): Promise<void> {
+	let failures = 0;
+	const attempt = async (name: string, check: () => Promise<void>) => {
+		try {
+			await check();
+			report(`ok       ${name}`);
+		} catch (problem) {
+			failures += 1;
+			report(`FAILED   ${name}\n${problem instanceof Error ? problem.stack : problem}`);
+		}
+	};
+
+	const features: Feature[] = JSON.parse(readFileSync(process.env.ODINLS_FEATURES!, 'utf8'));
+	for (const feature of features) {
+		if (feature.landed || areAnswersCanned) {
+			await attempt(feature.check, () => checkFeature(feature));
+			await forgetEdits();
+		} else {
+			report(`pending  ${feature.check}`);
+		}
+	}
+	if (areAnswersCanned) {
+		for (const [name, check] of Object.entries(extensionChecks)) {
+			await attempt(name, check);
+			await forgetEdits();
+		}
+	}
+	report(failures === 0 ? 'passed' : 'failed');
+}
+
+function report(line: string): void {
+	appendFileSync(process.env.ODINLS_REPORT!, line + '\n');
+}
+
+async function checkFeature(feature: Feature): Promise<void> {
+	if (feature.check === 'settings problem') {
+		return checkSettingsProblem(feature);
+	}
+	const document = await open(feature.file);
+	const client = await runningClient();
+	const start = document.getText().indexOf(feature.at.replace('|', ''));
+	ensure(start >= 0, `${feature.file} does not contain ${feature.at}`);
+	const offset = start + feature.at.indexOf('|');
+	const typed = feature.type ?? '';
+	if (typed !== '') {
+		await type(document, offset, typed);
+	}
+	const place = { document, client, position: document.positionAt(offset + typed.length) };
+	const check = featureChecks[feature.check];
+	ensure(check !== undefined, `there is no check called ${feature.check}`);
+	await check(feature, place);
+}
+
+const featureChecks: Record<string, (feature: Feature, place: Place) => Promise<void>> = {
+	'diagnostics': async (feature, { document }) => {
+		const messages = () => vscode.languages.getDiagnostics(document.uri).map(({ message }) => message).join('\n');
+		await eventually(messages, feature.expect);
+		await forgetEdits();
+		await until(() => messages() === '', 'the diagnostic stays after the text is correct again');
+	},
+
+	'definition': async (feature, { document, position }) => {
+		await eventually(async () => {
+			const found = await ask<(vscode.Location | vscode.LocationLink)[]>('vscode.executeDefinitionProvider', document.uri, position);
+			const lines = found.map(async (target) => {
+				const uri = 'uri' in target ? target.uri : target.targetUri;
+				const range = 'uri' in target ? target.range : target.targetSelectionRange ?? target.targetRange;
+				const line = (await vscode.workspace.openTextDocument(uri)).lineAt(range.start.line).text;
+				return `${relative(project, realpathSync(uri.fsPath)).replaceAll('\\', '/')}: ${line}`;
+			});
+			return (await Promise.all(lines)).join('\n');
+		}, feature.expect);
+	},
+
+	'hover': async (feature, { document, position }) => {
+		await eventually(async () => {
+			const hovers = await ask<vscode.Hover[]>('vscode.executeHoverProvider', document.uri, position);
+			return hovers.flatMap(({ contents }) => contents).map((content) => typeof content === 'string' ? content : content.value).join('\n');
+		}, feature.expect);
+	},
+
+	'completion': async (feature, { document, position, client }) => {
+		await eventually(async () => {
+			const parameters = client.code2ProtocolConverter.asTextDocumentPositionParams(document, position);
+			const fromServer = await client.sendRequest<{ items: { label: string }[] }>('textDocument/completion', parameters);
+			const shown = await ask<vscode.CompletionList>('vscode.executeCompletionItemProvider', document.uri, position);
+			const labels = shown.items.map(({ label }) => typeof label === 'string' ? label : label.label);
+			return fromServer.items.map(({ label }) => label).filter((label) => labels.includes(label)).join('\n');
+		}, feature.expect);
+	},
+
+	'rename': async (feature, { document, position }) => {
+		await eventually(async () => {
+			const edit = await vscode.commands.executeCommand<vscode.WorkspaceEdit>('vscode.executeDocumentRenameProvider', document.uri, position, feature.to);
+			await vscode.workspace.applyEdit(edit);
+			return projectDocuments().map((changed) => changed.getText()).join('\n');
+		}, feature.expect);
+	},
+
+	'formatting': async (feature, { document }) => {
+		await eventually(async () => {
+			await vscode.commands.executeCommand('editor.action.formatDocument');
+			return document.getText();
+		}, feature.expect);
+	},
+
+	'code action': async (feature, { document, position, client }) => {
+		const range = new vscode.Range(position, document.positionAt(document.offsetAt(position) + (feature.select ?? 0)));
+		let renamed = '';
+		client.middleware.prepareRename = (asked, start, token, next) => {
+			renamed = asked.getText(asked.getWordRangeAtPosition(start));
+			return next(asked, start, token);
+		};
+		await eventually(async () => {
+			const actions = await ask<vscode.CodeAction[]>('vscode.executeCodeActionProvider', document.uri, range);
+			const action = actions.find(({ title }) => title === feature.title);
+			if (action?.edit === undefined) {
+				return '';
+			}
+			await vscode.workspace.applyEdit(action.edit);
+			if (action.command !== undefined) {
+				await vscode.commands.executeCommand(action.command.command, ...action.command.arguments ?? []);
+			}
+			await until(() => renamed !== '', 'the editor does not start to rename');
+			return `renaming ${renamed}`;
+		}, feature.expect);
+		client.middleware.prepareRename = undefined;
+		await vscode.commands.executeCommand('cancelRenameInput');
+	},
+};
+
+async function checkSettingsProblem(feature: Feature): Promise<void> {
+	await open('main.odin');
+	const client = await runningClient();
+	const messages: string[] = [];
+	const listener = client.onNotification('window/showMessage', ({ message }: { message: string }) => void messages.push(message));
+	const path = join(project, feature.file);
+	const before = readFileSync(path, 'utf8');
+	const after = before.replace(feature.at.replace('|', ''), feature.at.replace('|', feature.type ?? ''));
+	try {
+		await eventually(async () => {
+			rmSync(path, { force: true });
+			await pause(500);
+			writeFileSync(path, after);
+			await pause(500);
+			return messages.join('\n');
+		}, feature.expect);
+	} finally {
+		writeFileSync(path, before);
+		listener.dispose();
+	}
+}
+
+const extensionChecks: Record<string, () => Promise<void>> = {
+	'restart': async () => {
+		await open('main.odin');
+		const before = await runningClient();
+		await vscode.commands.executeCommand('odinls.restart');
+		const after = await runningClient();
+		ensure(before !== after, 'the same client is still running');
+		ensure(!before.isRunning(), 'the old server is still running');
+	},
+
+	'show output': async () => {
+		await vscode.commands.executeCommand('odinls.showOutput');
+	},
+
+	'missing server': async () => {
+		const settings = vscode.workspace.getConfiguration('odinls');
+		const before = settings.inspect('server.path')?.globalValue;
+		const { problems, client } = await extension();
+		const count = problems.length;
+		await settings.update('server.path', '/nowhere/odinls', vscode.ConfigurationTarget.Global);
+		await until(() => problems.length > count, 'nobody tells the user that the server is missing');
+		ensure(problems.at(-1)!.includes('/nowhere/odinls'), `the message does not name the path: ${problems.at(-1)}`);
+		ensure(client() === undefined, 'the old server is still in use');
+		await settings.update('server.path', before, vscode.ConfigurationTarget.Global);
+		await runningClient();
+	},
+
+	'schema of odinls.json': async () => {
+		const document = await open('odinls.json');
+		ensure(document.languageId === 'jsonc', `the language is ${document.languageId}`);
+		await type(document, 1, '"colour": 1, "target": 2');
+		const messages = () => vscode.languages.getDiagnostics(document.uri).map(({ message }) => message).join('\n');
+		await eventually(() => document.getText() + messages(), 'Property colour');
+		await eventually(messages, 'Incorrect type');
+	},
+
+	'comments': async () => {
+		const document = await open('main.odin');
+		await vscode.window.showTextDocument(document, { selection: new vscode.Range(5, 1, 5, 1) });
+		await vscode.commands.executeCommand('editor.action.commentLine');
+		await eventually(() => document.getText(), '\t// game.heal(5)');
+	},
+
+	'colours': async () => {
+		const document = await open('colours/colours.odin');
+		type Token = { c: string; t: string };
+		const tokens = await vscode.commands.executeCommand<Token[]>('_workbench.captureSyntaxTokens', document.uri);
+		const wrong = expectedColours.filter(([text, scope]) => {
+			return !tokens.some(({ c, t }) => c.includes(text) && t.split(' ').includes(scope));
+		});
+		const actual = wrong.map(([text, scope]) => {
+			const found = tokens.filter(({ c }) => c.includes(text)).map(({ c, t }) => `${JSON.stringify(c)}: ${t}`);
+			return `${text} should be ${scope}, but is\n    ${found.join('\n    ')}`;
+		});
+		ensure(wrong.length === 0, actual.join('\n'));
+	},
+};
+
+const expectedColours: [text: string, scope: string][] = [
+	['+build !js', 'meta.preprocessor.tag.odin'],
+	['a block', 'comment.block.odin'],
+	['a nested one', 'comment.block.odin'],
+	['still a comment', 'comment.block.odin'],
+	['package', 'keyword.other.package.odin'],
+	['colours', 'entity.name.namespace.odin'],
+	['import', 'keyword.other.import.odin'],
+	['strings', 'entity.name.namespace.odin'],
+	['core:fmt', 'string.quoted.double.odin'],
+	['\\n', 'constant.character.escape.odin'],
+	['raw \\n', 'string.quoted.other.raw.odin'],
+	['\\t', 'constant.character.escape.odin'],
+	['@(private', 'storage.modifier.attribute.odin'],
+	['Direction', 'entity.name.type.odin'],
+	['enum', 'storage.type.odin'],
+	['u8', 'support.type.odin'],
+	['turn', 'entity.name.function.odin'],
+	['proc', 'storage.type.odin'],
+	['#force_inline', 'keyword.other.directive.odin'],
+	['$', 'keyword.operator.odin'],
+	['for', 'keyword.control.odin'],
+	['or_return', 'keyword.control.odin'],
+	['0xFF_00', 'constant.numeric.odin'],
+	['1.5e-3', 'constant.numeric.odin'],
+	['true', 'constant.language.odin'],
+	['---', 'constant.language.odin'],
+	['println', 'entity.name.function.call.odin'],
+	['context', 'variable.language.odin'],
+	['..<', 'keyword.operator.odin'],
+];
+
+async function extension(): Promise<Extension> {
+	return vscode.extensions.getExtension<Extension>('odinls.odinls')!.activate();
+}
+
+async function runningClient(): Promise<LanguageClient> {
+	const { client } = await extension();
+	await until(() => client()?.isRunning() === true, 'the server is not running');
+	return client()!;
+}
+
+async function open(name: string): Promise<vscode.TextDocument> {
+	const document = await vscode.workspace.openTextDocument(join(process.env.ODINLS_PROJECT!, name));
+	await vscode.window.showTextDocument(document);
+	return document;
+}
+
+async function type(document: vscode.TextDocument, offset: number, text: string): Promise<void> {
+	const editor = await vscode.window.showTextDocument(document);
+	const isTyped = await editor.edit((builder) => builder.insert(document.positionAt(offset), text));
+	ensure(isTyped && document.getText().includes(text), 'the editor refuses the edit');
+}
+
+async function ask<Answer extends unknown[] | vscode.CompletionList>(command: string, ...parameters: unknown[]): Promise<Answer> {
+	return vscode.commands.executeCommand<Answer>(command, ...parameters);
+}
+
+function projectDocuments(): vscode.TextDocument[] {
+	return vscode.workspace.textDocuments.filter((document) => document.languageId === 'odin');
+}
+
+async function forgetEdits(): Promise<void> {
+	for (const document of vscode.workspace.textDocuments) {
+		if (document.isDirty) {
+			await vscode.window.showTextDocument(document);
+			await vscode.commands.executeCommand('workbench.action.files.revert');
+		}
+	}
+}
+
+async function eventually(answer: () => string | Promise<string>, expected: string): Promise<void> {
+	let actual = '';
+	let problem: unknown;
+	const isFound = async () => {
+		try {
+			actual = await answer();
+		} catch (error) {
+			problem = error;
+		}
+		return actual.includes(expected);
+	};
+	await until(isFound, () => `expected ${JSON.stringify(expected)}\nactual   ${JSON.stringify(actual)}\n${problem ?? ''}`);
+}
+
+async function until(isDone: () => boolean | Promise<boolean>, complaint: string | (() => string)): Promise<void> {
+	const end = Date.now() + patienceMs;
+	while (!await isDone()) {
+		ensure(Date.now() < end, typeof complaint === 'string' ? complaint : complaint());
+		await pause(50);
+	}
+}
+
+function ensure(condition: boolean, complaint: string): asserts condition {
+	if (!condition) {
+		throw new Error(complaint);
+	}
+}
+
+function pause(milliseconds: number): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
