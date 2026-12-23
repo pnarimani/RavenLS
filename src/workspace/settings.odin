@@ -123,6 +123,20 @@ resolve_import :: proc(settings: ^Settings, importing_directory, import_path: st
 	return "", false
 }
 
+import_path_of :: proc(settings: ^Settings, directory: string, allocator := context.allocator) -> string {
+	best: Collection
+	for collection in settings.collections {
+		if is_inside(directory, collection.path) && len(collection.path) > len(best.path) {
+			best = collection
+		}
+	}
+	if best.name == "" {
+		return ""
+	}
+	folder := strings.trim_prefix(directory[len(best.path):], "/")
+	return strings.concatenate({best.name, ":", folder if folder != "" else "."}, allocator)
+}
+
 is_library :: proc(settings: ^Settings, directory: string) -> bool {
 	for root in settings.roots {
 		if is_inside(directory, root) {
