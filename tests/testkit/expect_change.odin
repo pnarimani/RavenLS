@@ -41,8 +41,8 @@ expect_rename :: proc(target: Target, to: string, diff: string, loc := #caller_l
 	}
 }
 
-expect_quick_fix :: proc(target: Target, title: string, diff: string, is_open := true, loc := #caller_location) {
-	expect_code_action(target, lsp.QUICK_FIX, title, diff, "", loc, is_open)
+expect_quick_fix :: proc(target: Target, title: string, diff: string, is_open := true, solves := "", loc := #caller_location) {
+	expect_code_action(target, lsp.QUICK_FIX, title, diff, "", loc, is_open, solves)
 }
 
 expect_source_action :: proc(target: Target, kind, title, diff: string, loc := #caller_location) {
@@ -93,7 +93,7 @@ expect_refused_refactoring :: proc(target: Target, title: string, reason: string
 }
 
 @(private = "file")
-expect_code_action :: proc(target: Target, kind, title, diff, name: string, loc: runtime.Source_Code_Location, is_open := true) {
+expect_code_action :: proc(target: Target, kind, title, diff, name: string, loc: runtime.Source_Code_Location, is_open := true, solves := "") {
 	context.allocator = context.temp_allocator
 	t := tester_of(target)
 	change, is_valid := parse_change_or_report(t, diff, loc)
@@ -112,6 +112,9 @@ expect_code_action :: proc(target: Target, kind, title, diff, name: string, loc:
 	if disabled, is_refused := action.disabled.?; is_refused {
 		report(t, loc, "%q is refused: %s", title, disabled.reason)
 		return
+	}
+	if solves != "" && (len(action.diagnostics) != 1 || !strings.contains(action.diagnostics[0].message, solves)) {
+		report(t, loc, "%q should solve %q instead of %v", title, solves, action.diagnostics)
 	}
 	edit, has_edit := action.edit.?
 	provider, _ := session.client.capabilities.code_action_provider.?

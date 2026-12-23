@@ -50,3 +50,44 @@ the_binary_adds_sorts_and_removes_imports :: proc(t: ^testing.T) {
  main :: proc() { strings.to_upper("") }
 `)
 }
+
+@(test)
+the_binary_solves_errors_of_the_compiler_with_imports :: proc(t: ^testing.T) {
+	client := start_server(t, `
+=== main.odin
+package game
+
+import "core:os"
+
+main :: proc() { fmt.println(1) }
+=== odinls.json
+{"check_flags": ["-vet-unused-imports"]}
+`)
+	defer stop_server(client)
+	expect_symbol_search(client, "fmt.register_user_formatter", {"function fmt.register_user_formatter", "enum fmt.Register_User_Formatter_Error"})
+	expect_diagnostics(client, `
+=== main.odin
+package game
+
+import <error: declared but not used|"core:os"|>
+
+main :: proc() { <error: Undeclared name|fmt|>.println(1) }
+`)
+	expect_quick_fix(client, `Remove unused import "core:os"`, `
+=== main.odin
+ package game
+ 
+-import "core:<|>os"
+-
+ main :: proc() { fmt.println(1) }
+`, solves = "'os' declared but not used")
+	expect_quick_fix(client, `Import "core:fmt"`, `
+=== main.odin
+ package game
+ 
++import "core:fmt"
+ import "core:os"
+ 
+ main :: proc() { <|>fmt.println(1) }
+`, solves = "Undeclared name: fmt")
+}
