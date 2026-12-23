@@ -285,6 +285,28 @@ call_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> Call {
 	return {}
 }
 
+group_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> ^Symbol {
+	place, is_found := visit_place(session, file, offset)
+	if !is_found || syntax.ident_of_path(place.path) == nil {
+		return nil
+	}
+	callee := place.path[len(place.path) - 1]
+	#reverse for node in place.path[:len(place.path) - 1] {
+		#partial switch parent in node.derived {
+		case ^ast.Selector_Expr:
+			if parent.field != callee {
+				return nil
+			}
+			callee = parent
+		case ^ast.Call_Expr:
+			return place.file.package_.calls[parent].group if parent.expr == callee else nil
+		case:
+			return nil
+		}
+	}
+	return nil
+}
+
 names_in :: proc(session: ^Session, file: ^syntax.File, allocator := context.allocator) -> []Name {
 	c := program_of(session)
 	in_program := file_in_program(c, file)
