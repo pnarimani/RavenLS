@@ -25,7 +25,7 @@ next_check :: proc(graph: ^Graph, view: ^snapshot.View, abilities: Abilities, al
 		if node.state != .Wanted {
 			continue
 		}
-		if !has_work(node) || !os.is_directory(node.directory) {
+		if !has_work(node) {
 			node.state = .Checked
 			continue
 		}
@@ -38,6 +38,9 @@ next_check :: proc(graph: ^Graph, view: ^snapshot.View, abilities: Abilities, al
 		slice.sort_by(nodes[:], proc(a, b: ^Node) -> bool {
 			return a.is_alone if a.is_alone != b.is_alone else a.directory < b.directory
 		})
+		if drop_vanished(nodes[:min(MAX_PACKAGES_PER_CHECK, len(nodes))]) {
+			return next_check(graph, view, abilities, allocator)
+		}
 		if urgency == .Script {
 			check.nodes = nodes[:1]
 			check.single_file = unchecked_script(nodes[0]).path
@@ -104,6 +107,17 @@ separate_programs :: proc(graph: ^Graph, view: ^snapshot.View, check: Check, con
 		if holds_saved_programs(graph, view, node) {
 			node.is_script = true
 			any_separated = true
+		}
+	}
+	return
+}
+
+@(private = "file")
+drop_vanished :: proc(nodes: []^Node) -> (any_vanished: bool) {
+	for node in nodes {
+		if !os.is_directory(node.directory) {
+			node.state = .Checked
+			any_vanished = true
 		}
 	}
 	return

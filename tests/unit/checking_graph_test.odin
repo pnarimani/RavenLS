@@ -308,6 +308,17 @@ scripts_that_become_a_package_are_checked_together :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_folder_that_vanished_is_not_checked :: proc(t: ^testing.T) {
+	trial: Trial_Workspace
+	open_workspace(&trial, t, LAYERS)
+	defer close_workspace(&trial)
+	open_saved(&trial, "app/app.odin")
+	type(&trial, "tools/tools.odin", "package tools\nx := 1\n")
+	testkit.remove_directory(path_of(&trial, "tools"))
+	testing.expect_value(t, check_everything(&trial), "app")
+}
+
+@(test)
 files_for_other_targets_and_ignored_files_are_not_checked :: proc(t: ^testing.T) {
 	trial: Trial_Workspace
 	open_workspace(&trial, t, `

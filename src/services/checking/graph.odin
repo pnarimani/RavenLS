@@ -25,6 +25,7 @@ Change :: enum {
 Node :: struct {
 	directory:       string,
 	files:           [dynamic]Code_File,
+	importers:       [dynamic]^Node,
 	is_library:      bool,
 	is_loaded:       bool,
 	is_open:         bool,
@@ -75,6 +76,7 @@ forget_graph :: proc(graph: ^Graph) {
 			destroy_file(graph, file)
 		}
 		delete(node.files)
+		delete(node.importers)
 		delete(node.directory, graph.allocator)
 		free(node, graph.allocator)
 	}
@@ -276,6 +278,7 @@ node_at :: proc(graph: ^Graph, view: ^snapshot.View, directory: string) -> ^Node
 	node := new(Node, graph.allocator)
 	node.directory = strings.clone(directory, graph.allocator)
 	node.files = make([dynamic]Code_File, graph.allocator)
+	node.importers = make([dynamic]^Node, graph.allocator)
 	node.is_library = is_library(view.settings, directory)
 	graph.nodes[node.directory] = node
 	return node
@@ -339,6 +342,7 @@ record_from_disk :: proc(graph: ^Graph, view: ^snapshot.View, node: ^Node, path:
 	}
 	for file, i in node.files {
 		if file.path == path {
+			disconnect(node, file)
 			destroy_file(graph, file)
 			ordered_remove(&node.files, i)
 			node.is_script = false
@@ -373,8 +377,14 @@ record_file :: proc(graph: ^Graph, view: ^snapshot.View, node: ^Node, path, code
 		if file.package_name != recorded.package_name || file.declares_main != recorded.declares_main {
 			node.is_script = false
 		}
+		disconnect(node, file^)
 		destroy_file(graph, file^)
 		file^ = recorded
+	}
+	if recorded.is_included {
+		for imported in recorded.imports {
+			append(&imported.importers, node)
+		}
 	}
 	return .Changed if was_included || recorded.is_included else .None
 }
@@ -433,41 +443,33 @@ next_mark :: proc(graph: ^Graph) -> int {
 }
 
 @(private = "file")
-mark_importers :: proc(graph: ^Graph, mark: int) {
-	for is_growing := true; is_growing; {
-		is_growing = false
-		for _, node in graph.nodes {
-			if node.mark != mark && imports_marked(node, mark) {
-				node.mark = mark
-				is_growing = true
-			}
+disconnect :: proc(node: ^Node, file: Code_File) {
+	if !file.is_included {
+		return
+	}
+	for imported in file.imports {
+		if index, is_found := slice.linear_search(imported.importers[:], node); is_found {
+			unordered_remove(&imported.importers, index)
 		}
 	}
 }
 
 @(private = "file")
-imports_marked :: proc(node: ^Node, mark: int) -> bool {
-	for file in node.files {
-		if !file.is_included {
-			continue
-		}
-		for imported in file.imports {
-			if imported.mark == mark {
-				return true
+mark_importers :: proc(graph: ^Graph, mark: int) {
+	waiting := marked_nodes(graph, mark)
+	for len(waiting) > 0 {
+		for importer in pop(&waiting).importers {
+			if importer.mark != mark {
+				importer.mark = mark
+				append(&waiting, importer)
 			}
 		}
 	}
-	return false
 }
 
 @(private = "file")
 mark_imported :: proc(graph: ^Graph, mark: int) {
-	waiting := make([dynamic]^Node, context.temp_allocator)
-	for _, node in graph.nodes {
-		if node.mark == mark {
-			append(&waiting, node)
-		}
-	}
+	waiting := marked_nodes(graph, mark)
 	for len(waiting) > 0 {
 		for file in pop(&waiting).files {
 			for imported in file.imports {
@@ -478,6 +480,17 @@ mark_imported :: proc(graph: ^Graph, mark: int) {
 			}
 		}
 	}
+}
+
+@(private = "file")
+marked_nodes :: proc(graph: ^Graph, mark: int) -> [dynamic]^Node {
+	marked := make([dynamic]^Node, context.temp_allocator)
+	for _, node in graph.nodes {
+		if node.mark == mark {
+			append(&marked, node)
+		}
+	}
+	return marked
 }
 
 @(private = "file")
