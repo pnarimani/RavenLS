@@ -487,18 +487,18 @@ hover_shortens_large_declarations :: proc(t: ^testing.T) {
 hover_names_the_innermost_collection :: proc(t: ^testing.T) {
 	expect_hover(t, `
 === odinls.json
-{"collections": {"inner": "engine/parts", "engine": "engine"}}
+{"collections": {"deep": "engine/parts", "engine": "engine"}}
 === main.odin
 package game
 
-import "inner:wheel"
+import "deep:wheel"
 
 main :: proc() { wheel.tu<|>rn() }
 === engine/parts/wheel/wheel.odin
 package wheel
 
 turn :: proc() {}
-`, "From package `inner:wheel`")
+`, "From package `deep:wheel`")
 	expect_hover(t, `
 === odinls.json
 {"collections": {"engine": "engine", "zinner": "engine/parts"}}
@@ -513,4 +513,27 @@ package wheel
 
 turn :: proc() {}
 `, "From package `zinner:wheel`")
+}
+
+@(test)
+hover_tells_only_what_the_code_does_not_say :: proc(t: ^testing.T) {
+	expect_no_hover_text(t, `
+=== main.odin
+package game
+
+import "compass"
+
+facing := compass.Direction.Nor<|>th
+=== compass/compass.odin
+package compass
+
+Direction :: enum { North, South }
+`, "From package")
+	expect_no_hover_text(t, `
+package game
+
+Pool :: struct($T: typeid) { items: []T, count: int }
+
+main :: proc(pool: Pool(u8)) { print(pool.co<|>unt) }
+`, "Here:")
 }

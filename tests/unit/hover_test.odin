@@ -258,6 +258,18 @@ main :: proc() { he<|>al() }
 }
 
 @(test)
+hover_writes_facts_without_marks_in_plain_text :: proc(t: ^testing.T) {
+	source := "package game\n\nCOUNT<|> :: 4 * 4\n"
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project(source)
+	options := testkit.default_options()
+	options.markup = {lsp.PLAIN_TEXT}
+	client := testkit.start_in_process_server(t, files, options)
+	defer testkit.disconnect(client)
+	expect_hover(client, source, "COUNT :: 4 * 4\n\nValue: 16 = 0x10")
+}
+
+@(test)
 hover_keeps_the_tag_in_front_of_a_type :: proc(t: ^testing.T) {
 	SOURCE :: `
 package game

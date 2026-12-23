@@ -536,3 +536,14 @@ Player :: struct { using base: Base, health: int }
 player := Player{{}, <|>}
 `, "Player{base: Base, <|health: int|>}")
 }
+
+@(test)
+signature_help_marks_no_field_after_named_ones :: proc(t: ^testing.T) {
+	expect_signatures(t, `
+package game
+
+Player :: struct { name: string, health: int }
+
+player := Player{name = "a", <|>}
+`, "Player{name: string, health: int}")
+}
