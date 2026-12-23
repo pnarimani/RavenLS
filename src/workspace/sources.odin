@@ -2,6 +2,7 @@ package workspace
 
 import "../arenas"
 import "../syntax"
+import "core:os"
 import "core:strings"
 import "core:sync"
 
@@ -20,6 +21,7 @@ Sources :: struct {
 	files:   map[string]Source,
 	loaded:  int,
 	clock:   int,
+	changes: map[string]int,
 }
 
 @(private)
@@ -34,6 +36,7 @@ init_sources :: proc(sources: ^Sources, pool: ^arenas.Pool, budget := DEFAULT_SO
 	sources.pool = pool
 	sources.budget = budget
 	sources.files = make(map[string]Source, allocator)
+	sources.changes = make(map[string]int, allocator)
 }
 
 destroy_sources :: proc(sources: ^Sources) {
@@ -41,6 +44,10 @@ destroy_sources :: proc(sources: ^Sources) {
 		syntax.release(source.file)
 	}
 	delete(sources.files)
+	for directory in sources.changes {
+		delete(directory, sources.changes.allocator)
+	}
+	delete(sources.changes)
 }
 
 load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
@@ -66,6 +73,9 @@ load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
 		syntax.release(file)
 		return syntax.retain(winner)
 	}
+	if path in sources.files {
+		record_change(sources, path)
+	}
 	remove_source(sources, path)
 	sources.clock += 1
 	sources.files[file.path] = {file, stamp, 0, sources.clock}
@@ -89,7 +99,13 @@ return_source :: proc(sources: ^Sources, file: ^syntax.File) {
 
 forget_source :: proc(sources: ^Sources, path: string) {
 	sync.guard(&sources.mutex)
+	record_change(sources, path)
 	remove_source(sources, path)
+}
+
+changes_in :: proc(sources: ^Sources, directory: string) -> int {
+	sync.guard(&sources.mutex)
+	return sources.changes[directory]
 }
 
 is_source_loaded :: proc(sources: ^Sources, path: string) -> bool {
@@ -110,6 +126,17 @@ uri_in_editor :: proc(aliases: []Root_Alias, path: string, allocator := context.
 		}
 	}
 	return uri_from_path(path, allocator)
+}
+
+@(private = "file")
+record_change :: proc(sources: ^Sources, path: string) {
+	directory := os.dir(path)
+	count := &sources.changes[directory]
+	if count == nil {
+		sources.changes[strings.clone(directory, sources.changes.allocator)] = 1
+	} else {
+		count^ += 1
+	}
 }
 
 @(private = "file")

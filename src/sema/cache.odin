@@ -6,10 +6,12 @@ import "../workspace"
 import "base:runtime"
 import "core:mem/virtual"
 import "core:sync"
+import "core:time"
 
 TABLE_BUDGET :: 16 << 20
 MAX_IDLE_PROGRAMS :: 2
 PROGRAM_BUDGET :: 64 << 20
+LIBRARY_INTERVAL :: 5 * time.Second
 
 TABLE_ARENA_LIMITS :: arenas.Limits {
 	kind       = .Growing,
@@ -19,17 +21,18 @@ TABLE_ARENA_LIMITS :: arenas.Limits {
 }
 
 Cache :: struct {
-	allocator:    runtime.Allocator,
-	tables:       arenas.Pool,
-	programs:     arenas.Pool,
-	mutex:        sync.Mutex,
-	known:        map[syntax.File_Id]Known_Table,
-	idle:         [dynamic]^Program,
-	table_budget: int,
-	table_memory: int,
-	budget:       int,
-	step_limit:   int,
-	clock:        int,
+	allocator:        runtime.Allocator,
+	tables:           arenas.Pool,
+	programs:         arenas.Pool,
+	mutex:            sync.Mutex,
+	known:            map[syntax.File_Id]Known_Table,
+	idle:             [dynamic]^Program,
+	table_budget:     int,
+	table_memory:     int,
+	budget:           int,
+	step_limit:       int,
+	library_interval: time.Duration,
+	clock:            int,
 }
 
 @(private)
@@ -53,6 +56,7 @@ init_cache :: proc(cache: ^Cache, table_budget := TABLE_BUDGET, budget := PROGRA
 	cache.table_budget = table_budget
 	cache.budget = budget
 	cache.step_limit = MAX_STEPS
+	cache.library_interval = LIBRARY_INTERVAL
 	cache.known = make(map[syntax.File_Id]Known_Table, allocator)
 	cache.idle = make([dynamic]^Program, allocator)
 }

@@ -4,12 +4,18 @@ import "../syntax"
 import "../workspace"
 
 Request_Files :: struct {
-	view: ^View,
-	held: [dynamic]^syntax.File,
+	view:    ^View,
+	held:    [dynamic]^syntax.File,
+	trusted: [dynamic]Trusted_Files,
+}
+
+Trusted_Files :: struct {
+	directory: string,
+	files:     []^syntax.File,
 }
 
 begin_files :: proc(view: ^View, allocator := context.allocator) -> Request_Files {
-	return {view, make([dynamic]^syntax.File, allocator)}
+	return {view, make([dynamic]^syntax.File, allocator), make([dynamic]Trusted_Files, allocator)}
 }
 
 drop_files :: proc(files: ^Request_Files) {
@@ -22,26 +28,45 @@ drop_files :: proc(files: ^Request_Files) {
 end_files :: proc(files: ^Request_Files) {
 	drop_files(files)
 	delete(files.held)
+	delete(files.trusted)
 	files.held = nil
+	files.trusted = nil
 }
 
 hold_file :: proc(files: ^Request_Files, path: string) -> ^syntax.File {
 	if file := find_held_file(files, path); file != nil {
 		return file
 	}
-	file := workspace.load_source(files.view.sources, path)
+	file := find_trusted_file(files, path)
+	if file != nil {
+		syntax.retain(file)
+	} else {
+		file = workspace.load_source(files.view.sources, path)
+	}
 	if file != nil {
 		append(&files.held, file)
 	}
 	return file
 }
 
+trust_files :: proc(files: ^Request_Files, directory: string, trusted: []^syntax.File) {
+	append(&files.trusted, Trusted_Files{directory, trusted})
+}
+
+forget_trusted_files :: proc(files: ^Request_Files) {
+	clear(&files.trusted)
+}
+
 visit_file :: proc(files: ^Request_Files, path: string, data: ^$T, visit: proc(file: ^syntax.File, data: ^T)) -> bool {
-	if file := find_held_file(files, path); file != nil {
+	file := find_held_file(files, path)
+	if file == nil {
+		file = find_trusted_file(files, path)
+	}
+	if file != nil {
 		visit(file, data)
 		return true
 	}
-	file := workspace.load_source(files.view.sources, path)
+	file = workspace.load_source(files.view.sources, path)
 	if file == nil {
 		return false
 	}
@@ -58,6 +83,21 @@ find_held_file :: proc(files: ^Request_Files, path: string) -> ^syntax.File {
 	for file in files.held {
 		if file.path == path {
 			return file
+		}
+	}
+	return nil
+}
+
+@(private = "file")
+find_trusted_file :: proc(files: ^Request_Files, path: string) -> ^syntax.File {
+	for trusted in files.trusted {
+		if !workspace.is_inside(path, trusted.directory) {
+			continue
+		}
+		for file in trusted.files {
+			if file.path == path {
+				return file
+			}
 		}
 	}
 	return nil

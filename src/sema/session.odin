@@ -18,6 +18,7 @@ end :: proc(session: ^Session) {
 	if session.program != nil {
 		return_program(session.cache, session.program)
 		session.program = nil
+		snapshot.forget_trusted_files(session.files)
 	}
 }
 
