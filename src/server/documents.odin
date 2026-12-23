@@ -8,11 +8,16 @@ import "../workspace"
 import "core:strings"
 
 @(private)
+Tab :: struct {
+	uri:     string,
+	version: int,
+	buffer:  text.Buffer,
+}
+
+@(private)
 Document :: struct {
 	path:            string,
-	uri:             string,
-	version:         int,
-	buffer:          text.Buffer,
+	tabs:            [dynamic]Tab,
 	file:            ^syntax.File,
 	is_parse_queued: bool,
 }
@@ -24,12 +29,18 @@ open_document :: proc(server: ^Server, item: lsp.Text_Document_Item) {
 	if !is_open {
 		document = new(Document)
 		document.path = strings.clone(path)
-		document.uri = strings.clone(item.uri)
+		document.tabs = make([dynamic]Tab)
 		server.state.documents[document.path] = document
 		drop_listings(&server.state)
 	}
-	document.version = item.version
-	text.set_content(&document.buffer, item.text)
+	if index, is_known := find_tab(document, item.uri); is_known {
+		bring_to_front(document, index)
+	} else {
+		append(&document.tabs, Tab{uri = strings.clone(item.uri)})
+	}
+	tab := front_tab(document)
+	tab.version = item.version
+	text.set_content(&tab.buffer, item.text)
 	content_changed(server, document)
 }
 
@@ -39,7 +50,11 @@ change_document :: proc(server: ^Server, params: lsp.Did_Change_Params) {
 	if document == nil {
 		return
 	}
-	buffer := &document.buffer
+	if index, is_known := find_tab(document, params.text_document.uri); is_known {
+		bring_to_front(document, index)
+	}
+	tab := front_tab(document)
+	buffer := &tab.buffer
 	for change in params.content_changes {
 		range, is_partial := change.range.?
 		if !is_partial {
@@ -51,7 +66,7 @@ change_document :: proc(server: ^Server, params: lsp.Did_Change_Params) {
 		end := text.offset_at(text.content(buffer^), buffer.lines[:], range.end, encoding)
 		text.replace(buffer, start, max(start, end), change.text)
 	}
-	document.version = params.text_document.version
+	tab.version = params.text_document.version
 	content_changed(server, document)
 }
 
@@ -59,6 +74,16 @@ change_document :: proc(server: ^Server, params: lsp.Did_Change_Params) {
 close_document :: proc(server: ^Server, uri: string) {
 	document := find_document(server, uri)
 	if document == nil {
+		return
+	}
+	index, is_known := find_tab(document, uri)
+	if !is_known {
+		index = len(document.tabs) - 1
+	}
+	destroy_tab(document.tabs[index])
+	ordered_remove(&document.tabs, index)
+	if len(document.tabs) > 0 {
+		content_changed(server, document)
 		return
 	}
 	cancel_stale(&server.running, document.path)
@@ -74,16 +99,50 @@ destroy_document :: proc(document: ^Document) {
 	if document.file != nil {
 		syntax.release(document.file)
 	}
-	text.destroy_buffer(&document.buffer)
+	for tab in document.tabs {
+		destroy_tab(tab)
+	}
+	delete(document.tabs)
 	delete(document.path)
-	delete(document.uri)
 	free(document)
+}
+
+@(private = "file")
+destroy_tab :: proc(tab: Tab) {
+	tab := tab
+	text.destroy_buffer(&tab.buffer)
+	delete(tab.uri)
+}
+
+@(private = "file")
+front_tab :: proc(document: ^Document) -> ^Tab {
+	return &document.tabs[len(document.tabs) - 1]
+}
+
+@(private = "file")
+bring_to_front :: proc(document: ^Document, index: int) {
+	if index < len(document.tabs) - 1 {
+		tab := document.tabs[index]
+		ordered_remove(&document.tabs, index)
+		append(&document.tabs, tab)
+	}
+}
+
+@(private = "file")
+find_tab :: proc(document: ^Document, uri: string) -> (index: int, ok: bool) {
+	for tab, i in document.tabs {
+		if tab.uri == uri {
+			return i, true
+		}
+	}
+	return
 }
 
 @(private)
 current_file :: proc(server: ^Server, document: ^Document) -> ^syntax.File {
 	if document.file == nil {
-		document.file = syntax.create_from_buffer(&server.files, document.path, document.version, document.buffer, document.uri)
+		tab := front_tab(document)
+		document.file = syntax.create_from_buffer(&server.files, document.path, tab.version, tab.buffer, tab.uri)
 	}
 	return document.file
 }
@@ -113,7 +172,7 @@ parse_if_still_needed :: proc(data: rawptr) {
 @(private)
 find_document :: proc(server: ^Server, uri: string) -> ^Document {
 	for _, document in server.state.documents {
-		if document.uri == uri {
+		if _, is_known := find_tab(document, uri); is_known {
 			return document
 		}
 	}

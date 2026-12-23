@@ -704,3 +704,28 @@ a_linked_workspace_keeps_the_name_the_editor_gave_it :: proc(t: ^testing.T) {
 	content, _ := testkit.request_result(client, "test/readPath", Path_Params{testkit.path_in(directory, "main.odin")}, string)
 	testing.expect_value(t, content, "package unsaved\n")
 }
+
+@(test)
+one_file_open_under_two_names_keeps_the_text_of_both :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := connect(t, "\n=== game/main.odin\npackage on_disk\n", test_options())
+	defer testkit.disconnect(client)
+	link := testkit.path_in(client.directory, "link")
+	testing.expect(t, os.symlink(testkit.path_in(client.directory, "game"), link) == nil)
+
+	testkit.open_document(client, "game/main.odin", "package first\n")
+	testkit.open_document(client, "link/main.odin", "package second, longer\n")
+	expect_document(client, "game/main.odin", "package second, longer\n")
+	expect_document(client, "link/main.odin", "package second, longer\n")
+
+	testkit.change_document(client, "game/main.odin", "package first!\n")
+	expect_document(client, "game/main.odin", "package first!\n")
+	testkit.close_document(client, "link/main.odin")
+	expect_document(client, "game/main.odin", "package first!\n")
+
+	testkit.open_document(client, "link/main.odin", "package third\n")
+	testkit.close_document(client, "link/main.odin")
+	expect_document(client, "game/main.odin", "package first!\n")
+	testkit.close_document(client, "game/main.odin")
+	expect_document(client, "game/main.odin", "package on_disk\n")
+}
