@@ -10,6 +10,7 @@ expect_definition_in_library :: testkit.expect_definition_in_library
 expect_diagnostics :: testkit.expect_diagnostics
 expect_highlights :: testkit.expect_highlights
 expect_hover :: testkit.expect_hover
+expect_no_code_action :: testkit.expect_no_code_action
 expect_no_completions :: testkit.expect_no_completions
 expect_no_definition :: testkit.expect_no_definition
 expect_no_hover :: testkit.expect_no_hover
