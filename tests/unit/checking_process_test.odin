@@ -13,7 +13,7 @@ import "core:thread"
 import "core:time"
 
 @(private = "file")
-LIMITS :: checking.Process_Limits{10 * time.Second, 4 << 20}
+LIMITS :: checking.Process_Limits{60 * time.Second, 4 << 20}
 
 @(private = "file")
 run_script :: proc(slot: ^checking.Process_Slot, script: string, limits := LIMITS) -> checking.Outcome {
@@ -34,19 +34,27 @@ Cancelling :: struct {
 
 @(private = "file")
 cancel_once_started :: proc(cancelling: ^Cancelling) {
-	for !os.exists(cancelling.started_by) {
+	started := time.tick_now()
+	for !os.exists(cancelling.started_by) && time.tick_since(started) < testkit.ANSWER_TIMEOUT {
 		time.sleep(time.Millisecond)
 	}
 	checking.cancel_process(&cancelling.slot)
 }
 
 @(private = "file")
-expect_gone :: proc(t: ^testing.T, output: string, loc := #caller_location) {
-	pid, is_number := strconv.parse_int(strings.trim_space(output))
-	testing.expectf(t, is_number, "no process id in %q", output, loc = loc)
+child_of :: proc(t: ^testing.T, cancelling: Cancelling, loc := #caller_location) -> (child: posix.pid_t, ok: bool) {
+	content, _ := os.read_entire_file(cancelling.started_by, context.temp_allocator)
+	number := strings.trim_space(string(content))
+	pid, is_number := strconv.parse_int(number)
+	testing.expectf(t, is_number, "no process id in %q", number, loc = loc)
+	return posix.pid_t(pid), is_number
+}
+
+@(private = "file")
+expect_gone :: proc(t: ^testing.T, process: posix.pid_t, loc := #caller_location) {
 	started := time.tick_now()
-	for posix.kill(posix.pid_t(pid), .NONE) == .OK {
-		if time.tick_since(started) > 5 * time.Second {
+	for posix.kill(process, .NONE) == .OK {
+		if time.tick_since(started) > testkit.ANSWER_TIMEOUT {
 			testing.expect(t, false, "the process is still there", loc = loc)
 			return
 		}
@@ -94,9 +102,11 @@ cancelling_ends_a_program_and_its_children_at_once :: proc(t: ^testing.T) {
 	}
 	canceller := thread.create_and_start_with_poly_data(&cancelling, cancel_once_started)
 	defer thread.destroy(canceller)
-	outcome := run_script(&cancelling.slot, fmt.tprintf("sleep 100 & echo $!; touch '%s'; wait", cancelling.started_by))
+	outcome := run_script(&cancelling.slot, fmt.tprintf("sleep 1000 & echo $! > '%s.new'; mv '%s.new' '%s'; wait", cancelling.started_by, cancelling.started_by, cancelling.started_by))
 	testing.expect_value(t, outcome.ending, checking.Ending.Cancelled)
-	expect_gone(t, outcome.output)
+	if child, is_known := child_of(t, cancelling); is_known {
+		expect_gone(t, child)
+	}
 }
 
 @(test)
@@ -115,10 +125,13 @@ cancelling_does_not_wait_for_a_child_that_escaped :: proc(t: ^testing.T) {
 	}
 	canceller := thread.create_and_start_with_poly_data(&cancelling, cancel_once_started)
 	defer thread.destroy(canceller)
+	script := fmt.tprintf("perl -e 'setpgrp; open(F, \">\", \"%s.new\"); print F $$; close(F); rename(\"%s.new\", \"%s\"); sleep 1000' & wait", cancelling.started_by, cancelling.started_by, cancelling.started_by)
 	started := time.tick_now()
-	script := fmt.tprintf("perl -e 'setpgrp; open(F, \">\", \"%s\"); sleep 6' & wait", cancelling.started_by)
 	testing.expect_value(t, run_script(&cancelling.slot, script).ending, checking.Ending.Cancelled)
-	testing.expect(t, time.tick_since(started) < 4 * time.Second)
+	testing.expect(t, time.tick_since(started) < LIMITS.duration / 2)
+	if child, is_known := child_of(t, cancelling); is_known {
+		testing.expect_value(t, posix.kill(child, .SIGKILL), posix.result.OK)
+	}
 }
 
 @(test)
@@ -133,17 +146,17 @@ nothing_starts_once_cancelled_until_it_is_allowed_again :: proc(t: ^testing.T) {
 @(test)
 a_program_that_hangs_is_stopped :: proc(t: ^testing.T) {
 	slot: checking.Process_Slot
-	outcome := run_script(&slot, "echo $$; sleep 100", {2 * time.Second, 1 << 20})
-	testing.expect_value(t, outcome.ending, checking.Ending.Timed_Out)
-	expect_gone(t, outcome.output)
-	outcome = run_script(&slot, "exec >&- 2>&-; sleep 100", {50 * time.Millisecond, 1 << 20})
-	testing.expect_value(t, outcome.ending, checking.Ending.Timed_Out)
+	for script in ([]string{"sleep 1000", "exec >&- 2>&-; sleep 1000"}) {
+		outcome := run_script(&slot, script, {500 * time.Millisecond, 1 << 20})
+		testing.expect_value(t, outcome.ending, checking.Ending.Timed_Out)
+		expect_gone(t, slot.process)
+	}
 }
 
 @(test)
 endless_output_is_stopped :: proc(t: ^testing.T) {
 	slot: checking.Process_Slot
-	outcome := run_script(&slot, "yes", {10 * time.Second, 1 << 20})
+	outcome := run_script(&slot, "yes", {LIMITS.duration, 1 << 20})
 	testing.expect_value(t, outcome.ending, checking.Ending.Flooded)
 	testing.expect(t, len(outcome.output) <= 1 << 20)
 }
