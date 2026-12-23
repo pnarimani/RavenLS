@@ -663,7 +663,7 @@ check_group_call :: proc(c: ^Program, scope: ^Scope, node: ^ast.Call_Expr, group
 		outcome    = outcome_of(c, candidates),
 	}
 	remember_call(c, scope, node, resolution)
-	if resolution.outcome != .Selected {
+	if resolution.outcome != .Selected && len(candidates) != 1 {
 		return shared_result(c, resolution)
 	}
 	selected := candidates[0]

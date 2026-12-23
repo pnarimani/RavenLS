@@ -194,3 +194,17 @@ main :: proc() {
 }
 `)
 }
+
+@(test)
+a_group_with_one_member_means_that_member_even_if_the_call_is_wrong :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+<def: one|open_file|> :: proc(handle: int) -> bool { return true }
+open :: proc{open_file}
+
+main :: proc() {
+	<type: bool|<ref: one|open|>("path")|>
+}
+`)
+}
