@@ -172,13 +172,37 @@ enclosing_cases :: proc(c: ^Completer) -> []^ast.Case_Clause {
 }
 
 @(private)
+offer_fields_to_measure :: proc(c: ^Completer) -> (is_measuring: bool) {
+	level := innermost(c)
+	if level.commas != 1 || level.opening == 0 || text_of(c, c.lexemes[level.opening - 1]) != "offset_of" {
+		return false
+	}
+	call := sema.call_at(c.session, c.ctx.file, c.start)
+	if call.node == nil || len(call.node.args) == 0 {
+		return false
+	}
+	record := call.node.args[0]
+	operand, _ := sema.operand_between(c.session, c.ctx.file, record.pos.offset, record.end.offset)
+	if operand.mode != .Type {
+		return false
+	}
+	for member, i in sema.members_of(c.session, operand.type, context.temp_allocator) {
+		if member.method_name == "" && .Enum_Value not_in member.symbol.flags {
+			offer(c, {label = member.symbol.name, kind = .Field, symbol = member.symbol, order = i32(i)}, FIELD_BONUS)
+		}
+	}
+	c.slot = .None
+	return true
+}
+
+@(private)
 offer_fields :: proc(c: ^Completer) -> (are_values_excluded: bool) {
 	literal := enclosing_literal(c)
 	if literal == nil {
 		return false
 	}
 	operand, _ := sema.operand_between(c.session, c.ctx.file, literal.pos.offset, literal.end.offset)
-	given := make([dynamic]string, context.temp_allocator)
+	given := make(map[string]bool, context.temp_allocator)
 	for element in literal.elems {
 		if element.pos.offset <= c.start && c.start <= element.end.offset {
 			continue
@@ -188,7 +212,7 @@ offer_fields :: proc(c: ^Completer) -> (are_values_excluded: bool) {
 			return false
 		}
 		if ident, is_ident := pair.field.derived.(^ast.Ident); is_ident {
-			append(&given, ident.name)
+			given[ident.name] = true
 		}
 	}
 	base := sema.base_type(operand.type)
@@ -201,11 +225,11 @@ offer_fields :: proc(c: ^Completer) -> (are_values_excluded: bool) {
 		return false
 	}
 	fields: for member, i in sema.members_of(c.session, operand.type, context.temp_allocator) {
-		if member.method_name != "" || slice.contains(given[:], member.symbol.name) {
+		if member.method_name != "" || member.symbol.name in given {
 			continue
 		}
 		for step in member.path {
-			if slice.contains(given[:], step.name) {
+			if step.name in given {
 				continue fields
 			}
 		}

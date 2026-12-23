@@ -41,8 +41,10 @@ complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> lsp.Co
 			offer_names(&c)
 		}
 	case .Argument:
-		offer_names(&c)
-		offer_parameters(&c)
+		if !offer_fields_to_measure(&c) {
+			offer_names(&c)
+			offer_parameters(&c)
+		}
 	case .Statement, .Expression, .Definition, .Type, .Procedure_Name:
 		offer_names(&c)
 	case .Foreign:

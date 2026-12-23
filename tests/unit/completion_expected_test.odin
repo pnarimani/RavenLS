@@ -269,3 +269,18 @@ named_arguments_can_follow_variadic_ones :: proc(t: ^testing.T) {
 	expect_after_variadic(t, "say(\"a\", 1, sep = \"\", <|>)", {"loc ="}, {"sep =", "args ="})
 	expect_after_variadic(t, "say(\"a\", <|>)", {"args =", "sep =", "loc ="}, {"first ="})
 }
+
+@(test)
+offset_of_offers_the_fields_of_its_type :: proc(t: ^testing.T) {
+	expect_first_completions(t, with_types("x := offset_of(Entity, <|>)"), {"health", "facing", "allowed", "name"})
+	expect_completion_edit(t, "health", `
+ package game
+ 
+ Entity :: struct { health: int }
+ 
+-x := offset_of(Entity, he<|>)
++x := offset_of(Entity, health)
+`)
+	expect_completions(t, with_types("x := offset_of(<|>"), {"Entity"}, {"health"})
+	expect_completions(t, with_types("x := size_of(Entity, <|>"), {"zone"}, {"health"})
+}
