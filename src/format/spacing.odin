@@ -31,8 +31,9 @@ Role :: enum u8 {
 role_of :: proc(state: ^State, index: int) -> Role {
 	token := state.tokens[index]
 	previous := state.previous
-	follows_operand := is_operand_end(previous) || previous.role == .Directive && token.kind != .Pointer
 	scope := &state.scopes[len(state.scopes) - 1]
+	follows_operand := is_operand_end(previous) || previous.role == .Directive && token.kind != .Pointer
+	follows_operand &&= !scope.is_at_start
 	#partial switch token.kind {
 	case .Not:
 		return .Diverging if previous.role == .Result_Arrow else .Prefix
