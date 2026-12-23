@@ -13,38 +13,47 @@ Circle :: struct { radius: f32 }
 Square :: struct { side: f32 }
 Shape :: union { Circle, Square }
 Grid :: struct($W: int, $T: typeid) { cells: [W]T }
-IS_LARGE :: size_of(Shape) > 4
+IS_SMALL :: size_of(Shape) < 4
+
+foreign import system "system:c"
+@(default_calling_convention="stdcall")
+foreign system {
+	beep :: proc(count: i32) ---
+}
 
 scaled :: proc(value: $T, by := 2) -> (result: T, ok: bool) { return value, true }
 
 main :: proc(shape: Shape) {
+	size := 1.5
 	switch found in shape {
 	case Circle:
-		size := found.radius
-		when IS_LARGE {
-			large := size
+		when IS_SMALL {
+			size := "in the case"
 		}
+		in_case := size
 	case Square:
 		side := found.side
 	}
 	for shape_index in 0 ..< 3 {
-		when IS_LARGE {
-			row := shape_index
+		when IS_SMALL {
+			size := "in the loop"
 		}
-		column := row
+		in_loop := size
 	}
 	if first, ok := scaled(shape); ok {
-		when IS_LARGE {
-			second := first
+		when IS_SMALL {
+			size := "in the branch"
 		}
-		third := second
+		in_branch := size
 	}
 	{
-		when IS_LARGE {
-			grid: Grid(4, Circle)
+		when IS_SMALL {
+			size := "in the block"
 		}
-		cell := grid.cells[0].radius
+		in_block := size
 	}
+	grid: Grid(4, Circle)
+	cell := grid.cells[0].radius
 	area := proc(circle: Circle) -> f32 {
 		return circle.radius
 	}
