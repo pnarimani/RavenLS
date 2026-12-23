@@ -97,7 +97,7 @@
 	},
 	"scripts": {
 		"check": "tsc --noEmit",
-		"build": "esbuild src/extension.ts --bundle --platform=node --target=node20 --external:vscode --minify --outfile=dist/extension.js",
+		"build": "esbuild src/extension.ts --bundle --platform=node --target=node20 --external:vscode --minify --metafile=out/bundle.json --outfile=dist/extension.js && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON licences.ts",
 		"build-tests": "esbuild tests/smoke.ts --bundle --platform=node --target=node20 --external:vscode --outfile=out/smoke.js",
 		"unit": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/*_test.ts",
 		"package": "vsce package --no-dependencies --allow-missing-repository --skip-license",
