@@ -130,6 +130,8 @@ formatting_joins_calls_selectors_and_indexes :: proc(t: ^testing.T) {
 +	window->show()
 +	part := list[1 : 2]
  	rest := list[1:]
+-	rest = list[1 : ]
++	rest = list[1:]
  	part = list[a + 1 : b]
 -	kind = . Fast
 +	kind = .Fast
@@ -155,6 +157,8 @@ formatting_keeps_padding_inside_of_braces_even :: proc(t: ^testing.T) {
  group :: proc{draw, run}
  other :: proc {draw, run}
  dense := [?]Flags{{.A,.B}, {.C, .D}}
+-call :: draw(.A,.B)
++call :: draw(.A, .B)
 `)
 }
 

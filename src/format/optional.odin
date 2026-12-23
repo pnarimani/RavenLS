@@ -8,11 +8,11 @@ change_optional_tokens :: proc(state: ^State, index: int) {
 	scope := &state.scopes[len(state.scopes) - 1]
 	#partial switch token.kind {
 	case .Open_Brace:
-		if !state.style.keeps_braces && token.line_breaks == 1 && opens_header_body(state, scope) {
+		if !state.style.keeps_braces && token.line_breaks == 1 && opens_header_body(state, scope) && is_header_complete(state, scope) {
 			join_line(state, index)
 		}
 	case .Else:
-		if !state.style.keeps_braces && token.line_breaks == 1 && state.previous.kind == .Close_Brace && scope.kind in STATEMENTS {
+		if !state.style.keeps_braces && token.line_breaks == 1 && state.previous.kind == .Close_Brace && state.previous.starts_line && scope.kind in STATEMENTS {
 			join_line(state, index)
 		}
 	case .Semicolon:
@@ -24,6 +24,12 @@ change_optional_tokens :: proc(state: ^State, index: int) {
 			state.tokens[state.previous_index].gets_comma = true
 		}
 	}
+}
+
+@(private = "file")
+is_header_complete :: proc(state: ^State, scope: ^Scope) -> bool {
+	last := i32(len(state.lines) - 1)
+	return last_header(scope).line == last || is_closing(state.tokens[state.lines[last].first_token].kind)
 }
 
 @(private = "file")

@@ -10,7 +10,6 @@ Line :: struct {
 	old_indentation: string,
 	indentation:     Indentation,
 	sibling:         i32,
-	next_sibling:    i32,
 	reached_token:   i32,
 	reached_column:  i32,
 }

@@ -51,7 +51,11 @@ role_of :: proc(state: ^State, index: int) -> Role {
 		}
 		return .Spaced_Operator
 	case .Colon:
-		return operator_role(state, index) if scope.kind == .Index else .Plain
+		if scope.kind != .Index {
+			return .Plain
+		}
+		is_open_ended := previous.kind == .Open_Bracket || state.tokens[index + 1].kind == .Close_Bracket
+		return .Dense_Operator if is_open_ended else operator_role(state, index)
 	case .Question:
 		return .Plain if previous.kind == .Period || previous.kind == .Open_Bracket else .Spaced_Operator
 	case .Ident:
@@ -181,7 +185,7 @@ wanted_space :: proc(state: ^State, scope: ^Scope, token, before: Token) -> Spac
 	case .Close_Bracket:
 		return .None if starts_type(token.kind) else .One
 	case .Comma:
-		return .As_Written if token.kind == .Period else .One
+		return .As_Written if token.kind == .Period && scope.kind == .Literal else .One
 	}
 	return .One
 }

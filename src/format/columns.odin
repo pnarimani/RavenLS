@@ -50,7 +50,6 @@ line_up :: proc(state: ^State) {
 	for &line, index in state.lines {
 		line.sibling = i32(sibling_above(state, &above, index))
 		if line.sibling >= 0 {
-			state.lines[line.sibling].next_sibling = i32(index)
 			link_lines(state, &members, int(line.sibling), index)
 		} else if index > 0 && continues_comment(state, index) {
 			line.indentation = state.lines[index - 1].indentation
@@ -226,7 +225,7 @@ could_line_up :: proc(token: Token) -> bool {
 @(private = "file")
 have_same_part :: proc(state: ^State, a, b: i32) -> bool {
 	left, right := state.tokens[a], state.tokens[b]
-	if part_of(left.kind) != part_of(right.kind) {
+	if part_of(left.kind) != part_of(right.kind) || left.kind == .Close_Paren || left.kind == .Close_Bracket {
 		return false
 	}
 	is_first_colon := left.kind == .Colon && state.tokens[a - 1].kind != .Colon && state.tokens[b - 1].kind != .Colon
@@ -271,7 +270,7 @@ separates_cells :: proc(state: ^State, index: i32) -> bool {
 	return false
 }
 
-MAX_DISTANCE :: 8
+MAX_DISTANCE :: 16
 
 @(private = "file")
 link_distant_lines :: proc(state: ^State, members: ^[dynamic]Member) {
@@ -281,19 +280,14 @@ link_distant_lines :: proc(state: ^State, members: ^[dynamic]Member) {
 			if token.column != 0 || token.old_gap < 2 {
 				continue
 			}
-			above, below := line.sibling, line.next_sibling
-			for _ in 0 ..< MAX_DISTANCE {
-				if above >= 0 {
-					if link_to_line(state, members, index, number, int(above)) {
-						break
+			search: for distance in 1 ..= MAX_DISTANCE {
+				for other in ([?]int{number - distance, number + distance}) {
+					if other < 0 || other >= len(state.lines) || state.lines[other].indentation != line.indentation {
+						continue
 					}
-					above = state.lines[above].sibling
-				}
-				if below > 0 {
-					if link_to_line(state, members, index, number, int(below)) {
-						break
+					if link_to_line(state, members, index, number, other) {
+						break search
 					}
-					below = state.lines[below].next_sibling
 				}
 			}
 		}
@@ -473,7 +467,7 @@ place_columns :: proc(state: ^State, members: []Member) {
 			token := state.tokens[member.token]
 			starts_line := member.token == state.lines[member.line].first_token && token.kind != .Comment
 			furthest = max(furthest, position_before(state, member) + cell_width(state, member, column))
-			smallest_gap = min(smallest_gap, 0 if starts_line else token.old_gap)
+			smallest_gap = min(smallest_gap, 0 if starts_line else max(token.old_gap, token.gap))
 		}
 		for at := column.last_member; at >= 0; at = members[at].previous {
 			member := members[at]

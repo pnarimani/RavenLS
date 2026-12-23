@@ -187,3 +187,18 @@ Kind :: enum {
 {"format": {"trailing_commas": "keep"}}
 `)
 }
+
+@(test)
+formatting_leaves_braces_alone_that_have_a_reason_to_stand_apart :: proc(t: ^testing.T) {
+	expect_no_formatting(t, `
+package game
+
+largest :: proc(a, b: $T) -> T
+	where is_number(T)
+{
+	if      a > b { return a }
+	else if a < b { return b }
+	else          { return 0 }
+}
+`)
+}

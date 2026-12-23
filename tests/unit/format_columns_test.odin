@@ -181,3 +181,33 @@ formatting_aligns_the_same_way_after_moving_lines :: proc(t: ^testing.T) {
 +OS_TYPE :: 1
 `)
 }
+
+@(test)
+formatting_keeps_columns_across_separate_lists :: proc(t: ^testing.T) {
+	expect_no_formatting(t, `
+package game
+
+table := [Kind][]Entry{
+	.Stone = {
+		{.Stone, 1},      {weight = 3},
+	},
+	.Wood = {
+		{.Wood, 22},      {weight = 1},
+	},
+}
+`)
+}
+
+@(test)
+formatting_gives_every_member_of_a_column_its_space :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+ main :: proc() {
+-	check("three",  3, 1)
+-	check("eleven",11, 2)
++	check("three",   3, 1)
++	check("eleven", 11, 2)
+ }
+`)
+}
