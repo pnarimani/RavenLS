@@ -210,21 +210,16 @@ fast_typing_starts_one_check :: proc(t: ^testing.T) {
 	defer testkit.disconnect(client)
 	expect_no_diagnostics(client, "package game\n")
 	testing.expect_value(t, len(testkit.compiler_runs(client)), 1)
-	for attempt in 1 ..= 20 {
-		runs := len(testkit.compiler_runs(client))
-		started := time.tick_now()
-		for i in 0 ..< 200 {
-			testkit.change_document(client, "main.odin", fmt.tprintf("package game\n\nx := %d\n", 1000 * attempt + i))
-		}
-		wait_until_received(client)
-		was_fast := time.tick_since(started) < checking.TYPING_PAUSE / 2
-		expect_no_diagnostics(client, fmt.tprintf("package game\n\nx := %d\n", 1000 * attempt + 199))
-		if was_fast {
-			testing.expect_value(t, len(testkit.compiler_runs(client)), runs + 1)
-			return
-		}
+	started := time.tick_now()
+	for i in 0 ..< 200 {
+		testkit.change_document(client, "main.odin", fmt.tprintf("package game\n\nx := %d\n", i))
 	}
-	testing.expect(t, false, "the test never typed without a pause")
+	wait_until_received(client)
+	wait_until_received(client)
+	possible_pauses := int(time.tick_since(started) / checking.TYPING_PAUSE)
+	expect_no_diagnostics(client, "package game\n\nx := 199\n")
+	runs := len(testkit.compiler_runs(client)) - 1
+	testing.expectf(t, runs >= 1 && runs <= 1 + possible_pauses, "%d checks with at most %d pauses", runs, possible_pauses)
 }
 
 @(test)
