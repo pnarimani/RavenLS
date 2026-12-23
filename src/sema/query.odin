@@ -238,6 +238,18 @@ declaration_of :: proc(session: ^Session, symbol: ^Symbol) -> (site: Site, ok: b
 	return {documented.file, documented.ident.pos.offset, documented.ident.end.offset}, true
 }
 
+files_in_package :: proc(session: ^Session, package_: ^Package, allocator := context.allocator) -> []^syntax.File {
+	if package_ == nil {
+		return nil
+	}
+	load_package(program_of(session), package_)
+	files := make([]^syntax.File, len(package_.files), allocator)
+	for file, i in package_.files {
+		files[i] = file.file
+	}
+	return files
+}
+
 package_site :: proc(session: ^Session, package_: ^Package) -> (site: Site, ok: bool) {
 	if package_ == nil {
 		return
