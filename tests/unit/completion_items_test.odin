@@ -141,3 +141,18 @@ the_whole_word_around_the_cursor_is_replaced :: proc(t: ^testing.T) {
 	expect_inserted(t, "health", "x := entity.<|>name", "x := entity.health")
 	expect_inserted(t, "entity", "x := <|>name", "x := entityname")
 }
+
+@(test)
+documentation_survives_what_is_typed_after_the_list :: proc(t: ^testing.T) {
+	start :: "package game\n\n// Of another name\nhealer :: proc() { heal: int; _ = heal }\n\n"
+	before :: "main :: proc() {\n\the<|>\n}\n\n"
+	after :: "// Makes it whole\nheal :: proc() {}\n"
+	expected :: testkit.Expected_Completion{kind = .Function, detail = "proc()", documentation = "Makes it whole"}
+	source := testkit.join_source(start, before, after)
+	expect_completion_item(t, source, "heal", expected)
+	for typed in ([]string{"heal", "h", "heal()\n\theal", "healer(); healer(); healer(); heal"}) {
+		expect_completion_item(t, source, "heal", expected, edited = testkit.join_source(start, "main :: proc() {\n\t", typed, "\n}\n\n", after))
+	}
+	expect_completion_item(t, source, "heal", {kind = .Function, detail = "proc()"}, edited = "package game\n")
+	expect_completion_item(t, source, "heal", {kind = .Function, detail = "proc()"}, edited = "package game\n\nmain :: proc() {\n\theal()\n}\n")
+}

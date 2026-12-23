@@ -4,6 +4,7 @@ import "../../documentation"
 import "../../lsp"
 import "../../request"
 import "../../sema"
+import "../../syntax"
 import "../../workspace"
 import "core:encoding/json"
 import "core:fmt"
@@ -13,6 +14,9 @@ import "core:strings"
 
 @(private = "file")
 MAX_DETAIL_LENGTH :: 200
+
+@(private = "file")
+MAX_MOVED_NAMES :: 32
 
 @(private)
 type_text :: proc(c: ^Completer, type: ^sema.Type) -> string {
@@ -54,7 +58,7 @@ describe :: proc(c: ^Completer, item: ^lsp.Completion_Item, symbol: ^sema.Symbol
 		mark_deprecated(c, item)
 	}
 	if site, has_site := sema.declaration_of(c.session, symbol); has_site {
-		item.data = json.String(fmt.aprintf("%d:%s", site.start, site.file.path))
+		item.data = origin_of(site.start, site.file.text[site.start:site.end], site.file.path)
 	}
 }
 
@@ -76,7 +80,7 @@ describe_declaration :: proc(c: ^Completer, item: ^lsp.Completion_Item, candidat
 	if .Deprecated in declaration.flags {
 		mark_deprecated(c, item)
 	}
-	item.data = json.String(fmt.aprintf("%d:%s", declaration.name_start, declaration.path))
+	item.data = origin_of(declaration.name_start, declaration.name, declaration.path)
 }
 
 @(private)
@@ -175,17 +179,64 @@ shortened :: proc(text: string) -> string {
 	return strings.concatenate({line[:end], "..."})
 }
 
+@(private = "file")
+origin_of :: proc(offset: int, name, path: string) -> json.String {
+	return json.String(fmt.aprintf("%d:%d:%s%s", offset, len(name), name, path))
+}
+
+@(private = "file")
+symbol_from :: proc(ctx: ^request.Context, origin: string) -> ^sema.Symbol {
+	digits, _, rest := strings.partition(origin, ":")
+	offset := strconv.parse_int(digits, 10) or_else -1
+	digits, _, rest = strings.partition(rest, ":")
+	length := strconv.parse_int(digits, 10) or_else 0
+	if offset < 0 || length <= 0 || length >= len(rest) {
+		return nil
+	}
+	name := rest[:length]
+	file := request.file_at(ctx, rest[length:])
+	if file == nil {
+		return nil
+	}
+	offset = min(offset, len(file.text))
+	before, after := min(offset + length - 1, len(file.text)), offset
+	if strings.has_prefix(file.text[offset:], name) {
+		if symbol := declared_at(ctx, file, offset, length); symbol != nil {
+			return symbol
+		}
+		after += length
+	}
+	for _ in 0 ..< MAX_MOVED_NAMES {
+		previous := strings.last_index(file.text[:before], name)
+		next := strings.index(file.text[after:], name)
+		if previous < 0 && next < 0 {
+			break
+		}
+		place := previous
+		if previous < 0 || next >= 0 && after + next - offset < offset - previous {
+			place = after + next
+			after = place + length
+		} else {
+			before = previous
+		}
+		if symbol := declared_at(ctx, file, place, length); symbol != nil {
+			return symbol
+		}
+	}
+	return nil
+}
+
+@(private = "file")
+declared_at :: proc(ctx: ^request.Context, file: ^syntax.File, offset, length: int) -> ^sema.Symbol {
+	symbol := sema.symbol_at(&ctx.resolver, file, offset)
+	site, has_site := sema.declaration_of(&ctx.resolver, symbol)
+	return symbol if has_site && site.file == file && site.start == offset && site.end == offset + length else nil
+}
+
 @(private)
 resolve :: proc(ctx: ^request.Context, item: lsp.Completion_Item) -> lsp.Completion_Item {
 	item := item
-	place := item.data.(json.String) or_else ""
-	digits, _, path := strings.partition(place, ":")
-	offset, is_number := strconv.parse_int(digits, 10)
-	file := request.file_at(ctx, path) if is_number && path != "" else nil
-	if file == nil || offset < 0 || offset > len(file.text) {
-		return item
-	}
-	symbol := sema.symbol_at(&ctx.resolver, file, offset)
+	symbol := symbol_from(ctx, item.data.(json.String) or_else "")
 	if symbol == nil {
 		return item
 	}

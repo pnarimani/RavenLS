@@ -123,7 +123,7 @@ Expected_Completion :: struct {
 	is_deprecated:     bool,
 }
 
-expect_completion_item :: proc(target: Target, source, label: string, expected: Expected_Completion, loc := #caller_location) {
+expect_completion_item :: proc(target: Target, source, label: string, expected: Expected_Completion, edited := "", loc := #caller_location) {
 	context.allocator = context.temp_allocator
 	t := tester_of(target)
 	session, ok := begin_session(target, parse_or_report(t, source, loc), loc)
@@ -134,6 +134,9 @@ expect_completion_item :: proc(target: Target, source, label: string, expected: 
 	items, answered := request_completions(&session, loc)
 	if !answered {
 		return
+	}
+	if edited != "" {
+		change_document(session.client, session.main.path, edited)
 	}
 	item, is_offered := resolved_item(&session, items, label, loc)
 	if !is_offered {
