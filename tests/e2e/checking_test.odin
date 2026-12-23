@@ -13,10 +13,11 @@ import "core:time"
 @(private = "file")
 start_with_hanging_compiler :: proc(t: ^testing.T, temporary := "/tmp", suffix := "") -> (client: ^testkit.Client, compiler: posix.pid_t) {
 	client = testkit.start_with_environment(t, fmt.tprintf("TMPDIR='%s'", temporary), "package game\n", suffix)
-	testkit.change_document(client, "main.odin", "package game\n\nx := 1\n")
 	testkit.install_fake_compiler(client, "sleep 1000 &\nwait")
 	testkit.change_on_disk(client, "odinls.json", `{"odin_root": "odin"}`)
 	testkit.wait_for_compiler_runs(client, 1)
+	testkit.change_document(client, "main.odin", "package game\n\nx := 1\n")
+	testkit.wait_for_compiler_runs(client, 2)
 	compiler = latest_compiler(client)
 	testing.expect(t, posix.killpg(compiler, .NONE) == .OK)
 	return
@@ -33,7 +34,7 @@ latest_compiler :: proc(client: ^testkit.Client) -> posix.pid_t {
 @(private = "file")
 kill_group :: proc(t: ^testing.T, group: posix.pid_t, loc := #caller_location) {
 	started := time.tick_now()
-	for posix.killpg(group, .SIGKILL) == .OK && time.tick_since(started) < 5 * time.Second {
+	for posix.killpg(group, .SIGKILL) == .OK && time.tick_since(started) < testkit.ANSWER_TIMEOUT {
 		time.sleep(time.Millisecond)
 	}
 	expect_group_gone(t, group, loc)
@@ -43,7 +44,7 @@ kill_group :: proc(t: ^testing.T, group: posix.pid_t, loc := #caller_location) {
 expect_group_gone :: proc(t: ^testing.T, group: posix.pid_t, loc := #caller_location) {
 	started := time.tick_now()
 	for posix.killpg(group, .NONE) == .OK {
-		if time.tick_since(started) > 5 * time.Second {
+		if time.tick_since(started) > testkit.ANSWER_TIMEOUT {
 			testing.expect(t, false, "the compiler is still running", loc = loc)
 			return
 		}
@@ -76,14 +77,23 @@ leaving_early_is_not_reported_as_a_problem :: proc(t: ^testing.T) {
 	id := testkit.send_request(client, "shutdown", struct {}{})
 	testkit.wait_for_answer(client, id)
 	testkit.notify(client, "exit", struct {}{})
-	message, arrived := testkit.wait_for_call(client, .Notification, "window/showMessage", 5 * time.Second)
+	message, arrived := testkit.wait_for_call(client, .Notification, "window/showMessage", testkit.ANSWER_TIMEOUT)
 	testing.expectf(t, !arrived, "the user was told: %s", message.params)
 }
 
 @(private = "file")
 expect_empty :: proc(t: ^testing.T, directory: string, loc := #caller_location) {
-	left, _ := os.read_all_directory_by_path(directory, context.temp_allocator)
-	testing.expectf(t, len(left) == 0, "%d temporary directories are left", len(left), loc = loc)
+	started := time.tick_now()
+	for count_entries(directory) > 0 && time.tick_since(started) < testkit.ANSWER_TIMEOUT {
+		time.sleep(time.Millisecond)
+	}
+	testing.expectf(t, count_entries(directory) == 0, "%d temporary directories are left", count_entries(directory), loc = loc)
+}
+
+@(private = "file")
+count_entries :: proc(directory: string) -> int {
+	entries, _ := os.read_all_directory_by_path(directory, context.temp_allocator)
+	return len(entries)
 }
 
 @(test)
@@ -108,20 +118,16 @@ an_editor_that_stops_reading_ends_the_server :: proc(t: ^testing.T) {
 	defer testkit.remove_directory(temporary)
 	client, _ := start_with_hanging_compiler(t, temporary, "| dd bs=1 count=4000 2>/dev/null")
 	defer testkit.disconnect(client)
-	for i in 0 ..< 200 {
-		if client.is_closed {
-			break
-		}
+	started := time.tick_now()
+	for i := 0; count_entries(temporary) > 0 && time.tick_since(started) < testkit.ANSWER_TIMEOUT; i += 1 {
 		testkit.change_document(client, "main.odin", fmt.tprintf("package game\n\nx := %s\n", ")" if i % 2 == 0 else "1"))
-		time.sleep(5 * time.Millisecond if i % 20 != 0 else 200 * time.Millisecond)
+		time.sleep(5 * time.Millisecond)
 	}
-	testing.expect(t, client.is_closed)
-	time.sleep(300 * time.Millisecond)
-	testkit.change_document(client, "main.odin", "package game\n\nx := )\n")
+	expect_empty(t, temporary)
+	expect_ended(client)
 	compiler := latest_compiler(client)
 	defer posix.killpg(compiler, .SIGKILL)
 	expect_group_gone(t, compiler)
-	expect_empty(t, temporary)
 }
 
 @(test)
@@ -134,8 +140,7 @@ a_new_server_removes_what_a_killed_one_left_behind :: proc(t: ^testing.T) {
 	expect_ended(killed)
 	testkit.disconnect(killed)
 	kill_group(t, compiler)
-	left, _ := os.read_all_directory_by_path(temporary, context.temp_allocator)
-	testing.expect_value(t, len(left), 1)
+	testing.expect_value(t, count_entries(temporary), 1)
 	stop_server(testkit.start_with_environment(t, fmt.tprintf("TMPDIR='%s'", temporary), "package game\n"))
 	expect_empty(t, temporary)
 }

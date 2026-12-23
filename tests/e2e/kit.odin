@@ -27,7 +27,7 @@ type_in_editor :: testkit.type_in_editor
 
 expect_ended :: proc(client: ^testkit.Client, loc := #caller_location) {
 	started := time.tick_now()
-	for !testkit.has_ended(client) && time.tick_since(started) < 5 * time.Second {
+	for !testkit.has_ended(client) && time.tick_since(started) < testkit.ANSWER_TIMEOUT {
 		time.sleep(time.Millisecond)
 	}
 	testing.expect(client.t, testkit.has_ended(client), "the server is still running", loc = loc)
