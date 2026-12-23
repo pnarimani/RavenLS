@@ -4,7 +4,6 @@ import "../../cancellation"
 import "../../index"
 import "../../service"
 import "../../syntax"
-import "../../threads"
 import "../../workspace"
 import "core:os"
 import "core:strings"
@@ -33,7 +32,7 @@ start_update :: proc(indexing: ^Indexing) {
 	job.pending = indexing.pending
 	indexing.pending = make(map[string]^syntax.File, indexing.host.allocator)
 	indexing.is_updating = true
-	service.submit(job.host, read_changes, job, release_job)
+	service.submit(job.host, read_changes, job, release_job, .Requested)
 }
 
 @(private = "file")
@@ -67,7 +66,6 @@ Change_Reading :: struct {
 
 @(private = "file")
 read_changes :: proc(job: ^Update_Job, stop: ^cancellation.Token) {
-	threads.set_urgency(.Requested)
 	reading := Change_Reading {
 		job    = job,
 		paths  = make([dynamic]string, job.host.allocator),

@@ -20,8 +20,8 @@ A package may import only the packages listed next to it, plus `base` and `core`
 | `src/request` | What a handler sees: the context, method and provider registration | everything above, except `arenas`, `tasks` and `threads` |
 | `src/features/<name>` | One editor feature | everything above, except `arenas`, `tasks` and `threads` |
 | `src/features` | The table of all features | `request`, `features/<name>` |
-| `src/service` | The contract of a background service | `arenas`, `cancellation`, `index`, `lsp`, `snapshot`, `syntax`, `workspace` |
-| `src/services/<name>` | One background service | `service` and what it may import, and `threads` for the urgency |
+| `src/service` | The contract of a background service | `arenas`, `cancellation`, `index`, `lsp`, `snapshot`, `syntax`, `threads`, `workspace` |
+| `src/services/<name>` | One background service | `service` and what it may import |
 | `src/services` | The table of all services | `service`, `services/<name>` |
 | `src/server` | Threads, lifecycle, document sync, running requests and services | everything above, except `features` and `services` |
 | `src` | The executable | `features`, `services`, `server` |
@@ -34,7 +34,7 @@ Features and services never import each other or `server`. A feature sees the wo
 - **Workers** run handlers on a `View`, an immutable snapshot of the settings, open files, listings and index. An edit creates a new view, and old requests keep theirs.
 - Slow requests take at most half of the workers, and slow requests and background work together always leave one worker for quick requests. Register references, rename, workspace symbols and the like with `speed = .Slow`.
 - Tasks must not start threads or wait for other tasks.
-- On macOS, the owner, the reader and workers with quick requests run at the user-interactive quality of service. Slow requests run one class lower, and background work at utility. Only the index raises itself to the class of slow requests: its build because search and auto import are empty until then, and its updates because completion needs the names that were just typed. Waiting workers are always at the highest class so that they wake up quickly. Use `src/threads`, because macOS ignores these classes for threads made by `core:thread`.
+- On macOS, the owner, the reader and workers with quick requests run at the user-interactive quality of service. Slow requests run one class lower, and background work at utility. Only the index asks for the class of slow requests: its build because search and auto import are empty until then, and its updates because completion needs the names that were just typed. A task that needs this passes the urgency when it is submitted. If it raised itself, it would first wait for a core at the low class. Waiting workers are always at the highest class so that they wake up quickly. Use `src/threads`, because macOS ignores these classes for threads made by `core:thread`.
 - A handler runs on one worker. Long loops should call `request.is_cancelled` and return early; the server discards the result.
 - An edit cancels running requests about that file with `ContentModified`. Register a method with `stale = .Answer` to opt out.
 
@@ -196,7 +196,7 @@ Callbacks run on the owner thread and must return quickly. The `owner` argument 
 - `service.publish_index(owner, snapshot)` puts a new index into every later view. It takes over the caller's reference. Create the snapshot in `host.index_pool`, which outlives every service.
 
 The host works on any thread:
-- `service.submit(host, run, data, discard)` runs `run(data, stop)` in the background. Check `stop` with `cancellation.is_cancelled` in long loops.
+- `service.submit(host, run, data, discard)` runs `run(data, stop)` in the background. Check `stop` with `cancellation.is_cancelled` in long loops. A last argument such as `.Requested` makes it more urgent than other background work.
 - `service.post_to_owner(host, run, data, discard)` runs `run(data, owner)` on the owner thread.
 - `service.notify(host, method, params)` sends a notification to the editor.
 

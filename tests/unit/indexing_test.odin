@@ -9,6 +9,7 @@ import "../../src/services"
 import "../../src/services/indexing"
 import "../../src/snapshot"
 import "../../src/syntax"
+import "../../src/threads"
 import "../../src/workspace"
 import "../testkit"
 import "base:runtime"
@@ -189,6 +190,7 @@ Work :: struct {
 	run:     proc(data: rawptr, stop: ^cancellation.Token),
 	discard: proc(data: rawptr),
 	data:    rawptr,
+	urgency: threads.Urgency,
 }
 
 @(private = "file")
@@ -219,7 +221,10 @@ start_fake_server :: proc() -> ^Fake_Server {
 		server = fake,
 		procedures = {
 			submit = proc(host: ^service.Host, run: proc(data: rawptr, stop: ^cancellation.Token), data: rawptr, discard: proc(data: rawptr)) {
-				append(&(^Fake_Server)(host.server).submitted, Work{run, discard, data})
+				append(&(^Fake_Server)(host.server).submitted, Work{run, discard, data, .Background})
+			},
+			submit_urgent = proc(host: ^service.Host, run: proc(data: rawptr, stop: ^cancellation.Token), data: rawptr, discard: proc(data: rawptr), urgency: threads.Urgency) {
+				append(&(^Fake_Server)(host.server).submitted, Work{run, discard, data, urgency})
 			},
 			post_to_owner = proc(host: ^service.Host, run: proc(data: rawptr, owner: ^service.Owner), data: rawptr, discard: proc(data: rawptr)) {
 				run(data, &(^Fake_Server)(host.server).owner)
@@ -380,4 +385,28 @@ work_that_is_discarded_frees_everything :: proc(t: ^testing.T) {
 		}
 		stop_fake_server(t, fake)
 	}
+}
+
+@(test)
+the_index_never_waits_behind_other_programs :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project := create_project("package main\n")
+	defer testkit.remove_directory(project)
+	library := create_project("package library\n")
+	defer testkit.remove_directory(library)
+	fake := start_fake_server()
+	defer stop_fake_server(t, fake)
+	expect_urgent :: proc(t: ^testing.T, fake: ^Fake_Server, loc := #caller_location) {
+		testing.expect(t, len(fake.submitted) > 0, loc = loc)
+		for work in fake.submitted {
+			testing.expect_value(t, work.urgency, threads.Urgency.Requested, loc = loc)
+		}
+	}
+	use_settings(fake, project, library)
+	expect_urgent(t, fake)
+	run_work(fake, 0)
+	expect_urgent(t, fake)
+	run_all_work(fake)
+	indexing.SERVICE.file_changed(fake.service, &fake.owner, "/anywhere/file.odin")
+	expect_urgent(t, fake)
 }

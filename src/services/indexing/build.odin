@@ -4,7 +4,6 @@ import "../../cancellation"
 import "../../index"
 import "../../service"
 import "../../syntax"
-import "../../threads"
 import "../../workspace"
 import "core:mem/virtual"
 import "core:slice"
@@ -52,7 +51,7 @@ start_build :: proc(indexing: ^Indexing) -> ^Build {
 	build.settings = workspace.retain_settings(indexing.settings)
 	build.reference_count = 2
 	workspace.init_bulk_reader(&build.reader, allocator = indexing.host.allocator)
-	service.submit(build.host, divide_work, build, release_build)
+	service.submit(build.host, divide_work, build, release_build, .Requested)
 	return build
 }
 
@@ -80,7 +79,6 @@ is_stopped :: proc(build: ^Build, stop: ^cancellation.Token) -> bool {
 @(private = "file")
 divide_work :: proc(build: ^Build, stop: ^cancellation.Token) {
 	defer release_build(build)
-	threads.set_urgency(.Requested)
 	sources := find_sources(build, stop)
 	if is_stopped(build, stop) {
 		return
@@ -94,7 +92,7 @@ divide_work :: proc(build: ^Build, stop: ^cancellation.Token) {
 	}
 	sync.atomic_add(&build.reference_count, len(build.chunks))
 	for &chunk in build.chunks {
-		service.submit(build.host, read_chunk, &chunk, discard_chunk)
+		service.submit(build.host, read_chunk, &chunk, discard_chunk, .Requested)
 	}
 }
 
@@ -177,7 +175,6 @@ Reading :: struct {
 read_chunk :: proc(chunk: ^Chunk, stop: ^cancellation.Token) {
 	build := chunk.build
 	defer release_build(build)
-	threads.set_urgency(.Requested)
 	drafts := make([dynamic]index.Draft, 0, len(chunk.sources), context.temp_allocator)
 	for source in chunk.sources {
 		if is_stopped(build, stop) {
