@@ -146,3 +146,21 @@ is_word_character :: proc(character: byte) -> bool {
 	}
 	return false
 }
+
+expect_first_completions :: proc(target: Target, source: string, expected: []string, loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	t := tester_of(target)
+	session, ok := begin_session(target, parse_or_report(t, source, loc), loc)
+	defer end_session(session)
+	if !ok {
+		return
+	}
+	items, answered := request_completions(&session, loc)
+	if !answered {
+		return
+	}
+	labels := labels_of(items)
+	if !slice.equal(labels[:min(len(expected), len(labels))], expected) {
+		report(t, loc, "the best completions at <|> should be %s.\n%s\noffered: %s", summarize(expected), render_project(session.files), summarize(labels))
+	}
+}

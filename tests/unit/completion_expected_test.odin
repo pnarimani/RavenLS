@@ -1,0 +1,139 @@
+package unit_tests
+
+import "../testkit"
+import "core:testing"
+
+@(private = "file")
+TYPES :: `
+package game
+
+Direction :: enum { North, South, East }
+Directions :: bit_set[Direction]
+Color :: enum { Red }
+Entity :: struct { health: int, facing: Direction, allowed: Directions, name: string }
+Shape :: union { Circle, Square }
+Circle :: struct { radius: f32 }
+Square :: struct { side: f32 }
+
+turn :: proc(direction: Direction, amount: int, force := false) {}
+paint :: proc(color: Color) {}
+paint_all :: proc(color: Color, count: int) {}
+painting :: proc{paint, paint_all}
+
+zone := 1
+
+main :: proc(entity: ^Entity, direction: Direction, shape: Shape, allowed: Directions, costs: [Direction]int) -> Direction {
+	`
+
+@(private = "file")
+with_types :: proc(code: string) -> string {
+	return testkit.join_source(TYPES, code, "\n}\n")
+}
+
+@(test)
+enum_values_follow_a_lone_dot :: proc(t: ^testing.T) {
+	for code in ([]string{
+		"facing: Direction = .<|>",
+		"facing: Direction = .No<|>",
+		"entity.facing = .<|>",
+		"turn(.<|>",
+		"turn(.<|>)",
+		"turn(.<|>, 1)",
+		"turn(amount = 1, direction = .<|>",
+		"x := Entity{facing = .<|>",
+		"x := Entity{\n\t\tfacing = .<|>,\n\t}",
+		"x := Entity{1, .<|>}",
+		"if direction == .<|>",
+		"if direction == .<|> {\n\t}",
+		"if direction != .No<|> {\n\t}",
+		"for direction != .<|>",
+		"if .<|> in allowed",
+		"if .<|> in allowed {\n\t}",
+		"if .<|> not_in entity.allowed {\n\t}",
+		"allowed = {.<|>",
+		"allowed = {.<|>}",
+		"allowed += {.South, .<|>}",
+		"x := Directions{.<|>",
+		"x := allowed & {.<|>}",
+		"entity.allowed -= {.<|>",
+		"return .<|>",
+		"x := costs[.<|>",
+		"costs[.<|>] = 1",
+		"x := [Direction]int{.<|>",
+		"x := [Direction]int{.South = 1, .<|>",
+		"x := [2]Direction{.<|>",
+		"x := direction == .<|> ? 1 : 2",
+		"x := Direction(.<|>",
+		"switch direction {\n\tcase .<|>\n\t}",
+		"switch direction {\n\tcase .<|>:\n\t}",
+		"switch direction {\n\tcase .South, .<|>:\n\t}",
+		"#partial switch direction {\n\tcase .<|>",
+		"direction := direction if true else .<|>",
+		"facing: Direction; facing = .<|>",
+	}) {
+		expect_completions(t, with_types(code), {"North"}, {"turn", "Red", "health"})
+	}
+	expect_completions(t, with_types("painting(.<|>"), {"Red"})
+	expect_no_completions(t, with_types("x := .<|>"))
+}
+
+@(test)
+values_of_an_expected_enum_come_first_without_a_dot :: proc(t: ^testing.T) {
+	expect_first_completions(t, with_types("entity.facing = <|>"), {"direction", ".North", ".South", ".East"})
+	expect_first_completions(t, with_types("entity.facing = No<|>"), {".North"})
+	expect_first_completions(t, with_types("turn(<|>"), {"direction", ".North", ".South", ".East"})
+	expect_first_completions(t, with_types("x := Directions{<|>"), {"direction", ".North", ".South", ".East"})
+	expect_completion_edit(t, "North", `
+ package game
+ 
+ Direction :: enum { North }
+ 
+ main :: proc() {
+-	costs := [Direction]int{.no<|>}
++	costs := [Direction]int{.North = }
+ }
+`)
+	expect_completion_edit(t, ".North", `
+ package game
+ 
+ Direction :: enum { North }
+ 
+ main :: proc() {
+-	facing: Direction = no<|>
++	facing: Direction = .North
+ }
+`)
+}
+
+@(test)
+cases_offer_what_is_not_handled_yet :: proc(t: ^testing.T) {
+	expect_first_completions(t, with_types("switch direction {\n\tcase .North:\n\tcase <|>\n\t}"), {".South", ".East"})
+	expect_completions(t, with_types("switch direction {\n\tcase .North:\n\tcase .<|>\n\tcase .East:\n\t}"), {"South"}, {"North", "East"})
+	expect_completions(t, with_types("switch direction {\n\tcase .North, .<|>:\n\t}"), {"South", "East"}, {"North"})
+	expect_first_completions(t, with_types("switch value in shape {\n\tcase <|>\n\t}"), {"Circle", "Square"})
+	expect_first_completions(t, with_types("switch value in shape {\n\tcase Circle:\n\tcase <|>\n\t}"), {"Square"})
+	expect_completions(t, with_types("switch value in shape {\n\tcase Circle:\n\tcase <|>\n\t}"), {"Square"}, {"Circle"})
+}
+
+@(test)
+literals_offer_the_fields_that_are_not_set :: proc(t: ^testing.T) {
+	for code in ([]string{
+		"x := Entity{na<|>}",
+		"x := Entity{health = 1, <|>",
+		"x := Entity{health = 1, na<|>}",
+		"x := Entity{\n\t\thealth = 1,\n\t\t<|>\n\t}",
+		"x := Entity{\n\t\t<|>\n\t\thealth = 1,\n\t}",
+		"x := []Entity{{<|>",
+		"x: Entity = {<|>",
+		"entity^ = {<|>}",
+		"x := &Entity{<|>}",
+		"x := new_clone(Entity{<|>",
+	}) {
+		expect_completions(t, with_types(code), {"name"}, {"side"})
+	}
+	for code in ([]string{"x := Entity{<|>", "x := Entity{<|>}", "x := Entity{\n\t\t<|>\n\t}", "x := []Entity{{<|>", "x: Entity = {<|>"}) {
+		expect_first_completions(t, with_types(code), {"health", "facing", "allowed", "name"})
+	}
+	expect_completions(t, with_types("x := Entity{health = 1, <|>}"), {"name", "facing"}, {"health"})
+	expect_completions(t, with_types("x := Entity{1, <|>}"), {"direction"}, {"name"})
+}

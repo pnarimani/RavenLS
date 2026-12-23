@@ -13,6 +13,8 @@ MAX_ITEMS :: 1_000
 @(private)
 Candidate :: struct {
 	label:  string,
+	filter: string,
+	insert: string,
 	kind:   lsp.Completion_Item_Kind,
 	symbol: ^sema.Symbol,
 	detail: string,
@@ -26,6 +28,8 @@ Completer :: struct {
 	ctx:           ^request.Context,
 	session:       ^sema.Session,
 	purpose:       Slot,
+	expected:      ^sema.Type,
+	is_key:        bool,
 	candidates:    [dynamic]Candidate,
 	is_incomplete: bool,
 }
@@ -38,7 +42,7 @@ score_of :: proc(c: ^Completer, name: string) -> (score: i32, is_match: bool) {
 
 @(private)
 offer :: proc(c: ^Completer, candidate: Candidate, bonus: i32 = 0) {
-	score, is_match := score_of(c, candidate.label)
+	score, is_match := score_of(c, candidate.filter if candidate.filter != "" else candidate.label)
 	if !is_match {
 		return
 	}
@@ -71,6 +75,7 @@ item_of :: proc(c: ^Completer, candidate: ^Candidate, range: lsp.Range) -> lsp.C
 		label = candidate.label,
 		kind = candidate.kind,
 		detail = candidate.detail,
-		text_edit = lsp.Text_Edit{range, candidate.label},
+		filter_text = candidate.filter,
+		text_edit = lsp.Text_Edit{range, candidate.insert if candidate.insert != "" else candidate.label},
 	}
 }

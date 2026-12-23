@@ -16,11 +16,21 @@ complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> lsp.Co
 		candidates = make([dynamic]Candidate, context.temp_allocator),
 	}
 	switch c.slot {
-	case .Statement, .Expression, .Definition, .Type, .Literal, .Argument, .Case, .Procedure_Name:
+	case .Literal:
+		if !offer_fields(&c) {
+			offer_names(&c)
+		}
+	case .Case:
+		if !offer_missing_variants(&c) {
+			offer_names(&c)
+		}
+	case .Statement, .Expression, .Definition, .Type, .Argument, .Procedure_Name:
 		offer_names(&c)
+	case .Selector:
+		offer_selectors(&c)
 	case .Member, .Method:
 		offer_members(&c)
-	case .None, .Top_Level, .Else, .Operator, .Struct_Field, .Parameter, .Foreign, .Break, .Continue, .Selector, .Directive, .Attribute, .Text:
+	case .None, .Top_Level, .Else, .Operator, .Struct_Field, .Parameter, .Foreign, .Break, .Continue, .Directive, .Attribute, .Text:
 	}
 	return finish(&c)
 }
