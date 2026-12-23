@@ -175,3 +175,51 @@ main :: proc() {
 }
 `)
 }
+
+@(test)
+generic_structs_inside_procedures_know_their_parameters :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+main :: proc() {
+	Slot :: struct($Key, $Value: typeid) {
+		<type: $Key|key|>: Key,
+		value: Value,
+	}
+	Table :: struct($Key, $Value: typeid) {
+		slots: []Slot(Key, Value),
+	}
+	first :: proc(table: ^$T/Table) {
+		<type: []Slot($Key, $Value)|table.slots|>
+		<type: $Key|table.slots[0].key|>
+	}
+	table: Table(string, int)
+	<type: string|table.slots[0].key|>
+	<type: int|table.slots[0].value|>
+}
+`)
+}
+
+@(test)
+generic_structs_of_a_package_know_their_parameters :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+Slot :: struct($Key, $Value: typeid) {
+	<type: $Key|key|>: Key,
+	value: Value,
+}
+Table :: struct($Key, $Value: typeid) {
+	slots: []Slot(Key, Value),
+}
+first :: proc(table: ^$T/Table) {
+	<type: []Slot($Key, $Value)|table.slots|>
+	<type: $Key|table.slots[0].key|>
+}
+main :: proc() {
+	table: Table(string, int)
+	<type: string|table.slots[0].key|>
+	<type: int|table.slots[0].value|>
+}
+`)
+}

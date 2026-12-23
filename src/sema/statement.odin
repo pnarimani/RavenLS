@@ -573,7 +573,6 @@ visit_assignment :: proc(v: ^Visit, scope: ^Scope, node: ^ast.Assign_Stmt) {
 @(private = "file")
 visit_local :: proc(v: ^Visit, scope: ^Scope, node: ^ast.Value_Decl) {
 	visit_attributes(v, scope, node.attributes[:])
-	visit_value_parts(v, scope, node)
 	for name in node.names {
 		ident := ident_of(name) or_continue
 		for symbol in scope.symbols {
@@ -582,6 +581,7 @@ visit_local :: proc(v: ^Visit, scope: ^Scope, node: ^ast.Value_Decl) {
 			}
 		}
 	}
+	visit_value_parts(v, scope, node)
 }
 
 @(private)
