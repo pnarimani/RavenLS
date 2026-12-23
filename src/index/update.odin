@@ -93,7 +93,7 @@ place_of_file :: proc(snapshot: ^Snapshot, path: string) -> (place: Place, ok: b
 		id := find_file(part.segment, path) or_continue
 		if !is_hidden(part, id) {
 			pkg := package_of(part.segment, part.segment.files[id].pkg)
-			return {pkg.directory, pkg.import_path, pkg.is_in_workspace, pkg.is_outside}, true
+			return {pkg.directory, pkg.import_path, pkg.is_in_workspace, pkg.is_outside, pkg.link}, true
 		}
 	}
 	return
@@ -183,7 +183,7 @@ drafts_of :: proc(part: Part, changed_paths: []string) -> []Draft {
 		pkg := package_of(segment, file.pkg)
 		draft := Draft {
 			path         = path,
-			place        = {pkg.directory, pkg.import_path, pkg.is_in_workspace, pkg.is_outside},
+			place        = {pkg.directory, pkg.import_path, pkg.is_in_workspace, pkg.is_outside, pkg.link},
 			package_name = pkg.name,
 			is_active    = file.is_active,
 			redeclared   = file.redeclared,

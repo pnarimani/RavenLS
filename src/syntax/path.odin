@@ -56,7 +56,6 @@ touches :: proc(node: ^ast.Node, offset: int) -> bool {
 	return first_offset(node) <= offset && offset <= last_offset(node)
 }
 
-@(private = "file")
 last_offset :: proc(node: ^ast.Node) -> int {
 	last := node.end.offset
 	#partial switch value in node.derived {
@@ -72,7 +71,6 @@ last_offset :: proc(node: ^ast.Node) -> int {
 	return last
 }
 
-@(private = "file")
 first_offset :: proc(node: ^ast.Node) -> int {
 	first := node.pos.offset
 	leading: ^ast.Node
@@ -82,6 +80,8 @@ first_offset :: proc(node: ^ast.Node) -> int {
 	case ^ast.Foreign_Block_Decl:
 		leading = first_attribute(value.attributes[:])
 	case ^ast.Foreign_Import_Decl:
+		leading = first_attribute(value.attributes[:])
+	case ^ast.Import_Decl:
 		leading = first_attribute(value.attributes[:])
 	case ^ast.Array_Type:
 		leading = value.tag

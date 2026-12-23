@@ -237,7 +237,7 @@ place_of :: proc(job: ^Update_Job, path, directory: string) -> (place: index.Pla
 		return known, true
 	}
 	if known, is_known := index.find_package(job.base, directory); is_known && !known.is_outside {
-		return {known.directory, known.import_path, known.is_in_workspace, false}, true
+		return {known.directory, known.import_path, known.is_in_workspace, false, known.link}, true
 	}
 	place.directory = directory
 	longest := -1
