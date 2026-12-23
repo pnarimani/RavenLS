@@ -100,6 +100,11 @@ tree :: proc(file: ^File) -> ^ast.File {
 	return &file.parsed_tree
 }
 
+outline :: proc(file: ^File) -> ^ast.File {
+	sync.once_do(&file.parsed, parse_outline, file)
+	return &file.parsed_tree
+}
+
 errors :: proc(file: ^File) -> []Error {
 	sync.once_do(&file.parsed, parse, file)
 	return file.parse_errors[:]
@@ -122,7 +127,19 @@ allocate_file :: proc(pool: ^arenas.Pool, path: string, version: int, uri: strin
 
 @(private = "file")
 parse :: proc(data: rawptr) {
-	file := (^File)(data)
+	parse_with((^File)(data), parser.default_parser())
+}
+
+@(private = "file")
+parse_outline :: proc(data: rawptr) {
+	state := parser.default_parser()
+	state.is_outline = true
+	parse_with((^File)(data), state)
+}
+
+@(private = "file")
+parse_with :: proc(file: ^File, state: parser.Parser) {
+	state := state
 	context.allocator = virtual.arena_allocator(file.arena)
 	context.user_ptr = file
 	file.parse_errors = make([dynamic]Error)
@@ -131,7 +148,6 @@ parse :: proc(data: rawptr) {
 	if len(file.text) > MAX_PARSED_LENGTH {
 		return
 	}
-	state := parser.default_parser()
 	state.err = record_error
 	state.warn = nil
 	parser.parse_file(&state, &file.parsed_tree)
