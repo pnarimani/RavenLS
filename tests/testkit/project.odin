@@ -60,3 +60,7 @@ find_file :: proc(files: []Project_File, path: string) -> (file: ^Project_File, 
 	}
 	return nil, false
 }
+
+join_source :: proc(parts: ..string) -> string {
+	return strings.concatenate(parts, context.temp_allocator)
+}
