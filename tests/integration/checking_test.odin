@@ -45,7 +45,7 @@ process_of :: proc(run: string) -> posix.pid_t {
 @(private = "file")
 expect_group_gone :: proc(t: ^testing.T, group: posix.pid_t, loc := #caller_location) {
 	started := time.tick_now()
-	for posix.killpg(group, .NONE) == .OK && time.tick_since(started) < 5 * time.Second {
+	for posix.killpg(group, .NONE) == .OK && time.tick_since(started) < testkit.ANSWER_TIMEOUT {
 		time.sleep(time.Millisecond)
 	}
 	testing.expect(t, posix.killpg(group, .NONE) != .OK, "a compiler is still running", loc = loc)
@@ -64,7 +64,7 @@ running_compilers :: proc(client: ^testkit.Client) -> (count: int) {
 @(private = "file")
 expect_messages :: proc(client: ^testkit.Client, expected: ..string, loc := #caller_location) {
 	for text in expected {
-		message, arrived := testkit.wait_for_call(client, .Notification, "window/showMessage", 5 * time.Second)
+		message, arrived := testkit.wait_for_call(client, .Notification, "window/showMessage")
 		if testing.expectf(client.t, arrived, "nobody said %q", text, loc = loc) {
 			testing.expectf(client.t, strings.contains(message.params, text), "%q does not contain %q", message.params, text, loc = loc)
 		}
@@ -79,9 +79,16 @@ type_and_wait :: proc(client: ^testkit.Client, code: string, loc := #caller_loca
 	expect_no_diagnostics(client, code, loc = loc)
 }
 
+@(private = "file")
+wait_until_received :: proc(client: ^testkit.Client, loc := #caller_location) {
+	id := testkit.send_request(client, "test/noSuchMethod", struct {}{})
+	_, answered := testkit.wait_for_answer(client, id)
+	testing.expect(client.t, answered, "the server did not answer", loc = loc)
+}
+
 @(test)
 a_file_opened_meanwhile_is_checked_before_the_rest_of_the_workspace :: proc(t: ^testing.T) {
-	client := open_with_compiler(t, "sleep 0.5", `
+	client := open_with_compiler(t, "while [ ! -e opened ]; do sleep 0.01; done", `
 === main.odin
 package game
 === menu/menu.odin
@@ -92,20 +99,24 @@ package zoo
 import ".."
 `)
 	defer testkit.disconnect(client)
-	testkit.change_document(client, "main.odin", "package game\n\nx := 1\n")
 	testkit.wait_for_compiler_runs(client, 1)
+	testkit.change_document(client, "main.odin", "package game\n\nx := 1\n")
+	testkit.wait_for_compiler_runs(client, 2)
 	testkit.open_document(client, "menu/menu.odin", "package menu\n")
+	testkit.save_document(client, "menu/menu.odin")
+	wait_until_received(client)
+	testkit.write_file(client.directory, "odin/opened", "")
 	runs: []string
 	started := time.tick_now()
 	for len(runs) == 0 || !strings.contains(runs[len(runs) - 1], "/zoo ") {
-		if !testing.expect(t, time.tick_since(started) < 10 * time.Second, "the importer was not checked") {
+		if !testing.expect(t, time.tick_since(started) < testkit.ANSWER_TIMEOUT, "the importer was not checked") {
 			return
 		}
 		time.sleep(time.Millisecond)
 		runs = testkit.compiler_runs(client)
 	}
-	testing.expect_value(t, len(runs), 3)
-	testing.expect(t, len(runs) > 1 && strings.contains(runs[1], "/menu "))
+	testing.expect_value(t, len(runs), 4)
+	testing.expect(t, len(runs) > 2 && strings.contains(runs[2], "/menu "))
 }
 
 @(test)
@@ -130,7 +141,7 @@ no_compiler_outlives_the_server :: proc(t: ^testing.T) {
 	compiler := process_of(testkit.compiler_runs(client)[0])
 	started := time.tick_now()
 	testkit.disconnect(client)
-	testing.expect(t, time.tick_since(started) < 5 * time.Second)
+	testing.expect(t, time.tick_since(started) < testkit.ANSWER_TIMEOUT)
 	testing.expect(t, posix.kill(compiler, .NONE) != .OK)
 	expect_group_gone(t, compiler)
 }
@@ -199,11 +210,21 @@ fast_typing_starts_one_check :: proc(t: ^testing.T) {
 	defer testkit.disconnect(client)
 	expect_no_diagnostics(client, "package game\n")
 	testing.expect_value(t, len(testkit.compiler_runs(client)), 1)
-	for i in 0 ..< 200 {
-		testkit.change_document(client, "main.odin", fmt.tprintf("package game\n\nx := %d\n", i))
+	for attempt in 1 ..= 20 {
+		runs := len(testkit.compiler_runs(client))
+		started := time.tick_now()
+		for i in 0 ..< 200 {
+			testkit.change_document(client, "main.odin", fmt.tprintf("package game\n\nx := %d\n", 1000 * attempt + i))
+		}
+		wait_until_received(client)
+		was_fast := time.tick_since(started) < checking.TYPING_PAUSE / 2
+		expect_no_diagnostics(client, fmt.tprintf("package game\n\nx := %d\n", 1000 * attempt + 199))
+		if was_fast {
+			testing.expect_value(t, len(testkit.compiler_runs(client)), runs + 1)
+			return
+		}
 	}
-	expect_no_diagnostics(client, "package game\n\nx := 199\n")
-	testing.expect_value(t, len(testkit.compiler_runs(client)), 2)
+	testing.expect(t, false, "the test never typed without a pause")
 }
 
 @(test)
@@ -353,7 +374,7 @@ a_compiler_that_hangs_over_its_help_ends_with_the_server :: proc(t: ^testing.T) 
 	testing.expect(t, strings.has_suffix(started, "help check"))
 	began := time.tick_now()
 	testkit.disconnect(client)
-	testing.expect(t, time.tick_since(began) < 5 * time.Second)
+	testing.expect(t, time.tick_since(began) < testkit.ANSWER_TIMEOUT)
 	expect_group_gone(t, process_of(started))
 }
 
@@ -379,7 +400,7 @@ closing_a_file_stops_its_check_and_forgets_its_text :: proc(t: ^testing.T) {
 	testkit.wait_for_compiler_runs(client, 2)
 	testkit.close_document(client, "main.odin")
 	started := time.tick_now()
-	for running_compilers(client) > 0 && time.tick_since(started) < 5 * time.Second {
+	for running_compilers(client) > 0 && time.tick_since(started) < testkit.ANSWER_TIMEOUT {
 		time.sleep(time.Millisecond)
 	}
 	testing.expect_value(t, running_compilers(client), 0)
@@ -458,7 +479,7 @@ an_open_library_file_is_checked_once_it_belongs_to_the_project :: proc(t: ^testi
 	testing.expect(t, !was_checked(client, directory))
 	testkit.change_on_disk(client, "odinls.json", `{"odin_root": "odin"}`)
 	started := time.tick_now()
-	for !was_checked(client, directory) && time.tick_since(started) < 5 * time.Second {
+	for !was_checked(client, directory) && time.tick_since(started) < testkit.ANSWER_TIMEOUT {
 		time.sleep(time.Millisecond)
 	}
 	testing.expect(t, was_checked(client, directory))
@@ -515,9 +536,7 @@ memory_does_not_grow_over_thousands_of_edits :: proc(t: ^testing.T) {
 			}
 		}
 		if i % 100 == 0 {
-			id := testkit.send_request(client, "test/noSuchMethod", struct {}{})
-			_, answered := testkit.wait_for_answer(client, id)
-			testing.expect(t, answered)
+			wait_until_received(client)
 			free_all(context.temp_allocator)
 		}
 	}
