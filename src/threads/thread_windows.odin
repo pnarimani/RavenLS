@@ -2,6 +2,9 @@ package threads
 
 import "core:thread"
 
+@(require, extra_linker_flags = "/STACK:8388608")
+foreign import kernel32 "system:Kernel32.lib"
+
 Thread :: thread.Thread
 
 start :: proc(data: ^$T, run: proc(data: ^T), allocator := context.allocator) -> ^Thread {
