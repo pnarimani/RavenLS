@@ -9,7 +9,7 @@ ARENA_LIMITS :: arenas.Limits {
 	kind       = .Growing,
 	reserve    = 1 << 20,
 	keep_bytes = 1 << 20,
-	max_free   = 4,
+	max_free   = 1,
 }
 
 Snapshot :: struct {
