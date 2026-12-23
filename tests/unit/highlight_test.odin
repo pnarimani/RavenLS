@@ -224,3 +224,64 @@ Button :: struct { press: proc(button: ^Button) }
 main :: proc(<write|bu<|>tton|>: Button) { <read|button|>.press->call(); <read|button|>->press() }
 `)
 }
+
+@(test)
+highlights_see_writes_through_indices_and_parentheses :: proc(t: ^testing.T) {
+	expect_highlights(t, `
+package game
+
+main :: proc() {
+	<write|scores|>: [4]int
+	(<write|sco<|>res|>)[0] = 1
+	<write|scores|>[1] += -<read|scores|>[0]
+	print(-<read|scores|>, (<read|scores|>), &<write|scores|>[1])
+}
+`)
+	expect_highlights(t, `
+package game
+
+main :: proc() {
+	scores: [4]int
+	<write|index|> := 1
+	scores[<read|in<|>dex|>] = 2
+	scores[-<read|index|>].x = 3
+}
+`)
+	expect_highlights(t, `
+package game
+
+main :: proc() {
+	<write|gr<|>id|>: matrix[2, 2]f32
+	column := 1
+	<write|grid|>[0, column] = 3
+	print(<read|grid|>[0, 1])
+}
+`)
+}
+
+@(test)
+highlights_read_the_keys_of_a_map :: proc(t: ^testing.T) {
+	expect_highlights(t, `
+package game
+
+main :: proc() {
+	<write|na<|>me|> := "a"
+	print(map[string]int{<read|name|> = 1})
+}
+`)
+}
+
+@(test)
+highlights_ignore_values_next_to_equal_signs_in_other_procedures :: proc(t: ^testing.T) {
+	expect_highlights(t, `
+package game
+
+heal :: proc(<write|amo<|>unt|>: int) -> int { return <read|amount|> }
+
+main :: proc() {
+	amount := 1
+	amount = 2
+	print(heal(<write|amount|> = amount), amount == 2, amount)
+}
+`)
+}

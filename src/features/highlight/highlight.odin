@@ -47,7 +47,7 @@ find_highlights :: proc(ctx: ^request.Context, params: lsp.Text_Document_Positio
 		kind := lsp.Document_Highlight_Kind.Text
 		if is_value {
 			is_declaration := target.file == file && target.start == use.start
-			kind = .Write if is_declaration || is_written(use.path) else .Read
+			kind = .Write if is_declaration || is_written(use.path, symbol) else .Read
 		}
 		append(&highlights, highlight_of(ctx, use.start, name, kind))
 	}
@@ -134,7 +134,7 @@ is_letter :: proc(letter: byte) -> bool {
 }
 
 @(private = "file")
-is_written :: proc(path: []^ast.Node) -> bool {
+is_written :: proc(path: []^ast.Node, symbol: ^sema.Symbol) -> bool {
 	inner := path[len(path) - 1]
 	#reverse for node in path[:len(path) - 1] {
 		#partial switch parent in node.derived {
@@ -146,11 +146,15 @@ is_written :: proc(path: []^ast.Node) -> bool {
 			if parent.expr != inner {
 				return false
 			}
+		case ^ast.Matrix_Index_Expr:
+			if parent.expr != inner {
+				return false
+			}
 		case ^ast.Paren_Expr:
 		case ^ast.Unary_Expr:
 			return parent.op.kind == .And
 		case ^ast.Field_Value:
-			return parent.field == inner
+			return parent.field == inner && (symbol.kind == .Field || symbol.kind == .Parameter)
 		case ^ast.Assign_Stmt:
 			for target in parent.lhs {
 				if target == inner {
