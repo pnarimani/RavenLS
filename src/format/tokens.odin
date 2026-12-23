@@ -43,7 +43,10 @@ scan :: proc(code: string, allocator := context.allocator) -> []Token {
 			continue
 		}
 		start := scanned.pos.offset
-		token := Token{kind = scanned.kind, start = i32(start), end = i32(start + len(strings.trim_right(scanned.text, "\r")))}
+		token := Token{kind = scanned.kind, start = i32(start), end = i32(start + len(scanned.text))}
+		if strings.has_suffix(scanned.text, "\r") {
+			token.end -= 1
+		}
 		if scanned.kind == .EOF {
 			token.start = i32(len(code))
 			token.end = token.start

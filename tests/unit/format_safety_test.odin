@@ -95,3 +95,13 @@ unsafe_edits_are_dropped_as_a_whole :: proc(t: ^testing.T) {
 	dropped, is_dropped_kept := format.keep_if_safe(code, {good, bad})
 	testing.expect(t, !is_dropped_kept && len(dropped) == 0)
 }
+
+@(test)
+the_safety_check_finds_a_change_between_unchanged_declarations :: proc(t: ^testing.T) {
+	expect_different_meaning(
+		t,
+		"package game\na :: proc() {\n\tx();\n}\nb :: proc() {\n\ty := [1]Handler{proc()\n\t\t{}}\n\tfor ;; {}\n}\nc :: 1\n",
+		"package game\na :: proc() {\n\tx()\n}\nb :: proc() {\n\ty := [1]Handler{proc()\n\t\t{}}\n\tfor ; {}\n}\nc :: 1\n",
+	)
+	expect_same_meaning(t, "package game\na :: proc() {\n\tx();\n}\n\nc :: 1\n", "package game\na :: proc() {\n\tx()\n}\nc :: 1\n")
+}

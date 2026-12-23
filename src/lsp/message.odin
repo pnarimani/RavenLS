@@ -188,6 +188,9 @@ write_result :: proc(output: ^strings.Builder, result: any) -> bool {
 		return write_completion_list(output, typed)
 	case Completion_Item:
 		return write_completion_item(output, typed)
+	case []Text_Edit:
+		write_edits(output, typed)
+		return true
 	}
 	return write_value(output, result)
 }

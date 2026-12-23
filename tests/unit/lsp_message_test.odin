@@ -188,3 +188,14 @@ completion_lists_are_written_exactly_like_other_values :: proc(t: ^testing.T) {
 		testing.expect_value(t, lsp.encode_result(i64(1), list), expected)
 	}
 }
+
+@(test)
+edits_are_written_exactly_like_other_values :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	for edits in ([][]lsp.Text_Edit{{}, {{{{0, 4_294_967_295}, {120, 7}}, "say(\"hi\")\n\t"}, {new_text = "größe 𝄞"}}}) {
+		written, error := json.marshal(edits, {spec = .JSON})
+		testing.expect(t, error == nil)
+		expected := strings.concatenate({`{"jsonrpc":"2.0","id":1,"result":`, string(written), `}`})
+		testing.expect_value(t, lsp.encode_result(i64(1), edits), expected)
+	}
+}

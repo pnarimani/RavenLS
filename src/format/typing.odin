@@ -73,7 +73,8 @@ indentation_for_new_line :: proc(code: string, line_start: int, style: Style) ->
 	lay_out(&state)
 	for line in state.lines {
 		if int(state.tokens[line.first_token].start) == line_start {
-			return indentation_text(&state, line.indentation), true
+			write_indentation(&state, line.indentation)
+			return strings.to_string(state.gap), true
 		}
 	}
 	return

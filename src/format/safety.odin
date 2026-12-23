@@ -1,14 +1,19 @@
 package format
 
 import "../syntax/parser"
-import "core:hash"
 import "core:odin/ast"
 import "core:odin/tokenizer"
 import "core:reflect"
+import "core:slice"
 import "core:strings"
 
-keep_if_safe :: proc(code: string, edits: []Edit, tree: ^ast.File = nil) -> (safe: []Edit, ok: bool) {
-	if len(edits) == 0 || means_the_same(code, apply(code, edits), tree) {
+keep_if_safe :: proc(code: string, edits: []Edit) -> (safe: []Edit, ok: bool) {
+	return keep_if_tokens_stay(code, edits, scan(code), nil)
+}
+
+@(private)
+keep_if_tokens_stay :: proc(code: string, edits: []Edit, tokens: []Token, tree: ^ast.File) -> (safe: []Edit, ok: bool) {
+	if len(edits) == 0 || tokens_mean_the_same(code, apply(code, edits), tokens, tree) {
 		return edits, true
 	}
 	return nil, false
@@ -26,86 +31,125 @@ apply :: proc(code: string, edits: []Edit) -> string {
 	return strings.to_string(result)
 }
 
-means_the_same :: proc(old_code, new_code: string, old_tree: ^ast.File = nil) -> bool {
-	old_tokens, new_tokens := scan(old_code), scan(new_code)
-	if differ_only_in_blanks(old_code, new_code, old_tokens, new_tokens) {
-		return true
-	}
+means_the_same :: proc(old_code, new_code: string) -> bool {
+	return tokens_mean_the_same(old_code, new_code, scan(old_code), nil)
+}
+
+@(private = "file")
+tokens_mean_the_same :: proc(old_code, new_code: string, old_tokens: []Token, old_tree: ^ast.File) -> bool {
 	old_words := significant_words(old_code, old_tokens)
-	new_words := significant_words(new_code, new_tokens)
+	new_words := significant_words(new_code, scan(new_code))
 	if len(old_words) != len(new_words) {
 		return false
 	}
 	for old_word, i in old_words {
-		if old_word.kind != new_words[i].kind || old_word.text != new_words[i].text {
+		new_word := new_words[i]
+		if old_word.kind != new_word.kind || old_code[old_word.start:old_word.end] != new_code[new_word.start:new_word.end] {
 			return false
 		}
 	}
-	old_file := old_tree if old_tree != nil else parse(old_code)
-	new_file := parse(new_code)
-	return old_file.syntax_error_count == new_file.syntax_error_count && tree_shape(old_file, old_words) == tree_shape(new_file, new_words)
-}
 
-@(private)
-differ_only_in_blanks :: proc(old_code, new_code: string, old_tokens, new_tokens: []Token) -> bool {
-	if len(old_tokens) != len(new_tokens) {
-		return false
-	}
-	for old_token, i in old_tokens {
-		new_token := new_tokens[i]
-		if old_token.kind != new_token.kind || old_token.ends_statement != new_token.ends_statement {
-			return false
+	changed := make([dynamic]Word_Range)
+	for start := 0; start < len(old_words); {
+		end, has_changed := next_declaration(old_words, new_words, start)
+		if has_changed {
+			append(&changed, Word_Range{start, end})
 		}
-		if old_code[old_token.start:old_token.end] != new_code[new_token.start:new_token.end] {
-			return false
-		}
-		if old_token.kind != .EOF && !has_equal_line_breaks(old_token, new_token) {
-			return false
-		}
+		start = end
 	}
-	return true
-}
-
-@(private = "file")
-has_equal_line_breaks :: proc(old_token, new_token: Token) -> bool {
-	#partial switch old_token.kind {
-	case .Open_Brace, .Else, .Where:
-		return min(old_token.line_breaks, 2) == min(new_token.line_breaks, 2)
+	if len(changed) == 0 {
+		return true
 	}
-	return min(old_token.line_breaks, 1) == min(new_token.line_breaks, 1)
+	new_shape := shape_of(excerpt_of(new_code, new_words, changed[:]))
+	if old_tree != nil && old_tree.syntax_error_count == 0 {
+		return new_shape == shape_of_tree(old_tree, old_words, changed[:])
+	}
+	return new_shape == shape_of(excerpt_of(old_code, old_words, changed[:]))
 }
 
 @(private = "file")
 Word :: struct {
-	kind:   tokenizer.Token_Kind,
-	text:   string,
-	offset: int,
+	kind:       tokenizer.Token_Kind,
+	form:       Form,
+	start, end: i32,
+}
+
+@(private = "file")
+Form :: struct {
+	line_breaks:     u8,
+	ends_statement:  bool,
+	follows_dropped: bool,
+}
+
+@(private = "file")
+next_declaration :: proc(old_words, new_words: []Word, start: int) -> (end: int, has_changed: bool) {
+	depth := 0
+	for word, i in old_words[start:] {
+		index := start + i
+		if index > start && depth == 0 && starts_declaration(old_words, index) && starts_declaration(new_words, index) {
+			return index, has_changed
+		}
+		has_changed ||= word.form != new_words[index].form
+		if is_opening(word.kind) {
+			depth += 1
+		} else if is_closing(word.kind) {
+			depth -= 1
+		}
+	}
+	return len(old_words), has_changed
+}
+
+@(private = "file")
+starts_declaration :: proc(words: []Word, index: int) -> bool {
+	if words[index].form.line_breaks == 0 || !(words[index - 1].form.ends_statement || words[index].form.follows_dropped) {
+		return false
+	}
+	#partial switch words[index].kind {
+	case .Comment, .Ident, .At, .Import, .Foreign, .When, .Hash:
+		return true
+	}
+	return false
 }
 
 @(private = "file")
 significant_words :: proc(code: string, tokens: []Token) -> []Word {
 	words := make([dynamic]Word, 0, len(tokens) + len(tokens) / 4)
-	has_ended := false
+	has_ended, has_dropped := false, false
 	for token, i in tokens {
-		text := code[token.start:token.end]
+		form := Form{line_breaks_that_matter(token), token.ends_statement, has_dropped}
 		if token.kind == .Comment {
-			append(&words, Word{.Comment, text, int(token.start)})
+			form.ends_statement = has_ended
+			append(&words, Word{.Comment, form, token.start, token.end})
 			continue
 		}
 		if token.kind == .Semicolon && (has_ended || is_unneeded_semicolon(tokens, i)) {
 			has_ended = true
+			has_dropped = true
 			continue
 		}
 		if token.kind == .Comma && is_closing(next_code_token(tokens, i).kind) {
+			has_dropped = true
 			continue
 		}
 		if has_ended && needs_statement_end(token.kind) {
-			append(&words, Word{.Semicolon, "", int(token.start)})
+			append(&words, Word{.Semicolon, {}, token.start, token.start})
 		}
-		append(&words, Word{token.kind, text, int(token.start)})
+		append(&words, Word{token.kind, form, token.start, token.end})
 		has_ended = token.ends_statement
+		has_dropped = false
 	}
 	return words[:]
+}
+
+@(private = "file")
+line_breaks_that_matter :: proc(token: Token) -> u8 {
+	#partial switch token.kind {
+	case .Open_Brace, .Else, .Where:
+		return u8(min(token.line_breaks, 2))
+	case .EOF:
+		return 0
+	}
+	return u8(min(token.line_breaks, 1))
 }
 
 @(private = "file")
@@ -133,55 +177,109 @@ needs_statement_end :: proc(kind: tokenizer.Token_Kind) -> bool {
 }
 
 @(private = "file")
-parse :: proc(code: string) -> ^ast.File {
-	file := new(ast.File)
-	file.src = code
-	state := parser.default_parser()
-	state.err = nil
-	state.warn = nil
-	parser.parse_file(&state, file)
-	return file
+Word_Range :: struct {
+	start, end: int,
 }
 
 @(private = "file")
-tree_shape :: proc(file: ^ast.File, words: []Word) -> u64 {
+Excerpt :: struct {
+	code:    string,
+	word_at: []i32,
+}
+
+@(private = "file")
+excerpt_of :: proc(code: string, words: []Word, ranges: []Word_Range) -> Excerpt {
+	HEADER :: "package changed\n"
+	excerpt := strings.builder_make(0, len(code) + len(HEADER))
+	word_at := make([]i32, len(code) + len(HEADER) + 1)
+	if ranges[0].start > 0 {
+		strings.write_string(&excerpt, HEADER)
+	}
+	for range in ranges {
+		first := int(words[range.start].start)
+		last := start_of_word(code, words, range.end)
+		fill_words(word_at, words, range, strings.builder_len(excerpt) - first, last)
+		strings.write_string(&excerpt, code[first:last])
+	}
+	return {strings.to_string(excerpt), word_at}
+}
+
+@(private = "file")
+start_of_word :: proc(code: string, words: []Word, index: int) -> int {
+	return int(words[index].start) if index < len(words) else len(code)
+}
+
+@(private = "file")
+fill_words :: proc(word_at: []i32, words: []Word, range: Word_Range, shift, last: int) {
+	for word, i in words[range.start:range.end] {
+		index := range.start + i
+		end := int(words[index + 1].start) if index + 1 < range.end else last
+		slice.fill(word_at[int(word.start) + shift:end + shift], i32(index))
+	}
+}
+
+@(private = "file")
+Shape :: struct {
+	hash:        u64,
+	error_count: int,
+}
+
+@(private = "file")
+shape_of :: proc(excerpt: Excerpt) -> Shape {
+	file := ast.File {
+		src = excerpt.code,
+	}
+	state := parser.default_parser()
+	state.err = nil
+	state.warn = nil
+	parser.parse_file(&state, &file)
+	return {hash_of(file.decls[:], excerpt.word_at), state.error_count}
+}
+
+@(private = "file")
+shape_of_tree :: proc(tree: ^ast.File, words: []Word, ranges: []Word_Range) -> Shape {
+	NOT_CHANGED :: -1
+	word_at := make([]i32, len(tree.src) + 1)
+	slice.fill(word_at, NOT_CHANGED)
+	for range in ranges {
+		fill_words(word_at, words, range, 0, start_of_word(tree.src, words, range.end))
+	}
+	changed := make([dynamic]^ast.Stmt)
+	for declaration in tree.decls {
+		if word_at[declaration.pos.offset] != NOT_CHANGED {
+			append(&changed, declaration)
+		}
+	}
+	return {hash_of(changed[:], word_at), 0}
+}
+
+@(private = "file")
+hash_of :: proc(declarations: []^ast.Stmt, word_at: []i32) -> u64 {
 	Walk :: struct {
-		hash:  u64,
-		words: []Word,
+		hash:    u64,
+		word_at: []i32,
 	}
 
-	walk := Walk{0xcbf29ce484222325, words}
+	walk := Walk{0xcbf29ce484222325, word_at}
 	visitor := ast.Visitor {
 		visit = proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
 			walk := (^Walk)(visitor.data)
-			facts: [2]int
+			fact: u64
 			if node != nil {
 				if _, is_comment := node.derived.(^ast.Comment_Group); is_comment {
 					return nil
 				}
-				facts = {int(reflect.get_union_variant_raw_tag(node.derived)) + 1, word_at(walk.words, node.pos.offset)}
+				word := walk.word_at[clamp(node.pos.offset, 0, len(walk.word_at) - 1)]
+				fact = u64(reflect.get_union_variant_raw_tag(node.derived)) + 1 | u64(word) << 32
 			}
-			walk.hash = hash.fnv64a((cast([^]byte)&facts)[:size_of(facts)], walk.hash)
+			walk.hash = (walk.hash ~ fact) * 0x9e3779b97f4a7c15
+			walk.hash ~= walk.hash >> 32
 			return visitor if node != nil else nil
 		},
 		data  = &walk,
 	}
-	for declaration in file.decls {
+	for declaration in declarations {
 		ast.walk(&visitor, declaration)
 	}
 	return walk.hash
-}
-
-@(private = "file")
-word_at :: proc(words: []Word, offset: int) -> int {
-	low, high := 0, len(words)
-	for high - low > 1 {
-		middle := low + (high - low) / 2
-		if words[middle].offset <= offset {
-			low = middle
-		} else {
-			high = middle
-		}
-	}
-	return low
 }

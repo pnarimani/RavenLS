@@ -1,6 +1,7 @@
 package format
 
 import "core:odin/ast"
+import "core:slice"
 import "core:strings"
 
 Edit :: struct {
@@ -21,6 +22,7 @@ State :: struct {
 	previous_index:  int,
 	current:         int,
 	space_unit:      int,
+	gap:             strings.Builder,
 
 	has_carriage_returns: bool,
 }
@@ -45,23 +47,25 @@ edits_in :: proc(code: string, selection: Range, style := DEFAULT_STYLE, known :
 
 @(private)
 safe_edits :: proc(code: string, style: Style, selection: Maybe(Range), known: Known) -> (edits: []Edit, ok: bool) {
-	edits, ok = keep_if_safe(code, unchecked_edits_of(code, style, selection, known), known.tree)
+	tokens := scan(code)
+	edits, ok = keep_if_tokens_stay(code, find_edits(code, slice.clone(tokens), style, selection, known), tokens, known.tree)
 	if !ok {
 		careful := style
 		careful.line_width = 0
 		careful.keeps_braces = true
 		careful.keeps_semicolons = true
 		careful.keeps_last_commas = true
-		edits, ok = keep_if_safe(code, unchecked_edits_of(code, careful, selection, known), known.tree)
+		edits, ok = keep_if_tokens_stay(code, find_edits(code, slice.clone(tokens), careful, selection, known), tokens, known.tree)
 	}
 	return
 }
 
-unchecked_edits_of :: proc(code: string, style := DEFAULT_STYLE, selection: Maybe(Range) = nil, known := Known{}) -> []Edit {
+@(private = "file")
+find_edits :: proc(code: string, tokens: []Token, style: Style, selection: Maybe(Range), known: Known) -> []Edit {
 	state := State {
 		code   = code,
 		style  = style,
-		tokens = scan(code),
+		tokens = tokens,
 	}
 	if len(state.tokens) == 1 {
 		return nil
@@ -146,7 +150,7 @@ list_edits :: proc(state: ^State) -> []Edit {
 				start += kept
 				old_gap = old_gap[kept:]
 			}
-			replace_gap(&edits, start, old_gap, gap_before(state, index, old_gap, state.lines[line].indentation))
+			replace_gap(&edits, start, old_gap, gap_before(state, index, state.lines[line].indentation))
 		}
 		if token.gets_comma {
 			append_edit(&edits, int(token.end), int(token.end), ",")
@@ -188,25 +192,39 @@ is_blank :: proc(gap: string) -> bool {
 }
 
 @(private = "file")
-gap_before :: proc(state: ^State, index: int, old_gap: string, indentation: Indentation) -> string {
+gap_before :: proc(state: ^State, index: int, indentation: Indentation) -> string {
 	token := state.tokens[index]
-	spaces := strings.repeat(" ", int(token.gap))
-	if token.kind != .EOF && !token.starts_line {
-		return spaces
-	}
+	strings.builder_reset(&state.gap)
 	line_break := "\r\n" if state.has_carriage_returns else "\n"
 	if token.kind == .EOF {
 		return line_break
 	}
-	follows_locked := index > 0 && state.tokens[index - 1].is_locked
-	line_breaks := "" if follows_locked else strings.repeat(line_break, line_breaks_before(state, index))
-	return strings.concatenate({line_breaks, indentation_text(state, indentation), spaces})
+	if token.starts_line {
+		if index > 0 && !state.tokens[index - 1].is_locked {
+			for _ in 0 ..< line_breaks_before(state, index) {
+				strings.write_string(&state.gap, line_break)
+			}
+		}
+		write_indentation(state, indentation)
+	}
+	for _ in 0 ..< token.gap {
+		strings.write_byte(&state.gap, ' ')
+	}
+	return strings.to_string(state.gap)
 }
 
 @(private)
-indentation_text :: proc(state: ^State, indentation: Indentation) -> string {
-	unit := strings.repeat(" ", state.style.tab_width) if state.style.indents_with_spaces else "\t"
-	return strings.concatenate({strings.repeat(unit, indentation.levels), indentation.rest})
+write_indentation :: proc(state: ^State, indentation: Indentation) {
+	for _ in 0 ..< indentation.levels {
+		if state.style.indents_with_spaces {
+			for _ in 0 ..< state.style.tab_width {
+				strings.write_byte(&state.gap, ' ')
+			}
+		} else {
+			strings.write_byte(&state.gap, '\t')
+		}
+	}
+	strings.write_string(&state.gap, indentation.rest)
 }
 
 @(private = "file")
@@ -238,5 +256,5 @@ replace_gap :: proc(edits: ^[dynamic]Edit, start: int, old_gap, new_gap: string)
 	for kept_end < min(len(old_gap), len(new_gap)) - kept_start && old_gap[len(old_gap) - 1 - kept_end] == new_gap[len(new_gap) - 1 - kept_end] {
 		kept_end += 1
 	}
-	append_edit(edits, start + kept_start, start + len(old_gap) - kept_end, new_gap[kept_start:len(new_gap) - kept_end])
+	append_edit(edits, start + kept_start, start + len(old_gap) - kept_end, strings.clone(new_gap[kept_start:len(new_gap) - kept_end]))
 }
