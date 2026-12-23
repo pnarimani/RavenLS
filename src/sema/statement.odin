@@ -711,6 +711,9 @@ visit_procedure :: proc(v: ^Visit, scope: ^Scope, node: ^ast.Proc_Lit) {
 	}
 	visit_signature(v, procedure)
 	for clause in node.where_clauses {
+		if touches(v, clause) {
+			v.innermost = procedure.scope
+		}
 		visit_expression(v, procedure.scope, clause)
 	}
 	if node.body == nil || !touches(v, node.body) {
@@ -766,6 +769,7 @@ visit_type_node :: proc(v: ^Visit, outer: ^Scope, expression: ^ast.Expr) {
 	scope := outer
 	if parameters := record_parameters(expression); parameters != nil {
 		scope = record_scope(c, outer, expression, parameters)
+		v.innermost = scope
 		visit_fields(v, scope, parameters, scope.symbols[:])
 	}
 	#partial switch node in expression.derived {

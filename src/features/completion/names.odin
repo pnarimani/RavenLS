@@ -62,7 +62,7 @@ find_visible_names :: proc(c: ^Completer) {
 
 @(private = "file")
 is_being_declared :: proc(c: ^Completer, symbol: ^sema.Symbol) -> bool {
-	if symbol.file != c.ctx.file || symbol.ident == nil {
+	if symbol.file != c.ctx.file || symbol.ident == nil || .Polymorphic in symbol.flags {
 		return false
 	}
 	declared := symbol.ident.pos.offset

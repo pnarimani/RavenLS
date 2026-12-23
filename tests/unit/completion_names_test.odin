@@ -174,3 +174,10 @@ a_name_is_not_offered_in_its_own_declaration :: proc(t: ^testing.T) {
 	expect_completions(t, "package game\n\nvalue :: proc() {\n\tval<|>\n}\n", {"value"})
 	expect_completions(t, "package game\n\nmain :: proc() {\n\tvalue :: struct { next: ^val<|> }\n}\n", {"value"})
 }
+
+@(test)
+parameters_of_a_type_are_offered_in_its_condition :: proc(t: ^testing.T) {
+	expect_completions(t, "package game\n\nGrid :: struct($Width: int, $T: typeid) where Wi<|> > 1 { cells: [Width]T }\n", {"Width"})
+	expect_completions(t, "package game\n\nGrid :: struct($Width: int, $T: typeid) where Wi<|>\n", {"Width"})
+	expect_completions(t, "package game\n\nfill :: proc(cells: [$Width]int) where Wi<|> > 1 {}\n", {"Width"})
+}
