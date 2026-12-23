@@ -220,13 +220,15 @@ text_of :: #force_inline proc(segment: ^Segment, id: String_Id) -> string #no_bo
 declaration_of :: proc(segment: ^Segment, id: Symbol_Id) -> Declaration {
 	symbol := segment.symbols[id]
 	file := segment.files[symbol.file]
+	pkg := package_of(segment, file.pkg)
+	pkg.is_for_target = true
 	return {
 		name = text_of(segment, segment.names[symbol.name]),
 		signature = text_of(segment, symbol.signature),
 		type = text_of(segment, symbol.type),
 		kind = symbol.kind,
 		flags = symbol.flags,
-		pkg = package_of(segment, file.pkg),
+		pkg = pkg,
 		path = text_of(segment, file.path),
 		start = int(symbol.start),
 		end = int(symbol.end),

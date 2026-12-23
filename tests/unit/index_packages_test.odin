@@ -104,3 +104,22 @@ a_package_tells_the_name_that_an_import_gets :: proc(t: ^testing.T) {
 		testing.expect_value(t, found.import_name, c.expected)
 	}
 }
+
+@(test)
+a_package_without_files_for_the_target_is_marked :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	indexed := start_index(t, "\n=== core/sys/windows/a_windows.odin\npackage windows\n=== core/sys/both/a_windows.odin\npackage both\n=== core/sys/both/b_linux.odin\npackage both\n\nvalue :: 1\n")
+	defer stop_index(indexed)
+	expect_support :: proc(t: ^testing.T, indexed: ^Indexed, name: string, expected: bool, loc := #caller_location) {
+		listed := index.packages(indexed.snapshot, name)
+		testing.expect_value(t, len(listed), 1, loc = loc)
+		testing.expect_value(t, listed[0].is_for_target, expected, loc = loc)
+		found, _ := index.find_package(indexed.snapshot, listed[0].directory)
+		testing.expect_value(t, found.is_for_target, expected, loc = loc)
+	}
+	expect_support(t, indexed, "windows", false)
+	expect_support(t, indexed, "both", true)
+	testing.expect(t, index.exported(indexed.snapshot, {name = "value"})[0].pkg.is_for_target)
+	change_in_index(indexed, "core/sys/both/b_linux.odin", nil)
+	expect_support(t, indexed, "both", false)
+}

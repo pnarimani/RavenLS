@@ -39,6 +39,7 @@ Package :: struct {
 	directory:       string,
 	is_in_workspace: bool,
 	is_outside:      bool,
+	is_for_target:   bool,
 }
 
 Declaration :: struct {

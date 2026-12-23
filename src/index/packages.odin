@@ -18,10 +18,13 @@ packages :: proc(snapshot: ^Snapshot, prefix: string, allocator := context.alloc
 				if found[number].name == "" {
 					found[number].name = text_of(segment, row.name)
 				}
+				found[number].is_for_target ||= file.is_active
 				continue
 			}
 			numbers[directory] = len(found)
-			append(&found, package_of(segment, file.pkg))
+			pkg := package_of(segment, file.pkg)
+			pkg.is_for_target = file.is_active
+			append(&found, pkg)
 		}
 	}
 	kept := 0
@@ -45,8 +48,15 @@ find_package :: proc(snapshot: ^Snapshot, directory: string) -> (found: Package,
 	#reverse for part in snapshot.parts {
 		segment := part.segment
 		for file, i in segment.files {
-			if !is_hidden(part, File_Id(i)) && text_of(segment, segment.packages[file.pkg].directory) == directory {
-				return package_of(segment, file.pkg), true
+			if is_hidden(part, File_Id(i)) || text_of(segment, segment.packages[file.pkg].directory) != directory {
+				continue
+			}
+			if !ok {
+				found, ok = package_of(segment, file.pkg), true
+			}
+			if file.is_active {
+				found.is_for_target = true
+				return
 			}
 		}
 	}
