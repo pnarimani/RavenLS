@@ -279,7 +279,7 @@ names_in :: proc(session: ^Session, file: ^syntax.File, allocator := context.all
 		return nil
 	}
 	c.owner = in_program.package_
-	visit := Visit{c, EVERYTHING, nil}
+	visit := Visit{c = c, span = EVERYTHING}
 	visit_declarations(&visit, in_program, syntax.tree(file).decls[:])
 	if c.is_aborted {
 		return nil
@@ -374,7 +374,7 @@ visit_range :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> (
 		return
 	}
 	c.owner = place.file.package_
-	place.v = {c, {start, end}, place.file.scope}
+	place.v = {c = c, span = {start, end}, innermost = place.file.scope}
 	visit_declarations(&place.v, place.file, syntax.tree(file).decls[:])
 	place.path = syntax.path_at(file, start, context.temp_allocator, bodies_of(place.file.package_))
 	return place, !c.is_aborted
@@ -394,7 +394,7 @@ finding_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) 
 	return
 }
 
-@(private = "file")
+@(private)
 symbol_of_node :: proc(c: ^Program, file: ^Package_File, node: ^ast.Node) -> ^Symbol {
 	finding := file.package_.memo[node]
 	return finding.symbol if finding != nil else nil
