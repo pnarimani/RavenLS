@@ -2,6 +2,7 @@ package sema
 
 import "../cancellation"
 import "../snapshot"
+import "../syntax"
 
 Session :: struct {
 	files:   ^snapshot.Request_Files,
@@ -35,4 +36,12 @@ program_of :: proc(session: ^Session) -> ^Program {
 trim :: proc(session: ^Session) {
 	end(session)
 	snapshot.drop_files(session.files)
+}
+
+memory_held :: proc(session: ^Session) -> int {
+	total := memory_of_packages(session.program) if session.program != nil else 0
+	for file in session.files.held {
+		total += syntax.memory_of(file)
+	}
+	return total
 }

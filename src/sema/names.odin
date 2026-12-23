@@ -38,13 +38,21 @@ declaration_in_file :: proc(session: ^Session, file: ^syntax.File, name: string,
 		if declaration.name != name {
 			continue
 		}
-		_, is_import := declaration.node.derived.(^ast.Import_Decl)
-		if only_of_package && (is_import || declaration.visibility == .File) {
+		if only_of_package && (is_import(declaration.node) || declaration.visibility == .File) {
 			continue
 		}
 		return declaration.offset, true
 	}
 	return
+}
+
+@(private = "file")
+is_import :: proc(node: ^ast.Stmt) -> bool {
+	#partial switch _ in node.derived {
+	case ^ast.Import_Decl, ^ast.Foreign_Import_Decl:
+		return true
+	}
+	return false
 }
 
 member_named :: proc(session: ^Session, type: ^Type, name: string) -> ^Symbol {
