@@ -46,6 +46,8 @@ File :: struct {
 	first_filter:  u32,
 	filter_length: u32,
 	is_active:     bool,
+
+	redeclared: Names,
 }
 
 @(private)
@@ -83,6 +85,7 @@ Segment :: struct {
 	first_symbols:   []Symbol_Id,
 	symbols:         []Symbol,
 	receivers:       []Keyed_Symbol,
+	receiver_filter: []u64,
 	links:           []Keyed_Symbol,
 	link_filter:     []u64,
 	promotions:      []Promotion,
@@ -95,6 +98,7 @@ Segment :: struct {
 }
 
 create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
+	settle_types(drafts)
 	symbol_count := 0
 	for draft in drafts {
 		symbol_count += len(draft.declarations)
@@ -125,6 +129,7 @@ create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
 			first_filter  = u32(len(filters)),
 			filter_length = u32(len(draft.filter)),
 			is_active     = draft.is_active,
+			redeclared    = draft.redeclared,
 		}
 		append(&filters, ..draft.filter)
 		for declaration in draft.declarations {
@@ -175,7 +180,7 @@ create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
 			}
 			entry += 1
 		}
-		for link in draft.members {
+		for link in draft.links {
 			append(&links, Keyed_Symbol{link.key, segment.entries[first_entry + link.owner]})
 		}
 		for link in draft.promotions {
@@ -188,6 +193,7 @@ create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
 		return a.owner < b.owner
 	})
 	segment.receivers = slice.clone(receivers[:], allocator)
+	segment.receiver_filter = filter_of_keys(receivers[:], allocator)
 	segment.links = slice.clone(links[:], allocator)
 	segment.link_filter = filter_of_keys(links[:], allocator)
 	segment.promotions = slice.clone(promotions[:], allocator)

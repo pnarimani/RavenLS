@@ -15,6 +15,7 @@ MERGE_FACTOR :: 2
 
 plan_update :: proc(pool: ^arenas.Pool, snapshot: ^Snapshot, changed_paths: []string, drafts: []Draft, allocator := context.allocator) -> Update {
 	merged := slice.to_dynamic(drafts, context.temp_allocator)
+	learn_redeclared_names(snapshot, changed_paths, merged[:])
 	size := size_of_drafts(drafts)
 	dropped := make([dynamic]^Segment, allocator)
 	#reverse for part in snapshot.parts {
@@ -140,6 +141,24 @@ find_file :: proc(segment: ^Segment, path: string) -> (id: File_Id, ok: bool) {
 }
 
 @(private = "file")
+learn_redeclared_names :: proc(snapshot: ^Snapshot, changed_paths: []string, drafts: []Draft) {
+	for part in snapshot.parts {
+		segment := part.segment
+		for file, i in segment.files {
+			if file.redeclared == {} || is_hidden(part, File_Id(i)) || slice.contains(changed_paths, text_of(segment, file.path)) {
+				continue
+			}
+			directory := text_of(segment, segment.packages[file.pkg].directory)
+			for &draft in drafts {
+				if draft.place.directory == directory {
+					draft.known_in_package += file.redeclared
+				}
+			}
+		}
+	}
+}
+
+@(private = "file")
 size_of_drafts :: proc(drafts: []Draft) -> int {
 	size := len(drafts)
 	for draft in drafts {
@@ -167,9 +186,10 @@ drafts_of :: proc(part: Part, changed_paths: []string) -> []Draft {
 			place        = {pkg.directory, pkg.import_path, pkg.is_in_workspace, pkg.is_outside},
 			package_name = pkg.name,
 			is_active    = file.is_active,
+			redeclared   = file.redeclared,
 			filter       = segment.filters[file.first_filter:][:file.filter_length],
 			declarations = make([dynamic]Draft_Declaration, 0, file.entry_count),
-			members      = make([dynamic]Draft_Member),
+			links        = make([dynamic]Draft_Link),
 			promotions   = make([dynamic]Draft_Promotion),
 		}
 		for id in segment.entries[file.first_entry:][:file.entry_count] {
@@ -192,10 +212,10 @@ drafts_of :: proc(part: Part, changed_paths: []string) -> []Draft {
 		draft_numbers[i] = len(drafts)
 		append(&drafts, draft)
 	}
-	for membership in segment.links {
-		symbol := segment.symbols[membership.symbol]
-		if number := draft_numbers[symbol.file]; number >= 0 && symbol.kind == .Procedure_Group {
-			append(&drafts[number].members, Draft_Member{entry_of_symbol[membership.symbol], membership.key})
+	for link in segment.links {
+		symbol := segment.symbols[link.symbol]
+		if number := draft_numbers[symbol.file]; number >= 0 && (symbol.kind == .Procedure_Group || symbol.kind == .Union) {
+			append(&drafts[number].links, Draft_Link{owner = entry_of_symbol[link.symbol], key = link.key})
 		}
 	}
 	for promotion in segment.promotions {

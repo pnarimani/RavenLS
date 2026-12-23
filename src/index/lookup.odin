@@ -100,12 +100,17 @@ key_of_name :: proc(directory, name: string) -> u64 {
 
 @(private)
 links_to :: proc(segment: ^Segment, key: u64) -> []Keyed_Symbol {
-	bit := key & u64(len(segment.link_filter) * 64 - 1)
-	if segment.link_filter[bit / 64] & (1 << (bit % 64)) == 0 {
+	return rows_with_key(segment.links, segment.link_filter, key)
+}
+
+@(private)
+rows_with_key :: proc(rows: []Keyed_Symbol, filter: []u64, key: u64) -> []Keyed_Symbol {
+	bit := key & u64(len(filter) * 64 - 1)
+	if filter[bit / 64] & (1 << (bit % 64)) == 0 {
 		return nil
 	}
-	first, last := range_of_key(segment.links, key)
-	return segment.links[first:last]
+	first, last := range_of_key(rows, key)
+	return rows[first:last]
 }
 
 @(private)

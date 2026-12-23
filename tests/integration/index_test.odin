@@ -264,3 +264,25 @@ conditions_are_decided_like_in_the_compiler :: proc(t: ^testing.T) {
 		}
 	}
 }
+
+@(test)
+fake_methods_follow_the_names_that_libraries_use :: proc(t: ^testing.T) {
+	client := start_with_index(t, PROJECT)
+	defer testkit.disconnect(client)
+	cases := []struct {type: string, method: string, is_offered: bool}{
+		{"i32", "core:c/libc.abs", true},
+		{"int", "core:c/libc.abs", false},
+		{`"ROOT/core/c".int`, "core:c/libc.abs", true},
+		{`"ROOT/core/container/queue".Queue(int)`, "core:container/queue.enqueue", true},
+		{`^"ROOT/core/strings".Builder`, "core:mem.free", true},
+		{`"ROOT/core/strings".Builder`, "core:mem.free", false},
+	}
+	for c in cases {
+		type, _ := strings.replace_all(c.type, "ROOT", workspace.canonical_path(ODIN_ROOT, context.temp_allocator), context.temp_allocator)
+		is_offered := false
+		for found in find(client, "test/findMethods", type) {
+			is_offered ||= fmt.tprintf("%s.%s", found.import_of, found.name) == c.method
+		}
+		testing.expectf(t, is_offered == c.is_offered, "%s for %s: %v", c.method, type, is_offered)
+	}
+}

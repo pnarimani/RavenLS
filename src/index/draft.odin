@@ -22,14 +22,18 @@ Draft :: struct {
 	is_active:    bool,
 	filter:       []u64,
 	declarations: [dynamic]Draft_Declaration,
-	members:      [dynamic]Draft_Member,
+	links:        [dynamic]Draft_Link,
 	promotions:   [dynamic]Draft_Promotion,
+	redeclared:   Names,
+
+	known_in_package: Names,
 }
 
 @(private)
-Draft_Member :: struct {
+Draft_Link :: struct {
 	owner: int,
 	key:   u64,
+	type:  string,
 }
 
 @(private)
@@ -72,7 +76,7 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 	collector.place = place
 	collector.package_name = strings.clone(collector.tree.pkg_name)
 	collector.declarations = make([dynamic]Draft_Declaration, 0, len(collector.tree.decls))
-	collector.members = make([dynamic]Draft_Member)
+	collector.links = make([dynamic]Draft_Link)
 	collector.promotions = make([dynamic]Draft_Promotion)
 	if place.is_in_workspace {
 		collector.filter = filter_of_words(file.text)
@@ -166,11 +170,12 @@ collect_values :: proc(collector: ^Collector, node: ^ast.Value_Decl, inherited: 
 			declaration.signature = typed_value(collector.file.text, node.type, value, " = ")
 			declaration.type = type_form(collector, node.type) if node.type != nil else type_of_literal(value)
 		} else {
-			reading := read_value(collector.file.text, value)
+			chosen := choose_value(collector, value)
+			reading := read_value(collector.file.text, chosen)
 			declaration.kind = reading.kind
 			declaration.flags = flags + reading.flags
 			declaration.signature = reading.signature
-			declaration.type = type_of_value(collector, value)
+			declaration.type = type_of_value(collector, chosen)
 			if node.type != nil {
 				declaration.signature = typed_value(collector.file.text, node.type, value, " : ")
 				declaration.type = type_form(collector, node.type)
@@ -201,11 +206,20 @@ collect_links :: proc(collector: ^Collector, value: ^ast.Expr) {
 		for member in node.args {
 			#partial switch named in member.derived {
 			case ^ast.Ident:
-				append(&collector.members, Draft_Member{owner, key_of_name(collector.place.directory, named.name)})
+				append(&collector.links, Draft_Link{owner = owner, key = key_of_name(collector.place.directory, named.name)})
 			case ^ast.Selector_Expr:
 				if alias, is_ident := named.expr.derived.(^ast.Ident); is_ident && named.field != nil {
-					append(&collector.members, Draft_Member{owner, key_of_name(directory_of_import(collector, alias.name), named.field.name)})
+					append(&collector.links, Draft_Link{owner = owner, key = key_of_name(directory_of_import(collector, alias.name), named.field.name)})
 				}
+			}
+		}
+	case ^ast.Union_Type:
+		if node.poly_params != nil {
+			return
+		}
+		for variant in node.variants {
+			if type := type_form(collector, variant); type != "" {
+				append(&collector.links, Draft_Link{owner = owner, type = type})
 			}
 		}
 	case ^ast.Struct_Type:
@@ -214,7 +228,7 @@ collect_links :: proc(collector: ^Collector, value: ^ast.Expr) {
 		}
 		for field in node.fields.list {
 			if .Using in field.flags || .Subtype in field.flags {
-				append(&collector.promotions, Draft_Promotion{owner, type_form(collector, field.type)})
+				append(&collector.promotions, Draft_Promotion{owner, type_of_field(collector, field.type, node.poly_params)})
 			}
 		}
 	}
@@ -278,6 +292,9 @@ add :: proc(collector: ^Collector, name: ^ast.Expr, declaration: Draft_Declarati
 	declaration.line = u32(line)
 	declaration.column = u32(start - line_start)
 	declaration.utf16 = text.length_in(collector.file.text[line_start:start], .Utf16)
+	if number, is_known := number_of_predeclared(declaration.name); is_known {
+		collector.redeclared += {number}
+	}
 	append(&collector.declarations, declaration)
 	return true
 }

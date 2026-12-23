@@ -199,3 +199,155 @@ push :: proc{append_rune, number}
 add :: push
 `, {type = "string"}, {"queue.enqueue", "mine", "queue.push_back", "queue.add by address", "queue.append_rune by address", "queue.push by address"})
 }
+
+@(test)
+values_that_the_compiler_converts_come_late :: proc(t: ^testing.T) {
+	source := `
+package game
+
+raw :: proc(data: rawptr) {}
+many :: proc(players: [^]Player) {}
+one :: proc(player: ^Player) {}
+perhaps :: proc(player: Maybe(Player)) {}
+perhaps_there :: proc(player: Maybe(^Player)) {}
+either :: proc(target: Target) {}
+any_target :: proc(target: Pointed) {}
+other :: proc(other: Other) {}
+Player :: struct {}
+Hero :: Player
+Target :: union { Hero, int }
+Pointed :: union { ^Player }
+Other :: union { string }
+`
+	expect_methods(t, source, {type = `"/work".Player`}, {"one by address", "either converted", "perhaps converted"})
+	expect_methods(t, source, {type = `^"/work".Player`}, {"one", "any_target converted", "many converted", "perhaps_there converted", "raw converted"})
+	expect_methods(t, source, {type = `[^]"/work".Player`}, {"many", "one converted", "raw converted"})
+}
+
+@(test)
+other_names_are_followed_inside_a_type :: proc(t: ^testing.T) {
+	source := `
+=== main.odin
+package game
+
+import "core:c"
+
+Row :: []c.int
+Handle :: ^Player
+Hero :: Player
+Player :: struct {}
+
+numbers :: proc(values: []i32) {}
+c_numbers :: proc(values: []c.int) {}
+row :: proc(values: Row) {}
+rows :: proc(values: [2]Row) {}
+table :: proc(values: map[string]c.int) {}
+bytes :: proc(values: [0x1_0]byte) {}
+handle :: proc(handle: Handle) {}
+hero :: proc(hero: ^Hero) {}
+heroes :: proc(heroes: map[int]^Hero) {}
+=== core/c/c.odin
+package c
+
+import "base:builtin"
+
+int :: builtin.i32
+`
+	for type in ([]string{"[]i32", `[]"/odin/core/c".int`, `"/work".Row`}) {
+		expect_methods(t, source, {type = type}, {"c_numbers", "numbers", "row"})
+	}
+	expect_methods(t, source, {type = "[2][]i32"}, {"rows"})
+	expect_methods(t, source, {type = "map[string]i32"}, {"table"})
+	expect_methods(t, source, {type = "[16]u8"}, {"bytes"})
+	expect_methods(t, source, {type = `^"/work".Player`}, {"handle", "hero"})
+	expect_methods(t, source, {type = `"/work".Handle`}, {"handle", "hero"})
+	expect_methods(t, source, {type = `map[int]^"/work".Player`}, {"heroes"})
+}
+
+@(test)
+a_package_with_its_own_int_takes_no_other_int :: proc(t: ^testing.T) {
+	source := `
+=== main.odin
+package main
+
+own :: proc(value: int) {}
+=== core/c/c.odin
+package c
+
+import "base:builtin"
+
+int :: builtin.i32
+size :: builtin.int
+
+absolute :: proc(value: int) {}
+measure :: proc(value: builtin.int) {}
+sized :: proc(value: size) {}
+initial :: proc(value := 5) {}
+=== core/c/more.odin
+package c
+
+negate :: proc(value: int) {}
+list :: proc(values: []int) {}
+`
+	expect_methods(t, source, {type = "int"}, {"c.initial", "c.measure", "own", "c.sized"})
+	expect_methods(t, source, {type = "i32"}, {"c.absolute", "c.negate"})
+	expect_methods(t, source, {type = "[]i32"}, {"c.list"})
+	expect_methods(t, source, {type = `"/odin/core/c".int`}, {"c.absolute", "c.negate"})
+}
+
+@(test)
+an_edited_file_knows_the_types_of_its_package :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	indexed := start_index(t, "\n=== game/types.odin\npackage game\n\nint :: i32\n=== game/player.odin\npackage game\n")
+	defer stop_index(indexed)
+	change_in_index(indexed, "game/player.odin", "package game\n\nheal :: proc(amount: int) {}\n")
+	testing.expect_value(t, len(index.procedures_accepting(indexed.snapshot, {type = "int"})), 0)
+	testing.expect_value(t, len(index.procedures_accepting(indexed.snapshot, {type = "i32"})), 1)
+	change_in_index(indexed, "game/types.odin", nil)
+	change_in_index(indexed, "game/player.odin", "package game\n\nheal :: proc(amount: int) {}\n")
+	testing.expect_value(t, len(index.procedures_accepting(indexed.snapshot, {type = "int"})), 1)
+}
+
+@(test)
+a_generic_struct_lends_the_procedures_of_its_instance :: proc(t: ^testing.T) {
+	source := `
+package game
+
+whole :: proc(base: Base(int, 4)) {}
+other :: proc(base: Base(string, 4)) {}
+every :: proc(base: ^Base($T, $N)) {}
+nested :: proc(items: []f32) {}
+Base :: struct($T: typeid, $N: int) {}
+Derived :: struct($N: int, $E: typeid) { using base: Base(E, N), using items: []E }
+`
+	expect_methods(t, source, {type = `"/work".Derived(4,int)`}, {"whole promoted", "every generic by address"})
+	expect_methods(t, source, {type = `"/work".Derived(8,f32)`}, {"nested promoted", "every generic by address"})
+}
+
+@(test)
+types_without_a_name_are_only_candidates :: proc(t: ^testing.T) {
+	expect_methods(t, `
+package game
+
+call :: proc(run: proc(value: int)) {}
+call_all :: proc(runs: []proc()) {}
+named :: proc(value: int) {}
+`, {type = "proc"}, {"call generic"})
+}
+
+@(test)
+a_type_chosen_by_a_condition_is_followed :: proc(t: ^testing.T) {
+	source := `
+=== main.odin
+package main
+=== core/c/c.odin
+package c
+
+import "base:builtin"
+
+long :: builtin.i32 when ODIN_OS == .Windows || size_of(builtin.rawptr) == 4 else builtin.i64
+add :: proc(value: long) {}
+`
+	expect_methods(t, source, {type = "i64"}, {"c.add"})
+	expect_methods(t, source, {type = "i32"}, {})
+}

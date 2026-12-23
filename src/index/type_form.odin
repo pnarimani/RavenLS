@@ -3,20 +3,11 @@ package index
 import "../workspace"
 import "core:odin/ast"
 import "core:odin/tokenizer"
+import "core:strconv"
 import "core:strings"
 
 ANYTHING :: "$"
 ANY_INTEGER :: "#any_int"
-
-@(private)
-PREDECLARED_TYPES :: []string {
-	"any", "bool", "b8", "b16", "b32", "b64", "byte", "rune", "string", "cstring", "string16", "cstring16", "rawptr", "typeid", "uintptr",
-	"int", "i8", "i16", "i32", "i64", "i128", "uint", "u8", "u16", "u32", "u64", "u128",
-	"i16le", "i32le", "i64le", "i128le", "u16le", "u32le", "u64le", "u128le",
-	"i16be", "i32be", "i64be", "i128be", "u16be", "u32be", "u64be", "u128be",
-	"f16", "f32", "f64", "f16le", "f32le", "f64le", "f16be", "f32be", "f64be",
-	"complex32", "complex64", "complex128", "quaternion64", "quaternion128", "quaternion256",
-}
 
 @(private)
 Imported :: struct {
@@ -30,6 +21,7 @@ Writer :: struct {
 	collector:     ^Collector,
 	form:          strings.Builder,
 	generic_names: [dynamic]string,
+	parameters:    ^ast.Field_List,
 	is_unknown:    bool,
 }
 
@@ -64,6 +56,13 @@ type_form :: proc(collector: ^Collector, type: ^ast.Expr) -> string {
 }
 
 @(private)
+type_of_field :: proc(collector: ^Collector, type: ^ast.Expr, parameters: ^ast.Field_List) -> string {
+	writer := begin_writing(collector)
+	writer.parameters = parameters
+	return finish_writing(&writer, type)
+}
+
+@(private)
 type_of_literal :: proc(value: ^ast.Expr) -> string {
 	if value == nil {
 		return ""
@@ -72,33 +71,20 @@ type_of_literal :: proc(value: ^ast.Expr) -> string {
 	case ^ast.Basic_Lit:
 		#partial switch node.tok.kind {
 		case .Integer:
-			return "int"
+			return CERTAINLY_PREDECLARED + "int"
 		case .Float:
-			return "f64"
+			return CERTAINLY_PREDECLARED + "f64"
 		case .Rune:
-			return "rune"
+			return CERTAINLY_PREDECLARED + "rune"
 		case .String:
-			return "string"
+			return CERTAINLY_PREDECLARED + "string"
 		}
 	case ^ast.Ident:
 		if node.name == "true" || node.name == "false" {
-			return "bool"
+			return CERTAINLY_PREDECLARED + "bool"
 		}
 	}
 	return ""
-}
-
-@(private)
-is_predeclared :: proc(name: string) -> bool {
-	if len(name) > len("quaternion256") {
-		return false
-	}
-	for predeclared in PREDECLARED_TYPES {
-		if name == predeclared {
-			return true
-		}
-	}
-	return false
 }
 
 @(private = "file")
@@ -232,6 +218,11 @@ write_name :: proc(writer: ^Writer, name: string) {
 			return
 		}
 	}
+	if number, is_parameter := number_of_parameter(writer.parameters, name); is_parameter {
+		strings.write_string(&writer.form, ANYTHING)
+		strings.write_int(&writer.form, number)
+		return
+	}
 	if is_predeclared(name) {
 		strings.write_string(&writer.form, "u8" if name == "byte" else name)
 		return
@@ -240,9 +231,34 @@ write_name :: proc(writer: ^Writer, name: string) {
 }
 
 @(private = "file")
+number_of_parameter :: proc(parameters: ^ast.Field_List, name: string) -> (number: int, ok: bool) {
+	if parameters == nil {
+		return
+	}
+	for field in parameters.list {
+		for declared in field.names {
+			written := declared
+			if generic, is_generic := declared.derived.(^ast.Poly_Type); is_generic {
+				written = generic.type
+			}
+			if ident, is_ident := written.derived.(^ast.Ident); is_ident && ident.name == name {
+				return number, true
+			}
+			number += 1
+		}
+	}
+	return
+}
+
+@(private = "file")
 write_imported_name :: proc(writer: ^Writer, node: ^ast.Selector_Expr) {
 	alias, is_ident := node.expr.derived.(^ast.Ident)
 	if is_ident && node.field != nil {
+		if path_of_import(writer.collector, alias.name) == "base:builtin" && is_predeclared(node.field.name) {
+			strings.write_string(&writer.form, CERTAINLY_PREDECLARED)
+			strings.write_string(&writer.form, "u8" if node.field.name == "byte" else node.field.name)
+			return
+		}
 		if directory := directory_of_import(writer.collector, alias.name); directory != "" {
 			write_named_type(&writer.form, directory, node.field.name)
 			return
@@ -278,8 +294,10 @@ write_layout :: proc(writer: ^Writer, tag: ^ast.Expr) {
 write_constant :: proc(writer: ^Writer, value: ^ast.Expr) {
 	if value != nil {
 		if literal, is_literal := value.derived.(^ast.Basic_Lit); is_literal && literal.tok.kind == tokenizer.Token_Kind.Integer {
-			strings.write_string(&writer.form, literal.tok.text)
-			return
+			if number, is_valid := strconv.parse_u64(literal.tok.text); is_valid {
+				strings.write_u64(&writer.form, number)
+				return
+			}
 		}
 	}
 	strings.write_string(&writer.form, ANYTHING)
@@ -307,6 +325,16 @@ write_element_of_set :: proc(writer: ^Writer, element: ^ast.Expr) {
 		}
 	}
 	strings.write_string(&writer.form, ANYTHING)
+}
+
+@(private = "file")
+path_of_import :: proc(collector: ^Collector, name: string) -> string {
+	for imported in collector.imports {
+		if imported.name == name {
+			return imported.path
+		}
+	}
+	return ""
 }
 
 @(private)

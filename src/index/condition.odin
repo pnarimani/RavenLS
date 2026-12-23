@@ -37,6 +37,23 @@ truth_of :: proc(collector: ^Collector, condition: ^ast.Expr) -> Truth {
 	return .True if value else .False
 }
 
+@(private)
+choose_value :: proc(collector: ^Collector, value: ^ast.Expr) -> ^ast.Expr {
+	chosen := value
+	for {
+		choice := chosen.derived.(^ast.Ternary_When_Expr) or_break
+		switch truth_of(collector, choice.cond) {
+		case .True:
+			chosen = choice.x
+		case .False:
+			chosen = choice.y
+		case .Unknown:
+			return chosen
+		}
+	}
+	return chosen
+}
+
 @(private = "file")
 evaluate :: proc(collector: ^Collector, expression: ^ast.Expr, steps: ^int) -> Value {
 	if expression == nil || steps^ == 0 {
@@ -72,8 +89,11 @@ evaluate :: proc(collector: ^Collector, expression: ^ast.Expr, steps: ^int) -> V
 		return choose(collector, node.cond, node.x, node.y, steps)
 	case ^ast.Call_Expr:
 		if callee, is_named := node.expr.derived.(^ast.Ident); is_named && callee.name == "size_of" && len(node.args) == 1 {
-			if type, is_type := node.args[0].derived.(^ast.Ident); is_type {
+			#partial switch type in node.args[0].derived {
+			case ^ast.Ident:
 				return size_of_type(collector.settings.target, type.name)
+			case ^ast.Selector_Expr:
+				return size_of_type(collector.settings.target, type.field.name)
 			}
 			return nil
 		}

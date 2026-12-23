@@ -1,5 +1,6 @@
 package index
 
+import "core:strconv"
 import "core:strings"
 
 @(private)
@@ -54,7 +55,7 @@ type_accepts :: proc(pattern, type: string) -> bool {
 	return accept_type(&rest_of_pattern, &rest_of_type) && rest_of_pattern == "" && rest_of_type == ""
 }
 
-@(private = "file")
+@(private)
 constructor_of :: proc(form: string) -> (constructor: string, length: int) {
 	switch {
 	case strings.has_prefix(form, "^"):
@@ -187,4 +188,50 @@ skip_group :: proc(type: ^string) -> bool {
 		}
 		skip_type(type) or_return
 	}
+}
+
+@(private)
+is_only_a_shape :: proc(type: string) -> bool {
+	for rest := type; rest != ""; {
+		length := max(1, length_of_name(rest))
+		switch rest[:length] {
+		case ANYTHING, "proc", "struct", "union", "enum", "bit_field":
+			return true
+		}
+		rest = rest[length:]
+	}
+	return false
+}
+
+@(private)
+with_arguments :: proc(type, instance: string) -> string {
+	if !strings.contains(type, ANYTHING) {
+		return type
+	}
+	arguments := make([dynamic]string, context.temp_allocator)
+	rest := instance[length_of_name(instance):]
+	for strings.has_prefix(rest, "(") || strings.has_prefix(rest, ",") {
+		argument := rest[1:]
+		rest = argument
+		if !skip_type(&rest) {
+			break
+		}
+		append(&arguments, argument[:len(argument) - len(rest)])
+	}
+	written := strings.builder_make(context.temp_allocator)
+	for start := 0; start < len(type); {
+		if type[start] != ANYTHING[0] {
+			strings.write_byte(&written, type[start])
+			start += 1
+			continue
+		}
+		end := start + 1
+		for end < len(type) && type[end] >= '0' && type[end] <= '9' {
+			end += 1
+		}
+		number, is_numbered := strconv.parse_int(type[start + 1:end])
+		strings.write_string(&written, arguments[number] if is_numbered && number < len(arguments) else ANYTHING)
+		start = end
+	}
+	return strings.to_string(written)
 }

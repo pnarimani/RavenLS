@@ -102,11 +102,11 @@ Queries never touch the disk. The strings they return live as long as the view, 
 
 | Type | Text |
 | --- | --- |
-| Predeclared | `int`, `string`, `rawptr`; `byte` is `u8` |
+| Predeclared | `int`, `string`, `rawptr`, `Maybe(T)`; `byte` is `u8`. A package that declares its own `int`, such as `core:c`, has it as a named type |
 | Named | `"/odin/core/strings".Builder`, with the canonical directory of the package that declares it |
 | Named and generic | `"/work/game".Pool(int,4)` |
 | Pointers | `^T`, `[^]T` |
-| Arrays | `[]T`, `[3]T`, `[dynamic]T`, `[dynamic;8]T`, `#soa[]T`, `#simd[4]T` |
+| Arrays | `[]T`, `[3]T` with a decimal length, `[dynamic]T`, `[dynamic;8]T`, `#soa[]T`, `#simd[4]T` |
 | Others | `map[K]V`, `matrix[4,4]f32`, `bit_set[T]`, `proc`, `typeid`, `any`, and `struct`, `union`, `enum` or `bit_field` without contents |
 | Anything generic | `$`, also for a length that is not a plain number: `^[dynamic]$`, `map[$]$`, `[$]f32`. A specialization such as `$T/[]$E` is written as `[]$` |
 | `#any_int` parameter | `#any_int` |
@@ -114,8 +114,10 @@ Queries never touch the disk. The strings they return live as long as the view, 
 
 There are no spaces, and `distinct` is left out: it is the flag `Distinct` of the declaration.
 
-To find fake methods, write the type of the value this way and pass it to `procedures_accepting`. The query itself also tries `&x`, `x^` and `x[:]`, other names of the type, fields with `using` or `#subtype`, and the shape behind a `distinct` type for generic procedures.
-Each match tells the `adjustment` that the value needs, the type it `accepts`, and how well it fits: `Exact`, `Promoted` through a field, `Generic` or `Anything` for `any`. Generic matches are candidates: `where` clauses and repeated `$T` are for the resolver to check.
+To find fake methods, write the type of the value this way and pass it to `procedures_accepting`. The query itself also tries `&x`, `x^` and `x[:]`, other names of the type and of its parts, fields with `using` or `#subtype`, and the shape behind a `distinct` type for generic procedures. Other names of a procedure (`enqueue :: push_back`) are found too.
+Each match tells the `adjustment` that the value needs, the type it `accepts`, and how well it fits: `Exact`, `Promoted` through a field, `Generic`, `Converted` or `Anything` for `any`.
+- `Generic` matches are only candidates. The resolver has to check `where` clauses, repeated `$T`, and types without a name: the index only knows that something is a `proc` or a `struct`, not its parameters or fields.
+- `Converted` means that the compiler converts the value silently: a pointer to `rawptr`, between `^T` and `[^]T`, and a value to `Maybe(T)` or a union with that variant.
 
 ### How it is stored
 A `Snapshot` is a short list of `Segment`s, each with a set of hidden files. A segment is immutable and flat: every string is stored once and referred to by a 4-byte number, names are sorted, and a declaration takes 44 bytes.

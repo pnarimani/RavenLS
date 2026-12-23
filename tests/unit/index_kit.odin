@@ -53,8 +53,16 @@ start_index :: proc(t: ^testing.T, source: string, settings := workspace.Setting
 	testing.expect_value(t, problem, "", loc = loc)
 
 	segments := make([dynamic]^index.Segment, context.temp_allocator)
-	for file in indexed.files {
-		append(&segments, segment_of(indexed, file.path, file.source.text))
+	for is_in_workspace in ([]bool{true, false}) {
+		drafts := make([dynamic]index.Draft, context.temp_allocator)
+		for file in indexed.files {
+			if _, place := place_in_index(file.path); place.is_in_workspace == is_in_workspace {
+				append(&drafts, draft_for_index(indexed, file.path, file.source.text))
+			}
+		}
+		if len(drafts) > 0 {
+			append(&segments, index.create_segment(&indexed.indexes, drafts[:]))
+		}
 	}
 	indexed.snapshot = index.create(&indexed.indexes, segments[:])
 	for segment in segments {
