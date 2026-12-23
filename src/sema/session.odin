@@ -16,8 +16,13 @@ begin :: proc(files: ^snapshot.Request_Files, cache: ^Cache, token: ^cancellatio
 }
 
 end :: proc(session: ^Session) {
+	end_within(session, session.cache.budget)
+}
+
+@(private = "file")
+end_within :: proc(session: ^Session, budget: int) {
 	if session.program != nil {
-		return_program(session.cache, session.program)
+		return_program(session.cache, session.program, min(budget, session.cache.budget))
 		session.program = nil
 		snapshot.forget_trusted_files(session.files)
 	}
@@ -33,8 +38,8 @@ program_of :: proc(session: ^Session) -> ^Program {
 	return session.program
 }
 
-trim :: proc(session: ^Session) {
-	end(session)
+trim :: proc(session: ^Session, budget := PROGRAM_BUDGET) {
+	end_within(session, budget)
 	snapshot.drop_files(session.files)
 }
 

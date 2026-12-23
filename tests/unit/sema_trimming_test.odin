@@ -65,6 +65,24 @@ trimming_a_session_gives_back_files_and_packages :: proc(t: ^testing.T) {
 }
 
 @(test)
+trimming_a_session_to_a_budget_keeps_less :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	resolver, directory := open_project()
+	defer testkit.remove_directory(directory)
+	defer testkit.close_resolver(resolver)
+
+	memory_kept :: proc(resolver: ^testkit.Resolver, budget: int) -> int {
+		file := snapshot.hold_file(main_file(resolver))
+		sema.names_in(&resolver.session, file)
+		sema.trim(&resolver.session, budget)
+		return resolver.cache.idle[0].idle_memory
+	}
+	everything := memory_kept(resolver, sema.PROGRAM_BUDGET)
+	testing.expect(t, memory_kept(resolver, 0) < everything)
+	testing.expect(t, sema.memory_held(&resolver.session) == 0)
+}
+
+@(test)
 a_target_outlives_the_symbols_of_a_session :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	resolver, directory := open_project()

@@ -106,11 +106,11 @@ take_program :: proc(cache: ^Cache, session: ^Session) -> ^Program {
 }
 
 @(private)
-return_program :: proc(cache: ^Cache, c: ^Program) {
+return_program :: proc(cache: ^Cache, c: ^Program, budget: int) {
 	when CHECKS_OWNERSHIP {
 		check_ownership(c)
 	}
-	forget_unused_packages(c, cache.budget)
+	forget_unused_packages(c, budget)
 	c.idle_memory = memory_of_packages(c)
 	c.session = nil
 	{
