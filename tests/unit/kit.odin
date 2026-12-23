@@ -4,6 +4,7 @@ import "../testkit"
 
 expect_completion_edit :: testkit.expect_completion_edit
 expect_completions :: testkit.expect_completions
+expect_declaration :: testkit.expect_declaration
 expect_definition :: testkit.expect_definition
 expect_definition_in_library :: testkit.expect_definition_in_library
 expect_diagnostics :: testkit.expect_diagnostics
@@ -16,6 +17,7 @@ expect_signatures :: testkit.expect_signatures
 expect_no_signatures :: testkit.expect_no_signatures
 expect_signature_documentation :: testkit.expect_signature_documentation
 expect_no_references :: testkit.expect_no_references
+expect_no_type_definition :: testkit.expect_no_type_definition
 expect_quick_fix :: testkit.expect_quick_fix
 expect_refactoring :: testkit.expect_refactoring
 expect_references :: testkit.expect_references

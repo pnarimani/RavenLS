@@ -16,7 +16,15 @@ expect_no_definition :: proc(target: Target, source: string, loc := #caller_loca
 }
 
 expect_type_definition :: proc(target: Target, source: string, loc := #caller_location) {
-	expect_locations(target, source, "def", "textDocument/typeDefinition", "use expect_no_definition", loc)
+	expect_locations(target, source, "def", "textDocument/typeDefinition", "use expect_no_type_definition", loc)
+}
+
+expect_no_type_definition :: proc(target: Target, source: string, loc := #caller_location) {
+	expect_locations(target, source, "def", "textDocument/typeDefinition", "", loc)
+}
+
+expect_declaration :: proc(target: Target, source: string, loc := #caller_location) {
+	expect_locations(target, source, "def", "textDocument/declaration", "use expect_no_definition", loc)
 }
 
 expect_references :: proc(target: Target, source: string, loc := #caller_location) {
