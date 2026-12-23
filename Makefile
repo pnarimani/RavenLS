@@ -15,7 +15,7 @@ define check_test_names
 	done
 endef
 
-.PHONY: all debug release unit integration e2e test asan tsan bench clean
+.PHONY: all debug release unit integration e2e test asan tsan bench editors canned-server nvim-test clean
 
 all: debug test asan tsan bench
 
@@ -63,6 +63,15 @@ tsan: | bin
 bench: | bin
 	$(ODIN) build bench $(VET) -o:speed -out:bin/bench
 	bin/bench $(ONLY)
+
+editors: nvim-test
+
+canned-server: | bin
+	$(ODIN) build editors/tests/canned_server $(VET) -out:bin/canned-server
+
+nvim-test: release canned-server
+	editors/tests/run.sh nvim bin/canned-server canned
+	editors/tests/run.sh nvim bin/odinls
 
 ifdef ASAN_STUB
 $(ASAN_STUB): | bin
