@@ -33,6 +33,8 @@ e2e: release
 	$(ODIN) test tests/e2e $(TESTS) -out:bin/e2e
 
 asan: $(ASAN_STUB) | bin
+	$(ODIN) build tests/probes/stale_read $(VET) -debug -sanitize:address $(ASAN_LINK) -out:bin/stale-read
+	bin/stale-read 2>&1 | grep -q "use-after-poison"
 	$(ODIN) test tests/unit $(TESTS) -sanitize:address $(ASAN_LINK) -out:bin/unit-asan
 	$(ODIN) test tests/integration $(TESTS) -sanitize:address $(ASAN_LINK) -out:bin/integration-asan
 	$(ODIN) build src $(VET) -debug -sanitize:address $(ASAN_LINK) -out:bin/odinls-asan
