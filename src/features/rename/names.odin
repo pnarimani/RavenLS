@@ -44,7 +44,7 @@ refuse_hidden :: proc(plan: ^Plan, session: ^sema.Session, symbol: ^sema.Symbol)
 @(private = "file")
 check_package :: proc(plan: ^Plan) {
 	search, subject := plan.search, plan.subject
-	is_only_in_file := subject.kind == .Import || subject.standing.visibility == .File
+	is_only_in_file := subject.kind == .Import || subject.kind == .Library || subject.standing.visibility == .File
 	mentioning, is_complete := snapshot.files_mentioning(search.view, plan.new_name)
 	if !is_complete {
 		refuse(plan, INCOMPLETE)
@@ -67,7 +67,7 @@ check_package :: proc(plan: ^Plan) {
 	for target in subject.declarations {
 		file := usages.file_at(search, target.path)
 		session := usages.session_for(search, file)
-		if hidden := sema.name_in_the_way(session, file, target.offset, plan.new_name); hidden != nil {
+		if hidden := sema.name_in_the_way(session, file, target.offset, plan.new_name); hidden != nil && !(subject.kind == .Library && hidden.kind == .Library) {
 			refuse_hidden(plan, session, hidden)
 		}
 	}

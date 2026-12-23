@@ -15,7 +15,7 @@ Place :: enum u8 {
 
 @(private)
 might_be :: proc(session: ^sema.Session, file: ^syntax.File, subject: ^Subject, occurrence: ^sema.Occurrence) -> bool {
-	if is_name_of_setting(occurrence.path) {
+	if is_name_of_setting(occurrence.path) || is_argument_of_builtin(session, file, occurrence.path) {
 		return false
 	}
 	place, base := place_of(occurrence.path)
@@ -90,4 +90,19 @@ is_name_of_setting :: proc(path: []^ast.Node) -> bool {
 	}
 	directive, is_directive := call.expr.derived.(^ast.Basic_Directive)
 	return is_directive && directive.name == "config"
+}
+
+@(private = "file")
+is_argument_of_builtin :: proc(session: ^sema.Session, file: ^syntax.File, path: []^ast.Node) -> bool {
+	if len(path) < 3 {
+		return false
+	}
+	pair, is_pair := path[len(path) - 2].derived.(^ast.Field_Value)
+	call, is_call := path[len(path) - 3].derived.(^ast.Call_Expr)
+	if !is_pair || !is_call || pair.field != path[len(path) - 1] {
+		return false
+	}
+	_, end := syntax.extent_of(call.expr)
+	callee, is_known := sema.occurrence_at(session, file, end, context.temp_allocator)
+	return is_known && callee.symbol != nil && callee.symbol.kind == .Builtin
 }

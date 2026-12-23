@@ -35,6 +35,8 @@ OTHER_TARGETS := []string {
 
 WORLD_BUDGET :: 48 << 20
 
+HELD_BUDGET :: 48 << 20
+
 @(private)
 MAX_WORLDS :: 2
 
@@ -122,15 +124,22 @@ resolve_in_other_worlds :: proc(search: ^Search, file: ^syntax.File, occurrence:
 	return nil
 }
 
+@(private = "file")
+trim_session :: proc(session: ^sema.Session) {
+	if sema.memory_held(session) > HELD_BUDGET {
+		sema.trim(session)
+	}
+}
+
 @(private)
 trim_worlds :: proc(search: ^Search) {
-	sema.trim(search.resolver)
+	trim_session(search.resolver)
 	for len(search.worlds) > MAX_WORLDS {
 		destroy_world(search.worlds[0])
 		ordered_remove(&search.worlds, 0)
 	}
 	for world in search.worlds {
-		sema.trim(&world.session)
+		trim_session(&world.session)
 	}
 }
 

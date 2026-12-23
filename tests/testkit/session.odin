@@ -1,6 +1,7 @@
 package testkit
 
 import "../../src/request"
+import "../../src/service"
 import "../../src/services/indexing"
 import "../../src/workspace"
 import "../probes/index_methods"
@@ -64,13 +65,27 @@ begin_indexed_session :: proc(target: Target, files: []Project_File, loc: runtim
 	return session, true
 }
 
+with_index :: proc(options: Options) -> Options {
+	indexed := options
+	indexed.services = slice.clone([]service.Service{indexing.SERVICE}, context.temp_allocator)
+	features := slice.to_dynamic(options.features, context.temp_allocator)
+	append(&features, request.Feature{methods = index_methods.METHODS})
+	indexed.features = features[:]
+	return indexed
+}
+
+start_server_in :: proc(t: ^testing.T, directory: string, options: Options, loc := #caller_location) -> ^Client {
+	indexed := with_index(options)
+	client := connect_in_process(t, nil, indexed, directory)
+	if initialize(client, indexed, loc) {
+		wait_for_index(client, loc)
+	}
+	return client
+}
+
 start_indexed_server :: proc(t: ^testing.T, files: []Project_File, odin_root := "", loc := #caller_location) -> ^Client {
 	context.allocator = context.temp_allocator
-	options := default_options()
-	options.services = {indexing.SERVICE}
-	all_features := slice.to_dynamic(options.features)
-	append(&all_features, request.Feature{methods = index_methods.METHODS})
-	options.features = all_features[:]
+	options := with_index(default_options())
 	if _, is_configured := find_file(files, workspace.CONFIG_NAME); !is_configured {
 		options.odin_root = odin_root if odin_root != "" else fixture_root()
 	}

@@ -18,6 +18,7 @@ Search :: struct {
 	files:       ^snapshot.Request_Files,
 	resolver:    ^sema.Session,
 	is_complete: bool,
+	near:        string,
 	edited:      ^World,
 	pool:        ^arenas.Pool,
 	texts:       [dynamic]^syntax.File,
@@ -42,6 +43,7 @@ begin :: proc(search: ^Search, ctx: ^request.Context) {
 		files       = &ctx.files,
 		resolver    = &ctx.resolver,
 		is_complete = true,
+		near        = strings.clone(ctx.file.path) if ctx.file != nil else "",
 		worlds      = make([dynamic]^World),
 		unresolved  = make([dynamic]sema.Target),
 	}
@@ -256,7 +258,7 @@ candidates :: proc(search: ^Search, subject: ^Subject, word: string) -> []string
 	}
 	found, is_complete := snapshot.files_mentioning(search.view, word, context.temp_allocator)
 	search.is_complete &&= is_complete
-	first := search.ctx.file.path if search.ctx.file != nil else subject.path
+	first := search.near if search.near != "" else subject.path
 	append_matching(&paths, found, subject, first, true)
 	append_matching(&paths, found, subject, first, false)
 	return paths[:]

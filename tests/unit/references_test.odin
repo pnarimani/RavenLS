@@ -1,5 +1,6 @@
 package unit_tests
 
+import "../../src/lsp"
 import "../testkit"
 import "core:testing"
 
@@ -656,4 +657,46 @@ main :: proc() {
 	}
 }
 `)
+}
+
+@(test)
+references_come_in_parts_if_the_client_wants_them :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project(`
+=== game/player.odin
+package game
+
+Pla<|>yer :: struct {}
+=== game/world.odin
+package game
+
+players: [2]Player
+=== main.odin
+package main
+
+import "game"
+
+player: game.Player
+`)
+	client := testkit.start_indexed_server(t, files)
+	defer testkit.disconnect(client)
+	main := files[0]
+	params := lsp.Reference_Params {
+		text_document        = {testkit.uri_in(client, main.path)},
+		position             = testkit.position_in(client, main.source.text, main.source.cursor.?),
+		partial_result_token = lsp.Request_Id("part"),
+	}
+	params.ctx.include_declaration = true
+	id := testkit.send_request(client, "textDocument/references", params)
+	count := 0
+	for _ in 0 ..< 2 {
+		message, _ := testkit.wait_for_call(client, .Notification, lsp.PROGRESS)
+		part: lsp.Partial_Locations
+		testing.expect(t, lsp.decode(message.params, &part))
+		testing.expect_value(t, part.token, lsp.Request_Id("part"))
+		count += len(part.value)
+	}
+	testing.expect_value(t, count, 3)
+	answer, _ := testkit.wait_for_answer(client, id)
+	testing.expect_value(t, answer.result, "[]")
 }

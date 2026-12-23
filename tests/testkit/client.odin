@@ -53,6 +53,7 @@ Options :: struct {
 	worker_count:       int,
 	position_encodings: []string,
 	watches_files:      bool,
+	versions_edits:     bool,
 	allocator:          runtime.Allocator,
 }
 
@@ -149,10 +150,10 @@ wait_for_call :: proc(client: ^Client, kind: lsp.Message_Kind, method: string, t
 	return wait_for(client, {kind = kind, method = method}, timeout)
 }
 
-request_result :: proc(client: ^Client, method: string, params: any, $T: typeid, loc := #caller_location) -> (result: T, ok: bool) {
+request_result :: proc(client: ^Client, method: string, params: any, $T: typeid, loc := #caller_location, timeout := ANSWER_TIMEOUT) -> (result: T, ok: bool) {
 	context.allocator = client.allocator
 	id := send_request(client, method, params)
-	answer, answered := wait_for_answer(client, id)
+	answer, answered := wait_for_answer(client, id, timeout)
 	if !answered {
 		report(client.t, loc, "%s was not answered", method)
 		return
@@ -185,6 +186,7 @@ initialize :: proc(client: ^Client, options: Options, loc := #caller_location) -
 	}
 	params.capabilities.general.position_encodings = options.position_encodings
 	params.capabilities.workspace.did_change_watched_files.dynamic_registration = options.watches_files
+	params.capabilities.workspace.workspace_edit.document_changes = options.versions_edits
 	params.capabilities.text_document.document_symbol.hierarchical = true
 	result := request_result(client, "initialize", params, lsp.Initialize_Result, loc) or_return
 	client.capabilities = result.capabilities

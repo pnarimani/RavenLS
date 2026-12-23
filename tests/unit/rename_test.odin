@@ -1,5 +1,8 @@
 package unit_tests
 
+import "../../src/lsp"
+import "../testkit"
+import "core:strings"
 import "core:testing"
 
 @(test)
@@ -579,5 +582,83 @@ import "core:<ref|str<|>ings|>"
 `)
 	expect_prepared_rename(t, "game", `
 package <ref|ga<|>me|>
+`)
+}
+
+@(test)
+rename_names_the_versions_it_was_made_for :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project(`
+=== game/player.odin
+package game
+
+Player :: struct {}
+=== game/world.odin
+package game
+
+player: Player
+`)
+	options := testkit.with_index(testkit.default_options())
+	options.odin_root = testkit.fixture_root()
+	options.versions_edits = true
+	client := testkit.start_in_process_server(t, files, options)
+	defer testkit.disconnect(client)
+	testkit.wait_for_index(client)
+	main := files[0]
+	testkit.change_document(client, main.path, strings.concatenate({main.source.text, "\nold: Player\n"}))
+	params := lsp.Rename_Params{{testkit.uri_in(client, main.path)}, testkit.position_in(client, main.source.text, strings.index(main.source.text, "Player")), "Hero"}
+	edit, _ := testkit.request_result(client, "textDocument/rename", params, lsp.Workspace_Edit)
+	testing.expect_value(t, len(edit.changes), 0)
+	if testing.expect_value(t, len(edit.document_changes), 2) {
+		testing.expect_value(t, edit.document_changes[0].text_document.version, 2)
+		testing.expect_value(t, len(edit.document_changes[0].edits), 2)
+		testing.expect_value(t, edit.document_changes[1].text_document.version, nil)
+		testing.expect_value(t, len(edit.document_changes[1].edits), 1)
+	}
+}
+
+@(test)
+rename_of_a_field_ignores_arguments_of_builtin_procedures :: proc(t: ^testing.T) {
+	expect_rename(t, "weight", `
+ package game
+
+-Point :: struct { <|>w: f32 }
++Point :: struct { weight: f32 }
+
+ main :: proc() { rotation := quaternion(w=1, x=0, y=0, z=0) }
+`)
+}
+
+@(test)
+rename_of_another_name_for_a_builtin :: proc(t: ^testing.T) {
+	expect_rename(t, "count_of", `
+ package game
+
+-size_<|>of_list :: len
+-size := size_of_list("a")
++count_of :: len
++size := count_of("a")
+`)
+}
+
+@(test)
+rename_of_a_foreign_library_may_take_the_name_from_another_file :: proc(t: ^testing.T) {
+	expect_rename(t, "lib", `
+=== game/sound.odin
+ package game
+
+-foreign import so<|>und "system:sound"
+-foreign sound {
++foreign import lib "system:sound"
++foreign lib {
+ 	play :: proc() ---
+ }
+=== game/video.odin
+ package game
+
+ foreign import lib "system:video"
+ foreign lib {
+ 	draw :: proc() ---
+ }
 `)
 }

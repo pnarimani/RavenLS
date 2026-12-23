@@ -7,6 +7,7 @@ import "../../workspace"
 import "core:fmt"
 import "core:odin/ast"
 import "core:odin/tokenizer"
+import "core:os"
 import "core:strings"
 
 NOTHING_HERE :: "there is no name here that can be renamed"
@@ -28,7 +29,7 @@ subject_to_rename :: proc(search: ^usages.Search, file: ^syntax.File, offset: in
 	if occurrence.written == nil {
 		return {}, 0, 0, fmt.aprintf("the meaning of %q is unknown", written)
 	}
-	if occurrence.written.kind == .Builtin || occurrence.written.kind == .Nil {
+	if occurrence.written.file == nil && (occurrence.written.kind == .Builtin || occurrence.written.kind == .Nil) {
 		return {}, 0, 0, fmt.aprintf("%q is built into the language", written)
 	}
 	subject, is_found = usages.subject_of(search, session, occurrence.written)
@@ -56,6 +57,8 @@ reason_against :: proc(subject: ^usages.Subject) -> string {
 	switch {
 	case subject.name == "_" || subject.name == "":
 		return NOTHING_HERE
+	case !subject.is_in_workspace && os.base(subject.directory) == "builtin":
+		return fmt.aprintf("%q is built into the language", subject.name)
 	case !subject.is_in_workspace:
 		return fmt.aprintf("%q is declared in a library, %s", subject.name, subject.path)
 	case subject.name == "main" && subject.kind == .Procedure && subject.standing.relation == .Itself:
