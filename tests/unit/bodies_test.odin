@@ -1,0 +1,118 @@
+package unit_tests
+
+import "../../src/arenas"
+import "../../src/syntax"
+import "../testkit"
+import "core:odin/ast"
+import "core:testing"
+
+@(private = "file")
+BODY_PROGRAM :: `package game
+
+Entity :: struct { health: int }
+sizes := [?]int{1, 2, 3}
+heal :: proc(entity: ^Entity) {
+	entity.health += <|>amount
+	twice := proc(x: int) -> int { return x * 2 }
+}
+empty :: proc() {}
+`
+
+@(private = "file")
+Lazy_File :: struct {
+	pool:   arenas.Pool,
+	file:   ^syntax.File,
+	cursor: int,
+}
+
+@(private = "file")
+open_lazy_file :: proc(lazy: ^Lazy_File) {
+	context.allocator = context.temp_allocator
+	marked, _ := testkit.parse_markers(BODY_PROGRAM, {})
+	arenas.init(&lazy.pool, syntax.ARENA_LIMITS)
+	lazy.file = syntax.create(&lazy.pool, "main.odin", 1, marked.text)
+	lazy.cursor = marked.cursor.? or_else 0
+	syntax.skip_bodies(lazy.file)
+}
+
+@(private = "file")
+close_lazy_file :: proc(lazy: ^Lazy_File) {
+	syntax.release(lazy.file)
+	arenas.destroy(&lazy.pool)
+}
+
+@(private = "file")
+value_named :: proc(file: ^syntax.File, name: string) -> ^ast.Expr {
+	for declaration in syntax.tree(file).decls {
+		values := declaration.derived.(^ast.Value_Decl) or_continue
+		if values.names[0].derived.(^ast.Ident).name == name {
+			return values.values[0]
+		}
+	}
+	return nil
+}
+
+@(test)
+bodies_are_only_parsed_when_somebody_asks :: proc(t: ^testing.T) {
+	lazy: Lazy_File
+	open_lazy_file(&lazy)
+	defer close_lazy_file(&lazy)
+	heal := value_named(lazy.file, "heal").derived.(^ast.Proc_Lit)
+	testing.expect(t, syntax.is_body_skipped(lazy.file, heal))
+	testing.expect_value(t, len(heal.body.derived.(^ast.Block_Stmt).stmts), 0)
+	before := syntax.memory_of(lazy.file)
+
+	memory: syntax.Body_Memory
+	body := syntax.parse_body(lazy.file, heal, &memory, context.temp_allocator).derived.(^ast.Block_Stmt)
+	testing.expect_value(t, len(body.stmts), 2)
+	testing.expect_value(t, lazy.file.text[body.stmts[0].pos.offset:body.stmts[0].end.offset], "entity.health += amount")
+	testing.expect_value(t, body.stmts[0].pos.line, 6)
+	testing.expect_value(t, body.stmts[0].pos.column, 2)
+	testing.expect_value(t, syntax.memory_of(lazy.file), before)
+
+	empty := value_named(lazy.file, "empty").derived.(^ast.Proc_Lit)
+	testing.expect(t, !syntax.is_body_skipped(lazy.file, empty))
+	testing.expect(t, syntax.parse_body(lazy.file, empty, &memory, context.temp_allocator) == empty.body)
+}
+
+@(test)
+a_file_without_bodies_still_knows_its_tables :: proc(t: ^testing.T) {
+	lazy: Lazy_File
+	open_lazy_file(&lazy)
+	defer close_lazy_file(&lazy)
+	testing.expect_value(t, len(value_named(lazy.file, "sizes").derived.(^ast.Comp_Lit).elems), 3)
+}
+
+@(test)
+paths_lead_into_bodies_that_were_left_out :: proc(t: ^testing.T) {
+	lazy: Lazy_File
+	open_lazy_file(&lazy)
+	defer close_lazy_file(&lazy)
+	ident := syntax.ident_at(lazy.file, lazy.cursor)
+	testing.expect(t, ident != nil)
+	testing.expect_value(t, ident.name, "amount")
+}
+
+@(test)
+blocks_in_a_body_without_a_clear_end_are_kept :: proc(t: ^testing.T) {
+	pool: arenas.Pool
+	arenas.init(&pool, syntax.ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+	file := syntax.create(&pool, "main.odin", 1, "package game\nmain :: proc() { if ready { start() }; write(\"\"\"}\"\"\") }\n")
+	defer syntax.release(file)
+	syntax.skip_bodies(file)
+	main := value_named(file, "main").derived.(^ast.Proc_Lit)
+	testing.expect(t, !syntax.is_body_skipped(file, main))
+	choice := main.body.derived.(^ast.Block_Stmt).stmts[0].derived.(^ast.If_Stmt)
+	testing.expect_value(t, len(choice.body.derived.(^ast.Block_Stmt).stmts), 1)
+}
+
+@(test)
+bodies_are_left_out_before_parsing_or_not_at_all :: proc(t: ^testing.T) {
+	lazy: Lazy_File
+	open_lazy_file(&lazy)
+	defer close_lazy_file(&lazy)
+	_ = syntax.tree(lazy.file)
+	testing.expect_assert(t, "the bodies can only be left out before the file is parsed")
+	syntax.skip_bodies(lazy.file)
+}

@@ -51,6 +51,7 @@ Parser :: struct {
 	depth: int,
 	is_given_up: bool,
 	is_outline: bool,
+	skips_bodies: bool,
 
 	node_memory: []byte,
 }
@@ -1868,13 +1869,13 @@ parse_type :: proc(p: ^Parser) -> ^ast.Expr {
 	return type
 }
 
-parse_body :: proc(p: ^Parser, header := tokenizer.Pos{}) -> ^ast.Block_Stmt {
+parse_body :: proc(p: ^Parser, header := tokenizer.Pos{}, is_procedure := false) -> ^ast.Block_Stmt {
 	prev_expr_level := p.expr_level
 	defer p.expr_level = prev_expr_level
 
 	p.expr_level = 0
 	open := p.curr_tok
-	is_skipped := p.curr_proc != nil && skip_to_closing_brace(p)
+	is_skipped := (p.is_outline || p.skips_bodies && is_procedure) && p.curr_proc != nil && skip_to_closing_brace(p)
 	if !is_skipped && !allow_token(p, .Open_Brace) {
 		error(p, p.curr_tok.pos, "expected '{{', got '%s'", tokenizer.token_to_string(p.curr_tok))
 
@@ -2827,7 +2828,7 @@ parse_operand :: proc(p: ^Parser, lhs: bool) -> ^ast.Expr {
 		} else if p.curr_tok.kind == .Open_Brace {
 			prev_proc := p.curr_proc
 			p.curr_proc = type
-			body = parse_body(p)
+			body = parse_body(p, is_procedure = true)
 			p.curr_proc = prev_proc
 		} else if allow_token(p, .Do) {
 			prev_proc := p.curr_proc
@@ -3417,7 +3418,7 @@ is_literal_missing_open_brace :: proc(p: ^Parser, type: ^ast.Expr) -> bool {
 parse_literal_value :: proc(p: ^Parser, type: ^ast.Expr) -> ^ast.Comp_Lit {
 	elems: []^ast.Expr
 	open := p.curr_tok
-	if !skip_to_closing_brace(p) && !allow_token(p, .Open_Brace) {
+	if !(p.is_outline && skip_to_closing_brace(p)) && !allow_token(p, .Open_Brace) {
 		error(p, p.curr_tok.pos, "expected '{{', got '%s'", tokenizer.token_to_string(p.curr_tok))
 		skip_possible_newline(p)
 	}

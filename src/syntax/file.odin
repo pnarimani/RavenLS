@@ -39,6 +39,7 @@ File :: struct {
 	arena:           ^virtual.Arena,
 	pool:            ^arenas.Pool,
 	reference_count: int,
+	skips_bodies:    bool,
 	parsed:          sync.Once,
 	parsed_tree:     ast.File,
 	parse_errors:    [dynamic]Error,
@@ -128,7 +129,10 @@ allocate_file :: proc(pool: ^arenas.Pool, path: string, version: int, uri: strin
 
 @(private = "file")
 parse :: proc(data: rawptr) {
-	parse_with((^File)(data), parser.default_parser())
+	file := (^File)(data)
+	state := parser.default_parser()
+	state.skips_bodies = file.skips_bodies
+	parse_with(file, state)
 }
 
 @(private = "file")

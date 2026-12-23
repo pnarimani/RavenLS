@@ -1,5 +1,7 @@
 package parser
 
+import "core:odin/ast"
+
 @(private = "file")
 Block_End :: struct {
 	offset:      int,
@@ -7,9 +9,37 @@ Block_End :: struct {
 	line_offset: int,
 }
 
+Body_Memory :: struct {
+	nodes: []byte,
+}
+
+parse_skipped_body :: proc(source: ^ast.File, body: ^ast.Block_Stmt, memory: ^Body_Memory) -> ^ast.Block_Stmt {
+	file := ast.File {
+		fullpath = source.fullpath,
+		src      = source.src,
+	}
+	p := default_parser()
+	p.err = nil
+	p.warn = nil
+	p.file = &file
+	p.curr_proc = body
+	p.node_memory = memory.nodes
+	p.tok.flags += {.Insert_Semicolon}
+	init_tokenizer(&p.tok, source.src[:body.end.offset], source.fullpath, nil)
+	p.tok.line_count = body.open.line
+	p.tok.line_offset = body.open.offset - body.open.column + 1
+	p.tok.offset = body.open.offset
+	p.tok.read_offset = body.open.offset + 1
+	p.tok.ch = '{'
+	advance_token(&p)
+	parsed := parse_body(&p)
+	memory.nodes = p.node_memory
+	return parsed
+}
+
 @(private)
 skip_to_closing_brace :: proc(p: ^Parser) -> bool {
-	if !p.is_outline || p.curr_tok.kind != .Open_Brace {
+	if p.curr_tok.kind != .Open_Brace {
 		return false
 	}
 	end := find_block_end(p.tok.src, p.tok.offset) or_return

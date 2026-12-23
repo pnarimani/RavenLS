@@ -2,7 +2,7 @@ package syntax
 
 import "core:odin/ast"
 
-path_at :: proc(file: ^File, offset: int, allocator := context.allocator) -> []^ast.Node {
+path_at :: proc(file: ^File, offset: int, allocator := context.allocator, bodies := PARSE_AGAIN) -> []^ast.Node {
 	Search :: struct {
 		offset: int,
 		depth:  int,
@@ -30,13 +30,16 @@ path_at :: proc(file: ^File, offset: int, allocator := context.allocator) -> []^
 	}
 	visitor := ast.Visitor{visit, &search}
 	for declaration in tree(file).decls {
-		ast.walk(&visitor, declaration)
+		walk_with_bodies(&visitor, file, declaration, bodies)
 	}
 	return search.path[:]
 }
 
 ident_at :: proc(file: ^File, offset: int) -> ^ast.Ident {
-	path := path_at(file, offset, context.temp_allocator)
+	return ident_of_path(path_at(file, offset, context.temp_allocator))
+}
+
+ident_of_path :: proc(path: []^ast.Node) -> ^ast.Ident {
 	if len(path) == 0 {
 		return nil
 	}
