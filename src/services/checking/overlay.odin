@@ -3,6 +3,7 @@ package checking
 import "../../syntax"
 import "base:runtime"
 import "core:fmt"
+import "core:math/rand"
 import format "core:odin/tool-format"
 import "core:os"
 import "core:strings"
@@ -78,14 +79,24 @@ active_overlay :: proc(overlay: ^Overlay) -> string {
 
 @(private = "file")
 create_directory :: proc(overlay: ^Overlay) -> bool {
-	directory, error := os.make_directory_temp(overlay.parent, fmt.tprintf("odinls-%d-*", os.get_pid()), overlay.allocator)
-	if error != nil {
-		return false
+	parent := overlay.parent
+	if parent == "" {
+		parent, _ = os.temp_directory(context.temp_allocator)
 	}
-	_ = os.change_mode(directory, {.Read_User, .Write_User, .Execute_User})
-	overlay.directory = directory
-	overlay.index_path, _ = os.join_path({directory, "overlay.json"}, overlay.allocator)
-	return true
+	for {
+		name := fmt.tprintf("%s%d-%x", DIRECTORY_PREFIX, os.get_pid(), rand.uint64())
+		directory, _ := os.join_path({parent, name}, context.temp_allocator)
+		error := os.make_directory(directory, {.Read_User, .Write_User, .Execute_User})
+		if error == .Exist {
+			continue
+		}
+		if error != nil {
+			return false
+		}
+		overlay.directory = strings.clone(directory, overlay.allocator)
+		overlay.index_path, _ = os.join_path({directory, "overlay.json"}, overlay.allocator)
+		return true
+	}
 }
 
 @(private = "file")

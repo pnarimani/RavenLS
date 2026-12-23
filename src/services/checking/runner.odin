@@ -54,6 +54,7 @@ run_requests :: proc(checking: ^Checking) {
 	runner.uses_overlay = true
 	init_graph(&runner.graph)
 	defer destroy_graph(&runner.graph)
+	remove_leftovers()
 	init_overlay(&runner.overlay)
 	defer destroy_overlay(&runner.overlay)
 	defer delete(runner.compiler.path)

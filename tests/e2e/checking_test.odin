@@ -114,3 +114,18 @@ an_editor_that_stops_reading_ends_the_server :: proc(t: ^testing.T) {
 	expect_group_gone(t, compiler)
 	expect_empty(t, temporary)
 }
+
+@(test)
+a_new_server_removes_what_a_killed_one_left_behind :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	temporary := testkit.create_directory(nil)
+	defer testkit.remove_directory(temporary)
+	killed, compiler := start_with_hanging_compiler(t, temporary)
+	posix.kill(posix.pid_t(testkit.process_id(killed)), .SIGKILL)
+	testkit.disconnect(killed)
+	posix.killpg(compiler, .SIGKILL)
+	left, _ := os.read_all_directory_by_path(temporary, context.temp_allocator)
+	testing.expect_value(t, len(left), 1)
+	stop_server(testkit.start_with_environment(t, fmt.tprintf("TMPDIR='%s'", temporary), "package game\n"))
+	expect_empty(t, temporary)
+}

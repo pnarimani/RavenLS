@@ -5,8 +5,11 @@ import "../../src/services/checking"
 import "../../src/syntax"
 import "../testkit"
 import "core:encoding/json"
+import "core:fmt"
 import format "core:odin/tool-format"
 import "core:os"
+import "core:slice"
+import "core:strings"
 import "core:testing"
 
 @(private = "file")
@@ -142,4 +145,37 @@ only_the_user_may_read_unsaved_text :: proc(t: ^testing.T) {
 	path, _ := checking.write_overlay(&trial.overlay, {main})
 	info, _ := os.stat(os.dir(path), context.temp_allocator)
 	testing.expect_value(t, info.mode & os.Permissions_All, os.Permissions{.Read_User, .Write_User, .Execute_User})
+}
+
+@(test)
+text_left_behind_by_servers_that_are_gone_is_removed :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	parent := testkit.create_directory(nil)
+	defer testkit.remove_directory(parent)
+	elsewhere := testkit.create_directory(nil)
+	defer testkit.remove_directory(elsewhere)
+	testkit.write_file(elsewhere, "kept.odin", "package kept\n")
+	running := fmt.tprintf("odinls-%d-3", os.get_pid())
+	testkit.write_file(parent, "odinls-2147483600-1/1.odin", "package game\n")
+	testkit.write_file(parent, fmt.tprintf("%s/1.odin", running), "package game\n")
+	testkit.write_file(parent, "odinls-bench-4/1.odin", "package game\n")
+	testkit.write_file(parent, "odinls-2147483600-file", "")
+	testkit.write_file(parent, "other-2147483600-1/1.odin", "package game\n")
+	link, _ := os.join_path({parent, "odinls-2147483600-link"}, context.allocator)
+	inner_link, _ := os.join_path({parent, "odinls-2147483600-1", "link"}, context.allocator)
+	testing.expect(t, os.symlink(elsewhere, link) == nil)
+	testing.expect(t, os.symlink(elsewhere, inner_link) == nil)
+
+	checking.remove_leftovers(parent)
+
+	left, _ := os.read_all_directory_by_path(parent, context.allocator)
+	names := make([dynamic]string)
+	for entry in left {
+		append(&names, entry.name)
+	}
+	slice.sort(names[:])
+	expected := []string{"odinls-2147483600-file", "odinls-2147483600-link", running, "odinls-bench-4", "other-2147483600-1"}
+	slice.sort(expected)
+	testing.expectf(t, slice.equal(names[:], expected), "left are %q", names[:])
+	testing.expect(t, os.exists(strings.concatenate({elsewhere, "/kept.odin"})))
 }
