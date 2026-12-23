@@ -6,6 +6,7 @@ TESTS   := $(VET) -debug -define:ODIN_TEST_FANCY=false $(if $(ONLY),-define:ODIN
 ifeq ($(shell uname),Darwin)
 ASAN_STUB := bin/asan_version.o
 ASAN_LINK := -extra-linker-flags:$(CURDIR)/$(ASAN_STUB)
+SYMBOLIZER := $(lastword $(shell command -v llvm-symbolizer) $(wildcard /usr/local/opt/llvm*/bin/llvm-symbolizer /opt/homebrew/opt/llvm*/bin/llvm-symbolizer))
 endif
 
 comma := ,
@@ -52,7 +53,7 @@ asan: $(ASAN_STUB) | bin
 	$(ODIN) build tests/probes/echo_server $(VET) -debug -sanitize:address $(ASAN_LINK) -out:bin/echo-server-asan
 	ODINLS_BINARY=bin/odinls-asan ECHO_SERVER_BINARY=bin/echo-server-asan $(ODIN) test tests/e2e $(TESTS) -out:bin/e2e-asan
 
-tsan: export TSAN_OPTIONS := suppressions=$(CURDIR)/tests/tsan_suppressions.txt
+tsan: export TSAN_OPTIONS := suppressions=$(CURDIR)/tests/tsan_suppressions.txt$(addprefix :external_symbolizer_path=,$(SYMBOLIZER))
 tsan: | bin
 	ODIN_ROOT=$$($(ODIN) root) $(ODIN) test tests/unit $(TESTS) -sanitize:thread -out:bin/unit-tsan
 	ODIN_ROOT=$$($(ODIN) root) $(ODIN) test tests/integration $(TESTS) -sanitize:thread -out:bin/integration-tsan
