@@ -93,7 +93,6 @@ mix :: #force_inline proc "contextless" (hash: u64) -> u64 {
 	return mixed ~ (mixed >> 33)
 }
 
-@(private)
 is_word_byte :: #force_inline proc "contextless" (character: byte) -> bool {
 	switch character {
 	case 'a' ..= 'z', 'A' ..= 'Z', '0' ..= '9', '_', 0x80 ..= 0xff:

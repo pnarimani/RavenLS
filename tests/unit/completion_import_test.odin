@@ -5,8 +5,8 @@ import "../testkit"
 import "core:testing"
 
 @(private = "file")
-expect_offered :: proc(t: ^testing.T, source: string, includes: []string, excludes: []string = nil, loc := #caller_location) {
-	client := testkit.start_indexed_server(t, source, loc = loc)
+expect_offered :: proc(t: ^testing.T, source: string, includes: []string, excludes: []string = nil, settings := "", loc := #caller_location) {
+	client := testkit.start_indexed_server(t, source, settings, loc = loc)
 	defer testkit.stop_server(client, loc)
 	expect_completions(client, source, includes, excludes, loc = loc)
 }
@@ -192,6 +192,48 @@ only_what_can_be_used_is_imported :: proc(t: ^testing.T) {
 	expect_offered(t, inside("<|>"), {"drop_item"}, {"render.drop_frame", "render"})
 	expect_offered(t, inside("x := 1 dro<|>"), {}, {"render.drop_frame"})
 	expect_offered(t, inside("break dro<|>"), {}, {"render.drop_frame"})
+}
+
+@(private = "file")
+IMPORTERS :: `
+=== engine/engine.odin
+package engine
+
+import "../game"
+
+launch_engine :: proc() {}
+=== tools/tools.odin
+package tools
+
+import "../engine"
+
+launch_tools :: proc() { engine.launch_engine() }
+=== old/old.odin
+package old
+
+launch_old :: proc() {}
+`
+
+@(test)
+packages_that_import_this_one_are_not_offered :: proc(t: ^testing.T) {
+	inside :: proc(code: string) -> string {
+		return testkit.join_source("=== game/main.odin\npackage game\n\nmain :: proc() {\n\t", code, "\n}", IMPORTERS)
+	}
+	expect_offered(t, inside("laun<|>"), {"tools.launch_tools", "old.launch_old"}, {"engine.launch_engine"})
+	expect_offered(t, inside("eng<|>"), {}, {"engine"})
+	expect_offered(t, inside("engine.<|>"), {}, {"launch_engine"})
+	expect_offered(t, inside("old.<|>"), {"launch_old"})
+}
+
+@(test)
+folders_that_a_project_leaves_out_are_not_offered :: proc(t: ^testing.T) {
+	inside :: proc(code: string) -> string {
+		return testkit.join_source("=== game/main.odin\npackage game\n\nmain :: proc() {\n\t", code, "\n}", IMPORTERS)
+	}
+	settings := `"exclude": ["old"]`
+	expect_offered(t, inside("laun<|>"), {"tools.launch_tools"}, {"old.launch_old"}, settings)
+	expect_offered(t, inside("old<|>"), {}, {"old"}, settings)
+	expect_offered(t, inside("old.<|>"), {}, {"launch_old"}, settings)
 }
 
 @(test)

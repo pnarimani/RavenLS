@@ -59,7 +59,7 @@ offer_other_packages :: proc(c: ^Completer) {
 	c.is_incomplete ||= len(found) == MAX_FOUND
 	for &declaration in found {
 		pkg := &declaration.pkg
-		if !is_importable(pkg, own_directory) {
+		if !is_importable(c, pkg, own_directory) {
 			continue
 		}
 		access, is_known := accesses[pkg.directory]
@@ -92,8 +92,25 @@ kinds_for :: proc(slot: Slot) -> bit_set[index.Kind;u16] {
 }
 
 @(private = "file")
-is_importable :: proc(pkg: ^index.Package, own_directory: string) -> bool {
-	return pkg.is_for_target && !pkg.is_outside && pkg.directory != own_directory && pkg.name != "main"
+is_importable :: proc(c: ^Completer, pkg: ^index.Package, own_directory: string) -> bool {
+	if !pkg.is_for_target || pkg.is_outside || pkg.directory == own_directory || pkg.name == "main" {
+		return false
+	}
+	return !pkg.is_in_workspace || !imports_this_package(c, pkg.directory, own_directory)
+}
+
+@(private = "file")
+imports_this_package :: proc(c: ^Completer, directory, own_directory: string) -> bool {
+	if known, is_known := c.is_importer[directory]; is_known {
+		return known
+	}
+	if c.is_importer == nil {
+		c.importers = request.find_likely_importers(c.ctx, own_directory)
+		c.is_importer = make(map[string]bool, context.temp_allocator)
+	}
+	is_importer := request.imports_package(c.ctx, &c.importers, directory, own_directory)
+	c.is_importer[directory] = is_importer
+	return is_importer
 }
 
 @(private = "file")
@@ -113,7 +130,7 @@ deprecated_penalty :: proc(declaration: ^index.Declaration) -> i32 {
 @(private = "file")
 offer_packages :: proc(c: ^Completer, own_directory: string) {
 	for &pkg in index.packages(c.ctx.view.index, c.prefix, context.temp_allocator) {
-		if !is_importable(&pkg, own_directory) {
+		if !is_importable(c, &pkg, own_directory) {
 			continue
 		}
 		access := access_to(c, &pkg)
@@ -136,7 +153,7 @@ offer_names_of_missing_package :: proc(c: ^Completer, name: string) {
 	own_directory := workspace.directory_of(c.ctx.file.path)
 	kinds := kinds_for(c.purpose)
 	for &pkg in index.packages(c.ctx.view.index, name, context.temp_allocator) {
-		if !is_importable(&pkg, own_directory) {
+		if !is_importable(c, &pkg, own_directory) {
 			continue
 		}
 		access := access_to(c, &pkg)
