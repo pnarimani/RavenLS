@@ -10,6 +10,7 @@ Word_Kind :: enum {
 	File_Tag,
 	Feature,
 	Vet_Flag,
+	Analysis,
 	Builtin,
 	Intrinsic,
 }
@@ -34,6 +35,8 @@ words_of :: proc(kind: Word_Kind) -> []Word {
 		return FEATURES
 	case .Vet_Flag:
 		return VET_FLAGS
+	case .Analysis:
+		return ANALYSES
 	case .Builtin:
 		return BUILTINS
 	case .Intrinsic:
@@ -176,7 +179,8 @@ TYPES := []Word {
 
 @(private = "file", rodata)
 DIRECTIVES := []Word {
-	{"align", "Sets the least alignment of the type in bytes."},
+	{"align", "Sets the alignment of the type in bytes, in place of the one that its fields need."},
+	{"align_stack", "Aligns the stack before the assembly template, which it needs for calls."},
 	{"all_or_none", "A literal of this struct must set either all fields or none."},
 	{"any_int", "The parameter accepts every integer type and converts it."},
 	{"assert", "Stops the compilation if the constant condition is false."},
@@ -186,6 +190,7 @@ DIRECTIVES := []Word {
 	{"c_vararg", "The parameter stands for the variable arguments of a C procedure."},
 	{"caller_expression", "As a default value: the text of the call, or of the argument for the given parameter."},
 	{"caller_location", "As a default value: the place in the code where the procedure was called."},
+	{"clobber", "The assembly template overwrites this register, the flags (`%flags`) or `memory`."},
 	{"column_major", "Stores the matrix column by column, which is the default."},
 	{"config", "A constant that the command line can set with `-define:NAME=value`. The second argument is its default."},
 	{"const", "The argument must be a constant."},
@@ -215,7 +220,9 @@ DIRECTIVES := []Word {
 	{"packed", "Leaves no gaps between the fields of the struct."},
 	{"panic", "Stops the compilation with this message."},
 	{"partial", "The `switch` need not cover every value of the enum or union. On an array literal, some indices may be missing."},
+	{"preserve", "The assembly template saves this register and restores it."},
 	{"procedure", "The name of this procedure, as a constant string."},
+	{"pure", "The result of the assembly template depends on its inputs alone, and it changes nothing else."},
 	{"raw_union", "All fields of the struct share the same memory, as in a `union` of C."},
 	{"reverse", "Visits the elements from the last to the first."},
 	{"row_major", "Stores the matrix row by row."},
@@ -229,6 +236,7 @@ DIRECTIVES := []Word {
 	{"type", "Says that a type follows where a value could stand."},
 	{"type_assert", "Checks type assertions in this statement or procedure, even if the checks are turned off elsewhere."},
 	{"unroll", "Repeats the body of the loop at compile time, so the loop variables are constants."},
+	{"volatile", "The assembly template does more than compute its outputs, so it must not be removed."},
 }
 
 @(private = "file", rodata)
@@ -249,9 +257,10 @@ ATTRIBUTES := []Word {
 	{"entry_point_only", "The procedure may only be called from the entry point."},
 	{"export", "Makes the name visible to programs that link to this library."},
 	{"extra_linker_flags", "Passes these flags to the linker when the library is used."},
+	{"fast_math", "Lets the compiler trade exactness of floating-point numbers for speed in this procedure, as far as the given `intrinsics.Fast_Math_Flags` allow."},
 	{"fini", "Runs the procedure after `main` has returned."},
-	{"force", "Links the library even if nothing from it is used."},
 	{"futex", "Says that the procedure waits on or wakes what its first argument points to."},
+	{"futex_parameter", "The parameter that the procedure waits on or wakes, if it is not the first one. It needs `futex` as well."},
 	{"ignore_duplicates", "Allows several imports of the same library."},
 	{"init", "Runs the procedure before `main`."},
 	{"instrumentation_enter", "Calls this procedure whenever an instrumented procedure begins."},
@@ -266,8 +275,10 @@ ATTRIBUTES := []Word {
 	{"no_sanitize_memory", "Leaves the procedure out of the memory sanitizer."},
 	{"no_sanitize_thread", "Leaves the procedure out of the thread sanitizer."},
 	{"objc_class", "The Objective-C class that this type stands for."},
+	{"objc_context_provider", "The procedure that returns the `context` for methods of this Objective-C class. It receives a pointer to the object."},
 	{"objc_implement", "Creates the Objective-C class or method from this declaration."},
 	{"objc_is_class_method", "The method belongs to the Objective-C class rather than to an object."},
+	{"objc_ivar", "The type that holds the instance variables of the Objective-C class. It needs `objc_implement` as well."},
 	{"objc_name", "The name of the method after `->`."},
 	{"objc_selector", "The selector of the Objective-C method."},
 	{"objc_superclass", "The class that this Objective-C class extends."},
@@ -275,6 +286,7 @@ ATTRIBUTES := []Word {
 	{"optimization_mode", "How to optimize the procedure: `\"none\"` or `\"favor_size\"`."},
 	{"priority_index", "The place of the library in the order of linking."},
 	{"private", "Hides the name from other packages, or with `\"file\"` also from the other files of this package."},
+	{"raddbg_type_view", "Tells the RAD Debugger how to show values of this type."},
 	{"require", "Keeps the declaration in the program even if nothing uses it."},
 	{"require_results", "The caller must use the results."},
 	{"require_target_feature", "The procedure may only be called where these processor features are enabled."},
@@ -282,12 +294,14 @@ ATTRIBUTES := []Word {
 	{"static", "The variable keeps its value between calls."},
 	{"synchronizes", "Says that the procedure acts as an atomic operation with this memory order."},
 	{"synchronizes_shared", "Says that the procedure acts as an atomic operation with this memory order for readers."},
+	{"tag", "Attaches a text to the declaration."},
 	{"test", "The procedure is a test that `odin test` runs."},
 	{"thread_local", "Every thread has a variable of its own."},
 }
 
 @(private = "file", rodata)
 FILE_TAGS := []Word {
+	{"analysis", "Turns on or off how the compiler looks for certain mistakes in this file. `!` before a name turns it off."},
 	{"build", "Compiles the file only for the listed targets. A space means *and*, a comma means *or*, `!` excludes, and several lines must all fit."},
 	{"build-project-name", "Compiles the file only for projects with one of these names."},
 	{"feature", "Turns on language features for this file that are off by default."},
@@ -302,6 +316,7 @@ FILE_TAGS := []Word {
 @(private = "file", rodata)
 FEATURES := []Word {
 	{"dynamic-literals", "Allows literals of maps and dynamic arrays. They allocate memory with the allocator of the context."},
+	{"force-type-assert", "Asks for checked type assertions in this file. `-no-type-assert` still turns the checks off."},
 	{"global-context", "Allows `context` outside of procedures."},
 	{"integer-division-by-zero:all-bits", "Dividing an integer by zero gives a number with all bits set."},
 	{"integer-division-by-zero:self", "Dividing an integer by zero gives the number itself."},
@@ -330,6 +345,12 @@ VET_FLAGS := []Word {
 	{"using-param", "Reports `using` on parameters."},
 	{"using-stmt", "Reports `using` as a statement."},
 	{"when-shadowing", "Reports names inside of `when` that hide another one."},
+}
+
+@(private = "file", rodata)
+ANALYSES := []Word {
+	{"atomic", "Looks for memory that is accessed both atomically and plainly, or with orderings that do not fit. On unless `-no-atomic-analysis` is given."},
+	{"escape", "Looks for pointers to the stack that outlive their procedure. On unless `-no-escape-analysis` is given."},
 }
 
 @(private = "file", rodata)

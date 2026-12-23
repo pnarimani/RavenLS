@@ -158,10 +158,18 @@ expect_completion_item :: proc(target: Target, source, label: string, expected: 
 }
 
 is_completion_offered :: proc(client: ^Client, source, label: string, loc := #caller_location) -> bool {
+	return slice.contains(offered_labels(client, source, loc), label)
+}
+
+offered_labels :: proc(client: ^Client, source: string, loc := #caller_location) -> []string {
 	context.allocator = context.temp_allocator
-	session := begin_session(client, parse_or_report(client.t, source, loc), loc) or_return
-	items := request_completions(&session, loc) or_return
-	return slice.contains(labels_of(items), label)
+	session, has_begun := begin_session(client, parse_or_report(client.t, source, loc), loc)
+	if !has_begun {
+		return nil
+	}
+	defer end_session(session)
+	items, _ := request_completions(&session, loc)
+	return labels_of(items)
 }
 
 start_editor :: proc(t: ^testing.T, support: lsp.Completion_Item_Support, loc := #caller_location) -> ^Client {

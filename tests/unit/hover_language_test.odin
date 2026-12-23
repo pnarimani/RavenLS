@@ -176,4 +176,19 @@ package game
 #+vet !unused-<|>imports
 package game
 `, "```odin\n#+vet !unused-imports\n```\n\nReports imports that are not used.")
+	expect_hover(t, `
+#+analysis !es<|>cape
+package game
+`, "```odin\n#+analysis !escape\n```\n\nLooks for pointers to the stack")
+}
+
+@(test)
+hover_explains_the_directives_of_an_assembly_template :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+first :: proc(x: u64) -> u64 {
+	return asm(a: u64) -> (b: u64) [ #vola<|>tile, #clobber memory ] { mov b, a }(x)
+}
+`, "```odin\n#volatile\n```\n\nThe assembly template does more than")
 }

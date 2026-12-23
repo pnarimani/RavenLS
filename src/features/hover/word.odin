@@ -68,6 +68,8 @@ explain_file_tag :: proc(sheet: ^Sheet, subject: ^Subject) -> bool {
 		return explain_as(sheet, .Feature, text[start:end], before, "")
 	case "vet":
 		return explain_as(sheet, .Vet_Flag, text[start:end], before, "")
+	case "analysis":
+		return explain_as(sheet, .Analysis, text[start:end], before, "")
 	}
 	return false
 }
