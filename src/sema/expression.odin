@@ -10,15 +10,22 @@ record :: proc(c: ^Program, scope: ^Scope, node: ^ast.Node, operand: Operand, ex
 	if scope.is_instance || c.is_aborted {
 		return
 	}
+	package_ := scope.file.package_
+	finding := package_.memo[node]
+	if finding == nil {
+		finding = new(Finding, package_.allocator)
+		package_.memo[node] = finding
+	}
 	value: ^Value
 	if operand.value != nil {
-		value = new_clone(operand.value, scope.file.package_.allocator)
+		value = finding.value if finding.value != nil else new(Value, package_.allocator)
+		value^ = operand.value
 	}
-	scope.file.package_.memo[node] = {operand.type, operand.symbol, expected, value, operand.mode}
+	finding^ = {operand.type, operand.symbol, expected, value, operand.mode}
 }
 
 @(private)
-operand_of_finding :: proc(finding: Finding) -> Operand {
+operand_of_finding :: proc(finding: ^Finding) -> Operand {
 	return {mode = finding.mode, type = finding.type, value = finding.value^ if finding.value != nil else nil, symbol = finding.symbol}
 }
 

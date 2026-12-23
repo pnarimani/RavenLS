@@ -269,7 +269,7 @@ expect_type :: proc(scope: ^Scope, expression: ^ast.Expr, expected: ^Type) {
 	if scope.is_instance {
 		return
 	}
-	if finding, is_known := &scope.file.package_.memo[expression]; is_known {
+	if finding, is_known := scope.file.package_.memo[expression]; is_known {
 		finding.expected = expected
 	}
 }

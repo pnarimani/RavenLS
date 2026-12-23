@@ -75,7 +75,7 @@ Package :: struct {
 	allocator:    runtime.Allocator,
 	names:        map[string]^Symbol,
 	dependencies: [dynamic]^Package,
-	memo:         map[^ast.Node]Finding,
+	memo:         map[^ast.Node]^Finding,
 	scopes:       map[^ast.Node]^Scope,
 	calls:        map[^ast.Node]^Call_Resolution,
 	instances:    map[^Symbol][dynamic]^Instance,
@@ -284,7 +284,7 @@ load_package :: proc(c: ^Program, package_: ^Package) {
 	context.allocator = package_.allocator
 	package_.dependencies = make([dynamic]^Package)
 	package_.names = make(map[string]^Symbol, c.heap)
-	package_.memo = make(map[^ast.Node]Finding, c.heap)
+	package_.memo = make(map[^ast.Node]^Finding, c.heap)
 	package_.scopes = make(map[^ast.Node]^Scope, c.heap)
 	package_.calls = make(map[^ast.Node]^Call_Resolution, c.heap)
 	package_.instances = make(map[^Symbol][dynamic]^Instance, c.heap)

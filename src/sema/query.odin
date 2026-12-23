@@ -80,8 +80,8 @@ type_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> 
 }
 
 value_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> Value {
-	finding, _ := finding_between(session, file, start, end)
-	return operand_of_finding(finding).value
+	finding, is_found := finding_between(session, file, start, end)
+	return operand_of_finding(finding).value if is_found else nil
 }
 
 type_of :: proc(session: ^Session, symbol: ^Symbol) -> ^Type {
@@ -384,7 +384,7 @@ visit_range :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> (
 }
 
 @(private = "file")
-finding_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> (finding: Finding, ok: bool) {
+finding_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> (finding: ^Finding, ok: bool) {
 	place := visit_range(session, file, start, end) or_return
 	for node in place.path {
 		if node.pos.offset != start || node.end.offset != end {
@@ -400,7 +400,7 @@ finding_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) 
 @(private = "file")
 symbol_of_node :: proc(c: ^Program, file: ^Package_File, node: ^ast.Node) -> ^Symbol {
 	finding := file.package_.memo[node]
-	return finding.symbol
+	return finding.symbol if finding != nil else nil
 }
 
 @(private = "file")
@@ -438,7 +438,11 @@ expected_inside :: proc(c: ^Program, place: ^Place, node, inner: ^ast.Node, offs
 		if offset <= value.open.offset {
 			return
 		}
-		type := package_.memo[value].type
+		literal := package_.memo[value]
+		if literal == nil {
+			return
+		}
+		type := literal.type
 		if pair, is_pair := node_as(inner, ^ast.Field_Value); is_pair {
 			ident, is_ident := pair.field.derived.(^ast.Ident)
 			field := find_field(c, type, ident.name) if is_ident else nil
