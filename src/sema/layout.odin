@@ -157,11 +157,16 @@ struct_layout :: proc(c: ^Program, record: ^Struct, depth: int) -> (size, alignm
 			size = round_up(size, field_alignment) + field_size
 		}
 	}
-	if record.node != nil && record.node.align != nil && len(record.fields) > 0 {
-		explicit := constant_integer(check_value(c, record.fields[0].scope, record.node.align))
-		alignment = max(alignment, explicit)
-	}
+	alignment = max(alignment, explicit_alignment(c, record))
 	return round_up(size, alignment), alignment, true
+}
+
+@(private)
+explicit_alignment :: proc(c: ^Program, record: ^Struct) -> i64 {
+	if record.node == nil || record.node.align == nil {
+		return 0
+	}
+	return constant_integer(check_value(c, record.scope, record.node.align))
 }
 
 @(private = "file")

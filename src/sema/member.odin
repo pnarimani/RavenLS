@@ -4,7 +4,9 @@ import "core:odin/ast"
 import "core:strings"
 
 @(private = "file")
-ALLOCATOR_FIELD :: "allocator"
+is_hidden_field :: proc(name: string) -> bool {
+	return name == "allocator" || name == "data" || name == "id"
+}
 
 @(private)
 MAX_USING_DEPTH :: 16
@@ -91,7 +93,7 @@ find_field :: proc(c: ^Program, type: ^Type, name: string, depth := 0) -> ^Symbo
 @(private)
 find_component :: proc(c: ^Program, type: ^Type, name: string) -> ^Symbol {
 	component := swizzled_type(c, dereferenced(type), name)
-	if component == nil || len(name) != 1 && name != ALLOCATOR_FIELD {
+	if component == nil || len(name) != 1 && !is_hidden_field(name) {
 		return nil
 	}
 	symbol := new(Symbol, c.owner.allocator)
@@ -107,7 +109,7 @@ swizzled_type :: proc(c: ^Program, type: ^Type, name: string) -> ^Type {
 	}
 	#partial switch variant in base.variant {
 	case Dynamic_Array, Map:
-		return runtime_type(c, "Allocator") if name == ALLOCATOR_FIELD else nil
+		return runtime_type(c, "Allocator") if name == "allocator" else nil
 	case Array:
 		if variant.generic_count == nil && variant.count > 4 && !variant.is_simd || len(name) > 4 {
 			return nil
@@ -129,6 +131,9 @@ swizzled_type :: proc(c: ^Program, type: ^Type, name: string) -> ^Type {
 			}
 		}
 	case Basic:
+		if variant.kind == .Any {
+			return basic(.Rawptr) if name == "data" else basic(.Typeid) if name == "id" else nil
+		}
 		if len(name) != 1 {
 			return nil
 		}
@@ -281,14 +286,6 @@ select_member :: proc(c: ^Program, left: Operand, name: string) -> Operand {
 	}
 	if type := swizzled_type(c, dereferenced(left.type), name); type != nil {
 		return {mode = .Variable, type = type, symbol = find_component(c, left.type, name)}
-	}
-	if is_basic(dereferenced(left.type), .Any) {
-		switch name {
-		case "data":
-			return {mode = .Variable, type = basic(.Rawptr)}
-		case "id":
-			return {mode = .Variable, type = basic(.Typeid)}
-		}
 	}
 	if method := find_method(c, left.type, name); method != nil {
 		return operand_of_symbol(c, method)

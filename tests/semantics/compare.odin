@@ -5,6 +5,7 @@ import "../../src/snapshot"
 import "../../src/syntax"
 import "../testkit"
 import "core:fmt"
+import "core:odin/ast"
 import export "core:odin/tool-format"
 import "core:os"
 import "core:slice"
@@ -34,6 +35,7 @@ Report :: struct {
 	package_name: string,
 	counts:       Counts,
 	differences:  [dynamic]Difference,
+	reasons:      map[string]int,
 	problem:      string,
 }
 
@@ -41,6 +43,7 @@ compare_package :: proc(resolver: ^testkit.Resolver, name, directory: string, al
 	context.allocator = allocator
 	report.package_name = name
 	report.differences = make([dynamic]Difference)
+	report.reasons = make(map[string]int)
 	answers, problem := ask_compiler(directory)
 	if problem != "" {
 		report.problem = problem
@@ -99,6 +102,7 @@ ask_compiler :: proc(directory: string) -> (answers: export.Semantics, problem: 
 compare_file :: proc(resolver: ^testkit.Resolver, answers: ^export.Semantics, exported: export.Exported_File, file: ^syntax.File, report: ^Report) {
 	session := &resolver.session
 	ours := make(map[int]^sema.Symbol)
+	generics := generic_procedures(file)
 	for name in sema.names_in(session, file) {
 		ours[name.start] = name.symbol
 	}
@@ -110,19 +114,56 @@ compare_file :: proc(resolver: ^testkit.Resolver, answers: ^export.Semantics, ex
 			for ; i < len(pairs) && int(pairs[i]) == offset; i += 2 {
 				append(&entities, &answers.entities[pairs[i + 1]])
 			}
-			compare_name(session, answers, file, offset, ours[offset], entities[:], follows_aliases, report)
+			compare_name(session, answers, file, offset, ours[offset], entities[:], follows_aliases, is_inside(generics, offset), report)
 		}
 	}
 }
 
 @(private = "file")
-Answer :: struct {
-	facts:    [Aspect]string,
-	accepted: [Aspect]bool,
+Extent :: struct {
+	start, end: int,
 }
 
 @(private = "file")
-compare_name :: proc(session: ^sema.Session, answers: ^export.Semantics, file: ^syntax.File, offset: int, symbol: ^sema.Symbol, entities: []^export.Entity, follows_aliases: bool, report: ^Report) {
+generic_procedures :: proc(file: ^syntax.File) -> []Extent {
+	extents := make([dynamic]Extent)
+	visitor := ast.Visitor {
+		data = &extents,
+		visit = proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
+			if node == nil {
+				return nil
+			}
+			if literal, is_literal := node.derived.(^ast.Proc_Lit); is_literal && literal.type != nil {
+				source := file_text(literal)
+				if strings.contains(source[literal.type.pos.offset:literal.type.end.offset], "$") {
+					append((^[dynamic]Extent)(visitor.data), Extent{literal.pos.offset, literal.end.offset})
+				}
+			}
+			return visitor
+		},
+	}
+	context.user_ptr = file
+	file_text :: proc(_: ^ast.Proc_Lit) -> string {
+		return (^syntax.File)(context.user_ptr).text
+	}
+	for declaration in syntax.tree(file).decls {
+		ast.walk(&visitor, declaration)
+	}
+	return extents[:]
+}
+
+@(private = "file")
+is_inside :: proc(extents: []Extent, offset: int) -> bool {
+	for extent in extents {
+		if extent.start <= offset && offset < extent.end {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+compare_name :: proc(session: ^sema.Session, answers: ^export.Semantics, file: ^syntax.File, offset: int, symbol: ^sema.Symbol, entities: []^export.Entity, follows_aliases, is_in_generic: bool, report: ^Report) {
 	end := offset
 	for end < len(file.text) && (file.text[end] == '_' || file.text[end] >= 0x80 || ('0' <= file.text[end] && file.text[end] <= '9') || ('a' <= file.text[end] && file.text[end] <= 'z') || ('A' <= file.text[end] && file.text[end] <= 'Z')) {
 		end += 1
@@ -135,12 +176,15 @@ compare_name :: proc(session: ^sema.Session, answers: ^export.Semantics, file: ^
 	ours := describe_symbol(session, symbol, follows_aliases)
 	for aspect in Aspect {
 		is_agreed, is_accepted: bool
+		reason: string
 		theirs: string
 		for entity in entities {
 			described := describe_entity(answers, entity)
 			is_agreed ||= ours[aspect] == described[aspect]
 			is_agreed ||= aspect == .Declaration && entity.file < 0 && symbol != nil && symbol.name == entity.name
-			is_accepted ||= is_accepted_difference(aspect, symbol, entity, ours, described)
+			if !is_accepted {
+				reason, is_accepted = find_reason(aspect, symbol, entity, ours, described, is_in_generic)
+			}
 			theirs = described[aspect]
 		}
 		if is_agreed {
@@ -149,6 +193,7 @@ compare_name :: proc(session: ^sema.Session, answers: ^export.Semantics, file: ^
 		}
 		if is_accepted {
 			report.counts.accepted[aspect] += 1
+			report.reasons[reason] += 1
 			continue
 		}
 		line := strings.count(file.text[:offset], "\n") + 1

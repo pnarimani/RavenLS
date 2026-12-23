@@ -101,3 +101,27 @@ main :: proc() {
 }
 `)
 }
+
+@(test)
+generic_bodies_do_not_guess_what_only_a_caller_knows :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+Small :: struct { <def|size|>: int }
+
+grow :: proc(value: ^$T) {
+	when T == Small {
+		SIZE :: 1
+	} else {
+		SIZE :: 2
+	}
+	<kind: Constant|SIZE|>
+	half := value.unknown - 1
+	<type: unknown|half|>
+}
+
+ALIAS :: intrinsics.count_ones
+import "base:intrinsics"
+ones := <kind: Builtin|ALIAS|>(u8(1))
+`)
+}

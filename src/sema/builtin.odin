@@ -75,7 +75,7 @@ BUILTIN_NAMES := [Builtin]string {
 @(private)
 operand_of_intrinsic :: proc(c: ^Program, name: string, documented: ^Symbol) -> Operand {
 	if documented == nil {
-		return INVALID
+		return operand_of_undocumented(c, name)
 	}
 	resolve_symbol(c, documented)
 	if documented.kind == .Type || documented.kind == .Constant && documented.type != nil {
@@ -86,6 +86,20 @@ operand_of_intrinsic :: proc(c: ^Program, name: string, documented: ^Symbol) -> 
 		documented.builtin = .Intrinsic
 	}
 	return {mode = .Builtin, symbol = documented}
+}
+
+@(private = "file")
+operand_of_undocumented :: proc(c: ^Program, name: string) -> Operand {
+	if name != "objc_send" {
+		return INVALID
+	}
+	package_ := intrinsics_package(c)
+	symbol := package_.names[name]
+	if symbol == nil {
+		symbol = new_clone(Symbol{name = "objc_send", kind = .Builtin, builtin = .Intrinsic, state = .Resolved}, package_.allocator)
+		package_.names[symbol.name] = symbol
+	}
+	return {mode = .Builtin, symbol = symbol}
 }
 
 @(private)
@@ -111,7 +125,7 @@ check_builtin_call :: proc(c: ^Program, scope: ^Scope, node: ^ast.Call_Expr, sym
 	switch builtin.builtin {
 	case .Len, .Cap:
 		if value, is_constant := constant_length(first); is_constant {
-			return {mode = .Constant, type = basic(.Int), value = value}
+			return {mode = .Constant, type = basic(.Untyped_Integer), value = value}
 		}
 		return {mode = .Value, type = basic(.Int)}
 	case .Size_Of:
@@ -434,6 +448,8 @@ check_intrinsic_call :: proc(c: ^Program, scope: ^Scope, node: ^ast.Call_Expr, s
 		return {mode = .Value, type = create_type(c, Multi_Pointer{basic(.U16)})}
 	case "is_package_imported", "has_target_feature", "atomic_type_is_lock_free":
 		return {mode = .Constant, type = basic(.Untyped_Bool)}
+	case "objc_send":
+		return {mode = .Value, type = first.type}
 	case "c_va_arg":
 		return {mode = .Value, type = second.type}
 	case "ptr_sub":

@@ -2,63 +2,80 @@ package semantics
 
 import "../../src/sema"
 import export "core:odin/tool-format"
+import "core:odin/ast"
 import "core:strings"
 
 Accepted :: struct {
 	reason:  string,
 	aspects: bit_set[Aspect],
-	applies: proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string) -> bool,
+	applies: proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool,
 }
 
 ACCEPTED := []Accepted {
 	{
-		reason = "the compiler reports a field reached by `using` a value as a variable at the place of that value, but the field is what an editor should show",
+		reason = "a field reached by `using` a value: the compiler reports the used variable, we the field",
 		aspects = {.Declaration, .Kind},
-		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string) -> bool {
+		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool {
 			return symbol != nil && symbol.kind == .Field && (entity.kind == .Variable || entity.kind == .Parameter) && symbol.name == entity.name
 		},
 	},
 	{
-		reason = "the compiler writes a type parameter as `type` or without its specialization, depending on where it is used, while we always write the same",
-		aspects = {.Type},
-		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string) -> bool {
-			if !strings.contains(ours[.Type], "$") {
-				return false
-			}
-			return without_specializations(ours[.Type]) == without_specializations(theirs[.Type]) || is_same_but_for_parameters(ours[.Type], theirs[.Type])
-		},
-	},
-	{
-		reason = "in a literal, the compiler reports the `using` field that holds the named one",
+		reason = "a named field in a literal: the compiler reports the `using` field that holds it",
 		aspects = {.Declaration, .Type},
-		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string) -> bool {
+		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool {
 			return symbol != nil && symbol.kind == .Field && entity.kind == .Field && symbol.name != entity.name
 		},
 	},
 	{
-		reason = "the compiler exports no type when the instances of a generic procedure disagree or no instance exists",
+		reason = "no type: the compiler exports none if instances of a generic procedure disagree or none exists",
 		aspects = {.Type},
-		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string) -> bool {
+		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool {
 			return entity.type < 0
 		},
 	},
 	{
-		reason = "the compiler gives procedures that it implements itself no type, while we show the documented one",
+		reason = "the variable of a type switch: the compiler reports one per case, we the union at its declaration",
 		aspects = {.Type},
-		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string) -> bool {
-			return entity.kind == .Builtin
+		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool {
+			if symbol == nil || symbol.node == nil {
+				return false
+			}
+			_, is_switch := symbol.node.derived.(^ast.Type_Switch_Stmt)
+			return is_switch
+		},
+	},
+	{
+		reason = "a constant parameter like `$N`: the compiler calls it a type named `$N`, we a constant of its type",
+		aspects = {.Kind, .Type},
+		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool {
+			return symbol != nil && symbol.kind == .Constant && .Polymorphic in symbol.flags && strings.has_prefix(theirs[.Type], "$")
+		},
+	},
+	{
+		reason = "inside a generic procedure: the compiler answers for one of its instances",
+		aspects = {.Declaration, .Kind, .Type},
+		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool {
+			is_open := symbol == nil || symbol.kind == .Group || strings.contains(ours[.Type], "$") || strings.contains(ours[.Type], "unknown") || ours[.Type] == "none"
+			return is_in_generic && is_open
+		},
+	},
+	{
+		reason = "text only: how generic parameters, long structs, `using` and `-> !` are written",
+		aspects = {.Type},
+		applies = proc(symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> bool {
+			return is_same_but_for_style(ours[.Type], theirs[.Type])
 		},
 	},
 }
 
 @(private)
-is_accepted_difference :: proc(aspect: Aspect, symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string) -> bool {
+find_reason :: proc(aspect: Aspect, symbol: ^sema.Symbol, entity: ^export.Entity, ours, theirs: [Aspect]string, is_in_generic: bool) -> (reason: string, is_accepted: bool) {
 	for accepted in ACCEPTED {
-		if aspect in accepted.aspects && accepted.applies(symbol, entity, ours, theirs) {
-			return true
+		if aspect in accepted.aspects && accepted.applies(symbol, entity, ours, theirs, is_in_generic) {
+			return accepted.reason, true
 		}
 	}
-	return false
+	return
 }
 
 @(private = "file")
@@ -92,11 +109,21 @@ without_specializations :: proc(text: string) -> string {
 }
 
 @(private = "file")
-is_same_but_for_parameters :: proc(ours, theirs: string) -> bool {
-	a, b := without_specializations(ours), without_specializations(theirs)
+is_same_but_for_style :: proc(ours, theirs: string) -> bool {
+	given, _ := strings.remove_all(ours, " -> !")
+	given, _ = strings.remove_all(given, "using ")
+	a, b := without_specializations(given), without_specializations(theirs)
 	for len(a) > 0 && len(b) > 0 {
 		if a[0] == '$' && strings.has_prefix(b, "type") && !strings.has_prefix(b, "typeid") {
 			a, b = after_name(a[1:]), b[len("type"):]
+			continue
+		}
+		if a[0] == '$' || b[0] == '$' {
+			a, b = strings.trim_prefix(a, "$"), strings.trim_prefix(b, "$")
+			continue
+		}
+		if a[0] == '{' && b[0] == '{' && is_shortened(b) {
+			a, b = after_braces(a), after_braces(b)
 			continue
 		}
 		if a[0] != b[0] {
@@ -105,6 +132,29 @@ is_same_but_for_parameters :: proc(ours, theirs: string) -> bool {
 		a, b = a[1:], b[1:]
 	}
 	return len(a) == len(b)
+}
+
+@(private = "file")
+is_shortened :: proc(text: string) -> bool {
+	end := strings.index_byte(text, '}')
+	return end > 0 && strings.has_suffix(text[:end], "...")
+}
+
+@(private = "file")
+after_braces :: proc(text: string) -> string {
+	depth := 0
+	for i in 0 ..< len(text) {
+		switch text[i] {
+		case '{':
+			depth += 1
+		case '}':
+			depth -= 1
+			if depth == 0 {
+				return text[i + 1:]
+			}
+		}
+	}
+	return ""
 }
 
 @(private = "file")

@@ -292,6 +292,12 @@ names_in :: proc(session: ^Session, file: ^syntax.File, allocator := context.all
 		names: [dynamic]Name,
 	}
 	collected := Collected{c, in_program, make([dynamic]Name, allocator)}
+	for declaration, i in in_program.table.all {
+		if node, is_import := declaration.node.derived.(^ast.Import_Decl); is_import && node.name.text != "" {
+			start := node.name.pos.offset
+			append(&collected.names, Name{start, start + len(node.name.text), symbol_of_declaration(c, in_program, i)})
+		}
+	}
 	visitor := ast.Visitor {
 		data = &collected,
 		visit = proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {

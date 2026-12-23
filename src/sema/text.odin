@@ -103,7 +103,7 @@ write_type :: proc(c: ^Program, b: ^strings.Builder, type: ^Type, depth := 0) {
 		write_wrapped(c, b, "map[", variant.key, next)
 		write_wrapped(c, b, "]", variant.value, next)
 	case Struct:
-		write_struct(c, b, variant, next)
+		write_struct(c, b, &type.variant.(Struct), next)
 	case Union:
 		write_union(c, b, &type.variant.(Union), next)
 	case Enum:
@@ -219,13 +219,16 @@ write_soa :: proc(c: ^Program, b: ^strings.Builder, soa: Soa, depth: int) {
 }
 
 @(private = "file")
-write_struct :: proc(c: ^Program, b: ^strings.Builder, record: Struct, depth: int) {
+write_struct :: proc(c: ^Program, b: ^strings.Builder, record: ^Struct, depth: int) {
 	strings.write_string(b, "struct ")
 	if record.is_packed {
 		strings.write_string(b, "#packed ")
 	}
 	if record.is_raw_union {
 		strings.write_string(b, "#raw_union ")
+	}
+	if alignment := explicit_alignment(c, record); alignment > 0 {
+		fmt.sbprintf(b, "#align %d ", alignment)
 	}
 	strings.write_string(b, "{")
 	if !record.is_generic {

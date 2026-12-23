@@ -193,7 +193,7 @@ resolve_count :: proc(c: ^Program, scope: ^Scope, expression: ^ast.Expr) -> (cou
 	if operand.symbol != nil && .Polymorphic in operand.symbol.flags {
 		return count_of_symbol(c, operand.symbol)
 	}
-	if operand.value == nil && operand.mode == .Constant && !scope.is_instance {
+	if operand.value == nil {
 		return 0, create_type(c, Generic{name = "?"})
 	}
 	return constant_integer(operand), nil
@@ -258,7 +258,7 @@ resolve_bit_set :: proc(c: ^Program, scope: ^Scope, node: ^ast.Bit_Set_Type) -> 
 
 @(private = "file")
 resolve_struct :: proc(c: ^Program, scope: ^Scope, node: ^ast.Struct_Type) -> ^Type {
-	type := create_type(c, Struct{node = node, is_raw_union = node.is_raw_union, is_packed = node.is_packed, is_generic = node.poly_params != nil && !scope.is_instance})
+	type := create_type(c, Struct{node = node, scope = scope, is_raw_union = node.is_raw_union, is_packed = node.is_packed, is_generic = node.poly_params != nil && !scope.is_instance})
 	record(c, scope, node, {mode = .Type, type = type}, nil)
 	fields := make([dynamic]^Symbol, 0, node.name_count, c.owner.allocator)
 	if node.fields != nil {

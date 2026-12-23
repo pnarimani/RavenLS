@@ -400,3 +400,42 @@ main :: proc(list: [dynamic]int, table: ^map[string]int) {
 }
 `)
 }
+
+@(test)
+any_exposes_its_pointer_and_type :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+main :: proc(value: any, others: []any) {
+	<type: rawptr|value.data|>
+	<type: typeid|others[0].id|>
+	value.<kind: Field|data|>
+}
+`)
+}
+
+@(test)
+lengths_of_constants_stay_untyped :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+SIZE :: <type: untyped integer|len("abc")|>
+values: [4]int
+COUNT :: <type: untyped integer|len(values)|>
+list: []int
+count := <type: int|len(list)|>
+`)
+}
+
+@(test)
+structs_are_written_with_their_alignment :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	expect_resolution(t, `
+package game
+
+value: struct #align 16 { a: int }
+main :: proc() {
+	<type: struct #align 16 {a: int}|value|>
+}
+`)
+}

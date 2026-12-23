@@ -16,6 +16,7 @@ main :: proc() {
 	root := root_of_compiler()
 	total: semantics.Counts
 	all := make([dynamic]semantics.Difference)
+	reasons := make(map[string]int)
 	resolver := testkit.open_resolver(root)
 	fmt.printfln("%-40s %8s %12s %8s %8s", "package", "names", "declaration", "kind", "type")
 	for argument in os.args[1:] {
@@ -36,8 +37,15 @@ main :: proc() {
 		print_counts(argument, report.counts)
 		semantics.add_counts(&total, report.counts)
 		append(&all, ..report.differences[:])
+		for reason, count in report.reasons {
+			reasons[reason] += count
+		}
 	}
 	print_counts("total", total)
+	fmt.println("\naccepted differences")
+	for accepted in semantics.ACCEPTED {
+		fmt.printfln("%6d %s", reasons[accepted.reason], accepted.reason)
+	}
 	for group in semantics.group_differences(all[:], examples) {
 		fmt.printfln("\n%6d %v: %s", group.count, group.aspect, group.cause)
 		for example in group.examples {

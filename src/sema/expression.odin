@@ -448,6 +448,9 @@ check_binary_link :: proc(c: ^Program, scope: ^Scope, node: ^ast.Binary_Expr, gi
 	}
 	if left.mode == .Type || right.mode == .Type {
 		if is_compared && left.mode == .Type && right.mode == .Type {
+			if is_generic(left.type) || is_generic(right.type) {
+				return {mode = .Constant, type = basic(.Untyped_Bool)}
+			}
 			same := are_identical(c, left.type, right.type)
 			return {mode = .Constant, type = basic(.Untyped_Bool), value = same == (node.op.kind == .Cmp_Eq)}
 		}
@@ -468,10 +471,10 @@ check_binary_link :: proc(c: ^Program, scope: ^Scope, node: ^ast.Binary_Expr, gi
 @(private = "file")
 combined_type :: proc(c: ^Program, left, right: Operand, kind: tokenizer.Token_Kind) -> ^Type {
 	if !is_known(left.type) {
-		return right.type
+		return right.type if !is_untyped(right.type) else nil
 	}
 	if !is_known(right.type) {
-		return left.type
+		return left.type if !is_untyped(left.type) else nil
 	}
 	if is_untyped(left.type) && is_untyped(right.type) {
 		return wider_untyped(left.type, right.type)

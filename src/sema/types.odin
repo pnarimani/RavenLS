@@ -173,6 +173,7 @@ Map :: struct {
 
 Struct :: struct {
 	node:         ^ast.Struct_Type,
+	scope:        ^Scope,
 	fields:       []^Symbol,
 	is_raw_union: bool,
 	is_packed:    bool,
