@@ -477,7 +477,6 @@ record_scope :: proc(c: ^Program, parent: ^Scope, node: ^ast.Expr, parameters: ^
 	if !parent.is_instance {
 		parent.file.package_.scopes[node] = scope
 	}
-	forget_unfinished(c, parent, node)
 	return scope
 }
 

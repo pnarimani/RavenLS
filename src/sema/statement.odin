@@ -386,7 +386,6 @@ visit_header :: proc(v: ^Visit, parent: ^Scope, node: ^ast.Node, label: ^ast.Exp
 	if !is_known {
 		scope = open_scope(v.c, .Block, parent, node)
 		declare_statements(v.c, scope, {init})
-		forget_unfinished(v.c, parent, node)
 	}
 	declare_label(v, scope, label, node)
 	v.innermost = scope
