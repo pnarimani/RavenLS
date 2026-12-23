@@ -24,6 +24,8 @@ package render
 === libs/game.a
 === libs/game.lib
 === libs/notes.txt
+=== my-lib/lib.odin
+package lib
 `
 
 @(private = "file")
@@ -46,6 +48,8 @@ an_import_offers_collections_and_packages_of_the_workspace :: proc(t: ^testing.T
 	expect_paths(t, `import "<|>"`, {"core:", "base:", "vendor:", "engine:", "player", "player/skins", "../shapes"}, {"../only_windows", "../notes", ".", "../engine/render", "core:strings", "system:"})
 	expect_paths(t, `import "../<|>"`, {"../shapes", "../engine/render"}, {"core:", "player", "../game", "../game/player"})
 	expect_paths(t, `import "pl<|>"`, {"player"}, {"core:", "../shapes"})
+	expect_paths(t, `import "./<|>"`, {"player", "player/skins"}, {"../shapes", "core:", "./player"})
+	expect_paths(t, `import "./pl<|>"`, {"player"}, {"../shapes"})
 	expect_paths(t, `import p "player/<|>"`, {"player/skins"}, {"player", "core:"})
 }
 
@@ -68,7 +72,7 @@ an_import_finds_libraries_by_the_name_of_the_package :: proc(t: ^testing.T) {
 loaded_files_are_offered_folder_by_folder :: proc(t: ^testing.T) {
 	expect_paths(t, `LOGO :: #load("../assets/<|>")`, {"icons/", "logo.png"}, {".hidden", "core:"})
 	expect_paths(t, `LOGO :: #load("res:<|>", string)`, {"icons/", "logo.png"}, {"res:"})
-	expect_paths(t, `LOGO :: #load("<|>")`, {"player/", "scores.txt", "../", "res:", "engine:"}, {"core:", "base:", "system:"})
+	expect_paths(t, `LOGO :: #load("<|>")`, {"player/", "scores.txt", "../", "res:", "engine:", "core:", "base:", "vendor:"}, {"system:"})
 	expect_paths(t, `when #exists("../assets/lo<|>") {}`, {"logo.png"}, {"icons/"})
 	expect_paths(t, `HASH :: #load_hash("../assets/icons/<|>", "crc32")`, {"a.svg"})
 	expect_paths(t, `HASH :: #load_hash("../assets/logo.png", "<|>")`)
@@ -78,7 +82,7 @@ loaded_files_are_offered_folder_by_folder :: proc(t: ^testing.T) {
 @(test)
 foreign_imports_offer_libraries_only :: proc(t: ^testing.T) {
 	expect_paths(t, `foreign import lib "../libs/<|>"`, {"game.a", "game.lib"}, {"notes.txt"})
-	expect_paths(t, `foreign import "<|>"`, {"system:", "engine:", "../", "player/"}, {"core:", "scores.txt"})
+	expect_paths(t, `foreign import "<|>"`, {"system:", "engine:", "../", "player/", "core:", "vendor:"}, {"scores.txt"})
 	expect_paths(t, "foreign import lib {\n\t\"system:c\",\n\t\"../libs/<|>\",\n}", {"game.a"}, {"notes.txt"})
 	expect_paths(t, `foreign import lib "system:<|>"`)
 }
@@ -103,6 +107,10 @@ accepting_a_path_replaces_what_was_typed :: proc(t: ^testing.T) {
 		{"c.odin", `import "str<|>"`, `import "core:strings"`, "core:strings"},
 		{"d.odin", `import "co<|>`, `import "core:`, "core:"},
 		{"e.odin", `import "sha<|>"`, `import "shapes"`, "shapes"},
+		{"game/i.odin", `import "../my<|>"`, `import lib "../my-lib"`, "../my-lib"},
+		{"j.odin", `import   "my<|>`, `import   lib "my-lib`, "my-lib"},
+		{"game/k.odin", `import other "../my<|>"`, `import other "../my-lib"`, "../my-lib"},
+		{"l.odin", `import "./sha<|>"`, `import "./shapes"`, "shapes"},
 		{"f.odin", `A :: #load("assets/lo<|>go.jpg", string)`, `A :: #load("assets/logo.png", string)`, "logo.png"},
 		{"g.odin", `A :: #load("as<|>/logo.png")`, `A :: #load("assets/logo.png")`, "assets/"},
 		{"h.odin", `A :: #load("as<|>)`, `A :: #load("assets/)`, "assets/"},

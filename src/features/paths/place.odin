@@ -18,6 +18,7 @@ Use :: enum {
 Place :: struct {
 	use:        Use,
 	start, end: int,
+	has_name:   bool,
 }
 
 @(private)
@@ -50,7 +51,7 @@ find_place :: proc(file: ^syntax.File, cursor: int) -> (place: Place) {
 			if start < line_start || is_closed && end > line_end {
 				return
 			}
-			return {use_of(history), start + 1, end - 1 if is_closed else cursor}
+			return {use_of(history), start + 1, end - 1 if is_closed else cursor, history.last[3].kind == .Ident}
 		}
 		remember(&history, token)
 	}

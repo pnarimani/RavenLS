@@ -4,6 +4,7 @@ import "../../index"
 import "../../lsp"
 import "../../request"
 import "../../workspace"
+import "core:fmt"
 import "core:os"
 import "core:strings"
 
@@ -13,6 +14,9 @@ FEATURE := request.Feature {
 
 @(private)
 TRIGGERS := []string{"\"", "/", ":"}
+
+@(private)
+HERE :: "./"
 
 @(private)
 LIBRARY_EXTENSIONS :: []string{".a", ".asm", ".dll", ".dylib", ".framework", ".lib", ".o", ".obj", ".S", ".s", ".so", ".tbd", ".wasm"}
@@ -59,12 +63,6 @@ add_collections :: proc(search: ^Search) {
 		add(search, "system:", .Module, range, "0", "libraries of the operating system")
 	}
 	for collection in search.ctx.view.settings.collections {
-		if search.place.use != .Import {
-			switch collection.name {
-			case "base", "core", "vendor":
-				continue
-			}
-		}
 		label := strings.concatenate({collection.name, ":"})
 		if has_prefix(label, search.typed) {
 			add(search, label, .Module, range, "0", strings.clone(collection.path))
@@ -80,6 +78,11 @@ add_packages :: proc(search: ^Search, colon: int) {
 	collection := search.typed[:colon + 1]
 	range := request.range_of(search.ctx, search.ctx.file, search.place.start + len(collection), search.place.end)
 	typed := search.typed[len(collection):]
+	is_below := strings.has_prefix(typed, HERE)
+	if is_below {
+		typed = typed[len(HERE):]
+		range = request.range_of(search.ctx, search.ctx.file, search.place.start + len(HERE), search.place.end)
+	}
 	own_directory := workspace.directory_of(search.ctx.file.path)
 	for pkg, i in index.packages(search.ctx.view.index, collection, context.temp_allocator) {
 		if i % 256 == 0 && request.is_cancelled(search.ctx) {
@@ -90,24 +93,38 @@ add_packages :: proc(search: ^Search, colon: int) {
 		}
 		if collection != "" {
 			if strings.has_prefix(pkg.import_path, collection) && matches(pkg.import_path[len(collection):], typed) {
-				add(search, pkg.import_path[len(collection):], .Module, range, "1", detail_of(pkg))
+				add_package(search, pkg, pkg.import_path[len(collection):], typed, range, "1")
 			}
 			continue
 		}
 		if pkg.is_in_workspace {
-			if path := workspace.relative_path(search.directory, pkg.link if pkg.link != "" else pkg.directory); matches(path, typed) && (typed != "" || pkg.import_path == "") {
-				add(search, path, .Module, range, "1", detail_of(pkg))
+			if path := workspace.relative_path(search.directory, pkg.link if pkg.link != "" else pkg.directory); matches(path, typed) && !(is_below && strings.has_prefix(path, "../")) && (typed != "" || pkg.import_path == "") {
+				add_package(search, pkg, path, typed, range, "1")
 			}
 		}
-		if typed != "" && pkg.import_path != "" && has_prefix(pkg.import_name, typed) {
-			add(search, pkg.import_path, .Module, range, "2", detail_of(pkg), pkg.import_name)
+		if typed != "" && pkg.import_path != "" && !is_below && has_prefix(pkg.import_name, typed) {
+			add_package(search, pkg, pkg.import_path, typed, range, "2", pkg.import_name)
 		}
 	}
 }
 
 @(private)
-detail_of :: proc(pkg: index.Package) -> string {
-	return strings.concatenate({"package ", pkg.name})
+add_package :: proc(search: ^Search, pkg: index.Package, path, typed: string, range: lsp.Range, order: string, filter := "") {
+	order := order
+	if typed != "" {
+		distance := 0 if has_prefix(path, typed) else 1
+		if filter != "" {
+			distance = request.place_of_import(path)
+		}
+		order = fmt.aprintf("%s%d%03d", order, distance, min(len(path), 999), allocator = context.temp_allocator)
+	}
+	add(search, path, .Module, range, order, strings.concatenate({"package ", pkg.name}), filter)
+	if pkg.import_name == "" && !search.place.has_name {
+		quote := search.place.start - 1
+		edits := make([]lsp.Text_Edit, 1)
+		edits[0] = {request.range_of(search.ctx, search.ctx.file, quote, quote), strings.concatenate({pkg.name, " "})}
+		search.items[len(search.items) - 1].additional_text_edits = edits
+	}
 }
 
 @(private)
