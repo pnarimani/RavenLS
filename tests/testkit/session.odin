@@ -1,6 +1,11 @@
 package testkit
 
+import "../../src/request"
+import "../../src/services/indexing"
+import "../../src/workspace"
+import "../probes/index_methods"
 import "base:runtime"
+import "core:slice"
 import "core:strings"
 import "core:testing"
 
@@ -45,6 +50,32 @@ start_in_process_server :: proc(t: ^testing.T, files: []Project_File, options: O
 		main := main_file(files)
 		open_document(client, main.path, main.source.text)
 	}
+	return client
+}
+
+@(private)
+begin_indexed_session :: proc(target: Target, files: []Project_File, loc: runtime.Source_Code_Location) -> (session: Session, ok: bool) {
+	receiver, needs_server := target.(^testing.T)
+	if !needs_server || len(files) == 0 {
+		return begin_session(target, files, loc)
+	}
+	session = {files = files, main = main_file(files)}
+	session.client = start_indexed_server(receiver, files, loc = loc)
+	return session, true
+}
+
+start_indexed_server :: proc(t: ^testing.T, files: []Project_File, odin_root := "", loc := #caller_location) -> ^Client {
+	context.allocator = context.temp_allocator
+	options := default_options()
+	options.services = {indexing.SERVICE}
+	all_features := slice.to_dynamic(options.features)
+	append(&all_features, request.Feature{methods = index_methods.METHODS})
+	options.features = all_features[:]
+	if _, is_configured := find_file(files, workspace.CONFIG_NAME); !is_configured {
+		options.odin_root = odin_root if odin_root != "" else fixture_root()
+	}
+	client := start_in_process_server(t, files, options, loc)
+	wait_for_index(client, loc)
 	return client
 }
 

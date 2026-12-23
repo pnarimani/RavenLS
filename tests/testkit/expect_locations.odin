@@ -62,7 +62,8 @@ expect_locations :: proc(target: Target, source, label, method, alternative: str
 	if !are_labels_meaningful(t, files, label, alternative, loc) {
 		return
 	}
-	session, ok := begin_session(target, files, loc)
+	begin := begin_indexed_session if label == "ref" else begin_session
+	session, ok := begin(target, files, loc)
 	defer end_session(session)
 	if !ok {
 		return
