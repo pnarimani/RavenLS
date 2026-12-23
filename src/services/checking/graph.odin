@@ -126,7 +126,7 @@ complete_graph :: proc(graph: ^Graph, view: ^snapshot.View, stop: ^cancellation.
 	graph.is_complete = true
 }
 
-interesting_directories :: proc(graph: ^Graph, view: ^snapshot.View, allocator := context.allocator) -> []string {
+forget_uninteresting :: proc(graph: ^Graph, view: ^snapshot.View, allocator := context.allocator) -> []string {
 	load_imported(graph, view)
 	refresh_open_files(graph, view)
 	mark := next_mark(graph)
@@ -137,6 +137,11 @@ interesting_directories :: proc(graph: ^Graph, view: ^snapshot.View, allocator :
 	}
 	mark_importers(graph, mark)
 	mark_imported(graph, mark)
+	for _, node in graph.nodes {
+		if node.mark != mark {
+			forget_check(node)
+		}
+	}
 	return marked_directories(graph, mark, allocator)
 }
 
@@ -352,7 +357,13 @@ want :: proc(node: ^Node) {
 	if node.is_library || !node.is_loaded {
 		return
 	}
+	forget_check(node)
 	node.state = .Wanted
+}
+
+@(private = "file")
+forget_check :: proc(node: ^Node) {
+	node.state = .Unchecked
 	for &file in node.files {
 		file.is_checked = false
 	}

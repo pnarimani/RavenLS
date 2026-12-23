@@ -225,7 +225,7 @@ is_saved :: proc(view: ^snapshot.View, file: ^syntax.File) -> bool {
 @(private = "file")
 keep_interesting :: proc(runner: ^Runner, view: ^snapshot.View) {
 	kept := begin_result(runner.checking)
-	kept.covered = interesting_directories(&runner.graph, view, allocator_of(kept))
+	kept.covered = forget_uninteresting(&runner.graph, view, allocator_of(kept))
 	keeps_library := false
 	for directory in kept.covered {
 		if node := find_node(&runner.graph, directory); node != nil && node.reports_library {

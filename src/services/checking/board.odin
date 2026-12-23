@@ -278,7 +278,16 @@ add_problem :: proc(list: ^Problem_List, problem: Problem) {
 }
 
 @(private = "file")
+is_documentation :: proc(path: string) -> bool {
+	slashed, _ := strings.replace_all(os.dir(path), "\\", "/", context.temp_allocator)
+	return strings.has_suffix(slashed, "/base/builtin") || strings.has_suffix(slashed, "/base/intrinsics")
+}
+
+@(private = "file")
 add_parse_errors :: proc(list: ^Problem_List, file: ^syntax.File) {
+	if is_documentation(file.path) {
+		return
+	}
 	for error in syntax.errors(file) {
 		if len(list.items) == MAX_PARSE_ERRORS {
 			return

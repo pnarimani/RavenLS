@@ -66,7 +66,6 @@ check_diagnostics :: proc(client: ^Client, files: []Project_File, timeout: time.
 	report(client.t, loc, "wrong diagnostics.\n--- expected\n%s\n--- actual\n%s", render_project(files), render_project(actual))
 }
 
-@(private = "file")
 receive_diagnostics :: proc(client: ^Client, timeout: time.Duration) -> bool {
 	call := wait_for_call(client, .Notification, "textDocument/publishDiagnostics", timeout) or_return
 	params: lsp.Publish_Diagnostics_Params

@@ -318,7 +318,7 @@ only_packages_connected_to_an_open_file_stay_interesting :: proc(t: ^testing.T) 
 	defer close_workspace(&trial)
 	expect_interesting :: proc(trial: ^Trial_Workspace, expected: string, loc := #caller_location) {
 		names := make([dynamic]string)
-		for directory in checking.interesting_directories(&trial.graph, trial.view) {
+		for directory in checking.forget_uninteresting(&trial.graph, trial.view) {
 			append(&names, inside(trial, directory))
 		}
 		testing.expect_value(trial.t, strings.join(names[:], " "), expected, loc = loc)
@@ -328,4 +328,7 @@ only_packages_connected_to_an_open_file_stay_interesting :: proc(t: ^testing.T) 
 	close_file(&trial, "game/game.odin")
 	open_saved(&trial, "tools/tools.odin")
 	expect_interesting(&trial, "tools")
+	testing.expect_value(t, check_everything(&trial), "tools")
+	open_saved(&trial, "game/game.odin")
+	testing.expect_value(t, check_everything(&trial), "game, app")
 }
