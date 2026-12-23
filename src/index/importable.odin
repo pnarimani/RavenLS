@@ -35,14 +35,7 @@ search_importable :: proc(snapshot: ^Snapshot, query: Importable_Query, token: ^
 	bonuses := make([][]i32, len(snapshot.parts), context.temp_allocator)
 	for part, i in snapshot.parts {
 		bonuses[i] = bonuses_of_packages(&search, part.segment)
-		segment := part.segment
-		for id := first_name_from(segment, query.text); int(id) < len(segment.names); id += 1 {
-			name := text_of(segment, segment.names[id])
-			if !has_folded_prefix(name, query.text) || is_time_to_stop(&search, int(id)) {
-				break
-			}
-			rank_symbols(&search, i, id, score_of_prefix(name, query.text), bonuses[i])
-		}
+		rank_prefix(&search, i, bonuses[i])
 	}
 	for i in 0 ..< len(snapshot.parts) {
 		rank_words(&search, i, bonuses[i])
@@ -59,12 +52,44 @@ is_time_to_stop :: #force_inline proc(search: ^Search, step: int) -> bool {
 }
 
 @(private = "file")
-score_of_prefix :: proc(name, prefix: string) -> i32 {
-	same_case := 0
-	for i in 0 ..< len(prefix) {
-		same_case += int(name[i] == prefix[i])
+rank_prefix :: proc(search: ^Search, part_number: int, bonuses: []i32) #no_bounds_check {
+	segment := search.ranking.snapshot.parts[part_number].segment
+	first, last := names_with_prefix(segment, search.text)
+	for id in first ..< last {
+		if is_time_to_stop(search, int(id)) {
+			return
+		}
+		highest := highest_score_of_prefix(int(segment.name_shapes[id].length), len(search.text))
+		if can_rank(search, segment, id, highest, bonuses) {
+			rank_symbols(search, part_number, id, score_of_prefix(text_of(segment, segment.names[id]), search.text), bonuses)
+		}
 	}
-	return i32(Match.Prefix) * CLASS + i32(same_case * 4 - min(len(name) - len(prefix), 40))
+}
+
+@(private = "file")
+can_rank :: #force_inline proc(search: ^Search, segment: ^Segment, name: Name_Id, highest: i32, bonuses: []i32) -> bool #no_bounds_check {
+	needed := lowest_useful_score(&search.ranking)
+	for id in segment.first_symbols[name] ..< segment.first_symbols[name + 1] {
+		bonus := bonuses[segment.files[segment.symbols[id].file].pkg]
+		if bonus != NO_MATCH && highest + bonus >= needed {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+highest_score_of_prefix :: #force_inline proc(name_length, prefix_length: int) -> i32 {
+	return i32(Match.Prefix) * CLASS + i32(prefix_length * 4 - clamp(name_length - prefix_length, 0, 40))
+}
+
+@(private = "file")
+score_of_prefix :: proc(name, prefix: string) -> i32 {
+	other_case := 0
+	for i in 0 ..< len(prefix) {
+		other_case += int(name[i] != prefix[i])
+	}
+	return highest_score_of_prefix(len(name), len(prefix)) - i32(other_case * 4)
 }
 
 @(private = "file")
@@ -72,7 +97,7 @@ rank_words :: proc(search: ^Search, part_number: int, bonuses: []i32) #no_bounds
 	segment := search.ranking.snapshot.parts[part_number].segment
 	letters := letters_in(search.text)
 	first := fold(search.text[0])
-	if lowest_useful_score(&search.ranking) >= i32(Match.Prefix) * CLASS {
+	if lowest_useful_score(&search.ranking) > i32(Match.Prefix) * CLASS - CLASS / 4 {
 		return
 	}
 	for name_letters, id in segment.letters {
@@ -80,6 +105,10 @@ rank_words :: proc(search: ^Search, part_number: int, bonuses: []i32) #no_bounds
 			return
 		}
 		if name_letters & letters != letters || !can_match_words(&segment.name_shapes[id], search.text, first) {
+			continue
+		}
+		highest := i32(Match.Words) * CLASS + highest_score(&segment.name_shapes[id], search.text)
+		if !can_rank(search, segment, Name_Id(id), highest, bonuses) {
 			continue
 		}
 		name := text_of(segment, segment.names[id])

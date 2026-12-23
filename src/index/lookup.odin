@@ -59,6 +59,21 @@ first_name_from :: proc(segment: ^Segment, prefix: string) -> Name_Id {
 }
 
 @(private)
+names_with_prefix :: proc(segment: ^Segment, prefix: string) -> (first, last: Name_Id) {
+	first = first_name_from(segment, prefix)
+	low, high := int(first), len(segment.names)
+	for low < high {
+		middle := low + (high - low) / 2
+		if has_folded_prefix(text_of(segment, segment.names[middle]), prefix) {
+			low = middle + 1
+		} else {
+			high = middle
+		}
+	}
+	return first, Name_Id(low)
+}
+
+@(private)
 has_folded_prefix :: proc(name, prefix: string) -> bool #no_bounds_check {
 	if len(name) < len(prefix) {
 		return false

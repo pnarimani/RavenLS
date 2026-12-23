@@ -148,3 +148,36 @@ a_cancelled_search_offers_nothing_to_import :: proc(t: ^testing.T) {
 	cancellation.cancel(&token)
 	testing.expect_value(t, len(index.search_importable(indexed.snapshot, {text = "split"}, &token)), 0)
 }
+
+@(test)
+a_limit_keeps_the_best_of_all :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	source := strings.builder_make()
+	strings.write_string(&source, LIBRARIES)
+	words := []string{"split", "Line", "end", "State", "s", "last_e"}
+	for folder in ([]string{"lines", "tests", "ends"}) {
+		fmt.sbprintf(&source, "=== core/%s/%s.odin\npackage %s\n\n", folder, folder, folder)
+		for first in words {
+			for second in words {
+				fmt.sbprintf(&source, "%s_%s :: 1\n%s%s :: 1\n", first, second, second, first)
+			}
+		}
+	}
+	indexed := start_index(t, strings.to_string(source))
+	defer stop_index(indexed)
+	for text in ([]string{"s", "l", "sp", "se", "ls", "split", "ends", "lend", "stl", "Sta"}) {
+		all := index.search_importable(indexed.snapshot, {text = text})
+		testing.expectf(t, len(all) > 0, "nothing begins with %s", text)
+		for limit in 1 ..= len(all) {
+			some := index.search_importable(indexed.snapshot, {text = text, limit = limit})
+			if !testing.expect_value(t, len(some), limit) {
+				return
+			}
+			for found, i in some {
+				if !testing.expectf(t, found.name == all[i].name && found.path == all[i].path, "%s with a limit of %d: %s instead of %s at %d", text, limit, found.name, all[i].name, i) {
+					return
+				}
+			}
+		}
+	}
+}
