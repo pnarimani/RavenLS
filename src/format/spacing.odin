@@ -21,6 +21,7 @@ Role :: enum u8 {
 	Cast_End,
 	Parameters_End,
 	Result_Arrow,
+	Diverging,
 	Selector_Arrow,
 	Padded_Opener,
 	Dense_Opener,
@@ -34,7 +35,7 @@ role_of :: proc(state: ^State, index: int) -> Role {
 	scope := &state.scopes[len(state.scopes) - 1]
 	#partial switch token.kind {
 	case .Not:
-		return .Prefix
+		return .Diverging if previous.role == .Result_Arrow else .Prefix
 	case .Pointer:
 		if !follows_operand {
 			return .Prefix
@@ -151,7 +152,8 @@ wanted_space :: proc(state: ^State, scope: ^Scope, token, before: Token) -> Spac
 		}
 	case .Open_Brace:
 		if opens_header_body(state, scope) {
-			return .As_Written if before.kind == .Proc else .One
+			is_empty := state.tokens[state.current + 1].kind == .Close_Brace
+			return .As_Written if before.kind == .Proc || before.kind == .Struct && is_empty else .One
 		}
 		if follows_operand && !starts_block(state, scope) {
 			return .None
@@ -189,7 +191,7 @@ space_before_colon :: proc(state: ^State, scope: ^Scope, token, before: Token) -
 	if before.kind == .Colon || scope.is_in_case_label {
 		return .None
 	}
-	if scope.question_count > 0 || scope.has_colon {
+	if scope.question_count > 0 || scope.colon_count > 0 {
 		return .One
 	}
 	next := state.tokens[state.current + 1]

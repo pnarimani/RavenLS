@@ -38,8 +38,8 @@ Scope :: struct {
 	is_cast:          bool,
 	is_assembly:      bool,
 	is_padded:        bool,
-	has_colon:        bool,
 	question_count:   i8,
+	colon_count:      i8,
 	header_count:     i8,
 	ternary_count:    i8,
 	base_line:        i32,
@@ -67,7 +67,7 @@ start_element :: proc(scope: ^Scope) {
 	scope.header_count = 0
 	scope.ternary_count = 0
 	scope.question_count = 0
-	scope.has_colon = false
+	scope.colon_count = 0
 }
 
 @(private)
@@ -109,7 +109,7 @@ follow_token :: proc(state: ^State, index: int) {
 			scope.is_in_case_label = false
 			start_element(scope)
 		} else {
-			scope.has_colon = true
+			scope.colon_count = min(scope.colon_count + 1, 2)
 		}
 	case .Question:
 		if state.previous.kind != .Period && state.previous.kind != .Open_Bracket {
@@ -233,7 +233,9 @@ starts_block :: proc(state: ^State, scope: ^Scope) -> bool {
 		return false
 	}
 	#partial switch state.previous.kind {
-	case .Colon, .Defer, .Do, .Comment:
+	case .Colon:
+		return scope.colon_count == 1
+	case .Defer, .Do:
 		return true
 	case .Ident:
 		return state.before_previous.kind == .Hash
@@ -255,7 +257,7 @@ is_operand_end :: proc(token: Token) -> bool {
 	#partial switch token.role {
 	case .Directive, .Cast_End, .Spaced_Operator, .Dense_Operator:
 		return false
-	case .Postfix, .Pointer_After_Bracket:
+	case .Postfix, .Pointer_After_Bracket, .Diverging:
 		return true
 	}
 	#partial switch token.kind {

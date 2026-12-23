@@ -247,3 +247,28 @@ formatting_reads_a_directive_as_a_value_before_an_operator :: proc(t: ^testing.T
 +PATH :: #directory + "game"
 `)
 }
+
+@(test)
+formatting_keeps_a_diverging_result_apart_from_the_body :: proc(t: ^testing.T) {
+	expect_no_formatting(t, `
+package game
+
+exit :: proc(code: int) -> ! {
+	stop(code)
+}
+`)
+}
+
+@(test)
+formatting_reads_a_typed_constant_as_a_value_and_no_label :: proc(t: ^testing.T) {
+	expect_no_formatting(t, `
+package game
+
+ROW: Row : {12, 12}
+
+main :: proc() {
+	outer: { stop() }
+	add(struct{}{}, struct {}{})
+}
+`)
+}
