@@ -38,6 +38,15 @@ Client_Capabilities :: struct {
 				snippet_support: bool `json:"snippetSupport"`,
 			} `json:"completionItem"`,
 		},
+		hover:           struct {
+			content_format: []string `json:"contentFormat"`,
+		},
+		signature_help:  struct {
+			signature_information: struct {
+				documentation_format:     []string `json:"documentationFormat"`,
+				active_parameter_support: bool `json:"activeParameterSupport"`,
+			} `json:"signatureInformation"`,
+		} `json:"signatureHelp"`,
 		document_symbol: struct {
 			hierarchical: bool `json:"hierarchicalDocumentSymbolSupport"`,
 		} `json:"documentSymbol"`,

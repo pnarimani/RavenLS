@@ -53,14 +53,18 @@ Options :: struct {
 	worker_count:       int,
 	position_encodings: []string,
 	watches_files:      bool,
+	markup:             []string,
 	allocator:          runtime.Allocator,
 }
 
 @(rodata)
 ALL_ENCODINGS := []string{"utf-8", "utf-16"}
 
+@(rodata)
+ALL_MARKUP := []string{lsp.MARKDOWN, lsp.PLAIN_TEXT}
+
 default_options :: proc() -> Options {
-	return {features = features.ALL, worker_count = 2, position_encodings = ALL_ENCODINGS, allocator = runtime.heap_allocator()}
+	return {features = features.ALL, worker_count = 2, position_encodings = ALL_ENCODINGS, markup = ALL_MARKUP, allocator = runtime.heap_allocator()}
 }
 
 create_client :: proc(t: ^testing.T, files: []Project_File, directory := "") -> ^Client {
@@ -186,6 +190,9 @@ initialize :: proc(client: ^Client, options: Options, loc := #caller_location) -
 	params.capabilities.general.position_encodings = options.position_encodings
 	params.capabilities.workspace.did_change_watched_files.dynamic_registration = options.watches_files
 	params.capabilities.text_document.document_symbol.hierarchical = true
+	params.capabilities.text_document.hover.content_format = options.markup
+	params.capabilities.text_document.signature_help.signature_information.documentation_format = options.markup
+	params.capabilities.text_document.signature_help.signature_information.active_parameter_support = true
 	result := request_result(client, "initialize", params, lsp.Initialize_Result, loc) or_return
 	client.capabilities = result.capabilities
 	client.encoding = .Utf8 if result.capabilities.position_encoding == "utf-8" else .Utf16
