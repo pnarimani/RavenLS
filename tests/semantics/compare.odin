@@ -41,12 +41,12 @@ Report :: struct {
 	problem:      string,
 }
 
-compare_package :: proc(resolver: ^testkit.Resolver, name, directory: string, allocator := context.allocator) -> (report: Report) {
+compare_package :: proc(resolver: ^testkit.Resolver, name, directory: string, target := "", allocator := context.allocator) -> (report: Report) {
 	context.allocator = allocator
 	report.package_name = name
 	report.differences = make([dynamic]Difference)
 	report.reasons = make(map[string]int)
-	answers, problem := ask_compiler(directory)
+	answers, problem := ask_compiler(directory, target)
 	if problem != "" {
 		report.problem = problem
 		return
@@ -80,7 +80,7 @@ agreement :: proc(counts: Counts, aspect: Aspect) -> f64 {
 }
 
 @(private)
-ask_compiler :: proc(directory: string) -> (answers: export.Semantics, problem: string) {
+ask_compiler :: proc(directory, target: string) -> (answers: export.Semantics, problem: string) {
 	output, error := os.create_temp_file("", "odinls-semantics-*", {})
 	if error != nil {
 		return {}, "could not create a temporary file"
@@ -89,8 +89,12 @@ ask_compiler :: proc(directory: string) -> (answers: export.Semantics, problem: 
 	path = strings.clone(path)
 	os.close(output)
 	defer os.remove(path)
-	command := []string{"odin", "check", directory, "-no-entry-point", "-export-semantics:json", fmt.aprintf("-export-semantics-file:%s", path), "-max-error-count:100000"}
-	_, _, errors, run_error := os.process_exec({command = command}, context.allocator)
+	command := make([dynamic]string)
+	append(&command, "odin", "check", directory, "-no-entry-point", "-export-semantics:json", fmt.aprintf("-export-semantics-file:%s", path), "-max-error-count:100000")
+	if target != "" {
+		append(&command, fmt.aprintf("-target:%s", target))
+	}
+	_, _, errors, run_error := os.process_exec({command = command[:]}, context.allocator)
 	if run_error != nil {
 		return {}, "could not run the compiler"
 	}

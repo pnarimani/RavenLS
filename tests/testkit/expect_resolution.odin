@@ -26,7 +26,7 @@ Resolver :: struct {
 	session:   sema.Session,
 }
 
-open_resolver :: proc(directory: string, configuration := "") -> ^Resolver {
+open_resolver :: proc(directory: string) -> ^Resolver {
 	context.allocator = runtime.heap_allocator()
 	resolver := new(Resolver)
 	resolver.directory = workspace.canonical_path(directory)

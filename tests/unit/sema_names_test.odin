@@ -486,3 +486,21 @@ main :: proc(information: runtime.Type_Info_Procedure) {
 }
 `)
 }
+
+@(test)
+system_libraries_of_windows_use_its_calling_convention :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+=== odinls.json
+{"target": "windows_amd64"}
+=== main.odin
+package game
+
+<def|FLAG|> :: "a"
+@(extra_linker_flags = <ref|FLAG|>)
+foreign import lib "system:a.lib"
+
+main :: proc(open: proc "system" ()) {
+	<type: proc "stdcall" ()|open|>
+}
+`)
+}

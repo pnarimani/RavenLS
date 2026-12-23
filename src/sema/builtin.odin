@@ -1,6 +1,7 @@
 package sema
 
 import "core:odin/ast"
+import "core:slice"
 import "core:strings"
 
 Builtin :: enum u8 {
@@ -969,20 +970,45 @@ merged_union :: proc(c: ^Program, first, second: ^Type) -> ^Type {
 	return create_type(c, merged)
 }
 
+@(private = "file", rodata)
+FEATURES_OF_AMD64 := []string{"x87", "mmx", "fxsr", "cx8", "cx16", "cmov", "sahf", "sse", "sse2", "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "crc32"}
+
+@(private = "file", rodata)
+FEATURES_OF_I386 := []string{"x87", "mmx", "fxsr", "cx8", "cmov", "sse", "sse2"}
+
+@(private = "file", rodata)
+FEATURES_OF_ARM64 := []string{"neon", "fp-armv8"}
+
+@(private = "file", rodata)
+FEATURES_OF_ARM32 := []string{"vfp2"}
+
+@(private = "file", rodata)
+FEATURES_OF_WASM := []string{"bulk-memory", "sign-ext", "mutable-globals", "nontrapping-fptoint", "multivalue", "reference-types"}
+
+@(private = "file", rodata)
+FEATURES_OF_RISCV64 := []string{"a", "f", "d", "m", "c"}
+
 @(private = "file")
 has_features :: proc(c: ^Program, features: string) -> bool {
+	provided: []string
+	switch c.settings.target.arch {
+	case .Unknown:
+	case .amd64:
+		provided = FEATURES_OF_AMD64
+	case .i386:
+		provided = FEATURES_OF_I386
+	case .arm64:
+		provided = FEATURES_OF_ARM64
+	case .arm32:
+		provided = FEATURES_OF_ARM32
+	case .wasm32, .wasm64p32:
+		provided = FEATURES_OF_WASM
+	case .riscv64:
+		provided = FEATURES_OF_RISCV64
+	}
 	rest := features
 	for feature in strings.split_iterator(&rest, ",") {
-		#partial switch c.settings.target.arch {
-		case .amd64, .i386:
-			if feature != "sse" && feature != "sse2" {
-				return false
-			}
-		case .arm64:
-			if feature != "neon" {
-				return false
-			}
-		case:
+		if !slice.contains(provided, feature) {
 			return false
 		}
 	}

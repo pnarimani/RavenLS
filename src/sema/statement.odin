@@ -79,6 +79,7 @@ visit_declarations :: proc(v: ^Visit, file: ^Package_File, statements: []^ast.St
 						record(v.c, file.scope, node.name, operand_of_symbol(v.c, symbol_of_declaration(v.c, file, index)), nil)
 					}
 				}
+				visit_attributes(v, file.scope, node.attributes[:])
 				for path in node.fullpaths {
 					visit_expression(v, file.scope, path)
 				}

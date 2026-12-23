@@ -1,5 +1,6 @@
 package main
 
+import "../../../src/workspace"
 import "../../semantics"
 import "../../testkit"
 import "core:fmt"
@@ -9,25 +10,36 @@ import "core:strings"
 
 main :: proc() {
 	if len(os.args) < 2 {
-		fmt.eprintln("usage: compare-semantics [-examples:<count>] <collection:package or directory> ...")
+		fmt.eprintln("usage: compare-semantics [-examples:<count>] [-target:<name>] <collection:package or directory> ...")
 		os.exit(2)
 	}
 	examples := 2
+	target := ""
+	arguments := make([dynamic]string)
+	for argument in os.args[1:] {
+		switch {
+		case strings.has_prefix(argument, "-examples:"):
+			examples, _ = strconv.parse_int(argument[len("-examples:"):])
+		case strings.has_prefix(argument, "-target:"):
+			target = argument[len("-target:"):]
+		case:
+			append(&arguments, argument)
+		}
+	}
 	root := root_of_compiler()
 	total: semantics.Counts
 	all := make([dynamic]semantics.Difference)
 	reasons := make(map[string]int)
-	resolver := testkit.open_resolver(root)
+	project := testkit.create_directory(nil)
+	defer testkit.remove_directory(project)
+	testkit.write_file(project, workspace.CONFIG_NAME, fmt.aprintf(`{{"odin_root": %q, "target": %q}}`, root, target if target != "" else workspace.host_target().name))
+	resolver := testkit.open_resolver(project)
 	fmt.printfln("%-40s %8s | %-35s | %-35s", "", "", "the same answer", "same or an accepted difference")
 	fmt.printfln("%-40s %8s | %8s %8s %8s %8s | %8s %8s %8s %8s", "package", "names", "declared", "kind", "type", "value", "declared", "kind", "type", "value")
-	for argument in os.args[1:] {
-		if strings.has_prefix(argument, "-examples:") {
-			examples, _ = strconv.parse_int(argument[len("-examples:"):])
-			continue
-		}
+	for argument in arguments {
 		directory, _ := strings.replace(argument, ":", "/", 1)
 		path := argument if strings.has_prefix(argument, "/") else testkit.path_in(root, directory)
-		report := semantics.compare_package(resolver, argument, path)
+		report := semantics.compare_package(resolver, argument, path, target)
 		testkit.end_resolving(resolver)
 		testkit.begin_resolving(resolver)
 		free_all(context.temp_allocator)

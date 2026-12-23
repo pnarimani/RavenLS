@@ -509,8 +509,7 @@ convention_of :: proc(c: ^Program, node: ^ast.Proc_Type, symbol: ^Symbol) -> str
 	}
 	switch name {
 	case "system":
-		is_stdcall := c.settings.target.os == .Windows && c.settings.target.arch == .i386
-		return "stdcall" if is_stdcall else "cdecl"
+		return "stdcall" if c.settings.target.os == .Windows else "cdecl"
 	case "c":
 		return "cdecl"
 	case "std":
