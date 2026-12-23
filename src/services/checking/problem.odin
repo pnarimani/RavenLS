@@ -1,6 +1,7 @@
 package checking
 
 import "../../lsp"
+import "../../syntax"
 import "base:intrinsics"
 
 Problem :: struct {
@@ -16,6 +17,8 @@ Related :: struct {
 	path:       string,
 	start, end: int,
 	message:    string,
+	location:   lsp.Location,
+	version:    syntax.File_Id,
 }
 
 carry_over :: proc(problems: ^[dynamic]Problem, old_code, new_code: string) {
@@ -37,8 +40,10 @@ carry_over :: proc(problems: ^[dynamic]Problem, old_code, new_code: string) {
 
 @(private)
 Edit_Span :: struct {
-	start, old_end: int,
-	shift:          int,
+	start, old_end:   int,
+	shift:            int,
+	begins_with_gap:  bool,
+	ends_with_gap:    bool,
 }
 
 @(private)
@@ -46,15 +51,22 @@ edit_between :: proc(old_code, new_code: string) -> Edit_Span {
 	shorter := min(len(old_code), len(new_code))
 	start := common_prefix(old_code, new_code, shorter)
 	kept_at_end := common_suffix(old_code, new_code, shorter - start)
-	return {start, len(old_code) - kept_at_end, len(new_code) - len(old_code)}
+	new_end := len(new_code) - kept_at_end
+	return {
+		start = start,
+		old_end = len(old_code) - kept_at_end,
+		shift = len(new_code) - len(old_code),
+		begins_with_gap = start == len(new_code) || is_space(new_code[start]),
+		ends_with_gap = new_end == 0 || is_space(new_code[new_end - 1]),
+	}
 }
 
 @(private)
 move_range :: proc(edit: Edit_Span, start, end: int) -> (new_start, new_end: int, is_untouched: bool) {
-	if end < edit.start {
+	if end < edit.start || end == edit.start && edit.begins_with_gap {
 		return start, end, true
 	}
-	if start > edit.old_end {
+	if start > edit.old_end || start == edit.old_end && edit.ends_with_gap {
 		return start + edit.shift, end + edit.shift, true
 	}
 	return

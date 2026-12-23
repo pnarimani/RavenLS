@@ -1,0 +1,351 @@
+package unit_tests
+
+import "../../src/arenas"
+import "../../src/lsp"
+import "../../src/services/checking"
+import "../../src/syntax"
+import "../../src/text"
+import "../testkit"
+import "core:fmt"
+import "core:os"
+import "core:slice"
+import "core:strings"
+import "core:testing"
+
+@(private = "file")
+Board_Trial :: struct {
+	t:         ^testing.T,
+	client:    lsp.Client,
+	files:     arenas.Pool,
+	current:   map[string]^syntax.File,
+	board:     checking.Board,
+	published: [dynamic]string,
+	last:      lsp.Publish_Diagnostics_Params,
+}
+
+@(private = "file")
+begin_board :: proc(trial: ^Board_Trial, t: ^testing.T) {
+	trial.t = t
+	trial.client.capabilities.text_document.publish_diagnostics.related_information = true
+	trial.client.capabilities.text_document.publish_diagnostics.tag_support.value_set = slice.clone([]lsp.Diagnostic_Tag{.Unnecessary, .Deprecated}, context.temp_allocator)
+	trial.current = make(map[string]^syntax.File, context.temp_allocator)
+	trial.published = make([dynamic]string, context.temp_allocator)
+	arenas.init(&trial.files, syntax.ARENA_LIMITS)
+	checking.init_board(&trial.board, &trial.client, trial, proc(data: rawptr, params: lsp.Publish_Diagnostics_Params) {
+		trial := (^Board_Trial)(data)
+		context.allocator = context.temp_allocator
+		path := strings.trim_prefix(params.uri, "file://")
+		shown := strings.builder_make()
+		version, has_version := params.version.?
+		if has_version {
+			fmt.sbprintf(&shown, "%s version %d: ", path, version)
+		} else {
+			fmt.sbprintf(&shown, "%s: ", path)
+		}
+		file := trial.current[path]
+		ranges := make([dynamic]testkit.Marked_Range)
+		for diagnostic in params.diagnostics {
+			message, _, _ := strings.partition(diagnostic.message, "\n")
+			start := text.offset_at(file.text, file.lines, diagnostic.range.start, trial.client.encoding)
+			end := text.offset_at(file.text, file.lines, diagnostic.range.end, trial.client.encoding)
+			append(&ranges, testkit.Marked_Range{SEVERITY_LABELS[diagnostic.severity.?], message, start, end})
+		}
+		strings.write_string(&shown, testkit.render_markers({text = file.text, ranges = ranges[:]}))
+		append(&trial.published, strings.to_string(shown))
+		trial.last = params
+		trial.last.diagnostics = slice.clone(params.diagnostics)
+	})
+}
+
+@(private = "file")
+end_board :: proc(trial: ^Board_Trial) {
+	checking.destroy_board(&trial.board)
+	for _, file in trial.current {
+		syntax.release(file)
+	}
+	testing.expect_value(trial.t, arenas.live_count(&trial.files), 0)
+	arenas.destroy(&trial.files)
+}
+
+@(private = "file")
+expect_published :: proc(trial: ^Board_Trial, expected: ..string, loc := #caller_location) {
+	testing.expect_value(trial.t, strings.join(trial.published[:], "\n", context.temp_allocator), strings.join(expected, "\n", context.temp_allocator), loc = loc)
+	clear(&trial.published)
+}
+
+@(private = "file")
+hold :: proc(trial: ^Board_Trial, path, code: string, version := 0) -> ^syntax.File {
+	file := syntax.create(&trial.files, path, version, code, strings.concatenate({"file://", path}, context.temp_allocator))
+	if old, is_known := trial.current[path]; is_known {
+		syntax.release(old)
+	}
+	trial.current[path] = file
+	return file
+}
+
+@(private = "file")
+type_version :: proc(trial: ^Board_Trial, version: int, code: string, path := "/game/main.odin") {
+	checking.show_document(&trial.board, hold(trial, path, code, version))
+}
+
+@(private = "file")
+compile :: proc(trial: ^Board_Trial, source: string, path := "/game/main.odin", is_syntax_only := false, is_library := false) {
+	context.allocator = context.temp_allocator
+	marked, problem := testkit.parse_markers(source)
+	testing.expect_value(trial.t, problem, "")
+	file := trial.current[path]
+	if file == nil || file.text != marked.text {
+		file = hold(trial, path, marked.text)
+	}
+	problems := marked_problems(marked)
+	for &found in problems {
+		found.is_syntax = is_syntax_only
+	}
+	result := checking.Result {
+		verified       = nil if is_syntax_only && len(problems) > 0 else slice.clone([]syntax.File_Id{file.id}),
+		covered        = slice.clone([]string{os.dir(path)}),
+		is_syntax_only = is_syntax_only,
+	}
+	if len(problems) > 0 {
+		result.files = slice.clone([]checking.File_Result{{file, is_library, problems[:]}})
+	}
+	checking.apply_result(&trial.board, result)
+}
+
+@(test)
+syntax_errors_appear_before_the_compiler_ran :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	type_version(&trial, 1, "package game\nx := 1\n")
+	expect_published(&trial)
+	type_version(&trial, 2, "package game\nx := )\n")
+	testing.expect_value(t, len(trial.published), 1)
+	testing.expect(t, strings.has_prefix(trial.published[0], "/game/main.odin version 2: package game\nx := <error: "))
+	clear(&trial.published)
+	type_version(&trial, 3, "package game\nx := 1\n")
+	expect_published(&trial, "/game/main.odin version 3: package game\nx := 1\n")
+}
+
+@(test)
+a_clean_document_is_confirmed_once_it_was_checked :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	type_version(&trial, 1, "package game\n")
+	compile(&trial, "package game\n")
+	expect_published(&trial, "/game/main.odin version 1: package game\n")
+	checking.settle(&trial.board)
+	compile(&trial, "package game\n")
+	expect_published(&trial)
+}
+
+@(test)
+a_document_that_is_never_compiled_is_confirmed_at_the_end :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	type_version(&trial, 1, "package fmt\n", "/odin/core/fmt/fmt.odin")
+	checking.settle(&trial.board)
+	expect_published(&trial, "/odin/core/fmt/fmt.odin version 1: package fmt\n")
+}
+
+@(test)
+compiler_errors_stay_quietly_until_the_next_check :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	type_version(&trial, 1, "package game\nx: int = \"a\"\n")
+	compile(&trial, "package game\nx: int = <error: Cannot convert|\"a\"|>\n")
+	expect_published(&trial, "/game/main.odin version 1: package game\nx: int = <error: Cannot convert|\"a\"|>\n")
+	type_version(&trial, 2, "package game\n\nx: int = \"a\"\n")
+	expect_published(&trial)
+	compile(&trial, "package game\n\nx: int = <error: Cannot convert|\"a\"|>\n")
+	expect_published(&trial, "/game/main.odin version 2: package game\n\nx: int = <error: Cannot convert|\"a\"|>\n")
+	type_version(&trial, 3, "package game\n\nx: int = 1\n")
+	expect_published(&trial)
+	compile(&trial, "package game\n\nx: int = 1\n")
+	expect_published(&trial, "/game/main.odin version 3: package game\n\nx: int = 1\n")
+}
+
+@(test)
+type_errors_survive_a_syntax_error_elsewhere :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	type_version(&trial, 1, "package game\nx: int = \"a\"\n")
+	compile(&trial, "package game\nx: int = <error: Cannot convert|\"a\"|>\n")
+	clear(&trial.published)
+	type_version(&trial, 2, "package game\nx: int = \"a\"\ny := )\n")
+	testing.expect_value(t, len(trial.published), 1)
+	shown := trial.published[0]
+	testing.expect(t, strings.contains(shown, "x: int = <error: Cannot convert|\"a\"|>\ny := <error: "))
+	compile(&trial, "package game\nx: int = \"a\"\ny := <error: Expected an operand|)|>\n", is_syntax_only = true)
+	testing.expect_value(t, len(trial.published), 1)
+}
+
+@(test)
+the_compiler_adds_syntax_errors_that_the_parser_accepts :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	type_version(&trial, 1, "package game\nimport \"core:gone\"\nx := )\n")
+	clear(&trial.published)
+	compile(&trial, "package game\nimport <error: Path does not exist|\"core:gone\"|>\nx := <error: Another wording|)|>\n", is_syntax_only = true)
+	testing.expect_value(t, len(trial.published), 1)
+	testing.expect(t, strings.contains(trial.published[0], "<error: Path does not exist|\"core:gone\"|>"))
+	testing.expect(t, !strings.contains(trial.published[0], "Another wording"))
+	type_version(&trial, 2, "package game\nimport \"core:gone\"\nx := 1\n")
+	testing.expect(t, !strings.contains(trial.published[1], "Another wording"))
+}
+
+@(test)
+the_compiler_overrules_the_parser :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	type_version(&trial, 1, "package game\nx := )\n")
+	clear(&trial.published)
+	compile(&trial, "package game\nx := )\n")
+	expect_published(&trial, "/game/main.odin version 1: package game\nx := )\n")
+}
+
+@(test)
+errors_in_files_that_are_not_open_are_shown_and_cleared :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	compile(&trial, "package game\nx: int = <error: Cannot convert|\"a\"|>\n", "/game/player.odin")
+	expect_published(&trial, "/game/player.odin: package game\nx: int = <error: Cannot convert|\"a\"|>\n")
+	compile(&trial, "package game\nx: int = 1\n", "/game/player.odin")
+	expect_published(&trial, "/game/player.odin: package game\nx: int = 1\n")
+	compile(&trial, "package game\nx: int = 1\n", "/game/player.odin")
+	expect_published(&trial)
+}
+
+@(test)
+a_result_for_older_text_is_moved_to_the_newest_text :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	type_version(&trial, 1, "package game\nx: int = \"a\"\n")
+	old := syntax.retain(trial.current["/game/main.odin"])
+	defer syntax.release(old)
+	type_version(&trial, 2, "package game\n\n\nx: int = \"a\"\n")
+	context.allocator = context.temp_allocator
+	marked, _ := testkit.parse_markers("package game\nx: int = <error: Cannot convert|\"a\"|>\n")
+	problems := marked_problems(marked)
+	checking.apply_result(&trial.board, {files = {{old, false, problems[:]}}, covered = {"/game"}})
+	expect_published(&trial, "/game/main.odin version 2: package game\n\n\nx: int = <error: Cannot convert|\"a\"|>\n")
+}
+
+@(test)
+a_closed_document_keeps_the_errors_of_its_saved_text :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	type_version(&trial, 1, "package game\nx := )\n")
+	shown := trial.published[0]
+	clear(&trial.published)
+	checking.close_document(&trial.board, "/game/main.odin")
+	without_version, _ := strings.replace(shown, " version 1", "", 1, context.temp_allocator)
+	expect_published(&trial, without_version)
+	checking.keep_only(&trial.board, {"/tools"}, false)
+	expect_published(&trial, "/game/main.odin: package game\nx := )\n")
+}
+
+@(test)
+uninteresting_packages_and_deleted_files_are_cleared :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	compile(&trial, "x := <error: Undeclared|y|>\n", "/game/player.odin")
+	compile(&trial, "x := <error: Undeclared|y|>\n", "/odin/core/fmt/fmt.odin", is_library = true)
+	clear(&trial.published)
+	checking.keep_only(&trial.board, {"/game"}, true)
+	expect_published(&trial)
+	checking.keep_only(&trial.board, {"/game"}, false)
+	expect_published(&trial, "/odin/core/fmt/fmt.odin: x := y\n")
+	checking.remove_file(&trial.board, "/game/player.odin")
+	expect_published(&trial, "/game/player.odin: x := y\n")
+}
+
+@(test)
+findings_can_be_forgotten_while_syntax_errors_stay :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	type_version(&trial, 1, "package game\nx: int = \"a\"\n")
+	compile(&trial, "package game\nx: int = <error: Cannot convert|\"a\"|>\n")
+	compile(&trial, "x := <error: Undeclared|y|>\n", "/tools/player.odin")
+	clear(&trial.published)
+	checking.forget_findings(&trial.board)
+	slice.sort(trial.published[:])
+	expect_published(&trial, "/game/main.odin version 1: package game\nx: int = \"a\"\n", "/tools/player.odin: x := y\n")
+}
+
+@(test)
+details_follow_what_the_editor_understands :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	send :: proc(trial: ^Board_Trial, version: int) -> lsp.Diagnostic {
+		type_version(trial, version, "package game\nheal :: proc() {}\nheal :: proc() {}\n")
+		main := trial.current["/game/main.odin"]
+		first := strings.index(main.text, "heal")
+		second := strings.last_index(main.text, "heal")
+		related := []checking.Related{{path = main.path, start = first, end = first + 4, message = "here", location = {uri = main.uri}, version = main.id}}
+		problems := []checking.Problem{{start = second, end = second + 4, severity = .Error, message = "Redeclaration of 'heal'", tags = {.Unnecessary}, related = related}}
+		checking.apply_result(&trial.board, {files = {{main, false, problems}}, covered = {"/game"}})
+		return trial.last.diagnostics[0]
+	}
+	diagnostic := send(&trial, 1)
+	testing.expect_value(t, diagnostic.source, "odin")
+	testing.expect(t, slice.equal(diagnostic.tags, []lsp.Diagnostic_Tag{.Unnecessary}))
+	testing.expect_value(t, diagnostic.message, "Redeclaration of 'heal'")
+	if testing.expect_value(t, len(diagnostic.related_information), 1) {
+		main := trial.current["/game/main.odin"]
+		location := diagnostic.related_information[0].location
+		testing.expect_value(t, location.uri, "file:///game/main.odin")
+		testing.expect_value(t, main.text[text.offset_at(main.text, main.lines, location.range.start, trial.client.encoding):][:4], "heal")
+	}
+	trial.client.capabilities = {}
+	diagnostic = send(&trial, 2)
+	testing.expect_value(t, len(diagnostic.tags), 0)
+	testing.expect_value(t, len(diagnostic.related_information), 0)
+	testing.expect_value(t, diagnostic.message, "Redeclaration of 'heal'\n\there: main.odin:2:1")
+}
+
+@(test)
+related_locations_follow_edits_of_their_file :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	related_name :: proc(trial: ^Board_Trial, player: ^syntax.File) -> string {
+		related := trial.last.diagnostics[0].related_information
+		if len(related) == 0 {
+			return "nothing"
+		}
+		start := text.offset_at(player.text, player.lines, related[0].location.range.start, trial.client.encoding)
+		end := text.offset_at(player.text, player.lines, related[0].location.range.end, trial.client.encoding)
+		return player.text[start:end]
+	}
+	type_version(&trial, 1, "package game\nheal :: proc() {}\n", "/game/player.odin")
+	type_version(&trial, 1, "package game\nheal :: proc() {}\n")
+	main, player := trial.current["/game/main.odin"], trial.current["/game/player.odin"]
+	start := strings.index(main.text, "heal")
+	related := []checking.Related{{path = player.path, start = start, end = start + 4, message = "here", location = {uri = player.uri}, version = player.id}}
+	problems := []checking.Problem{{start = start, end = start + 4, severity = .Error, message = "Redeclaration", related = related}}
+	checking.apply_result(&trial.board, {files = {{main, false, problems}}, covered = {"/game"}})
+
+	type_version(&trial, 2, "package game\n\nheal :: proc() {}\n", "/game/player.odin")
+	type_version(&trial, 2, "package game\nheal :: proc() {}\n")
+	checking.settle(&trial.board)
+	checking.show_document(&trial.board, trial.current["/game/main.odin"])
+	testing.expect_value(t, related_name(&trial, trial.current["/game/player.odin"]), "heal")
+
+	type_version(&trial, 3, "package game\n\nrestore :: proc() {}\n", "/game/player.odin")
+	type_version(&trial, 3, "package game\nheal :: proc() {}\n")
+	checking.settle(&trial.board)
+	testing.expect_value(t, related_name(&trial, trial.current["/game/player.odin"]), "nothing")
+}

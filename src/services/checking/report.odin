@@ -200,7 +200,7 @@ word_length :: proc(line: string) -> int {
 	return len(line)
 }
 
-@(private = "file")
+@(private)
 is_space :: proc(character: byte) -> bool {
 	return character == ' ' || character == '\t' || character == '\n' || character == '\r'
 }

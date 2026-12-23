@@ -33,12 +33,18 @@ Client_Capabilities :: struct {
 		} `json:"workspaceEdit"`,
 	},
 	text_document: struct {
-		completion:      struct {
+		publish_diagnostics: struct {
+			related_information: bool `json:"relatedInformation"`,
+			tag_support:         struct {
+				value_set: []Diagnostic_Tag `json:"valueSet"`,
+			} `json:"tagSupport"`,
+		} `json:"publishDiagnostics"`,
+		completion:          struct {
 			completion_item: struct {
 				snippet_support: bool `json:"snippetSupport"`,
 			} `json:"completionItem"`,
 		},
-		document_symbol: struct {
+		document_symbol:     struct {
 			hierarchical: bool `json:"hierarchicalDocumentSymbolSupport"`,
 		} `json:"documentSymbol"`,
 	} `json:"textDocument"`,

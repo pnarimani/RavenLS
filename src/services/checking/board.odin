@@ -1,0 +1,439 @@
+package checking
+
+import "../../arenas"
+import "../../lsp"
+import "../../syntax"
+import "../../text"
+import "../../workspace"
+import "base:runtime"
+import "core:encoding/json"
+import "core:fmt"
+import "core:hash/xxhash"
+import "core:mem/virtual"
+import "core:os"
+import "core:slice"
+import "core:strings"
+
+MAX_PARSE_ERRORS :: 100
+
+@(private)
+PROBLEM_ARENA_LIMITS :: arenas.Limits {
+	kind       = .Growing,
+	reserve    = 16 << 10,
+	keep_bytes = 256 << 10,
+	max_free   = 16,
+}
+
+Result :: struct {
+	files:            []File_Result,
+	verified:         []syntax.File_Id,
+	covered:          []string,
+	single_file:      string,
+	is_syntax_only:   bool,
+	replaces_library: bool,
+	arena:            ^virtual.Arena,
+}
+
+File_Result :: struct {
+	file:       ^syntax.File,
+	is_library: bool,
+	problems:   []Problem,
+}
+
+Publish :: proc(data: rawptr, params: lsp.Publish_Diagnostics_Params)
+
+Board :: struct {
+	client:    ^lsp.Client,
+	data:      rawptr,
+	publish:   Publish,
+	entries:   map[string]^Entry,
+	pool:      arenas.Pool,
+	allocator: runtime.Allocator,
+}
+
+@(private)
+Entry :: struct {
+	path:           string,
+	file:           ^syntax.File,
+	is_open:        bool,
+	is_library:     bool,
+	verified:       syntax.File_Id,
+	parsed:         Problem_List,
+	found:          Problem_List,
+	is_unconfirmed: bool,
+	shows_problems: bool,
+	published:      u64,
+}
+
+@(private)
+Problem_List :: struct {
+	arena: ^virtual.Arena,
+	items: [dynamic]Problem,
+}
+
+init_board :: proc(board: ^Board, client: ^lsp.Client, data: rawptr, publish: Publish, allocator := context.allocator) {
+	board.client = client
+	board.data = data
+	board.publish = publish
+	board.allocator = allocator
+	board.entries = make(map[string]^Entry, allocator)
+	arenas.init(&board.pool, PROBLEM_ARENA_LIMITS, allocator)
+}
+
+destroy_board :: proc(board: ^Board) {
+	for _, entry in board.entries {
+		destroy_entry(board, entry)
+	}
+	delete(board.entries)
+	arenas.destroy(&board.pool)
+}
+
+show_document :: proc(board: ^Board, file: ^syntax.File) {
+	entry := entry_for(board, file)
+	previous := entry.file
+
+	parsed := begin_list(board)
+	add_parse_errors(&parsed, file)
+	drop_repeated_syntax(entry)
+	expected := slice.clone_to_dynamic(entry.parsed.items[:], context.temp_allocator)
+	if previous.id != file.id {
+		carry_over(&entry.found.items, previous.text, file.text)
+		carry_over(&expected, previous.text, file.text)
+		move_related(board, previous, file)
+	}
+	is_unchanged := len(parsed.items) == len(entry.parsed.items) && same_problems(expected[:], parsed.items[:])
+
+	replace_file(entry, file)
+	entry.is_open = true
+	entry.is_unconfirmed = true
+	replace_list(board, &entry.parsed, parsed)
+	if !is_unchanged {
+		publish_entry(board, entry)
+	}
+}
+
+close_document :: proc(board: ^Board, path: string) {
+	entry := board.entries[path]
+	if entry == nil {
+		return
+	}
+	if entry.verified != entry.file.id {
+		drop_repeated_syntax(entry)
+		for problem in entry.parsed.items {
+			add_problem(&entry.found, problem)
+		}
+	}
+	replace_list(board, &entry.parsed, begin_list(board))
+	entry.is_open = false
+	entry.is_unconfirmed = false
+	publish_entry(board, entry)
+}
+
+remove_file :: proc(board: ^Board, path: string) {
+	if entry := board.entries[path]; entry != nil && !entry.is_open {
+		clear(&entry.found.items)
+		publish_entry(board, entry)
+	}
+}
+
+apply_result :: proc(board: ^Board, result: Result) {
+	affected := make([dynamic]^Entry, context.temp_allocator)
+	for _, entry in board.entries {
+		if is_covered(entry, result) {
+			remove_outdated(entry, result.is_syntax_only)
+			append(&affected, entry)
+		}
+	}
+	for reported in result.files {
+		entry := entry_for(board, reported.file)
+		entry.is_library = reported.is_library
+		if !slice.contains(affected[:], entry) {
+			remove_outdated(entry, result.is_syntax_only)
+			append(&affected, entry)
+		}
+		problems := slice.clone_to_dynamic(reported.problems, context.temp_allocator)
+		if entry.is_open {
+			carry_over(&problems, reported.file.text, entry.file.text)
+		} else {
+			carry_over(&entry.found.items, entry.file.text, reported.file.text)
+			replace_file(entry, reported.file)
+		}
+		for problem in problems {
+			add_problem(&entry.found, problem)
+		}
+	}
+	for entry in affected {
+		if slice.contains(result.verified, entry.file.id) {
+			entry.verified = entry.file.id
+		}
+		publish_entry(board, entry)
+	}
+}
+
+settle :: proc(board: ^Board) {
+	unconfirmed := make([dynamic]^Entry, context.temp_allocator)
+	for _, entry in board.entries {
+		if entry.is_unconfirmed {
+			append(&unconfirmed, entry)
+		}
+	}
+	for entry in unconfirmed {
+		publish_entry(board, entry)
+	}
+}
+
+keep_only :: proc(board: ^Board, directories: []string, keeps_library: bool) {
+	forgotten := make([dynamic]^Entry, context.temp_allocator)
+	for _, entry in board.entries {
+		is_kept := keeps_library if entry.is_library else slice.contains(directories, os.dir(entry.path))
+		if !is_kept && len(entry.found.items) > 0 {
+			append(&forgotten, entry)
+		}
+	}
+	for entry in forgotten {
+		clear(&entry.found.items)
+		publish_entry(board, entry)
+	}
+}
+
+forget_findings :: proc(board: ^Board) {
+	keep_only(board, nil, false)
+}
+
+@(private = "file")
+is_covered :: proc(entry: ^Entry, result: Result) -> bool {
+	if entry.is_library {
+		return result.replaces_library
+	}
+	return entry.path == result.single_file || slice.contains(result.covered, os.dir(entry.path))
+}
+
+@(private = "file")
+remove_outdated :: proc(entry: ^Entry, only_syntax: bool) {
+	kept := 0
+	for problem in entry.found.items {
+		if only_syntax && !problem.is_syntax {
+			entry.found.items[kept] = problem
+			kept += 1
+		}
+	}
+	resize(&entry.found.items, kept)
+}
+
+@(private = "file")
+entry_for :: proc(board: ^Board, file: ^syntax.File) -> ^Entry {
+	if entry, is_known := board.entries[file.path]; is_known {
+		return entry
+	}
+	entry := new(Entry, board.allocator)
+	entry.path = strings.clone(file.path, board.allocator)
+	entry.file = syntax.retain(file)
+	entry.parsed = begin_list(board)
+	entry.found = begin_list(board)
+	board.entries[entry.path] = entry
+	return entry
+}
+
+@(private = "file")
+destroy_entry :: proc(board: ^Board, entry: ^Entry) {
+	arenas.release(&board.pool, entry.parsed.arena)
+	arenas.release(&board.pool, entry.found.arena)
+	syntax.release(entry.file)
+	delete(entry.path, board.allocator)
+	free(entry, board.allocator)
+}
+
+@(private = "file")
+replace_file :: proc(entry: ^Entry, file: ^syntax.File) {
+	syntax.retain(file)
+	syntax.release(entry.file)
+	entry.file = file
+}
+
+@(private = "file")
+begin_list :: proc(board: ^Board) -> Problem_List {
+	arena := arenas.acquire(&board.pool)
+	return {arena, make([dynamic]Problem, virtual.arena_allocator(arena))}
+}
+
+@(private = "file")
+replace_list :: proc(board: ^Board, list: ^Problem_List, replacement: Problem_List) {
+	arenas.release(&board.pool, list.arena)
+	list^ = replacement
+}
+
+@(private = "file")
+add_problem :: proc(list: ^Problem_List, problem: Problem) {
+	allocator := list.items.allocator
+	copied := problem
+	copied.message = strings.clone(problem.message, allocator)
+	copied.tags = slice.clone(problem.tags, allocator)
+	copied.related = slice.clone(problem.related, allocator)
+	for &related in copied.related {
+		related.path = strings.clone(related.path, allocator)
+		related.message = strings.clone(related.message, allocator)
+		related.location.uri = strings.clone(related.location.uri, allocator)
+	}
+	append(&list.items, copied)
+}
+
+@(private = "file")
+add_parse_errors :: proc(list: ^Problem_List, file: ^syntax.File) {
+	for error in syntax.errors(file) {
+		if len(list.items) == MAX_PARSE_ERRORS {
+			return
+		}
+		start, end := range_at(file.text, error.offset)
+		add_problem(list, {start = start, end = end, severity = .Error, is_syntax = true, message = error.message})
+	}
+}
+
+@(private = "file")
+drop_repeated_syntax :: proc(entry: ^Entry) {
+	kept := 0
+	for problem in entry.found.items {
+		if !is_repeated(entry, problem) {
+			entry.found.items[kept] = problem
+			kept += 1
+		}
+	}
+	resize(&entry.found.items, kept)
+}
+
+@(private = "file")
+is_repeated :: proc(entry: ^Entry, problem: Problem) -> bool {
+	if !problem.is_syntax {
+		return false
+	}
+	line := text.line_at(entry.file.lines, problem.start)
+	for parsed in entry.parsed.items {
+		if text.line_at(entry.file.lines, parsed.start) == line {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+same_problems :: proc(a, b: []Problem) -> bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for problem, i in a {
+		if problem.start != b[i].start || problem.end != b[i].end || problem.message != b[i].message {
+			return false
+		}
+	}
+	return true
+}
+
+@(private = "file")
+move_related :: proc(board: ^Board, old, new: ^syntax.File) {
+	edit := edit_between(old.text, new.text)
+	for _, entry in board.entries {
+		for &problem in entry.found.items {
+			kept := 0
+			for &related in problem.related {
+				if related.version == old.id {
+					start, end := move_range(edit, related.start, related.end) or_continue
+					related.start = start
+					related.end = end
+					related.version = new.id
+				}
+				problem.related[kept] = related
+				kept += 1
+			}
+			problem.related = problem.related[:kept]
+		}
+	}
+}
+
+@(private = "file")
+publish_entry :: proc(board: ^Board, entry: ^Entry) {
+	context.allocator = context.temp_allocator
+	shown := visible_problems(entry)
+	entry.is_unconfirmed = false
+	if entry.is_open || len(shown) > 0 || entry.shows_problems {
+		params := lsp.Publish_Diagnostics_Params {
+			uri         = entry.file.uri,
+			version     = entry.file.version if entry.is_open else nil,
+			diagnostics = make([]lsp.Diagnostic, len(shown)),
+		}
+		for problem, i in shown {
+			params.diagnostics[i] = diagnostic_from(board, entry, problem)
+		}
+		encoded, _ := json.marshal(params)
+		if fingerprint := u64(xxhash.XXH3_64(encoded)); fingerprint != entry.published {
+			entry.published = fingerprint
+			entry.shows_problems = len(shown) > 0
+			board.publish(board.data, params)
+		}
+	}
+	if !entry.is_open && len(entry.found.items) == 0 {
+		delete_key(&board.entries, entry.path)
+		destroy_entry(board, entry)
+	}
+}
+
+@(private = "file")
+visible_problems :: proc(entry: ^Entry) -> []Problem {
+	shown := make([dynamic]Problem)
+	if entry.verified != entry.file.id {
+		append(&shown, ..entry.parsed.items[:])
+	}
+	for problem in entry.found.items {
+		if !is_repeated(entry, problem) {
+			append(&shown, problem)
+		}
+	}
+	slice.stable_sort_by(shown[:], proc(a, b: Problem) -> bool {
+		return a.start < b.start
+	})
+	return shown[:]
+}
+
+@(private = "file")
+diagnostic_from :: proc(board: ^Board, entry: ^Entry, problem: Problem) -> lsp.Diagnostic {
+	understood := board.client.capabilities.text_document.publish_diagnostics
+	diagnostic := lsp.Diagnostic {
+		range    = text.range_at(entry.file.text, entry.file.lines, problem.start, problem.end, board.client.encoding),
+		severity = problem.severity,
+		source   = "odin",
+		message  = problem.message,
+	}
+	tags := make([dynamic]lsp.Diagnostic_Tag)
+	for tag in problem.tags {
+		if slice.contains(understood.tag_support.value_set, tag) {
+			append(&tags, tag)
+		}
+	}
+	diagnostic.tags = tags[:]
+	if len(problem.related) == 0 {
+		return diagnostic
+	}
+
+	related := make([dynamic]lsp.Related_Information)
+	for place in problem.related {
+		location := place.location
+		if other := board.entries[place.path]; other != nil && other.is_open {
+			if other.file.id != place.version {
+				continue
+			}
+			location.range = text.range_at(other.file.text, other.file.lines, place.start, place.end, board.client.encoding)
+		}
+		append(&related, lsp.Related_Information{location, place.message})
+	}
+	if understood.related_information {
+		diagnostic.related_information = related[:]
+		return diagnostic
+	}
+	message := strings.builder_make()
+	strings.write_string(&message, problem.message)
+	for place in related {
+		start := place.location.range.start
+		path, _ := workspace.path_from_uri(place.location.uri)
+		fmt.sbprintf(&message, "\n\t%s: %s:%d:%d", place.message, os.base(path), start.line + 1, start.character + 1)
+	}
+	diagnostic.message = strings.to_string(message)
+	return diagnostic
+}

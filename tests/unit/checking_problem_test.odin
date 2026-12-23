@@ -103,3 +103,17 @@ problems_move_by_the_bytes_of_a_long_file :: proc(t: ^testing.T) {
  speed: int = <error: Cannot convert|"zwölf"|>
 `)
 }
+
+@(test)
+a_new_line_next_to_a_problem_leaves_it_alone :: proc(t: ^testing.T) {
+	expect_carried_over(t, `
+ package game
++
+ <error: Undeclared name|ss|>()
+`)
+	expect_carried_over(t, `
+ package game
+-<error: Undeclared name|ss|>()
++<error: Undeclared name|ss|> ()
+`)
+}
