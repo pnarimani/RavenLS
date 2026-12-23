@@ -3,7 +3,9 @@ package integration_tests
 
 import "../../src/services/checking"
 import "../testkit"
+import "base:runtime"
 import "core:fmt"
+import "core:mem"
 import "core:strconv"
 import "core:strings"
 import "core:sys/posix"
@@ -14,11 +16,14 @@ import "core:time"
 HANGING :: "sleep 1000"
 
 @(private = "file")
-open_with_compiler :: proc(t: ^testing.T, script: string, code := "package game\n", help := testkit.NEW_COMPILER_HELP, loc := #caller_location) -> ^testkit.Client {
+open_with_compiler :: proc(t: ^testing.T, script: string, code := "package game\n", help := testkit.NEW_COMPILER_HELP, allocator := runtime.Allocator{}, loc := #caller_location) -> ^testkit.Client {
 	context.allocator = context.temp_allocator
 	files, _ := testkit.parse_project(code)
 	options := testkit.default_options()
 	options.services = {checking.SERVICE}
+	if allocator.procedure != nil {
+		options.allocator = allocator
+	}
 	client := testkit.connect_in_process(t, files, options)
 	testkit.install_fake_compiler(client, script, help)
 	testkit.initialize(client, options, loc)
@@ -201,4 +206,32 @@ errors_appear_once_the_compiler_is_updated :: proc(t: ^testing.T) {
 	testkit.replace_fake_compiler(client, testkit.compiler_error(client, "main.odin", "package game\n\nx := <error|y|>\n", "Undeclared name: y"))
 	testkit.change_document(client, "main.odin", "package game\n\nx := y\n")
 	expect_diagnostics(client, "package game\n\nx := <error: Undeclared name|y|>\n")
+}
+
+@(test)
+a_session_gives_back_all_its_memory :: proc(t: ^testing.T) {
+	tracker: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&tracker, runtime.heap_allocator(), runtime.heap_allocator())
+	defer mem.tracking_allocator_destroy(&tracker)
+	client := open_with_compiler(t, "exit 0", "\n=== main.odin\npackage game\n\nimport \"tools\"\n\nx := y\n=== tools/tools.odin\npackage tools\n", allocator = mem.tracking_allocator(&tracker))
+	expect_no_diagnostics(client, "package game\n\nimport \"tools\"\n\nx := y\n")
+	marked := "package game\n\nimport \"tools\"\n\nx := <error|y|>\n\n"
+	testkit.replace_fake_compiler(client, testkit.compiler_error(client, "main.odin", marked, "Undeclared name: y\n\tat main"))
+	for code in ([]string{"package game\n\nimport \"tools\"\n\nx := )\n", "package game\n\nimport \"tools\"\n\nx := y\n\n"}) {
+		testkit.change_document(client, "main.odin", code)
+		time.sleep(checking.TYPING_PAUSE / 2)
+	}
+	expect_diagnostics(client, "package game\n\nimport \"tools\"\n\nx := <error: Undeclared name|y|>\n\n")
+	testkit.change_on_disk(client, "odinls.json", `{"odin_root": "odin", "check_flags": ["-vet"]}`)
+	testkit.change_on_disk(client, "tools/tools.odin", "package tools\n\nz := 1\n")
+	testkit.change_document(client, "main.odin", "package game\n\nx := (\n")
+	testkit.close_document(client, "main.odin")
+	testkit.open_document(client, "tools/tools.odin", "package tools\n\nz := 2\n")
+	testkit.wait_for_compiler_runs(client, 3)
+	testkit.disconnect(client)
+	testing.expect_value(t, len(tracker.allocation_map), 0)
+	testing.expect_value(t, len(tracker.bad_free_array), 0)
+	for _, leak in tracker.allocation_map {
+		testing.expectf(t, false, "%v leaked %d bytes", leak.location, leak.size)
+	}
 }
