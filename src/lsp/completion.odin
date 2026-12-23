@@ -1,7 +1,9 @@
 package lsp
 
 import "core:encoding/json"
+import "core:mem"
 import "core:slice"
+import "core:strings"
 
 Completion_Trigger_Kind :: enum {
 	Invoked                            = 1,
@@ -102,15 +104,24 @@ cap_completions :: proc(list: ^Completion_List, limit := MAX_COMPLETIONS) {
 		return
 	}
 	Ranked :: struct {
-		order: string,
-		index: int,
+		beginning: u64be,
+		rest:      string,
+		index:     int,
+	}
+	shared := completion_order(&list.items[0])
+	for &item in list.items[1:] {
+		shared = shared[:strings.prefix_length(shared, completion_order(&item))]
 	}
 	ranking := make([]Ranked, len(list.items))
-	for item, i in list.items {
-		ranking[i] = {completion_order(item), i}
+	for &item, i in list.items {
+		ranking[i] = {rest = completion_order(&item)[len(shared):], index = i}
+		copy(mem.ptr_to_bytes(&ranking[i].beginning), ranking[i].rest)
 	}
 	slice.sort_by(ranking, proc(a, b: Ranked) -> bool {
-		return a.order < b.order if a.order != b.order else a.index < b.index
+		if a.beginning != b.beginning {
+			return a.beginning < b.beginning
+		}
+		return a.rest < b.rest if a.rest != b.rest else a.index < b.index
 	})
 	best := make([]Completion_Item, limit)
 	for &item, i in best {
@@ -120,6 +131,6 @@ cap_completions :: proc(list: ^Completion_List, limit := MAX_COMPLETIONS) {
 	list.is_incomplete = true
 }
 
-completion_order :: proc(item: Completion_Item) -> string {
+completion_order :: proc(item: ^Completion_Item) -> string {
 	return item.sort_text if item.sort_text != "" else item.label
 }

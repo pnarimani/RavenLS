@@ -151,14 +151,31 @@ write_optional_text :: proc(output: ^strings.Builder, key, value: string) {
 
 @(private)
 write_text :: proc(output: ^strings.Builder, value: string) {
+	start := strings.builder_len(output^)
+	strings.write_byte(output, '"')
+	written := 0
 	for i in 0 ..< len(value) {
+		escaped: string
 		switch value[i] {
-		case 0 ..< ' ', '"', '\\', 0x7f ..= 0xff:
+		case '"':
+			escaped = `\"`
+		case '\\':
+			escaped = `\\`
+		case '\n':
+			escaped = `\n`
+		case '\t':
+			escaped = `\t`
+		case 0 ..< ' ', 0x7f ..= 0xff:
+			resize(&output.buf, start)
 			write_value(output, value)
 			return
+		case:
+			continue
 		}
+		strings.write_string(output, value[written:i])
+		strings.write_string(output, escaped)
+		written = i + 1
 	}
-	strings.write_byte(output, '"')
-	strings.write_string(output, value)
+	strings.write_string(output, value[written:])
 	strings.write_byte(output, '"')
 }
