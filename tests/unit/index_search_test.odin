@@ -102,3 +102,12 @@ a_package_is_searched_by_the_name_that_code_uses :: proc(t: ^testing.T) {
 	expect_found(t, source, {text = "core:encoding/json.unm"}, {"encoding_json.unmarshal"})
 	expect_found(t, source, {text = "yaml.unm"}, {})
 }
+
+@(test)
+long_names_are_found_by_everything_they_contain :: proc(t: ^testing.T) {
+	name := strings.repeat("very_long_", 9, context.temp_allocator)
+	source := strings.concatenate({"package game\n\n", name, "name :: 1\nshort :: 1\n"}, context.temp_allocator)
+	whole := strings.concatenate({name, "name"}, context.temp_allocator)
+	expect_found(t, source, {text = whole}, {whole})
+	expect_found(t, source, {text = whole[4:]}, {whole})
+}

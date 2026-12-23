@@ -18,6 +18,7 @@ FUZZY_SEARCH :: Benchmark{"fuzzy search over every symbol", Latency{10 * time.Mi
 EXPORTED_NAMES :: Benchmark{"exported names by name and prefix", Latency{1 * time.Millisecond, 2_000, look_up_exported_names}}
 RECEIVERS :: Benchmark{"procedures by first parameter", Latency{10 * time.Millisecond, 500, find_fake_methods}}
 INDEX_UPDATE :: Benchmark{"index update after an edit", Latency{5 * time.Millisecond, 1_000, update_index}}
+LARGE_CHANGE :: Benchmark{"index update after 4,000 files changed", Latency{400 * time.Millisecond, 20, update_after_a_large_change}}
 INDEX_MEMORY :: Benchmark{"memory of the server with a full index", Memory{300 << 20, hold_an_index}}
 
 MIN_INDEXED_SYMBOLS :: 50_000
@@ -119,7 +120,7 @@ search_everything :: proc(recorder: ^Recorder) {
 	start_session()
 	defer stop_session()
 	wait_until_ready()
-	queries := []string{"e", "s", "init", "to_upper", "read_entire_file", "CreateWindow", "strings.build", "rlvec", "a", "make", "xyzzy", "set_title", "gl_draw", "str"}
+	queries := []string{"e", "s", "init", "to_upper", "read_entire_file", "CreateWindow", "strings.build", "rlvec", "a", "make", "xyzzy", "set_title", "gl_draw", "str", "ss", "es", "er", "sse"}
 	for i := 0; next_sample(recorder); i += 1 {
 		begin(recorder)
 		found := index.search(session.latest, {text = queries[i % len(queries)], limit = 200}, allocator = context.temp_allocator)
@@ -196,6 +197,30 @@ wait_for_name :: proc(name: string) {
 			return
 		}
 		time.sleep(50 * time.Microsecond)
+	}
+}
+
+update_after_a_large_change :: proc(recorder: ^Recorder) {
+	start_session()
+	defer stop_session()
+	wait_until_ready()
+	recorder.skipped = WARMUP_COUNT
+	for round := 1; next_sample(recorder); round += 1 {
+		events := make([]lsp.File_Event, 4_000, context.temp_allocator)
+		for &event, i in events {
+			directory := fmt.tprintf("%s/pkg_%d", session.directory, i % 100)
+			_ = os.make_directory(directory)
+			path := fmt.tprintf("%s/file_%d.odin", directory, i)
+			error := os.write_entire_file(path, fmt.tprintf("package pkg\n\nchanged_%d_%d :: proc(count: int) -> int {{\n\treturn count + %d\n}}\n", round, i, i))
+			recorder.is_failed ||= error != nil
+			event = {workspace.uri_from_path(path, context.temp_allocator), .Changed}
+		}
+		change := lsp.encode_notification("workspace/didChangeWatchedFiles", lsp.Did_Change_Watched_Files_Params{events}, context.temp_allocator)
+		begin(recorder)
+		server.post(session.server, change)
+		wait_for_name(fmt.tprintf("changed_%d_3999", round))
+		end(recorder)
+		free_all(context.temp_allocator)
 	}
 }
 

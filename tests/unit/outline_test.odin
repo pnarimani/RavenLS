@@ -77,3 +77,15 @@ an_outline_leaves_out_what_tables_hold :: proc(t: ^testing.T) {
 an_outline_keeps_declarations_behind_a_condition :: proc(t: ^testing.T) {
 	expect_outline(t, "package game\n\nwhen true {\n\theal :: proc() { x := 1 }\n}\nfirst :: 1\n", {"first", "heal 0 }"})
 }
+
+when .Thread not_in ODIN_SANITIZER_FLAGS {
+	@(test)
+	a_shared_file_gives_no_outline :: proc(t: ^testing.T) {
+		testing.expect_assert(t, "an outline replaces the tree, so nobody else may hold the file")
+		sources: arenas.Pool
+		arenas.init(&sources, syntax.ARENA_LIMITS)
+		file := syntax.create(&sources, "/work/main.odin", 1, "package main\n")
+		syntax.retain(file)
+		_ = syntax.outline(file)
+	}
+}

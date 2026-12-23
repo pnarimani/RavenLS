@@ -101,6 +101,7 @@ tree :: proc(file: ^File) -> ^ast.File {
 }
 
 outline :: proc(file: ^File) -> ^ast.File {
+	assert(!is_shared(file), "an outline replaces the tree, so nobody else may hold the file")
 	sync.once_do(&file.parsed, parse_outline, file)
 	return &file.parsed_tree
 }

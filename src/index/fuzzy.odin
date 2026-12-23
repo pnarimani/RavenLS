@@ -1,7 +1,7 @@
 package index
 
 @(private)
-MAX_PATTERN_LENGTH :: 64
+MAX_PATTERN_LENGTH :: 1024
 
 @(private)
 NO_MATCH :: min(i32) / 2
