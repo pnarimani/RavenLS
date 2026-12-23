@@ -49,7 +49,6 @@ code --install-extension bin/odinls.vsix
 | Setting | Meaning |
 | --- | --- |
 | `odinls.server.path` | The `odinls` program. A bare name is searched on the `PATH`, a relative path starts at the workspace folder, and `~` is your home folder. The default is `odinls` |
-| `odinls.server.arguments` | Extra arguments for the program |
 | `odinls.trace.server` | `messages` or `verbose` writes the traffic between VS Code and the server to the output, if you also set the log level of the output to Trace |
 
 The commands **odinls: Restart Server** and **odinls: Show Output** are in the command palette. The server only starts in folders that you trust.

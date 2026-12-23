@@ -80,15 +80,6 @@
 					"scope": "machine-overridable",
 					"markdownDescription": "The `odinls` program. A bare name is searched on the PATH, a relative path starts at the workspace folder, and `~` is your home folder."
 				},
-				"odinls.server.arguments": {
-					"type": "array",
-					"items": {
-						"type": "string"
-					},
-					"default": [],
-					"scope": "machine-overridable",
-					"markdownDescription": "Extra arguments for `odinls`."
-				},
 				"odinls.trace.server": {
 					"type": "string",
 					"enum": [
