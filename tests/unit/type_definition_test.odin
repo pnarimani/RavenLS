@@ -198,3 +198,14 @@ foreign libc { <def|puts|> :: proc(text: cstring) --- }
 main :: proc() { pu<|>ts("a") }
 `)
 }
+
+@(test)
+declaration_of_a_conversion_is_the_type :: proc(t: ^testing.T) {
+	expect_declaration(t, `
+package game
+
+<def|Score|> :: distinct int
+
+score := Sco<|>re(1)
+`)
+}

@@ -304,7 +304,8 @@ group_of_path :: proc(file: ^Package_File, path: []^ast.Node) -> ^Symbol {
 			}
 			callee = parent
 		case ^ast.Call_Expr:
-			return file.package_.calls[parent].group if parent.expr == callee else nil
+			resolution, is_resolved := file.package_.calls[parent]
+			return resolution.group if is_resolved && parent.expr == callee else nil
 		case:
 			return nil
 		}
