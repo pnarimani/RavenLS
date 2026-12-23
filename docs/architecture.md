@@ -278,12 +278,13 @@ completed := usages.visit(&search, &subject, &data, proc(usage: ^usages.Usage, d
 - `visit` leaves out folders that `exclude` names. `usages.visit_excluded` finds the usages there and reads only packages that can reach the declaration. A change to a name that they use must be refused, because nobody would see the broken code. Rename does this.
 - `usages.session_for(&search, file)` resolves a file as a target sees it that builds the file. `usages.trim` releases files and answers once they take too much memory: call it between files, never while you hold a file or symbol.
 
+`sema.names_of_declaration` has roles as well, but answers another question: `Name_Role` tells whether a name is looked up in a scope at all, for every name of one declaration, even one without a meaning. `usages.Role` tells what the code does with the value behind one known name. Use the first to move or copy code into another scope, the second to change a name or value.
+
 Ask these before you introduce or change a name:
 - `sema.name_in_the_way(session, file, offset, name)` returns what a new local would collide with or hide at a place: names in the same scope whatever their order, and every outer name that is visible there. `nil` means that the name is free.
 - `sema.declaration_in_file` finds a name at the top level of a file, for the other targets too. `sema.member_named` finds a field or enum value, also behind `using`.
+- `sema.is_in_doubt(session, file, path)` tells whether a name could mean something else because of a `using` whose names are unknown.
 - `sema.link_of(symbol)` tells whether the linker knows the declaration by its name.
-
-`sema.names_of_declaration` has roles as well, but answers another question: `Name_Role` tells whether a name is looked up in a scope at all, for every name of one declaration, even one without a meaning. `usages.Role` tells what the code does with the value behind one known name. Use the first to move or copy code into another scope, the second to change a name or value.
 
 These see names that are hidden by the new one. The other way round, a deeper scope may capture the new name. So check the result as rename does: `usages.begin_edited(&edited, ctx, texts)` starts a search in which files have other texts, although nothing was written. Resolve what you changed there, and check that the older usages of the new name still mean the same (`src/features/rename/result.odin`).
 
@@ -443,7 +444,7 @@ Run `make unit ONLY=unit_tests.some_test` for one test, `make test` for all thre
 `tests/semantics/usages.odin` compares the usages of every declaration of a package with the compiler, and `tests/semantics/renames.odin` renames many names in a copy, compiles it and renames them back. The integration tests run both for some packages. For others:
 
 ```
-odin run tests/probes/compare_usages -o:speed -- core:strings vendor:raylib
+odin run tests/probes/compare_usages -o:speed -- core:strings vendor:raylib -stride:20 core:math/linalg
 odin run tests/probes/rename_names -o:speed -- 10 core:strings
 ```
 
