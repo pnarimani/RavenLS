@@ -522,6 +522,9 @@ is_decl_on_later_line :: proc(p: ^Parser) -> bool {
 }
 
 is_half_typed_selector :: proc(p: ^Parser) -> bool {
+	if p.prev_tok.kind != .Period && p.prev_tok.kind != .Arrow_Right {
+		return false
+	}
 	if is_decl_on_later_line(p) {
 		return true
 	}
@@ -535,7 +538,7 @@ is_half_typed_selector :: proc(p: ^Parser) -> bool {
 }
 
 is_unclosed_list_end :: proc(p: ^Parser, closing_kind: tokenizer.Token_Kind) -> bool {
-	if (p.prev_tok.kind == .Period || p.prev_tok.kind == .Arrow_Right) && p.curr_tok.kind != closing_kind && is_half_typed_selector(p) {
+	if p.curr_tok.kind != closing_kind && is_half_typed_selector(p) {
 		return true
 	}
 	#partial switch p.curr_tok.kind {
@@ -3529,7 +3532,7 @@ parse_atom_expr :: proc(p: ^Parser, value: ^ast.Expr, lhs: bool) -> (operand: ^a
 
 	loop := true
 	is_lhs := lhs
-	for chain := 0; loop && !is_too_deep(p, chain / LINKS_PER_LEVEL); chain += 1 {
+	for chain := 0; loop && !is_half_typed_selector(p) && !is_too_deep(p, chain / LINKS_PER_LEVEL); chain += 1 {
 		#partial switch p.curr_tok.kind {
 		case:
 			if tokenizer.is_newline(p.curr_tok) &&
@@ -3618,13 +3621,13 @@ parse_atom_expr :: proc(p: ^Parser, value: ^ast.Expr, lhs: bool) -> (operand: ^a
 
 		case .Period:
 			tok := expect_token(p, .Period)
+			if is_half_typed_selector(p) {
+				error(p, end_pos(tok), "expected a selector")
+				operand = empty_selector_expr(p, tok, operand)
+				break
+			}
 			#partial switch p.curr_tok.kind {
 			case .Ident:
-				if is_half_typed_selector(p) {
-					error(p, end_pos(tok), "expected a selector")
-					operand = empty_selector_expr(p, tok, operand)
-					break
-				}
 				field := parse_ident(p)
 
 				sel := new_node(p, ast.Selector_Expr, operand.pos, field)
@@ -3666,13 +3669,13 @@ parse_atom_expr :: proc(p: ^Parser, value: ^ast.Expr, lhs: bool) -> (operand: ^a
 
 		case .Arrow_Right:
 			tok := expect_token(p, .Arrow_Right)
+			if is_half_typed_selector(p) {
+				error(p, end_pos(tok), "expected a selector")
+				operand = empty_selector_expr(p, tok, operand)
+				break
+			}
 			#partial switch p.curr_tok.kind {
 			case .Ident:
-				if is_half_typed_selector(p) {
-					error(p, end_pos(tok), "expected a selector")
-					operand = empty_selector_expr(p, tok, operand)
-					break
-				}
 				field := parse_ident(p)
 
 				sel := new_node(p, ast.Selector_Expr, operand.pos, field)
@@ -3830,7 +3833,7 @@ parse_binary_expr :: proc(p: ^Parser, lhs: bool, prec_in: int) -> ^ast.Expr {
 		loop: for chain := 0; !is_too_deep(p, chain / LINKS_PER_LEVEL); chain += 1 {
 			op := p.curr_tok
 			op_prec := token_precedence(p, op.kind)
-			if op_prec != prec {
+			if op_prec != prec || is_half_typed_selector(p) {
 				break loop
 			}
 

@@ -371,7 +371,7 @@ a_line_that_ends_at_a_period_keeps_its_receiver_and_the_next_statement :: proc(t
 	context.allocator = context.temp_allocator
 	lines := []string{"found := player.", "attack(player.", "attack(enemy, player.", "attack(nearest(player.", "found := (player.", "found := Team{leader = player.", "enemies[player.", "attack(player->", "if player.", "if ready && player.", "if found := player.", "if found, ok := player.", "for i := 0; i < player.", "switch player.", "switch found := player."}
 	for line in lines {
-		for next in ([]string{"health = 2", "attack(enemy)", "return"}) {
+		for next in ([]string{"health = 2", "attack(enemy)", "return", "if ready {}", "when READY {}", "(^int)(health)^ = 2", "[]int{}[0] = 1"}) {
 			parsed: Parsed
 			parse_marked(t, &parsed, fmt.tprintf("package game\n\nmain :: proc() {{\n\t%s\n\t%s\n}}\n", line, next))
 			defer destroy_parsed(t, &parsed)
