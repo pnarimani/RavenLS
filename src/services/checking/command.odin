@@ -20,6 +20,7 @@ Check :: struct {
 	packages:    []string,
 	single_file: string,
 	overlay:     string,
+	nodes:       []^Node,
 }
 
 @(private = "file")
