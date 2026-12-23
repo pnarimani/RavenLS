@@ -33,7 +33,7 @@ package_subject :: proc(search: ^Search, file: ^syntax.File) -> Subject {
 		directory       = strings.clone(directory),
 		reach           = .Workspace,
 		is_package      = true,
-		is_in_workspace = !workspace.is_library(search.ctx.view.settings, directory),
+		is_in_workspace = !workspace.is_library(search.view.settings, directory),
 	}
 }
 
@@ -46,7 +46,7 @@ visit_package :: proc(search: ^Search, subject: ^Subject, visitor: Visitor) -> (
 		if os.dir(path) != subject.directory {
 			continue
 		}
-		file := request.file_at(search.ctx, path)
+		file := file_at(search, path)
 		if file == nil {
 			continue
 		}
@@ -62,7 +62,7 @@ visit_package :: proc(search: ^Search, subject: ^Subject, visitor: Visitor) -> (
 		}
 		trim_worlds(search)
 	}
-	found, is_complete := snapshot.files_mentioning(search.ctx.view, longest_word(os.base(subject.directory)))
+	found, is_complete := snapshot.files_mentioning(search.view, longest_word(os.base(subject.directory)))
 	search.is_complete &&= is_complete
 	for candidate in found {
 		if request.is_cancelled(search.ctx) {
@@ -77,7 +77,7 @@ visit_package :: proc(search: ^Search, subject: ^Subject, visitor: Visitor) -> (
 @(private = "file")
 visit_importing_file :: proc(search: ^Search, subject: ^Subject, path: string, visitor: Visitor) {
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
-	file := request.file_at(search.ctx, path)
+	file := file_at(search, path)
 	if file == nil {
 		return
 	}
@@ -103,7 +103,7 @@ collect_imports :: proc(search: ^Search, directory: string, file: ^syntax.File, 
 	#partial switch node in statement.derived {
 	case ^ast.Import_Decl:
 		path := strings.trim(node.relpath.text, "\"`")
-		found, is_resolved := workspace.resolve_import(search.ctx.view.settings, os.dir(file.path), path, context.temp_allocator)
+		found, is_resolved := workspace.resolve_import(search.view.settings, os.dir(file.path), path, context.temp_allocator)
 		if is_resolved && found == directory {
 			append(names, sema.name_of_import(node))
 		}

@@ -1,6 +1,5 @@
 package usages
 
-import "../request"
 import "../sema"
 import "../syntax"
 import "../workspace"
@@ -51,7 +50,7 @@ subject_of :: proc(search: ^Search, session: ^sema.Session, symbol: ^sema.Symbol
 	if method := sema.method_name_of(symbol); method != "" && method != symbol.name {
 		append(&other_names, strings.clone(method))
 	}
-	is_in_workspace := !workspace.is_library(search.ctx.view.settings, directory)
+	is_in_workspace := !workspace.is_library(search.view.settings, directory)
 	if !is_in_workspace && symbol.kind == .Procedure {
 		append(&other_names, ..sema.groups_with(session, symbol))
 	}
@@ -84,7 +83,7 @@ clone_standing :: proc(standing: sema.Standing) -> (cloned: sema.Standing) {
 declarations_of :: proc(search: ^Search, session: ^sema.Session, target: sema.Target, standing: sema.Standing) -> []sema.Target {
 	declarations := make([dynamic]sema.Target)
 	append(&declarations, target)
-	file := request.file_at(search.ctx, target.path)
+	file := file_at(search, target.path)
 	if standing.relation != .Local || file == nil {
 		return declarations[:]
 	}
@@ -105,10 +104,35 @@ declarations_of :: proc(search: ^Search, session: ^sema.Session, target: sema.Ta
 		}
 		outermost = path[at].derived.(^ast.When_Stmt) or_break
 	}
-	if outermost != nil {
-		collect_alternatives(&declarations, target.path, name, outermost)
+	if outermost == nil {
+		return declarations[:]
+	}
+	alternatives := make([dynamic]sema.Target)
+	append(&alternatives, target)
+	collect_alternatives(&alternatives, target.path, name, outermost)
+	if len(alternatives) > 1 && is_used_after(session, file, name, outermost, alternatives[:]) {
+		return alternatives[:]
 	}
 	return declarations[:]
+}
+
+@(private = "file")
+is_used_after :: proc(session: ^sema.Session, file: ^syntax.File, name: string, statement: ^ast.When_Stmt, declarations: []sema.Target) -> bool {
+	_, end := syntax.extent_of(statement)
+	for occurrence in sema.occurrences_of(session, file, name, context.temp_allocator) {
+		if occurrence.start < end {
+			continue
+		}
+		if occurrence.symbol == nil {
+			return true
+		}
+		for target in declarations {
+			if sema.is_target(session, occurrence.symbol, target) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 @(private = "file")
@@ -160,6 +184,8 @@ reach_of :: proc(symbol: ^sema.Symbol, standing: sema.Standing) -> Reach {
 	#partial switch symbol.kind {
 	case .Import, .Label:
 		return .File
+	case .Library:
+		return .Package
 	case .Field:
 		return .Workspace
 	case .Parameter:

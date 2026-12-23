@@ -2,6 +2,7 @@ package usages
 
 import "../arenas"
 import "../index"
+import "../request"
 import "../sema"
 import "../snapshot"
 import "../syntax"
@@ -57,7 +58,13 @@ world_for :: proc(search: ^Search, target: workspace.Target) -> ^World {
 			return world
 		}
 	}
-	view := search.ctx.view
+	world := create_world(search.view, target, search.ctx)
+	append(&search.worlds, world)
+	return world
+}
+
+@(private)
+create_world :: proc(view: ^snapshot.View, target: workspace.Target, ctx: ^request.Context) -> ^World {
 	world := new(World)
 	world.settings = view.settings^
 	world.settings.target = target
@@ -72,12 +79,7 @@ world_for :: proc(search: ^Search, target: workspace.Target) -> ^World {
 	world.view.listings = workspace.create_listings(&world.pool, target, open_paths)
 	world.files = snapshot.begin_files(&world.view, runtime.heap_allocator())
 	sema.init_cache(&world.cache, budget = WORLD_BUDGET, allocator = runtime.heap_allocator())
-	world.session = sema.begin(&world.files, &world.cache, &search.ctx.cancellation)
-	if len(search.worlds) == MAX_WORLDS {
-		destroy_world(search.worlds[0])
-		ordered_remove(&search.worlds, 0)
-	}
-	append(&search.worlds, world)
+	world.session = sema.begin(&world.files, &world.cache, &ctx.cancellation)
 	return world
 }
 
@@ -91,9 +93,8 @@ destroy_world :: proc(world: ^World) {
 }
 
 session_for :: proc(search: ^Search, file: ^syntax.File) -> ^sema.Session {
-	ctx := search.ctx
-	if index.is_active(file, ctx.view.settings.target) {
-		return &ctx.resolver
+	if index.is_active(file, search.view.settings.target) {
+		return search.resolver
 	}
 	for name in OTHER_TARGETS {
 		target := workspace.parse_target(name) or_continue
@@ -101,14 +102,14 @@ session_for :: proc(search: ^Search, file: ^syntax.File) -> ^sema.Session {
 			return &world_for(search, target).session
 		}
 	}
-	return &ctx.resolver
+	return search.resolver
 }
 
 @(private)
 resolve_in_other_worlds :: proc(search: ^Search, file: ^syntax.File, occurrence: ^sema.Occurrence) -> ^sema.Session {
 	for name in USUAL_TARGETS {
 		target := workspace.parse_target(name) or_continue
-		if target.os == search.ctx.view.settings.target.os || !index.is_active(file, target) {
+		if target.os == search.view.settings.target.os || !index.is_active(file, target) {
 			continue
 		}
 		session := &world_for(search, target).session
@@ -123,8 +124,31 @@ resolve_in_other_worlds :: proc(search: ^Search, file: ^syntax.File, occurrence:
 
 @(private)
 trim_worlds :: proc(search: ^Search) {
-	sema.trim(&search.ctx.resolver)
+	sema.trim(search.resolver)
+	for len(search.worlds) > MAX_WORLDS {
+		destroy_world(search.worlds[0])
+		ordered_remove(&search.worlds, 0)
+	}
 	for world in search.worlds {
 		sema.trim(&world.session)
 	}
+}
+
+Resolved :: struct {
+	using occurrence: sema.Occurrence,
+	session:          ^sema.Session,
+}
+
+occurrences_in :: proc(search: ^Search, file: ^syntax.File, session: ^sema.Session, word: string) -> []Resolved {
+	found := sema.occurrences_of(session, file, word)
+	resolved := make([]Resolved, len(found))
+	for occurrence, i in found {
+		resolved[i] = {occurrence, session}
+		if occurrence.symbol == nil && session == search.resolver && is_conditional(occurrence.path) {
+			if other := resolve_in_other_worlds(search, file, &resolved[i]); other != nil {
+				resolved[i].session = other
+			}
+		}
+	}
+	return resolved
 }

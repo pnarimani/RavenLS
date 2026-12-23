@@ -1,5 +1,6 @@
 package usages
 
+import "../arenas"
 import "../index"
 import "../request"
 import "../sema"
@@ -13,7 +14,14 @@ import "core:strings"
 
 Search :: struct {
 	ctx:         ^request.Context,
+	view:        ^snapshot.View,
+	files:       ^snapshot.Request_Files,
+	resolver:    ^sema.Session,
 	is_complete: bool,
+	edited:      ^World,
+	pool:        ^arenas.Pool,
+	texts:       [dynamic]^syntax.File,
+	unresolved:  [dynamic]sema.Target,
 	worlds:      [dynamic]^World,
 }
 
@@ -30,9 +38,40 @@ Usage :: struct {
 begin :: proc(search: ^Search, ctx: ^request.Context) {
 	search^ = {
 		ctx         = ctx,
+		view        = ctx.view,
+		files       = &ctx.files,
+		resolver    = &ctx.resolver,
 		is_complete = true,
 		worlds      = make([dynamic]^World),
+		unresolved  = make([dynamic]sema.Target),
 	}
+}
+
+begin_edited :: proc(search: ^Search, ctx: ^request.Context, texts: map[string]string) {
+	view := ctx.view^
+	open_files := make([dynamic]^syntax.File)
+	for file in ctx.view.open_files {
+		if file.path not_in texts {
+			append(&open_files, file)
+		}
+	}
+	begin(search, ctx)
+	search.pool = new(arenas.Pool)
+	arenas.init(search.pool, syntax.ARENA_LIMITS, runtime.heap_allocator())
+	for path, text in texts {
+		file := syntax.create(search.pool, path, 0, text)
+		append(&search.texts, file)
+		append(&open_files, file)
+	}
+	view.open_files = open_files[:]
+	search.edited = create_world(&view, ctx.view.settings.target, ctx)
+	search.view = &search.edited.view
+	search.files = &search.edited.files
+	search.resolver = &search.edited.session
+}
+
+file_at :: proc(search: ^Search, path: string) -> ^syntax.File {
+	return snapshot.hold_file(search.files, path)
 }
 
 end :: proc(search: ^Search) {
@@ -40,6 +79,15 @@ end :: proc(search: ^Search) {
 		destroy_world(world)
 	}
 	clear(&search.worlds)
+	if search.edited != nil {
+		destroy_world(search.edited)
+	}
+	for file in search.texts {
+		syntax.release(file)
+	}
+	if search.pool != nil {
+		arenas.destroy(search.pool)
+	}
 }
 
 visit :: proc(search: ^Search, subject: ^Subject, data: ^$T, each: proc(usage: ^Usage, data: ^T)) -> (completed: bool) {
@@ -75,18 +123,21 @@ visit_usages :: proc(search: ^Search, subject: ^Subject, visitor: Visitor) -> (c
 @(private = "file")
 visit_file :: proc(search: ^Search, subject: ^Subject, word, path: string, words: ^[dynamic]string, visitor: Visitor) {
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
-	file := request.file_at(search.ctx, path)
+	file := file_at(search, path)
 	if file == nil {
 		return
 	}
 	session := session_for(search, file)
 	for found in sema.occurrences_of(session, file, word, context.temp_allocator) {
 		occurrence, resolver := found, session
-		if occurrence.symbol == nil && is_conditional(occurrence.path) && session == &search.ctx.resolver {
+		if occurrence.symbol == nil && is_conditional(occurrence.path) && session == search.resolver {
 			resolver = resolve_in_other_worlds(search, file, &occurrence)
 			if resolver == nil {
-				continue
+				resolver = session
 			}
+		}
+		if occurrence.symbol == nil && might_be(session, file, subject, &occurrence) {
+			append(&search.unresolved, sema.Target{strings.clone(path), occurrence.start})
 		}
 		if is_subject(resolver, occurrence.symbol, subject) || is_subject(resolver, occurrence.written, subject) {
 			report(occurrence, file, resolver, visitor)
@@ -116,7 +167,7 @@ can_be_grouped :: proc(kind: sema.Symbol_Kind) -> bool {
 	return kind == .Procedure || kind == .Asm
 }
 
-@(private = "file")
+@(private)
 is_conditional :: proc(path: []^ast.Node) -> bool {
 	for node in path {
 		if _, is_when := node.derived.(^ast.When_Stmt); is_when {
@@ -158,7 +209,7 @@ visit_declarations_elsewhere :: proc(search: ^Search, subject: ^Subject, visitor
 		return !request.is_cancelled(search.ctx)
 	}
 	for target in subject.declarations {
-		file := request.file_at(search.ctx, target.path)
+		file := file_at(search, target.path)
 		if file == nil {
 			continue
 		}
@@ -170,6 +221,32 @@ visit_declarations_elsewhere :: proc(search: ^Search, subject: ^Subject, visitor
 	return !request.is_cancelled(search.ctx)
 }
 
+paths_mentioning :: proc(search: ^Search, subject: ^Subject, word: string) -> []string {
+	return candidates(search, subject, word)
+}
+
+trim :: proc(search: ^Search) {
+	trim_worlds(search)
+}
+
+syntax_errors :: proc(search: ^Search, file: ^syntax.File) -> []syntax.Error {
+	if !file.skips_bodies {
+		return syntax.errors(file)
+	}
+	if search.pool == nil {
+		search.pool = new(arenas.Pool)
+		arenas.init(search.pool, syntax.ARENA_LIMITS, runtime.heap_allocator())
+	}
+	whole := syntax.create(search.pool, file.path, 0, file.text)
+	defer syntax.release(whole)
+	errors := syntax.errors(whole)
+	copied := make([]syntax.Error, len(errors))
+	for error, i in errors {
+		copied[i] = {error.offset, strings.clone(error.message)}
+	}
+	return copied
+}
+
 @(private)
 candidates :: proc(search: ^Search, subject: ^Subject, word: string) -> []string {
 	paths := make([dynamic]string)
@@ -177,10 +254,11 @@ candidates :: proc(search: ^Search, subject: ^Subject, word: string) -> []string
 		append(&paths, subject.path)
 		return paths[:]
 	}
-	found, is_complete := snapshot.files_mentioning(search.ctx.view, word, context.temp_allocator)
+	found, is_complete := snapshot.files_mentioning(search.view, word, context.temp_allocator)
 	search.is_complete &&= is_complete
-	append_matching(&paths, found, subject, search.ctx.file.path, true)
-	append_matching(&paths, found, subject, search.ctx.file.path, false)
+	first := search.ctx.file.path if search.ctx.file != nil else subject.path
+	append_matching(&paths, found, subject, first, true)
+	append_matching(&paths, found, subject, first, false)
 	return paths[:]
 }
 

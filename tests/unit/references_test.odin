@@ -590,3 +590,70 @@ nothing_refers_to_literals_and_unknown_names :: proc(t: ^testing.T) {
 	expect_no_references(t, "\npackage game\n\nname := \"na<|>me\"\n")
 	expect_no_references(t, "\npackage game\n\nname := miss<|>ing\n")
 }
+
+@(test)
+references_to_a_type_include_lists_without_names :: proc(t: ^testing.T) {
+	expect_references(t, `
+package game
+
+<ref|Er<|>ror|> :: enum { None }
+Callback :: proc(int, <ref|Error|>) -> (^<ref|Error|>, <ref|Error|>)
+
+load :: proc(call: proc(<ref|Error|>)) -> (int, <ref|Error|>) {
+	return 0, .None
+}
+`)
+}
+
+@(test)
+references_to_a_foreign_library_stay_in_its_file :: proc(t: ^testing.T) {
+	expect_references(t, `
+=== game/sound.odin
+package game
+
+foreign import <ref|li<|>b|> "system:sound"
+foreign <ref|lib|> {
+	play :: proc() ---
+}
+=== game/video.odin
+package game
+
+foreign import lib "system:video"
+foreign lib {
+	draw :: proc() ---
+}
+`)
+}
+
+@(test)
+references_to_a_foreign_library_reach_files_without_their_own :: proc(t: ^testing.T) {
+	expect_references(t, `
+=== game/sound.odin
+package game
+
+foreign import <ref|li<|>b|> "system:sound"
+=== game/video.odin
+package game
+
+foreign <ref|lib|> {
+	draw :: proc() ---
+}
+`)
+}
+
+@(test)
+references_to_a_local_stay_in_its_branch_if_nothing_outside_uses_it :: proc(t: ^testing.T) {
+	expect_references(t, `
+package game
+
+main :: proc() {
+	when ODIN_DEBUG {
+		<ref|st<|>ate|> := 1
+		_ = <ref|state|>
+	} else {
+		state := 2
+		_ = state
+	}
+}
+`)
+}
