@@ -27,9 +27,8 @@ Draft :: struct {
 
 @(private)
 Draft_Member :: struct {
-	owner:     int,
-	directory: string,
-	name:      string,
+	owner: int,
+	key:   u64,
 }
 
 @(private)
@@ -49,8 +48,6 @@ Draft_Declaration :: struct {
 	line:       u32,
 	column:     u32,
 	utf16:      u32,
-
-	has_written_type: bool,
 }
 
 @(private)
@@ -145,13 +142,23 @@ collect_values :: proc(collector: ^Collector, node: ^ast.Value_Decl, inherited: 
 			if node.type != nil {
 				declaration.signature = typed_value(collector.file.text, node.type, value, " : ")
 				declaration.type = type_form(collector, node.type)
-				declaration.has_written_type = true
+			} else if can_rename(declaration) {
+				declaration.flags += {.Renames}
 			}
 		}
 		if add(collector, name, declaration) && !node.is_mutable && value != nil {
 			collect_links(collector, value)
 		}
 	}
+}
+
+@(private = "file")
+can_rename :: proc(declaration: Draft_Declaration) -> bool {
+	#partial switch declaration.kind {
+	case .Alias, .Type, .Constant:
+		return declaration.type != "" && .Distinct not_in declaration.flags
+	}
+	return false
 }
 
 @(private = "file")
@@ -162,10 +169,10 @@ collect_links :: proc(collector: ^Collector, value: ^ast.Expr) {
 		for member in node.args {
 			#partial switch named in member.derived {
 			case ^ast.Ident:
-				append(&collector.members, Draft_Member{owner, collector.place.directory, named.name})
+				append(&collector.members, Draft_Member{owner, key_of_name(collector.place.directory, named.name)})
 			case ^ast.Selector_Expr:
 				if alias, is_ident := named.expr.derived.(^ast.Ident); is_ident && named.field != nil {
-					append(&collector.members, Draft_Member{owner, directory_of_import(collector, alias.name), named.field.name})
+					append(&collector.members, Draft_Member{owner, key_of_name(directory_of_import(collector, alias.name), named.field.name)})
 				}
 			}
 		}

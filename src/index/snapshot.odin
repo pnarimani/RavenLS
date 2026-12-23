@@ -28,24 +28,25 @@ Snapshot :: struct {
 
 @(private)
 Part :: struct {
-	segment: ^Segment,
+	segment:      ^Segment,
+	hidden:       []u64,
+	hidden_count: int,
 }
 
 create_from_segments :: proc(pool: ^arenas.Pool, segments: []^Segment) -> ^Snapshot {
-	snapshot := create(pool, nil)
-	snapshot.parts = make([]Part, len(segments), virtual.arena_allocator(snapshot.arena))
+	parts := make([]Part, len(segments), context.temp_allocator)
 	for segment, i in segments {
-		snapshot.parts[i] = {retain_segment(segment)}
+		parts[i].segment = segment
 	}
-	return snapshot
+	return create_from_parts(pool, parts)
 }
 
 declarations_in_package :: proc(snapshot: ^Snapshot, directory: string, allocator := context.allocator) -> []Declaration {
 	found := make([dynamic]Declaration, allocator)
 	for part in snapshot.parts {
 		segment := part.segment
-		for file in segment.files {
-			if text_of(segment, segment.packages[file.pkg].directory) != directory {
+		for file, i in segment.files {
+			if is_hidden(part, File_Id(i)) || text_of(segment, segment.packages[file.pkg].directory) != directory {
 				continue
 			}
 			for entry in segment.entries[file.first_entry:][:file.entry_count] {

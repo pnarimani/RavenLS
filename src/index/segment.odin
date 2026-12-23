@@ -73,6 +73,7 @@ Segment :: struct {
 	string_ends:     []u32,
 	packages:        []Package_Row,
 	files:           []File,
+	files_by_path:   []File_Id,
 	entries:         []Symbol_Id,
 	filters:         []u64,
 	names:           []String_Id,
@@ -88,6 +89,7 @@ Segment :: struct {
 	reference_count: int,
 
 	has_workspace_files: bool,
+	is_patch:            bool,
 }
 
 create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
@@ -167,13 +169,13 @@ create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
 			if declaration.type != "" && declaration.kind == .Procedure {
 				append(&receivers, Keyed_Symbol{shape_key(declaration.type), segment.entries[entry]})
 			}
-			if declaration.type != "" && is_other_name(declaration) {
+			if declaration.type != "" && .Renames in declaration.flags {
 				append(&aliases, Keyed_Symbol{hash_text(declaration.type), segment.entries[entry]})
 			}
 			entry += 1
 		}
 		for link in draft.members {
-			append(&memberships, Keyed_Symbol{key_of_name(link.directory, link.name), segment.entries[first_entry + link.owner]})
+			append(&memberships, Keyed_Symbol{link.key, segment.entries[first_entry + link.owner]})
 		}
 		for link in draft.promotions {
 			append(&promotions, Promotion{segment.entries[first_entry + link.owner], intern(&strings_seen, link.type)})
@@ -189,6 +191,7 @@ create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
 	segment.aliases = slice.clone(aliases[:], allocator)
 	segment.memberships = slice.clone(memberships[:], allocator)
 	segment.promotions = slice.clone(promotions[:], allocator)
+	segment.files_by_path = sort_files(strings_seen, segment.files, allocator)
 	segment.characters = slice.clone(strings_seen.characters[:], allocator)
 	segment.string_ends = slice.clone(strings_seen.ends[:], allocator)
 	return segment
@@ -258,12 +261,24 @@ fold :: #force_inline proc "contextless" (character: byte) -> byte {
 }
 
 @(private = "file")
-is_other_name :: proc(declaration: Draft_Declaration) -> bool {
-	#partial switch declaration.kind {
-	case .Alias, .Type, .Constant:
-		return .Distinct not_in declaration.flags && .Generic not_in declaration.flags && !declaration.has_written_type
+sort_files :: proc(table: String_Table, files: []File, allocator := context.allocator) -> []File_Id {
+	Path :: struct {
+		path: string,
+		id:   File_Id,
 	}
-	return false
+	paths := make([]Path, len(files), context.temp_allocator)
+	for file, i in files {
+		start := table.ends[file.path - 1] if file.path > 0 else 0
+		paths[i] = {string(table.characters[start:table.ends[file.path]]), File_Id(i)}
+	}
+	slice.sort_by(paths, proc(a, b: Path) -> bool {
+		return a.path < b.path
+	})
+	sorted := make([]File_Id, len(files), allocator)
+	for path, i in paths {
+		sorted[i] = path.id
+	}
+	return sorted
 }
 
 @(private = "file")

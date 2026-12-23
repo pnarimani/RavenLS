@@ -8,7 +8,10 @@ packages :: proc(snapshot: ^Snapshot, prefix: string, allocator := context.alloc
 	numbers := make(map[string]int, context.temp_allocator)
 	for part in snapshot.parts {
 		segment := part.segment
-		for file in segment.files {
+		for file, i in segment.files {
+			if is_hidden(part, File_Id(i)) {
+				continue
+			}
 			row := segment.packages[file.pkg]
 			directory := text_of(segment, row.directory)
 			if number, is_known := numbers[directory]; is_known {

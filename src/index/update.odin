@@ -1,0 +1,192 @@
+package index
+
+import "../arenas"
+import "core:mem/virtual"
+import "core:slice"
+
+Update :: struct {
+	changed_paths: []string,
+	dropped:       []^Segment,
+	added:         ^Segment,
+}
+
+@(private = "file")
+MERGE_FACTOR :: 2
+
+plan_update :: proc(pool: ^arenas.Pool, snapshot: ^Snapshot, changed_paths: []string, drafts: []Draft, allocator := context.allocator) -> Update {
+	merged := slice.to_dynamic(drafts, context.temp_allocator)
+	size := size_of_drafts(drafts)
+	dropped := make([dynamic]^Segment, allocator)
+	#reverse for part in snapshot.parts {
+		if !part.segment.is_patch {
+			break
+		}
+		patch := drafts_of(part, changed_paths)
+		patch_size := size_of_drafts(patch)
+		if patch_size > size * MERGE_FACTOR {
+			break
+		}
+		size += patch_size
+		append(&merged, ..patch)
+		append(&dropped, part.segment)
+	}
+	update := Update {
+		changed_paths = changed_paths,
+		dropped       = dropped[:],
+	}
+	if len(merged) > 0 {
+		update.added = create_segment(pool, merged[:])
+		update.added.is_patch = true
+	}
+	return update
+}
+
+release_update :: proc(update: Update) {
+	if update.added != nil {
+		release_segment(update.added)
+	}
+}
+
+apply_update :: proc(pool: ^arenas.Pool, current: ^Snapshot, update: Update) -> ^Snapshot {
+	parts := make([dynamic]Part, 0, len(current.parts) + 1, context.temp_allocator)
+	for part in current.parts {
+		if slice.contains(update.dropped, part.segment) {
+			continue
+		}
+		changed := part
+		for path in update.changed_paths {
+			hide(&changed, path)
+		}
+		if changed.hidden_count < len(part.segment.files) {
+			append(&parts, changed)
+		}
+	}
+	if update.added != nil {
+		append(&parts, Part{segment = update.added})
+	}
+	return create_from_parts(pool, parts[:])
+}
+
+files_under :: proc(snapshot: ^Snapshot, directory: string, allocator := context.allocator) -> []string {
+	found := make([dynamic]string, allocator)
+	for part in snapshot.parts {
+		for file, i in part.segment.files {
+			path := text_of(part.segment, file.path)
+			if !is_hidden(part, File_Id(i)) && len(path) > len(directory) && path[:len(directory)] == directory && (path[len(directory)] == '/' || path[len(directory)] == '\\') {
+				append(&found, path)
+			}
+		}
+	}
+	return found[:]
+}
+
+@(private)
+create_from_parts :: proc(pool: ^arenas.Pool, parts: []Part) -> ^Snapshot {
+	snapshot := create(pool, nil)
+	allocator := virtual.arena_allocator(snapshot.arena)
+	snapshot.parts = slice.clone(parts, allocator)
+	for &part in snapshot.parts {
+		retain_segment(part.segment)
+		part.hidden = slice.clone(part.hidden, allocator)
+	}
+	return snapshot
+}
+
+@(private = "file")
+hide :: proc(part: ^Part, path: string) {
+	id, is_known := find_file(part.segment, path)
+	if !is_known || is_hidden(part^, id) {
+		return
+	}
+	if part.hidden_count == 0 {
+		part.hidden = make([]u64, (len(part.segment.files) + 63) / 64, context.temp_allocator)
+	} else {
+		part.hidden = slice.clone(part.hidden, context.temp_allocator)
+	}
+	part.hidden[id / 64] |= 1 << (id % 64)
+	part.hidden_count += 1
+}
+
+@(private = "file")
+find_file :: proc(segment: ^Segment, path: string) -> (id: File_Id, ok: bool) {
+	low, high := 0, len(segment.files_by_path)
+	for low < high {
+		middle := low + (high - low) / 2
+		candidate := text_of(segment, segment.files[segment.files_by_path[middle]].path)
+		if candidate == path {
+			return segment.files_by_path[middle], true
+		}
+		if candidate < path {
+			low = middle + 1
+		} else {
+			high = middle
+		}
+	}
+	return
+}
+
+@(private = "file")
+size_of_drafts :: proc(drafts: []Draft) -> int {
+	size := len(drafts)
+	for draft in drafts {
+		size += len(draft.declarations)
+	}
+	return size
+}
+
+@(private = "file")
+drafts_of :: proc(part: Part, changed_paths: []string) -> []Draft {
+	context.allocator = context.temp_allocator
+	segment := part.segment
+	drafts := make([dynamic]Draft, 0, len(segment.files))
+	draft_numbers := make([]int, len(segment.files))
+	entry_of_symbol := make([]int, len(segment.symbols))
+	for file, i in segment.files {
+		path := text_of(segment, file.path)
+		draft_numbers[i] = -1
+		if is_hidden(part, File_Id(i)) || slice.contains(changed_paths, path) {
+			continue
+		}
+		pkg := package_of(segment, file.pkg)
+		draft := Draft {
+			path         = path,
+			place        = {pkg.directory, pkg.import_path, pkg.is_in_workspace},
+			package_name = pkg.name,
+			is_active    = file.is_active,
+			filter       = segment.filters[file.first_filter:][:file.filter_length],
+			declarations = make([dynamic]Draft_Declaration, 0, file.entry_count),
+			members      = make([dynamic]Draft_Member),
+			promotions   = make([dynamic]Draft_Promotion),
+		}
+		for id in segment.entries[file.first_entry:][:file.entry_count] {
+			symbol := segment.symbols[id]
+			entry_of_symbol[id] = len(draft.declarations)
+			append(&draft.declarations, Draft_Declaration {
+				name       = text_of(segment, segment.names[symbol.name]),
+				signature  = text_of(segment, symbol.signature),
+				type       = text_of(segment, symbol.type),
+				kind       = symbol.kind,
+				flags      = symbol.flags,
+				start      = symbol.start,
+				end        = symbol.end,
+				name_start = symbol.name_start,
+				line       = symbol.line,
+				column     = symbol.column,
+				utf16      = symbol.utf16,
+			})
+		}
+		draft_numbers[i] = len(drafts)
+		append(&drafts, draft)
+	}
+	for membership in segment.memberships {
+		if number := draft_numbers[segment.symbols[membership.symbol].file]; number >= 0 {
+			append(&drafts[number].members, Draft_Member{entry_of_symbol[membership.symbol], membership.key})
+		}
+	}
+	for promotion in segment.promotions {
+		if number := draft_numbers[segment.symbols[promotion.owner].file]; number >= 0 {
+			append(&drafts[number].promotions, Draft_Promotion{entry_of_symbol[promotion.owner], text_of(segment, promotion.type)})
+		}
+	}
+	return drafts[:]
+}

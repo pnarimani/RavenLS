@@ -90,7 +90,7 @@ is_visible_from :: proc(segment: ^Segment, symbol: Symbol, path: string) -> bool
 
 @(private)
 is_hidden :: #force_inline proc(part: Part, file: File_Id) -> bool {
-	return false
+	return part.hidden_count > 0 && part.hidden[file / 64] & (1 << (file % 64)) != 0
 }
 
 @(private)

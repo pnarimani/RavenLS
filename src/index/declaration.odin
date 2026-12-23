@@ -27,6 +27,7 @@ Flag :: enum u16 {
 	Conditional,
 	Generic,
 	Distinct,
+	Renames,
 }
 
 Flags :: bit_set[Flag;u16]
