@@ -104,7 +104,8 @@ a_new_collection_or_target_builds_the_index_again :: proc(t: ^testing.T) {
 @(test)
 the_index_follows_the_folders_that_are_open :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
-	client := connect_with_index(t, "\n=== first/main.odin\npackage first\n\none :: 1\n=== second/main.odin\npackage second\n\ntwo :: 1\n=== second/libs/engine/engine.odin\npackage engine\n\ndraw :: 1\n")
+	source := strings.concatenate({"\n=== first/odinls.json\n", testkit.odin_root_config(testkit.fixture_root()), "\n=== first/main.odin\npackage first\n\none :: 1\n=== second/main.odin\npackage second\n\ntwo :: 1\n=== second/libs/engine/engine.odin\npackage engine\n\ndraw :: 1\n"})
+	client := connect_with_index(t, source)
 	defer testkit.disconnect(client)
 	expect_indexed(client, "two")
 	testkit.change_folders(client, added = {"first"}, removed = {""})
