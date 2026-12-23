@@ -1,6 +1,7 @@
 package unit_tests
 
 import "../../src/arenas"
+import "../../src/cancellation"
 import "../../src/services/checking"
 import "../../src/snapshot"
 import "../../src/syntax"
@@ -104,7 +105,16 @@ open_saved :: proc(trial: ^Trial_Workspace, path: string) -> checking.Change {
 check_everything :: proc(trial: ^Trial_Workspace, broken: []string = nil) -> string {
 	context.allocator = context.temp_allocator
 	checks := make([dynamic]string)
-	for check in checking.next_check(&trial.graph, trial.view, {.Several_Packages}) {
+	is_complete := false
+	for {
+		check, has_work := checking.next_check(&trial.graph, trial.view, {.Several_Packages})
+		if !has_work {
+			if is_complete {
+				break
+			}
+			is_complete = checking.complete_graph(&trial.graph, trial.view)
+			continue
+		}
 		if len(checks) > 100 {
 			break
 		}
@@ -176,6 +186,25 @@ an_edit_also_checks_everything_that_imports_the_package :: proc(t: ^testing.T) {
 	testing.expect_value(t, check_everything(&trial), "game, app")
 	type(&trial, "engine/engine.odin", "package engine\nx := 2\n")
 	testing.expect_value(t, check_everything(&trial), "engine")
+}
+
+@(test)
+the_edited_package_is_checked_before_the_workspace_is_known :: proc(t: ^testing.T) {
+	trial: Trial_Workspace
+	open_workspace(&trial, t, LAYERS)
+	defer close_workspace(&trial)
+	stop: cancellation.Token
+	cancellation.cancel(&stop)
+	type(&trial, "engine/engine.odin", "package engine\nx := 1\n")
+	testing.expect(t, !checking.complete_graph(&trial.graph, trial.view, &stop))
+	testing.expect(t, checking.find_node(&trial.graph, path_of(&trial, "app")) == nil)
+	check, has_work := checking.next_check(&trial.graph, trial.view, {.Several_Packages})
+	testing.expect(t, has_work)
+	testing.expect_value(t, len(check.packages), 1)
+	checking.finish_check(&trial.graph, check, nil)
+	type(&trial, "engine/engine.odin", "package engine\nx := 2\n")
+	testing.expect_value(t, check_everything(&trial), "engine, app game")
+	testing.expect_value(t, check_everything(&trial), "")
 }
 
 @(test)
@@ -392,6 +421,8 @@ only_packages_connected_to_an_open_file_stay_interesting :: proc(t: ^testing.T) 
 		testing.expect_value(trial.t, strings.join(names[:], " "), expected, loc = loc)
 	}
 	type(&trial, "game/game.odin", "package game\nimport \"../engine\"\nx := 1\n")
+	expect_interesting(&trial, "engine game")
+	testing.expect(t, checking.complete_graph(&trial.graph, trial.view))
 	expect_interesting(&trial, "app engine game")
 	close_file(&trial, "game/game.odin")
 	open_saved(&trial, "tools/tools.odin")

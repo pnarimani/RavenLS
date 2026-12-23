@@ -60,9 +60,8 @@ run_requests :: proc(checking: ^Checking) {
 
 	for {
 		request := take_request(checking) or_break
-		if run_request(runner, request) != .Interrupted {
+		if run_request(runner, request) == .Failed {
 			post_event(checking, {kind = .Settled})
-			complete_graph(&runner.graph, request.view, &checking.interrupt)
 		}
 		destroy_request(request)
 		free_all(context.temp_allocator)
@@ -121,7 +120,7 @@ run_request :: proc(runner: ^Runner, request: Request) -> Progress {
 		if !os.is_absolute_path(path) {
 			continue
 		}
-		if update_file(&runner.graph, view, path, uses_overlay, is_edited, &checking.stop) == .Removed {
+		if update_file(&runner.graph, view, path, uses_overlay, is_edited) == .Removed {
 			removed := begin_result(checking)
 			post_event(checking, {kind = .Removed, path = strings.clone(path, allocator_of(removed)), result = removed})
 		}
@@ -131,7 +130,14 @@ run_request :: proc(runner: ^Runner, request: Request) -> Progress {
 	for {
 		check, has_work := next_check(&runner.graph, view, runner.compiler.abilities)
 		if !has_work {
-			return .Done
+			post_event(checking, {kind = .Settled})
+			if runner.graph.is_complete {
+				return .Done
+			}
+			if !complete_graph(&runner.graph, view, &checking.interrupt) {
+				return .Interrupted
+			}
+			continue
 		}
 		if problem, has_failed := failure.?; has_failed {
 			if problem != .Missing || view.settings.odin_root != "" {
@@ -284,7 +290,7 @@ run_check :: proc(runner: ^Runner, view: ^snapshot.View, check: Check, due: time
 	outdated := collect_problems(runner, view, &result, report, stamps, &broken)
 	if len(outdated) > 0 {
 		for path in outdated {
-			update_file(&runner.graph, view, path, runner.uses_overlay, stop = &checking.stop)
+			update_file(&runner.graph, view, path, runner.uses_overlay)
 		}
 		return .Done
 	}

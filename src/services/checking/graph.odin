@@ -34,6 +34,8 @@ Node :: struct {
 	is_alone:        bool,
 	is_script:       bool,
 	is_package:      bool,
+	is_discovered:   bool,
+	seeks_importers: bool,
 	state:           State,
 	mark:            int,
 }
@@ -53,6 +55,8 @@ Code_File :: struct {
 Graph :: struct {
 	nodes:       map[string]^Node,
 	is_complete: bool,
+	is_walking:  bool,
+	walk:        workspace.Package_Walk,
 	last_mark:   int,
 	reader:      workspace.Bulk_Reader,
 	allocator:   runtime.Allocator,
@@ -81,10 +85,11 @@ forget_graph :: proc(graph: ^Graph) {
 		free(node, graph.allocator)
 	}
 	clear(&graph.nodes)
+	end_walk(graph)
 	graph.is_complete = false
 }
 
-update_file :: proc(graph: ^Graph, view: ^snapshot.View, path: string, uses_open_text: bool, is_edited := false, stop: ^cancellation.Token = nil) -> (change: Change) {
+update_file :: proc(graph: ^Graph, view: ^snapshot.View, path: string, uses_open_text: bool, is_edited := false) -> (change: Change) {
 	node := node_at(graph, view, os.dir(path))
 	was_loaded := node.is_loaded
 	load_node(graph, view, node)
@@ -100,8 +105,9 @@ update_file :: proc(graph: ^Graph, view: ^snapshot.View, path: string, uses_open
 	}
 	switch {
 	case change != .None || restores_errors:
-		complete_graph(graph, view, stop)
+		load_imported(graph, view)
 		want_importers(graph, node)
+		node.seeks_importers = !graph.is_complete
 	case open_file != nil:
 		file := find_file(node, path)
 		if file != nil && file.is_included && !file.is_checked && !node.is_library {
@@ -117,19 +123,31 @@ want_directory :: proc(graph: ^Graph, view: ^snapshot.View, directory: string) {
 	want(node)
 }
 
-complete_graph :: proc(graph: ^Graph, view: ^snapshot.View, stop: ^cancellation.Token = nil) {
+complete_graph :: proc(graph: ^Graph, view: ^snapshot.View, stop: ^cancellation.Token = nil) -> bool {
 	if graph.is_complete {
-		return
+		return true
 	}
-	for root in view.settings.roots {
-		for found in workspace.list_packages(root, stop, context.temp_allocator) {
-			if stop != nil && cancellation.is_cancelled(stop) {
-				return
-			}
-			load_node(graph, view, node_at(graph, view, found.directory))
+	if !graph.is_walking {
+		workspace.begin_walk(&graph.walk, view.settings, graph.allocator)
+		graph.is_walking = true
+	}
+	for {
+		directory, progress := workspace.next_package(&graph.walk, stop)
+		if progress == .Interrupted {
+			return false
 		}
+		if progress == .Finished {
+			break
+		}
+		node := node_at(graph, view, directory)
+		node.is_discovered = !node.is_loaded
+		load_node(graph, view, node)
 	}
+	load_imported(graph, view)
+	want_discovered_importers(graph)
+	end_walk(graph)
 	graph.is_complete = true
+	return true
 }
 
 forget_uninteresting :: proc(graph: ^Graph, view: ^snapshot.View, allocator := context.allocator) -> []string {
@@ -412,11 +430,38 @@ want_importers :: proc(graph: ^Graph, changed: ^Node) {
 }
 
 @(private = "file")
+want_discovered_importers :: proc(graph: ^Graph) {
+	mark := next_mark(graph)
+	for _, node in graph.nodes {
+		if node.seeks_importers {
+			node.mark = mark
+			node.seeks_importers = false
+		}
+	}
+	mark_importers(graph, mark)
+	for _, node in graph.nodes {
+		if node.mark == mark && node.is_discovered {
+			want(node)
+		}
+		node.is_discovered = false
+	}
+}
+
+@(private = "file")
+end_walk :: proc(graph: ^Graph) {
+	if graph.is_walking {
+		workspace.end_walk(&graph.walk)
+		graph.is_walking = false
+	}
+}
+
+@(private = "file")
 want :: proc(node: ^Node) {
 	if node.is_library || !node.is_loaded {
 		return
 	}
 	forget_check(node)
+	node.is_discovered = false
 	node.state = .Wanted
 }
 

@@ -54,7 +54,7 @@ prepare_check :: proc(recorder: ^Recorder) {
 		view := snapshot.create({settings = settings, open_files = {file}, listings = listings, sources = &sources}, context.temp_allocator)
 		defer snapshot.release(view)
 		if version == 0 {
-			checking.complete_graph(&graph, view)
+			_ = checking.complete_graph(&graph, view)
 		}
 		begin(recorder)
 		checking.update_file(&graph, view, path, true)
