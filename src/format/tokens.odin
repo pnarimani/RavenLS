@@ -1,0 +1,59 @@
+package format
+
+import "../syntax/parser"
+import "core:odin/tokenizer"
+
+@(private)
+Token :: struct {
+	kind:            tokenizer.Token_Kind,
+	start, end:      i32,
+	line_breaks:     i32,
+	ends_statement:  bool,
+	is_gap_verbatim: bool,
+}
+
+@(private)
+scan :: proc(code: string, allocator := context.allocator) -> []Token {
+	tokens := make([dynamic]Token, 0, len(code) / 4 + 16, allocator)
+	state: parser.Tokenizer
+	parser.init_tokenizer(&state, code, "", nil)
+	state.flags = {.Insert_Semicolon}
+	end := 0
+	last := -1
+	for {
+		scanned := parser.scan(&state)
+		if scanned.kind == .Semicolon && scanned.text == "\n" {
+			tokens[last].ends_statement = true
+			continue
+		}
+		start := scanned.pos.offset
+		token := Token{kind = scanned.kind, start = i32(start), end = i32(start + len(scanned.text))}
+		if scanned.kind == .EOF {
+			token.start = i32(len(code))
+			token.end = token.start
+		}
+		token.line_breaks, token.is_gap_verbatim = read_gap(code[end:token.start])
+		append(&tokens, token)
+		if scanned.kind == .EOF {
+			return tokens[:]
+		}
+		if scanned.kind != .Comment {
+			last = len(tokens) - 1
+		}
+		end = int(token.end)
+	}
+}
+
+@(private = "file")
+read_gap :: proc(gap: string) -> (line_breaks: i32, is_verbatim: bool) {
+	for character in transmute([]byte)gap {
+		switch character {
+		case '\n':
+			line_breaks += 1
+		case ' ', '\t', '\r':
+		case:
+			is_verbatim = true
+		}
+	}
+	return
+}
