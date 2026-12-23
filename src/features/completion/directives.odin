@@ -46,8 +46,6 @@ EXPRESSIONS := []Directive {
 	{"force_inline", ""},
 	{"force_no_inline", ""},
 	{"must_tail", ""},
-	{"no_bounds_check", ""},
-	{"bounds_check", ""},
 	{"type", ""},
 }
 
@@ -59,7 +57,6 @@ STRUCTS := []Directive {
 	{"packed", ""},
 	{"align", "align($1)$0"},
 	{"raw_union", ""},
-	{"no_copy", ""},
 	{"all_or_none", ""},
 	{"simple", ""},
 	{"min_field_align", "min_field_align($1)$0"},
@@ -158,7 +155,7 @@ is_above_package :: proc(c: ^Completer) -> bool {
 
 @(private = "file")
 add_directives :: proc(c: ^Completer, directives: []Directive, given: []string = nil) {
-	expands := c.ctx.client.capabilities.text_document.completion.completion_item.snippets
+	expands := c.ctx.client.capabilities.text_document.completion.completion_item.snippets && !is_followed_by(c, "(")
 	for directive, i in directives {
 		if slice.contains(given, directive.name) {
 			continue

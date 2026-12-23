@@ -50,7 +50,7 @@ ATTRIBUTES := []Attribute {
 	{"init", {.Procedure}, .None},
 	{"fini", {.Procedure}, .None},
 	{"export", LINKED + {.Foreign_Import}, .None},
-	{"static", {.Variable, .Local_Variable}, .None},
+	{"static", {.Local_Variable}, .None},
 	{"thread_local", {.Variable, .Local_Variable}, .None},
 	{"rodata", {.Variable, .Local_Variable}, .None},
 	{"require", LINKED + {.Foreign_Import, .Import}, .None},
@@ -83,10 +83,10 @@ ATTRIBUTES := []Attribute {
 	{"no_sanitize_address", {.Procedure}, .None},
 	{"no_sanitize_memory", {.Procedure}, .None},
 	{"no_sanitize_thread", {.Procedure}, .None},
-	{"futex", {.Procedure}, .None},
+	{"futex", {.Procedure}, .Name},
 	{"futex_parameter", {.Procedure}, .Name},
-	{"synchronizes", {.Procedure}, .None},
-	{"synchronizes_shared", {.Procedure}, .None},
+	{"synchronizes", {.Procedure}, .Name},
+	{"synchronizes_shared", {.Procedure}, .Name},
 	{"objc_type", {.Procedure, .Group}, .Name},
 	{"objc_name", {.Procedure, .Group}, .Text},
 	{"objc_is_class_method", {.Procedure, .Group}, .Name},
@@ -100,18 +100,24 @@ ATTRIBUTES := []Attribute {
 	{"tag", EVERYTHING, .Text},
 }
 
+@(private = "file", rodata)
+AT_FILE_SCOPE := []string{"private", "test", "init", "fini"}
+
 @(private)
 offer_attributes :: proc(c: ^Completer) {
-	subjects := subjects_below(c)
+	is_local := is_in_procedure(c)
+	subjects := subjects_below(c, is_local)
 	given := given_attributes(c)
 	expands := c.ctx.client.capabilities.text_document.completion.completion_item.snippets
-	is_alone := kind_at(c, len(c.lexemes) - 1) == .At
+	is_alone := kind_at(c, len(c.lexemes) - 1) == .At && !is_followed_by(c, "(")
+	has_value := is_assigned(c)
 	for attribute, i in ATTRIBUTES {
-		if attribute.subjects & subjects == {} || slice.contains(given, attribute.name) {
+		if attribute.subjects & subjects == {} || slice.contains(given, attribute.name) || is_local && slice.contains(AT_FILE_SCOPE, attribute.name) {
 			continue
 		}
 		insert := attribute.name
-		switch attribute.value {
+		value := attribute.value if !has_value else .None
+		switch value {
 		case .None:
 		case .Name:
 			insert = strings.concatenate({insert, "=$1" if expands else "="})
@@ -121,7 +127,7 @@ offer_attributes :: proc(c: ^Completer) {
 		if is_alone {
 			insert = strings.concatenate({"(", insert, ")"})
 		}
-		offer(c, {label = attribute.name, kind = .Property, insert = insert, snippet = expands && attribute.value != .None, order = i32(i)})
+		offer(c, {label = attribute.name, kind = .Property, insert = insert, snippet = expands && value != .None, order = i32(i)})
 	}
 }
 
@@ -173,17 +179,23 @@ skip_parentheses :: proc(r: ^Reader) {
 }
 
 @(private = "file")
-subjects_below :: proc(c: ^Completer) -> Subjects {
-	is_local := false
+is_in_procedure :: proc(c: ^Completer) -> bool {
 	for level in c.levels {
-		is_local ||= level.bracket == .Block && level.owner == .Proc
+		if level.bracket == .Block && level.owner == .Proc {
+			return true
+		}
 	}
+	return false
+}
+
+@(private = "file")
+subjects_below :: proc(c: ^Completer, is_local: bool) -> Subjects {
 	found := subjects_in(c.text[c.end:])
 	if is_local {
 		if .Variable in found {
 			found += {.Local_Variable}
 		}
-		found &= {.Local_Variable}
+		found &= {.Local_Variable, .Procedure, .Foreign_Block}
 	} else {
 		found -= {.Local_Variable} if found != EVERYTHING else {}
 	}

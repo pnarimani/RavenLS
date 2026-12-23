@@ -45,7 +45,12 @@ takes_call :: proc(c: ^Completer, candidate: ^Candidate) -> bool {
 	if candidate.insert != "" || is_procedure(c.expected) {
 		return false
 	}
-	return !strings.has_prefix(strings.trim_left(c.text[c.end:], " \t"), "(")
+	return !is_followed_by(c, "(")
+}
+
+@(private)
+is_followed_by :: proc(c: ^Completer, code: string) -> bool {
+	return strings.has_prefix(strings.trim_left(c.text[c.end:], " \t"), code)
 }
 
 @(private = "file")

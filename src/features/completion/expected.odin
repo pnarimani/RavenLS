@@ -215,14 +215,17 @@ offer_fields :: proc(c: ^Completer) -> (are_values_excluded: bool) {
 }
 
 @(private)
-named_value :: proc(c: ^Completer, name: string) -> string {
-	rest := strings.trim_left(c.text[c.end:], " \t")
-	return name if strings.has_prefix(rest, "=") && !strings.has_prefix(rest, "==") else strings.concatenate({name, " = "})
+is_assigned :: proc(c: ^Completer) -> bool {
+	return is_followed_by(c, "=") && !is_followed_by(c, "==")
 }
 
 @(private)
-offer_missing_variants :: proc(c: ^Completer) -> (are_values_excluded: bool) {
-	subject: ^ast.Expr
+named_value :: proc(c: ^Completer, name: string) -> string {
+	return name if is_assigned(c) else strings.concatenate({name, " = "})
+}
+
+@(private = "file")
+enclosing_switch :: proc(c: ^Completer) -> ^ast.Node {
 	#reverse for node in syntax.path_at(c.ctx.file, c.start, context.temp_allocator) {
 		if statement, is_type_switch := node.derived.(^ast.Type_Switch_Stmt); is_type_switch {
 			if tag, is_tag := statement.tag.derived.(^ast.Assign_Stmt); is_tag && len(tag.rhs) > 0 {
