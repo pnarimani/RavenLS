@@ -2,11 +2,13 @@ package testkit
 
 import "../../src/lsp"
 import "../../src/text"
+import "base:runtime"
 import "core:slice"
 import "core:strings"
 import "core:time"
 
 DIAGNOSTICS_TIMEOUT :: 10 * time.Second
+QUIET_TIME :: 300 * time.Millisecond
 
 Published :: struct {
 	version: Maybe(int),
@@ -16,36 +18,76 @@ Published :: struct {
 expect_diagnostics :: proc(client: ^Client, source: string, timeout := DIAGNOSTICS_TIMEOUT, loc := #caller_location) {
 	context.allocator = client.allocator
 	files := parse_or_report(client.t, source, loc)
-	deadline := time.time_add(time.now(), timeout)
-	for {
-		if diagnostics_match(client, files) {
+	for file in files {
+		if len(file.source.ranges) > 0 {
+			check_diagnostics(client, files, timeout, loc)
 			return
 		}
-		call, arrived := wait_for_call(client, .Notification, "textDocument/publishDiagnostics", time.diff(time.now(), deadline))
-		if !arrived {
-			break
+	}
+	report(client.t, loc, "mark the expected diagnostics, or use expect_no_diagnostics")
+}
+
+expect_no_diagnostics :: proc(client: ^Client, source: string, timeout := DIAGNOSTICS_TIMEOUT, loc := #caller_location) {
+	context.allocator = client.allocator
+	files := parse_or_report(client.t, source, loc)
+	for file in files {
+		if len(file.source.ranges) > 0 {
+			report(client.t, loc, "no diagnostics are expected, but some are marked")
+			return
 		}
-		params: lsp.Publish_Diagnostics_Params
-		if lsp.decode(call.params, &params) {
-			client.diagnostics[document_path(client, params.uri)] = {params.version, params.diagnostics}
+	}
+	check_diagnostics(client, files, timeout, loc, quiet = QUIET_TIME)
+}
+
+@(private = "file")
+check_diagnostics :: proc(client: ^Client, files: []Project_File, timeout: time.Duration, loc: runtime.Source_Code_Location, quiet := time.Duration(0)) {
+	started := time.tick_now()
+	for {
+		is_matching := diagnostics_match(client, files)
+		if is_matching && quiet == 0 {
+			return
+		}
+		remaining := timeout - time.tick_since(started)
+		if !receive_diagnostics(client, quiet if is_matching else remaining) {
+			if is_matching {
+				return
+			}
+			break
 		}
 	}
 	actual := make([]Project_File, len(files))
 	for file, i in files {
-		actual[i] = {file.path, {text = file.source.text, ranges = diagnostic_ranges(client, file.path, file.source.text)}}
+		ranges := diagnostic_ranges(client, file.path, file.source.text)
+		for &range in ranges {
+			range.message, _, _ = strings.partition(range.message, "\n")
+		}
+		actual[i] = {file.path, {text = file.source.text, ranges = ranges}}
 	}
 	report(client.t, loc, "wrong diagnostics.\n--- expected\n%s\n--- actual\n%s", render_project(files), render_project(actual))
+}
+
+@(private = "file")
+receive_diagnostics :: proc(client: ^Client, timeout: time.Duration) -> bool {
+	call := wait_for_call(client, .Notification, "textDocument/publishDiagnostics", timeout) or_return
+	params: lsp.Publish_Diagnostics_Params
+	if lsp.decode(call.params, &params) {
+		client.diagnostics[document_path(client, params.uri)] = {params.version, params.diagnostics}
+	}
+	return true
 }
 
 @(private = "file")
 diagnostics_match :: proc(client: ^Client, files: []Project_File) -> bool {
 	for file in files {
 		published, is_published := client.diagnostics[file.path]
+		document, is_open := client.documents[file.path]
 		if !is_published {
-			return false
+			if is_open || len(file.source.ranges) > 0 {
+				return false
+			}
+			continue
 		}
-		version, has_version := published.version.?
-		if document, is_open := client.documents[file.path]; is_open && has_version && version != document.version {
+		if version, has_version := published.version.?; is_open && (!has_version || version != document.version) {
 			return false
 		}
 		actual := diagnostic_ranges(client, file.path, file.source.text)
@@ -75,12 +117,11 @@ diagnostic_ranges :: proc(client: ^Client, path, code: string) -> []Marked_Range
 	lines := text.line_starts(code)
 	ranges := make([dynamic]Marked_Range)
 	for diagnostic in client.diagnostics[path].items {
-		message, _, _ := strings.partition(diagnostic.message, "\n")
 		append(
 			&ranges,
 			Marked_Range {
 				label = LABELS[diagnostic.severity.? or_else .Error],
-				message = message,
+				message = diagnostic.message,
 				start = text.offset_at(code, lines, diagnostic.range.start, client.encoding),
 				end = text.offset_at(code, lines, diagnostic.range.end, client.encoding),
 			},
