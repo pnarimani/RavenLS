@@ -89,8 +89,7 @@ find_candidates :: proc(ctx: ^request.Context, name, field: string) -> []Candida
 		if a.is_in_workspace != b.is_in_workspace {
 			return a.is_in_workspace
 		}
-		a_place, b_place := request.place_of_import(a.path), request.place_of_import(b.path)
-		return a_place < b_place || a_place == b_place && a.path < b.path
+		return request.is_import_before(a.path, b.path)
 	})
 	return candidates[:]
 }

@@ -101,7 +101,8 @@ Queries never touch the disk. The strings they return live as long as the view, 
 - The index follows unsaved text within milliseconds, but a request may still see the version before the last keystroke. Take the open file itself from `ctx.file`.
 
 ### Imports and paths
-- `request.add_import(ctx, file, path, alias)` gives the edit that adds an import where it belongs: sorted into its group, or below the package clause. Everything that imports a package must use it, so that all of them agree. `workspace.relative_path` gives the path of a package without `import_path`.
+- `request.use_import(ctx, file, directory) -> (name, edits)` answers how a file can use a package: by the name it already imports it with, or with the edit that adds the import. The new import gets another name if its own is taken at the top level of the package. `request.use_imports` does the same for several packages at once, so that they form one block. A folder without a package has no name.
+- `request.add_import(ctx, file, path, alias)` only gives the edit, sorted into its group or below the package clause. Everything that imports a package must use one of these, so that all of them agree. `workspace.relative_path` gives the path of a package without `import_path`.
 - `workspace.resolve_path(settings, directory, path)` resolves the path in an `import`, `foreign import` or `#load` like the compiler, and refuses what the compiler refuses. `system:` libraries have no path.
 - `syntax.quoted_text` and `syntax.quoted_expression` give the value of a string literal and the place of its contents.
 - `syntax.list_imports` lists the imports of a file with their comments and attributes.

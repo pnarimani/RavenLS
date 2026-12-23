@@ -44,12 +44,8 @@ organize :: proc(ctx: ^request.Context, imported: []syntax.Import) -> []lsp.Text
 
 @(private)
 comes_before :: proc(a, b: syntax.Import) -> bool {
-	a_place, b_place := request.place_of_import(a.path), request.place_of_import(b.path)
-	if a_place != b_place {
-		return a_place < b_place
-	}
 	if a.path != b.path {
-		return a.path < b.path
+		return request.is_import_before(a.path, b.path)
 	}
 	return name_of(a) < name_of(b)
 }
