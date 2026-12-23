@@ -43,7 +43,7 @@ offer_actions :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> 
 			if candidate.start <= last && first <= candidate.end {
 				title := strings.concatenate({"Remove unused import \"", candidate.path, "\""})
 				problem := strings.concatenate({"'", name_of(candidate), "' declared but not used"}, context.temp_allocator)
-				solved := find_solved(ctx, params, problem, candidate.start, candidate.end)
+				solved := request.find_solved(ctx, params, problem, candidate.start, candidate.end)
 				add_action(ctx, &actions, title, lsp.QUICK_FIX, remove(ctx, imported, unused[i:i + 1]), solved, is_preferred = true)
 			}
 		}
@@ -65,33 +65,6 @@ add_action :: proc(ctx: ^request.Context, actions: ^[dynamic]lsp.Code_Action, ti
 	edit.changes = make(map[string][]lsp.Text_Edit)
 	edit.changes[ctx.file.uri] = edits
 	append(actions, lsp.Code_Action{title = title, kind = kind, diagnostics = solved, is_preferred = is_preferred, edit = edit})
-}
-
-@(private)
-find_solved :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params, problem: string, start, end: int) -> []lsp.Diagnostic {
-	solved := make([dynamic]lsp.Diagnostic)
-	for diagnostic in params.ctx.diagnostics {
-		place := strings.index(diagnostic.message, problem)
-		if place < 0 || continues_word(diagnostic.message[place + len(problem):]) {
-			continue
-		}
-		if offset_of(ctx, diagnostic.range.start) <= end && start <= offset_of(ctx, diagnostic.range.end) {
-			append(&solved, diagnostic)
-		}
-	}
-	return solved[:]
-}
-
-@(private)
-continues_word :: proc(rest: string) -> bool {
-	if rest == "" {
-		return false
-	}
-	switch rest[0] {
-	case 'a' ..= 'z', 'A' ..= 'Z', '0' ..= '9', '_', 0x80 ..= 0xff:
-		return true
-	}
-	return false
 }
 
 @(private)

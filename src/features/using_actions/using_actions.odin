@@ -21,7 +21,7 @@ offer :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> []lsp.Co
 	}
 	actions := make([dynamic]lsp.Code_Action)
 	if !target.is_always_allowed && request.is_code_action_wanted(lsp.QUICK_FIX, params.ctx.only) {
-		if action, is_needed := enable_using(ctx, params.ctx.diagnostics); is_needed {
+		if action, is_needed := enable_using(ctx, params); is_needed {
 			append(&actions, action)
 		}
 	}

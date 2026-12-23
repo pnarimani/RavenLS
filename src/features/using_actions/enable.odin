@@ -11,8 +11,11 @@ FEATURE_TAG :: "#+feature"
 @(private = "file")
 FEATURE_NAME :: "using-stmt"
 
+@(private = "file")
+DISALLOWED :: "'using' has been disallowed"
+
 @(private)
-enable_using :: proc(ctx: ^request.Context, diagnostics: []lsp.Diagnostic) -> (action: lsp.Code_Action, is_needed: bool) {
+enable_using :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> (action: lsp.Code_Action, is_needed: bool) {
 	insertion := FEATURE_TAG + " " + FEATURE_NAME + "\n"
 	at := 0
 	for tag in syntax.tree(ctx.file).tags {
@@ -31,22 +34,11 @@ enable_using :: proc(ctx: ^request.Context, diagnostics: []lsp.Diagnostic) -> (a
 	action.title = "Enable 'using' statements in this file"
 	action.kind = lsp.QUICK_FIX
 	action.is_preferred = true
-	action.diagnostics = solved(diagnostics)
+	action.diagnostics = request.find_solved(ctx, params, DISALLOWED, 0, len(ctx.file.text))
 	edits := make([]lsp.Text_Edit, 1)
 	edits[0] = {request.range_of(ctx, ctx.file, at, at), insertion}
 	action.edit = edit_of(ctx, edits)
 	return action, true
-}
-
-@(private = "file")
-solved :: proc(diagnostics: []lsp.Diagnostic) -> []lsp.Diagnostic {
-	found := make([dynamic]lsp.Diagnostic)
-	for diagnostic in diagnostics {
-		if strings.contains(diagnostic.message, FEATURE_TAG + " " + FEATURE_NAME) || strings.has_prefix(diagnostic.message, "'using' has been disallowed") {
-			append(&found, diagnostic)
-		}
-	}
-	return found[:]
 }
 
 @(private)
