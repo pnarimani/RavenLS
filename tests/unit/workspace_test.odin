@@ -1,13 +1,18 @@
 package unit_tests
 
 import "../../src/arenas"
+import "../../src/cancellation"
+import "../../src/snapshot"
 import "../../src/syntax"
 import "../../src/workspace"
 import "../testkit"
 import "core:os"
 import "core:slice"
 import "core:strings"
+import "core:sync"
 import "core:testing"
+import "core:thread"
+import "core:time"
 
 @(private = "file")
 Project :: struct {
@@ -259,4 +264,205 @@ rarely_used_files_make_room_for_new_ones :: proc(t: ^testing.T) {
 	testing.expect(t, workspace.is_source_loaded(&sources, join(directory, "a.odin")))
 	testing.expect(t, !workspace.is_source_loaded(&sources, join(directory, "b.odin")))
 	testing.expect(t, workspace.is_source_loaded(&sources, join(directory, "c.odin")))
+}
+
+@(private = "file")
+Disk :: struct {
+	directory: string,
+	pool:      arenas.Pool,
+	sources:   workspace.Sources,
+}
+
+@(private = "file")
+open_disk :: proc(t: ^testing.T, disk: ^Disk, source: string) {
+	files, problem := testkit.parse_project(source)
+	testing.expect_value(t, problem, "")
+	disk.directory = testkit.create_directory(files)
+	arenas.init(&disk.pool, syntax.ARENA_LIMITS)
+	workspace.init_sources(&disk.sources, &disk.pool)
+}
+
+@(private = "file")
+close_disk :: proc(t: ^testing.T, disk: ^Disk) {
+	workspace.destroy_sources(&disk.sources)
+	testing.expect_value(t, arenas.live_count(&disk.pool), 0)
+	arenas.destroy(&disk.pool)
+	testkit.remove_directory(disk.directory)
+}
+
+@(private = "file")
+expect_source :: proc(t: ^testing.T, disk: ^Disk, name, expected: string, loc := #caller_location) {
+	file := workspace.load_source(&disk.sources, join(disk.directory, name))
+	if testing.expect(t, file != nil, loc = loc) {
+		testing.expect_value(t, file.text, expected, loc = loc)
+		workspace.return_source(&disk.sources, file)
+	}
+}
+
+@(test)
+a_file_changed_behind_our_back_is_read_again :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	disk: Disk
+	open_disk(t, &disk, "package old\n")
+	defer close_disk(t, &disk)
+	expect_source(t, &disk, "main.odin", "package old\n")
+	testkit.write_file(disk.directory, "main.odin", "package newer\n")
+	expect_source(t, &disk, "main.odin", "package newer\n")
+	testkit.write_file(disk.directory, "main.odin", "package newly\n")
+	expect_source(t, &disk, "main.odin", "package newly\n")
+
+	_ = os.remove(join(disk.directory, "main.odin"))
+	testing.expect(t, workspace.load_source(&disk.sources, join(disk.directory, "main.odin")) == nil)
+	testing.expect(t, !workspace.is_source_loaded(&disk.sources, join(disk.directory, "main.odin")))
+}
+
+@(test)
+a_reported_change_is_read_even_if_size_and_time_are_the_same :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	disk: Disk
+	open_disk(t, &disk, "package old\n")
+	defer close_disk(t, &disk)
+	path := join(disk.directory, "main.odin")
+	long_ago := time.unix(1_000_000_000, 0)
+	_ = os.change_times(path, long_ago, long_ago)
+	expect_source(t, &disk, "main.odin", "package old\n")
+
+	testkit.write_file(disk.directory, "main.odin", "package new\n")
+	_ = os.change_times(path, long_ago, long_ago)
+	workspace.forget_source(&disk.sources, path)
+	expect_source(t, &disk, "main.odin", "package new\n")
+}
+
+@(test)
+a_change_during_a_load_is_noticed_by_the_next_load :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	Race :: struct {
+		disk:     Disk,
+		path:     string,
+		finished: bool,
+	}
+	race: Race
+	open_disk(t, &race.disk, "package game\n")
+	defer close_disk(t, &race.disk)
+	race.path = join(race.disk.directory, "main.odin")
+
+	for round in 0 ..< 200 {
+		sync.atomic_store(&race.finished, false)
+		loader := thread.create_and_start_with_poly_data(&race, proc(race: ^Race) {
+			for !sync.atomic_load(&race.finished) {
+				if file := workspace.load_source(&race.disk.sources, race.path); file != nil {
+					workspace.return_source(&race.disk.sources, file)
+				}
+			}
+			free_all(context.temp_allocator)
+		})
+		final := strings.concatenate({"package game", strings.repeat("x", round % 17), "\n"})
+		_ = os.write_entire_file(race.path, "package other\n")
+		_ = os.write_entire_file(race.path, final)
+		sync.atomic_store(&race.finished, true)
+		thread.join(loader)
+		thread.destroy(loader)
+		expect_source(t, &race.disk, "main.odin", final)
+	}
+}
+
+@(test)
+linked_directories_are_followed_without_going_in_circles :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project, _ := testkit.parse_project("\n=== main.odin\npackage main\n=== game/player.odin\npackage game\n")
+	directory := testkit.create_directory(project)
+	defer testkit.remove_directory(directory)
+	library, _ := testkit.parse_project("\n=== render.odin\npackage render\n")
+	elsewhere := testkit.create_directory(library)
+	defer testkit.remove_directory(elsewhere)
+	testing.expect(t, os.symlink(elsewhere, join(directory, "render")) == nil)
+	testing.expect(t, os.symlink(directory, join(directory, "game", "loop")) == nil)
+	testing.expect(t, os.symlink(join(elsewhere, "render.odin"), join(directory, "game", "shared.odin")) == nil)
+
+	expected := []workspace.Package{{"", directory}, {"game", join(directory, "game")}, {"render", elsewhere}}
+	packages := workspace.list_packages(directory)
+	testing.expectf(t, slice.equal(packages, expected), "got %v", packages)
+
+	files := workspace.list_package_files(join(directory, "game"), workspace.host_target())
+	testing.expect(t, slice.equal(files, []string{join(directory, "game", "player.odin"), join(elsewhere, "render.odin")}), "links to files are resolved")
+	linked := workspace.list_package_files(join(directory, "render"), workspace.host_target())
+	testing.expect(t, slice.equal(linked, []string{join(elsewhere, "render.odin")}))
+	testing.expect_value(t, workspace.canonical_path(join(directory, "render", "unsaved.odin")), join(elsewhere, "unsaved.odin"))
+}
+
+@(test)
+listing_packages_can_be_stopped :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	stop: cancellation.Token
+	cancellation.cancel(&stop)
+	testing.expect_value(t, len(workspace.list_packages(ODIN_ROOT, &stop)), 0)
+}
+
+@(private = "file")
+Crowd :: struct {
+	reader:         workspace.Bulk_Reader,
+	path:           string,
+	inside, peak:   int,
+	visits:         int,
+}
+
+@(test)
+large_files_wait_for_room_when_everything_is_read :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project("package game\n\nlives := 3\n")
+	directory := testkit.create_directory(files)
+	defer testkit.remove_directory(directory)
+	crowd: Crowd
+	crowd.path = join(directory, "main.odin")
+	code_size := len("package game\n\nlives := 3\n")
+	workspace.init_bulk_reader(&crowd.reader, 2 * code_size * workspace.TREE_BYTES_PER_CODE_BYTE)
+	defer workspace.destroy_bulk_reader(&crowd.reader)
+
+	threads: [6]^thread.Thread
+	for &worker in threads {
+		worker = thread.create_and_start_with_poly_data(&crowd, proc(crowd: ^Crowd) {
+			for _ in 0 ..< 50 {
+				workspace.visit_in_bulk(&crowd.reader, crowd.path, crowd, proc(file: ^syntax.File, crowd: ^Crowd) {
+					inside := sync.atomic_add(&crowd.inside, 1) + 1
+					for peak := sync.atomic_load(&crowd.peak); inside > peak; peak = sync.atomic_load(&crowd.peak) {
+						sync.atomic_compare_exchange_weak(&crowd.peak, peak, inside)
+					}
+					thread.yield()
+					sync.atomic_add(&crowd.visits, len(syntax.tree(file).decls))
+					sync.atomic_sub(&crowd.inside, 1)
+				})
+			}
+			free_all(context.temp_allocator)
+		})
+	}
+	for worker in threads {
+		thread.join(worker)
+		thread.destroy(worker)
+	}
+	testing.expect_value(t, crowd.visits, 300)
+	testing.expect_value(t, crowd.peak, 2)
+	testing.expect(t, workspace.visit_in_bulk(&crowd.reader, join(directory, "missing.odin"), &crowd, proc(file: ^syntax.File, crowd: ^Crowd) {}) == false)
+}
+
+@(test)
+visiting_many_files_keeps_only_the_budget_in_memory :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	Peak :: struct {
+		pool: ^arenas.Pool,
+		live: int,
+	}
+	disk: Disk
+	open_disk(t, &disk, "\n=== a.odin\npackage a\n=== b.odin\npackage b\n=== c.odin\npackage c\n=== d.odin\npackage d\n")
+	defer close_disk(t, &disk)
+	disk.sources.budget = 1
+	view := snapshot.View{sources = &disk.sources}
+	peak := Peak{&disk.pool, 0}
+	for name in ([]string{"a.odin", "b.odin", "c.odin", "d.odin"}) {
+		visited := snapshot.visit_file(&view, join(disk.directory, name), &peak, proc(file: ^syntax.File, peak: ^Peak) {
+			_ = syntax.tree(file)
+			peak.live = max(peak.live, arenas.live_count(peak.pool))
+		})
+		testing.expect(t, visited)
+	}
+	testing.expect_value(t, peak.live, 1)
 }

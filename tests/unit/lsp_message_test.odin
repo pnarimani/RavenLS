@@ -1,6 +1,8 @@
 package unit_tests
 
 import "../../src/lsp"
+import "core:encoding/json"
+import "core:strings"
 import "core:testing"
 
 @(test)
@@ -138,4 +140,43 @@ unset_optional_fields_are_left_out :: proc(t: ^testing.T) {
 		lsp.encode_result(i64(1), lsp.Completion_Item{label = "push", kind = .Function}),
 		`{"jsonrpc":"2.0","id":1,"result":{"label":"push","kind":3}}`,
 	)
+}
+
+@(test)
+unset_kinds_are_left_out_instead_of_sent_as_zero :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	testing.expect_value(t, lsp.encode_result(i64(1), lsp.Completion_Item{label = "push"}), `{"jsonrpc":"2.0","id":1,"result":{"label":"push"}}`)
+	diagnostic := lsp.encode_result(i64(1), lsp.Diagnostic{message = "odd"})
+	testing.expect(t, !strings.contains(diagnostic, "severity"), diagnostic)
+}
+
+@(test)
+completion_lists_are_written_exactly_like_other_values :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	edit := lsp.Text_Edit{{{0, 4_294_967_295}, {120, 7}}, "say(\"hi\")\n\t"}
+	data, _ := json.parse_string(`{"id": 7, "path": "a/b"}`)
+	items := []lsp.Completion_Item{
+		{},
+		{label = "größe 𝄞 \u2028 <b> \x01 \\ / \x7f"},
+		{
+			label = "push",
+			label_details = lsp.Completion_Label_Details{detail = "(a, b)", description = "core:fmt"},
+			kind = .Function,
+			detail = "proc()",
+			documentation = lsp.Markup_Content{lsp.MARKDOWN, "# push\n`x`"},
+			sort_text = "0001",
+			filter_text = "push",
+			insert_text = "push($1)",
+			insert_text_format = .Snippet,
+			text_edit = edit,
+			additional_text_edits = {edit, {new_text = "import \"core:fmt\"\n"}},
+			data = data,
+		},
+	}
+	for list in ([]lsp.Completion_List{{}, {items = items}, {is_incomplete = true, items = items}}) {
+		written, error := json.marshal(list, {spec = .JSON, sort_maps_by_key = true})
+		testing.expect(t, error == nil)
+		expected := strings.concatenate({`{"jsonrpc":"2.0","id":1,"result":`, string(written), `}`})
+		testing.expect_value(t, lsp.encode_result(i64(1), list), expected)
+	}
 }

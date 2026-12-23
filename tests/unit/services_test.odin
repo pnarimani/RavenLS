@@ -1,0 +1,227 @@
+package unit_tests
+
+import "../../src/cancellation"
+import "../../src/index"
+import "../../src/lsp"
+import "../../src/request"
+import "../../src/service"
+import "../../src/services"
+import "../../src/syntax"
+import "../../src/workspace"
+import "../testkit"
+import "base:runtime"
+import "core:fmt"
+import "core:mem"
+import "core:os"
+import "core:strings"
+import "core:testing"
+import "core:thread"
+
+@(private = "file")
+tell :: proc(host: ^service.Host, event, detail: string) {
+	service.notify(host, "test/event", strings.concatenate({event, " ", detail}, context.temp_allocator))
+}
+
+@(private = "file")
+expect_event :: proc(client: ^testkit.Client, expected: string, loc := #caller_location) {
+	for {
+		event, arrived := testkit.wait_for_call(client, .Notification, "test/event")
+		if !testing.expectf(client.t, arrived, "%q did not happen", expected, loc = loc) {
+			return
+		}
+		text: string
+		lsp.decode(event.params, &text, client.allocator)
+		if text == expected {
+			return
+		}
+	}
+}
+
+@(private = "file")
+reporter := service.Service {
+	name = "reporter",
+	start = proc(host: ^service.Host) -> rawptr {
+		return host
+	},
+	settings_changed = proc(data: rawptr, owner: ^service.Owner, settings: ^workspace.Settings) {
+		tell((^service.Host)(data), "settings", settings.target.name)
+	},
+	document_changed = proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File) {
+		tell((^service.Host)(data), "changed", file.text)
+	},
+	document_saved = proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File) {
+		tell((^service.Host)(data), "saved", file.text)
+	},
+	file_changed = proc(data: rawptr, owner: ^service.Owner, path: string) {
+		tell((^service.Host)(data), "file", os.base(path))
+	},
+	stop = proc(data: rawptr) {},
+}
+
+@(private = "file")
+service_options :: proc(tested: []service.Service, features: []request.Feature = nil) -> testkit.Options {
+	options := testkit.default_options()
+	options.services = tested
+	options.features = features
+	return options
+}
+
+@(test)
+services_hear_about_settings_documents_and_files :: proc(t: ^testing.T) {
+	client := connect(t, "\n=== odinls.json\n{\"target\": \"linux_amd64\"}\n=== main.odin\npackage game\n", service_options({reporter}))
+	defer testkit.disconnect(client)
+	expect_event(client, "settings linux_amd64")
+	testkit.change_on_disk(client, "odinls.json", `{"target": "windows_amd64"}`)
+	expect_event(client, "settings windows_amd64")
+
+	testkit.open_document(client, "main.odin", "package game\n")
+	expect_event(client, "changed package game\n")
+	testkit.change_document(client, "main.odin", "package games\n")
+	expect_event(client, "changed package games\n")
+	testkit.save_document(client, "main.odin")
+	expect_event(client, "saved package games\n")
+	testkit.close_document(client, "main.odin")
+	expect_event(client, "file main.odin")
+	testkit.change_on_disk(client, "player.odin", "package game\n")
+	expect_event(client, "file player.odin")
+}
+
+@(private = "file")
+Watched_File :: struct {
+	host: ^service.Host,
+	file: ^syntax.File,
+}
+
+@(private = "file")
+forget_watched_file :: proc(watched: ^Watched_File) {
+	syntax.release(watched.file)
+	free(watched, watched.host.allocator)
+}
+
+@(private = "file")
+parse_watcher := service.Service {
+	name = "parse watcher",
+	start = proc(host: ^service.Host) -> rawptr {
+		return host
+	},
+	document_changed = proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File) {
+		host := (^service.Host)(data)
+		watched := new(Watched_File, host.allocator)
+		watched^ = {host, syntax.retain(file)}
+		service.submit(host, proc(watched: ^Watched_File, stop: ^cancellation.Token) {
+			for !syntax.is_parsed(watched.file) && !cancellation.is_cancelled(stop) {
+				thread.yield()
+			}
+			if syntax.is_parsed(watched.file) {
+				tell(watched.host, "parsed", watched.file.text)
+			}
+			forget_watched_file(watched)
+		}, watched, forget_watched_file)
+	},
+	stop = proc(data: rawptr) {},
+}
+
+@(test)
+every_version_is_parsed_before_anyone_asks :: proc(t: ^testing.T) {
+	client := connect(t, "package game\n", service_options({parse_watcher}))
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "main.odin", "package game\n")
+	expect_event(client, "parsed package game\n")
+	testkit.change_document(client, "main.odin", "package games\n")
+	expect_event(client, "parsed package games\n")
+}
+
+@(private = "file")
+Endless_Work :: struct {
+	host: ^service.Host,
+}
+
+@(private = "file")
+forget_work :: proc(work: ^Endless_Work) {
+	free(work, work.host.allocator)
+}
+
+@(private = "file")
+busy := service.Service {
+	name = "busy",
+	start = proc(host: ^service.Host) -> rawptr {
+		for _ in 0 ..< 5 {
+			work := new(Endless_Work, host.allocator)
+			work.host = host
+			service.submit(host, proc(work: ^Endless_Work, stop: ^cancellation.Token) {
+				tell(work.host, "working", "")
+				for !cancellation.is_cancelled(stop) {
+					thread.yield()
+				}
+				service.post_to_owner(work.host, proc(work: ^Endless_Work, owner: ^service.Owner) {
+					forget_work(work)
+				}, work, forget_work)
+			}, work, forget_work)
+		}
+		return nil
+	},
+	stop = proc(data: rawptr) {},
+}
+
+@(private = "file")
+read_text :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> string {
+	return ctx.file.text
+}
+
+@(private = "file")
+READERS := []request.Method{request.method("test/readText", read_text)}
+
+@(test)
+endless_background_work_neither_blocks_requests_nor_outlives_the_server :: proc(t: ^testing.T) {
+	tracker: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&tracker, runtime.heap_allocator(), runtime.heap_allocator())
+	defer mem.tracking_allocator_destroy(&tracker)
+	options := service_options({busy}, {{methods = READERS}})
+	options.allocator = mem.tracking_allocator(&tracker)
+
+	client := connect(t, "package game\n", options)
+	expect_event(client, "working ")
+	content, _ := testkit.request_result(client, "test/readText", document_params(client, "main.odin"), string)
+	testing.expect_value(t, content, "package game\n")
+	testkit.disconnect(client)
+	testing.expect_value(t, len(tracker.allocation_map), 0)
+	testing.expect_value(t, len(tracker.bad_free_array), 0)
+}
+
+@(private = "file")
+indexed_packages :: proc(ctx: ^request.Context, params: struct {}) -> []index.Package {
+	return ctx.view.index.packages if ctx.view.index != nil else nil
+}
+
+@(private = "file")
+INDEX_READERS := []request.Method{request.method("test/indexedPackages", indexed_packages)}
+
+@(private = "file")
+wait_for_package :: proc(client: ^testkit.Client, collection, name: string, loc := #caller_location) {
+	for _ in 0 ..< 2_000 {
+		packages, _ := testkit.request_result(client, "test/indexedPackages", struct {}{}, []index.Package, loc)
+		for found in packages {
+			if found.collection == collection && found.name == name {
+				return
+			}
+		}
+		thread.yield()
+	}
+	testing.expectf(client.t, false, "%s:%s was never indexed", collection, name, loc = loc)
+}
+
+@(test)
+a_published_index_reaches_the_next_request :: proc(t: ^testing.T) {
+	client := connect(t, "\n=== main.odin\npackage main\n=== game/player.odin\npackage game\n=== libs/engine/render/render.odin\npackage render\n", service_options(services.ALL, {{methods = INDEX_READERS}}))
+	defer testkit.disconnect(client)
+	wait_for_package(client, "", "game")
+	wait_for_package(client, "core", "encoding/json")
+	testkit.change_on_disk(client, "odinls.json", `{"collections": {"engine": "libs/engine"}}`)
+	wait_for_package(client, "engine", "render")
+}
+
+@(test)
+notifications_carry_any_parameters :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	testing.expect_value(t, lsp.encode_notification("test/event", fmt.tprint("a")), `{"jsonrpc":"2.0","method":"test/event","params":"a"}`)
+}

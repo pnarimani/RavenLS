@@ -2,10 +2,10 @@ package syntax
 
 import "../arenas"
 import "../text"
+import "parser"
 import "core:fmt"
 import "core:mem/virtual"
 import "core:odin/ast"
-import "parser"
 import "core:odin/tokenizer"
 import "core:slice"
 import "core:strings"
@@ -89,6 +89,10 @@ memory_of :: proc(file: ^File) -> int {
 
 is_shared :: proc(file: ^File) -> bool {
 	return sync.atomic_load(&file.reference_count) > 1
+}
+
+is_parsed :: proc(file: ^File) -> bool {
+	return sync.atomic_load_explicit(&file.parsed.done, .Acquire)
 }
 
 tree :: proc(file: ^File) -> ^ast.File {

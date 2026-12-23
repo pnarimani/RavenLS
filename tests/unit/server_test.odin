@@ -3,11 +3,14 @@ package unit_tests
 import "../../src/arenas"
 import "../../src/lsp"
 import "../../src/request"
+import "../../src/sema"
 import "../../src/server"
 import "../../src/syntax"
 import "../testkit"
 import "base:runtime"
 import "core:mem"
+import "core:os"
+import "core:slice"
 import "core:strings"
 import "core:sync"
 import "core:testing"
@@ -58,6 +61,58 @@ read_document_behind_a_door :: proc(ctx: ^request.Context, params: lsp.Text_Docu
 }
 
 @(private = "file")
+slow_door: Door
+
+@(private = "file")
+read_document_behind_a_slow_door :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> string {
+	sync.post(&slow_door.entered)
+	sync.wait(&slow_door.open)
+	return ctx.file.text
+}
+
+@(private = "file")
+document_version :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> int {
+	return ctx.file.version
+}
+
+@(private = "file")
+Package_Contents :: struct {
+	texts:      []string,
+	kept_files: int,
+}
+
+@(private = "file")
+package_contents :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> Package_Contents {
+	texts := make([dynamic]string)
+	held_before := len(ctx.held_files)
+	paths := request.package_files(ctx, os.dir(ctx.file.path))
+	request.visit_files(ctx, paths, &texts, proc(ctx: ^request.Context, file: ^syntax.File, texts: ^[dynamic]string) {
+		append(texts, strings.clone(file.text))
+	})
+	return {texts[:], len(ctx.held_files) - held_before}
+}
+
+@(private = "file")
+knows_declaration :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> []string {
+	names := make([dynamic]string)
+	for name in sema.file_scope(&ctx.resolver, ctx.file).declarations {
+		append(&names, name)
+	}
+	slice.sort(names[:])
+	return names[:]
+}
+
+@(private = "file")
+Unwritable :: struct {
+	callback: proc(),
+}
+
+@(private = "file")
+return_a_procedure :: proc(ctx: ^request.Context, params: struct {}) -> Unwritable {
+	return {proc() {}}
+}
+
+@(private = "file")
 target_name :: proc(ctx: ^request.Context, params: struct {}) -> string {
 	return ctx.view.settings.target.name
 }
@@ -75,6 +130,11 @@ TEST_METHODS := []request.Method {
 	request.method("test/countDeclarations", count_declarations),
 	request.method("test/waitUntilCancelled", wait_until_cancelled),
 	request.method("test/readBehindDoor", read_document_behind_a_door, .Answer),
+	request.method("test/slowRead", read_document_behind_a_slow_door, speed = .Slow),
+	request.method("test/documentVersion", document_version),
+	request.method("test/packageContents", package_contents),
+	request.method("test/declarations", knows_declaration),
+	request.method("test/unwritable", return_a_procedure),
 	request.method("test/targetName", target_name),
 	request.method("test/refuse", refuse),
 }
@@ -93,7 +153,6 @@ test_options :: proc() -> testkit.Options {
 	return options
 }
 
-@(private = "file")
 connect :: proc(t: ^testing.T, source: string, options: testkit.Options) -> ^testkit.Client {
 	context.allocator = context.temp_allocator
 	files, problem := testkit.parse_project(source)
@@ -103,7 +162,6 @@ connect :: proc(t: ^testing.T, source: string, options: testkit.Options) -> ^tes
 	return client
 }
 
-@(private = "file")
 document_params :: proc(client: ^testkit.Client, path: string) -> lsp.Text_Document_Params {
 	return {{testkit.uri_in(client, path)}}
 }
@@ -116,7 +174,6 @@ expect_document :: proc(client: ^testkit.Client, path, expected: string, loc := 
 	}
 }
 
-@(private = "file")
 expect_error :: proc(client: ^testkit.Client, id: lsp.Request_Id, expected: lsp.Error_Code, loc := #caller_location) {
 	answer, answered := testkit.wait_for_answer(client, id)
 	if testing.expect(client.t, answered, "the request was not answered", loc = loc) {
@@ -430,4 +487,185 @@ arenas_are_all_returned_when_the_server_stops :: proc(t: ^testing.T) {
 	testing.expect_value(t, arenas.live_count(&counted.files), 0)
 	testing.expect_value(t, arenas.live_count(&counted.messages), 0)
 	server.destroy(counted)
+}
+
+@(test)
+a_document_request_must_name_a_document :: proc(t: ^testing.T) {
+	client := connect(t, "package game\n", test_options())
+	defer testkit.disconnect(client)
+	expect_error(client, testkit.send_request(client, "test/readDocument", nil), .Invalid_Params)
+	expect_error(client, testkit.send_request(client, "test/readDocument", struct {}{}), .Invalid_Params)
+	expect_error(client, testkit.send_request(client, "test/readDocument", lsp.Text_Document_Params{}), .Invalid_Params)
+	testkit.send_raw(client, `{"id":77,"method":"test/readDocument"}`)
+	expect_error(client, i64(77), .Invalid_Params)
+	expect_document(client, "main.odin", "package game\n")
+}
+
+@(test)
+a_result_that_cannot_be_written_is_an_internal_error :: proc(t: ^testing.T) {
+	client := connect(t, "package game\n", test_options())
+	defer testkit.disconnect(client)
+	expect_error(client, testkit.send_request(client, "test/unwritable", struct {}{}), .Internal_Error)
+}
+
+@(test)
+closing_a_document_cancels_requests_about_it :: proc(t: ^testing.T) {
+	client := connect(t, "package game\n", test_options())
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "main.odin", "package game\n")
+	waiting := testkit.send_request(client, "test/waitUntilCancelled", document_params(client, "main.odin"))
+	testkit.close_document(client, "main.odin")
+	expect_error(client, waiting, .Content_Modified)
+}
+
+@(test)
+requests_see_the_version_the_editor_sent :: proc(t: ^testing.T) {
+	client := connect(t, "package game\n", test_options())
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "main.odin", "package game\n")
+	testkit.change_document(client, "main.odin", "package games\n")
+	testkit.change_document(client, "main.odin", "package gamer\n")
+	version, _ := testkit.request_result(client, "test/documentVersion", document_params(client, "main.odin"), int)
+	testing.expect_value(t, version, 3)
+}
+
+@(private = "file")
+expect_package :: proc(client: ^testkit.Client, path: string, expected: []string, loc := #caller_location) {
+	contents, _ := testkit.request_result(client, "test/packageContents", document_params(client, path), Package_Contents, loc)
+	testing.expectf(client.t, slice.equal(contents.texts, expected), "expected %q, got %q", expected, contents.texts, loc = loc)
+	testing.expect_value(client.t, contents.kept_files, 0, loc = loc)
+}
+
+@(test)
+a_package_consists_of_saved_and_unsaved_files :: proc(t: ^testing.T) {
+	client := connect(t, "\n=== b.odin\npackage b\n=== z.odin\npackage z\n", test_options())
+	defer testkit.disconnect(client)
+	expect_package(client, "b.odin", {"package b\n", "package z\n"})
+
+	testkit.open_document(client, "a.odin", "package unsaved\n")
+	testkit.open_document(client, "z.odin", "package edited\n")
+	expect_package(client, "b.odin", {"package unsaved\n", "package b\n", "package edited\n"})
+
+	testkit.close_document(client, "a.odin")
+	testkit.close_document(client, "z.odin")
+	expect_package(client, "b.odin", {"package b\n", "package z\n"})
+
+	testkit.change_on_disk(client, "c.odin", "package created\n")
+	expect_package(client, "b.odin", {"package b\n", "package created\n", "package z\n"})
+}
+
+@(test)
+the_resolver_knows_what_the_current_text_declares :: proc(t: ^testing.T) {
+	client := connect(t, "package game\n\nheal :: proc() {}\n", test_options())
+	defer testkit.disconnect(client)
+	testkit.type_in_editor(client, `
+ package game
+ 
+ heal :: proc() {}
++lives, score := 3, 0
+`)
+	names, _ := testkit.request_result(client, "test/declarations", document_params(client, "main.odin"), []string)
+	testing.expectf(t, slice.equal(names, []string{"heal", "lives", "score"}), "got %q", names)
+}
+
+@(test)
+slow_requests_leave_room_for_quick_ones :: proc(t: ^testing.T) {
+	client := connect(t, "package game\n", test_options())
+	defer testkit.disconnect(client)
+	waiting: [6]i64
+	for &id in waiting {
+		id = testkit.send_request(client, "test/slowRead", document_params(client, "main.odin"))
+	}
+	sync.wait(&slow_door.entered)
+	expect_document(client, "main.odin", "package game\n")
+	sync.post(&slow_door.open, len(waiting))
+	for id in waiting {
+		_, answered := testkit.wait_for_answer(client, id)
+		testing.expect(t, answered)
+	}
+}
+
+@(test)
+text_that_is_not_utf8_does_not_make_the_document_drift :: proc(t: ^testing.T) {
+	for encodings in ([][]string{{"utf-8"}, {"utf-16"}}) {
+		options := test_options()
+		options.position_encodings = encodings
+		client := connect(t, "package game\n", options)
+		defer testkit.disconnect(client)
+		testkit.open_document(client, "main.odin", "ab\n")
+		change :: proc(client: ^testkit.Client, version, start, end: string, text: string) {
+			testkit.send_raw(
+				client,
+				strings.concatenate(
+					{
+						`{"method":"textDocument/didChange","params":{"textDocument":{"uri":"`,
+						testkit.uri_in(client, "main.odin"),
+						`","version":`,
+						version,
+						`},"contentChanges":[{"range":{"start":{"line":0,"character":`,
+						start,
+						`},"end":{"line":0,"character":`,
+						end,
+						`}},"text":"`,
+						text,
+						`"}]}}`,
+					},
+					context.temp_allocator,
+				),
+			)
+		}
+		change(client, "2", "1", "1", "\xffcd")
+		change(client, "3", "4", "5", "!")
+		expect_document(client, "main.odin", "a?cd!\n")
+	}
+}
+
+@(test)
+too_many_waiting_requests_are_refused_and_the_server_recovers :: proc(t: ^testing.T) {
+	client := connect(t, "package game\n", test_options())
+	defer testkit.disconnect(client)
+	params := document_params(client, "main.odin")
+	first := testkit.send_request(client, "test/waitUntilCancelled", params)
+	for _ in 1 ..< 10_000 {
+		testkit.send_request(client, "test/waitUntilCancelled", params)
+	}
+	expect_error(client, testkit.send_request(client, "test/waitUntilCancelled", params), .Request_Failed)
+	for id in first ..< first + 10_000 {
+		testkit.notify(client, "$/cancelRequest", lsp.Cancel_Params{id})
+	}
+	expect_error(client, first + 9_999, .Request_Cancelled)
+	expect_document(client, "main.odin", "package game\n")
+}
+
+@(private = "file")
+Overlap :: struct {
+	writers:    int,
+	overlapped: bool,
+	answers:    sync.Sema,
+}
+
+@(test)
+answers_are_written_one_at_a_time :: proc(t: ^testing.T) {
+	overlap: Overlap
+	write :: proc(data: rawptr, body: string) {
+		overlap := (^Overlap)(data)
+		if sync.atomic_add(&overlap.writers, 1) != 0 {
+			sync.atomic_store(&overlap.overlapped, true)
+		}
+		for _ in 0 ..< 20 {
+			thread.yield()
+		}
+		sync.atomic_sub(&overlap.writers, 1)
+		sync.post(&overlap.answers)
+	}
+	running := server.start({features = TEST_FEATURES, worker_count = 4, output = {&overlap, write}}, runtime.heap_allocator())
+	server.post(running, `{"id":1,"method":"initialize","params":{}}`)
+	for _ in 0 ..< 200 {
+		server.post(running, `{"id":2,"method":"test/targetName"}`)
+	}
+	for _ in 0 ..< 201 {
+		sync.wait(&overlap.answers)
+	}
+	server.finish(running)
+	testing.expect(t, !overlap.overlapped)
 }
