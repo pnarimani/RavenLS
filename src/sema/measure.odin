@@ -27,5 +27,14 @@ layouts_of_fields :: proc(session: ^Session, type: ^Type, allocator := context.a
 			append(&layouts, Field_Layout{layout = {size, alignment}, symbol = field, offset = place_field(&placement, size, alignment)})
 		}
 	}
+	if record := variant_of(type, Bit_Field); record != nil {
+		bit_offset: i64
+		for field in record.fields {
+			size, alignment, _ := layout_of(c, type_of_symbol(c, field))
+			bits := size_of_bit_field(c, field)
+			append(&layouts, Field_Layout{layout = {size, alignment}, symbol = field, bit_offset = bit_offset, bit_size = bits})
+			bit_offset += bits
+		}
+	}
 	return layouts[:]
 }

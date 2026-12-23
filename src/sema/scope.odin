@@ -98,22 +98,28 @@ is_out_of_reach :: proc(symbol: ^Symbol) -> bool {
 
 @(private)
 find_in_scope :: proc(c: ^Program, scope: ^Scope, name: string, offset: int, is_outside := false) -> ^Symbol {
+	symbol, _ := locate_in_scope(c, scope, name, offset, is_outside)
+	return symbol
+}
+
+@(private)
+locate_in_scope :: proc(c: ^Program, scope: ^Scope, name: string, offset: int, is_outside: bool) -> (^Symbol, ^Used_Members) {
 	#reverse for symbol in scope.symbols {
 		if is_outside && is_out_of_reach(symbol) {
 			continue
 		}
 		if symbol.kind != .Label && symbol.name == name && is_visible_at(symbol.visible_from, offset) {
-			return symbol
+			return symbol, nil
 		}
 	}
-	#reverse for used in scope.usings {
+	#reverse for &used in scope.usings {
 		if is_visible_at(used.visible_from, offset) {
 			if found := find_used_member(c, scope, used, name); found != nil && !(is_outside && found.kind == .Field) {
-				return found
+				return found, &used
 			}
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 @(private)
@@ -143,6 +149,24 @@ find_from_file :: proc(c: ^Program, file: ^Package_File, name: string) -> ^Symbo
 		return found
 	}
 	return find_universal(c, name)
+}
+
+@(private)
+scope_of_path :: proc(file: ^Package_File, path: []^ast.Node) -> ^Scope {
+	#reverse for node in path {
+		if scope := scope_of_node(file, node); scope != nil {
+			return scope
+		}
+	}
+	return file.scope
+}
+
+@(private)
+scope_of_node :: proc(file: ^Package_File, node: ^ast.Node) -> ^Scope {
+	if literal, is_procedure := node.derived.(^ast.Proc_Lit); is_procedure {
+		return file.package_.scopes[literal.type]
+	}
+	return file.package_.scopes[node]
 }
 
 @(private)

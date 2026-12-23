@@ -361,6 +361,12 @@ Place :: struct {
 	path: []^ast.Node,
 }
 
+@(private)
+visited_path :: proc(session: ^Session, file: ^syntax.File, offset: int) -> (c: ^Program, in_program: ^Package_File, path: []^ast.Node, ok: bool) {
+	place := visit_place(session, file, offset) or_return
+	return place.v.c, place.file, place.path, true
+}
+
 @(private = "file")
 visit_place :: proc(session: ^Session, file: ^syntax.File, offset: int) -> (place: Place, ok: bool) {
 	return visit_range(session, file, offset, offset)
