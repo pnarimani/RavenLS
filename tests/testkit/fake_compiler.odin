@@ -24,7 +24,10 @@ install_fake_compiler :: proc(client: ^Client, script: string, help := NEW_COMPI
 }
 
 replace_fake_compiler :: proc(client: ^Client, script: string, help := NEW_COMPILER_HELP) {
-	program := fmt.tprintf("#!/bin/sh\ncd \"$(dirname \"$0\")\"\nif [ \"$1\" = help ]; then\ncat <<'END'\n%s\nEND\nexit\nfi\necho \"$$ $*\" >> started\n%s\n", help, script)
+	write_compiler(client, fmt.tprintf("#!/bin/sh\ncd \"$(dirname \"$0\")\"\nif [ \"$1\" = help ]; then\ncat <<'END'\n%s\nEND\nexit\nfi\necho \"$$ $*\" >> started\n%s\n", help, script))
+}
+
+write_compiler :: proc(client: ^Client, program: string) {
 	path := path_in(client.directory, "odin/odin", context.temp_allocator)
 	fresh := path_in(client.directory, "odin/odin.new", context.temp_allocator)
 	write_file(client.directory, "odin/odin.new", program)

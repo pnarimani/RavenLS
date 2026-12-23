@@ -8,6 +8,7 @@ import "core:fmt"
 import "core:mem"
 import "core:strconv"
 import "core:strings"
+import "core:sync"
 import "core:sys/posix"
 import "core:testing"
 import "core:time"
@@ -233,5 +234,33 @@ a_session_gives_back_all_its_memory :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(tracker.bad_free_array), 0)
 	for _, leak in tracker.allocation_map {
 		testing.expectf(t, false, "%v leaked %d bytes", leak.location, leak.size)
+	}
+}
+
+@(test)
+memory_does_not_grow_over_thousands_of_edits :: proc(t: ^testing.T) {
+	EDITS :: 5_000
+	tracker: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&tracker, runtime.heap_allocator(), runtime.heap_allocator())
+	defer mem.tracking_allocator_destroy(&tracker)
+	client := open_with_compiler(t, "exit 0", allocator = mem.tracking_allocator(&tracker))
+	defer testkit.disconnect(client)
+	early: i64
+	for i in 0 ..= EDITS {
+		problem := " )" if i % 3 == 0 else ""
+		testkit.change_document(client, "main.odin", fmt.tprintf("package game\n\nx := %04d%s\n", i, problem))
+		if i == EDITS / 10 || i == EDITS {
+			code := fmt.tprintf("package game\n\ny := %d\n", i)
+			type_and_wait(client, code)
+			sync.guard(&tracker.mutex)
+			if i < EDITS {
+				early = tracker.current_memory_allocated
+			} else {
+				testing.expectf(t, tracker.current_memory_allocated < early + 64 << 10, "grew from %d to %d bytes", early, tracker.current_memory_allocated)
+			}
+		}
+		if i % 100 == 0 {
+			free_all(context.temp_allocator)
+		}
 	}
 }

@@ -1,5 +1,6 @@
 package checking
 
+import "../../cancellation"
 import "../../lsp"
 import "../../service"
 import "core:fmt"
@@ -44,7 +45,7 @@ failure_message :: proc(failure: Failure, detail := "", allocator := context.tem
 
 @(private)
 show_failure :: proc(runner: ^Runner, failure: Failure, detail := "") {
-	if failure not_in runner.shown_failures {
+	if failure not_in runner.shown_failures && !cancellation.is_cancelled(&runner.checking.stop) {
 		runner.shown_failures += {failure}
 		type := lsp.Message_Type.Warning
 		service.notify(runner.checking.host, "window/showMessage", lsp.Show_Message_Params{type, failure_message(failure, detail)})
