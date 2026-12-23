@@ -13,7 +13,8 @@ A package may import only the packages listed next to it, plus `base` and `core`
 | `src/lsp` | Message framing, JSON-RPC, one file of protocol types per feature | `text` |
 | `src/syntax` | Immutable file versions, lazy parsing, nodes at an offset | `arenas`, `text`, `syntax/parser` |
 | `src/syntax/parser` | Altered copy of `core:odin/parser` that produces the same `core:odin/ast` | |
-| `src/workspace` | Config, Odin root, collections, targets, package listing, disk files, reading in bulk | `arenas`, `cancellation`, `syntax` |
+| `src/format` | The formatter: finds the edits for a file, a selection or a typed character, and checks them | `syntax/parser` |
+| `src/workspace` | Config, Odin root, collections, targets, package listing, disk files, reading in bulk | `arenas`, `cancellation`, `format`, `syntax` |
 | `src/index` | The immutable symbol index: reading declarations from a file, versions, queries | `arenas`, `cancellation`, `syntax`, `text`, `workspace` |
 | `src/snapshot` | The `View`: settings, open files, disk files, listings and index at one moment | `index`, `syntax`, `workspace` |
 | `src/sema` | The resolver: a session per request and a cache shared by all of them | `arenas`, `cancellation`, `index`, `snapshot`, `syntax`, `workspace` |
@@ -211,6 +212,16 @@ Exactly one of `run` and `discard` is called, and it has to free `data`. When th
 `src/services/indexing` shows the whole cycle.
 The compiler checks belong here too, in `src/services/<name>`. They run `odin check` in the background and send the diagnostics with `service.notify`.
 
+## How the formatter works
+`src/format` does not print a tree. It scans the words of a file and only changes the gaps between them, so comments and unusual code cannot get lost.
+1. `lay_out` walks over the words once with a stack of open brackets. It finds the role of every word (`-` as a sign or an operator), the space before it and the indentation of its line.
+2. `line_up` finds columns: words on neighbouring lines that started or ended at the same place although one of them has a wide gap. All members of a column move together.
+3. `list_edits` compares each gap with the wanted one and creates the smallest edit.
+4. `safety.odin` scans the result and compares it with the original. Declarations in which an optional word or a line break changed are parsed again, and their trees must be equal.
+
+Locked words keep their gaps, and everything around them adapts. That is how selections, `format off` and declarations with errors work. Selections and typed characters only lay out the declarations around them.
+The parser guesses missing braces from the indentation. Code that is only wrong because of such a guess is formatted if the result parses without errors.
+
 ## Writing a test
 Tests live in `tests/unit`, `tests/integration` and `tests/e2e`. `kit.odin` in each makes the helpers available:
 
@@ -241,9 +252,12 @@ client := testkit.start_in_process_server(t, files, options)
 ```
 
 - `includes` and `excludes` check completion labels exactly. `expect_hover` checks for contained text.
+- `expect_formatting` formats the selection `<sel|...|>` or, without one, the whole file, and then expects a second run to change nothing. `expect_formatting_after_typing` needs the cursor behind the typed text. Both reject edits that replace more than they change.
 - A refactoring that takes a `name` must return the command `odinls.rename` with one `{textDocument, position}` argument. The kit then renames the new symbol as an editor would.
 
 Run `make unit ONLY=unit_tests.some_test` for one test, `make test` for all three kinds, and `make all` to add sanitizers and benchmarks.
+
+`make libraries` formats every file of base, core and vendor and prints how much changes and why. `make integration` does the same with every 16th file.
 
 `make tsan` ignores races inside `posix.errno`, listed in `tests/tsan_suppressions.txt`: errno belongs to one thread, but its address is reused when threads end. It also leaves out tests that expect an assertion, because the test runner abandons their thread and that is reported as a leak.
 
