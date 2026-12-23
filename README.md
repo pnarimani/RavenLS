@@ -6,7 +6,9 @@ It is under construction: this list grows with every feature that lands.
 
 ## Features
 - Follows your edits as you type, without writing files.
-- Keeps an index of every declaration in your workspace, `base`, `core`, `vendor`, `shared` and your own collections. Features that use it are being built.
+- Shows syntax errors while you type, and the errors of the Odin compiler soon after, also for text that you have not saved.
+- Goes to the definition of a name, in your code and in every collection.
+- Keeps an index of every declaration in your workspace, `base`, `core`, `vendor`, `shared` and your own collections. More features that use it are being built.
 - Reads `odinls.json` and tells you about mistakes in it.
 - Neovim: a configuration for the built-in client.
 - VS Code: colours, comments and brackets, and help while editing `odinls.json`.
@@ -81,10 +83,11 @@ Put this file into the folder that you open in the editor. Every setting is opti
 | Setting | Meaning |
 | --- | --- |
 | `odin_root` | The folder of the Odin installation. Without it, the server uses the environment variable `ODIN_ROOT`, and then asks `odin root` |
-| `collections` | More collections besides `base`, `core`, `vendor` and `shared`: name and folder. One with the same name as these replaces it |
-| `target` | The platform to read the code for, such as `linux_amd64`. The default is your computer's |
+| `collections` | More collections besides `base`, `core`, `vendor` and `shared`: name and folder. One with the same name as these replaces it, but the compiler always takes `base`, `core` and `vendor` from the installation |
+| `target` | The platform to read and check the code for, such as `linux_amd64`. The default is your computer's |
 | `defines` | Values for `#config`: numbers, booleans or strings |
-| `check_flags` | A list of more compiler flags that you build with, such as `-debug`. They decide which `when` branches count |
+| `check_flags` | A list of more flags for `odin check`, which finds the errors, such as `-vet`. Some, such as `-debug`, also decide which `when` branches count. Flags that would change what is checked or how it is reported are ignored with a message |
+| `exclude` | A list of folders to leave out of the index and of the search for packages that import an edited one. A name such as `build` leaves out every folder with that name, a path such as `vendored/old` starts at the folder of `odinls.json`. Hidden folders are always left out |
 
 Relative paths start at the folder of `odinls.json`.
 
