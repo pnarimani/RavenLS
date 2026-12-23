@@ -93,6 +93,15 @@ package_contents :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params
 }
 
 @(private = "file")
+package_uris :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> []string {
+	uris := make([dynamic]string)
+	for path in request.package_files(ctx, os.dir(ctx.file.path)) {
+		append(&uris, request.location_of(ctx, request.file_at(ctx, path), 0, 0).uri)
+	}
+	return uris[:]
+}
+
+@(private = "file")
 knows_declaration :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> []string {
 	names := make([dynamic]string)
 	for name in sema.file_scope(&ctx.resolver, ctx.file).declarations {
@@ -133,6 +142,7 @@ TEST_METHODS := []request.Method {
 	request.method("test/slowRead", read_document_behind_a_slow_door, speed = .Slow),
 	request.method("test/documentVersion", document_version),
 	request.method("test/packageContents", package_contents),
+	request.method("test/packageUris", package_uris),
 	request.method("test/declarations", knows_declaration),
 	request.method("test/unwritable", return_a_procedure),
 	request.method("test/targetName", target_name),
@@ -668,4 +678,29 @@ answers_are_written_one_at_a_time :: proc(t: ^testing.T) {
 	}
 	server.finish(running)
 	testing.expect(t, !overlap.overlapped)
+}
+
+@(test)
+a_linked_workspace_keeps_the_name_the_editor_gave_it :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project("\n=== main.odin\npackage game\n=== player.odin\npackage on_disk\n")
+	client := testkit.connect_in_process(t, files, test_options())
+	directory := client.directory
+	link := strings.concatenate({directory, "-link"})
+	testing.expect(t, os.symlink(directory, link) == nil)
+	defer {
+		client.directory = directory
+		_ = os.remove(link)
+		testkit.disconnect(client)
+	}
+	client.directory = link
+	testkit.initialize(client, test_options())
+
+	testkit.open_document(client, "main.odin", "package unsaved\n")
+	uris, _ := testkit.request_result(client, "test/packageUris", document_params(client, "main.odin"), []string)
+	expected := []string{testkit.uri_in(client, "main.odin"), testkit.uri_in(client, "player.odin")}
+	testing.expectf(t, slice.equal(uris, expected), "expected %q, got %q", expected, uris)
+
+	content, _ := testkit.request_result(client, "test/readPath", Path_Params{testkit.path_in(directory, "main.odin")}, string)
+	testing.expect_value(t, content, "package unsaved\n")
 }
