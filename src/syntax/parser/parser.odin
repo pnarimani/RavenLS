@@ -94,7 +94,7 @@ new_node :: proc {
 	new_node_until,
 }
 
-MAX_DEPTH :: 400
+MAX_DEPTH :: 700
 EXPRESSION_DEPTH :: 1
 STATEMENT_DEPTH :: 2
 OPERAND_DEPTH :: 4

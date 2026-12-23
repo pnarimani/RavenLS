@@ -4,6 +4,7 @@ import "../../src/arenas"
 import "../../src/syntax"
 import "../../src/tasks"
 import "../../src/workspace"
+import "../testkit"
 import "core:hash"
 import "core:mem/virtual"
 import "core:odin/ast"
@@ -102,4 +103,48 @@ our_parser_agrees_with_the_core_parser_on_every_library :: proc(t: ^testing.T) {
 		nodes += comparison.nodes
 	}
 	testing.expectf(t, nodes > 5_000_000, "only %d nodes were compared", nodes)
+}
+
+@(test)
+nesting_that_the_compiler_accepts_is_not_too_deep_for_us :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	Shape :: struct {
+		before, open, middle, close, after: string,
+		count:                              int,
+	}
+	shapes := []Shape{
+		{"x := ", "(", "1", ")", "", 98},
+		{"f :: proc \"contextless\" (i: int) -> int { return i }\nx := ", "f(", "1", ")", "", 98},
+		{"a: [4]int\nx := ", "a[", "1", "]", "", 98},
+		{"T :: [1]any\nx := ", "T{", "1", "}", "", 49},
+		{"x: ", "[1]", "int", "", "", 98},
+		{"x: ", "^", "int", "", "", 98},
+		{"x := ", "!", "true", "", "", 98},
+		{"x := ", "int(", "1", ")", "", 98},
+		{"x := ", "proc() { x := ", "1", "; _ = x }", "", 32},
+		{"x: ", "proc(a: ", "int", ")", "", 98},
+		{"x :: ", "struct { a: ", "int", "}", "", 98},
+		{"x := 1", " + 1", "", "", "", 98},
+		{"x := 1", " if true else 1", "", "", "", 98},
+		{"", "when true { ", "", "}", "", 50},
+		{"m :: proc() { ", "if true { ", "", "}", "}", 48},
+		{"m :: proc() { if true {}", " else if true {}", "", "", "}", 95},
+		{"m :: proc() { ", "for { ", "", "}", "}", 48},
+		{"m :: proc() { ", "{ ", "", "}", "}", 97},
+	}
+	pool: arenas.Pool
+	arenas.init(&pool, syntax.ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+	for shape in shapes {
+		code := strings.concatenate({"package nested\n\n", shape.before, strings.repeat(shape.open, shape.count), shape.middle, strings.repeat(shape.close, shape.count), shape.after, "\n"})
+		files := []testkit.Project_File{{path = "main.odin", source = {text = code}}}
+		directory := testkit.create_directory(files)
+		defer testkit.remove_directory(directory)
+		state, _, errors, _ := os.process_exec({command = {"odin", "check", directory, "-no-entry-point"}}, context.allocator)
+		testing.expectf(t, state.success, "the compiler refuses %d times %q: %s", shape.count, shape.open, errors)
+
+		file := syntax.create(&pool, "main.odin", 0, code)
+		defer syntax.release(file)
+		testing.expectf(t, len(syntax.errors(file)) == 0, "%d times %q: %v", shape.count, shape.open, syntax.errors(file))
+	}
 }
