@@ -30,3 +30,139 @@ package game
 main :: proc() {}
 `)
 }
+
+@(test)
+hover_shows_constants_types_and_groups_as_written :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+MAX_HEA<|>LTH :: 4 * 25
+`, "```odin\nMAX_HEALTH :: 4 * 25\n```")
+	expect_hover(t, `
+package game
+
+LIM<|>IT : f32 : 4
+`, "```odin\nLIMIT : f32 : 4\n```")
+	expect_hover(t, `
+package game
+
+Player :: struct {
+	name:   string, // shown above the head
+	health: int,
+}
+
+hero: Pla<|>yer
+`, "```odin\nPlayer :: struct {\n\tname:   string, // shown above the head\n\thealth: int,\n}\n```")
+	expect_hover(t, `
+package game
+
+area_circle :: proc(radius: f32) -> f32 { return radius }
+area_rect :: proc(width, height: int) -> int { return width * height }
+ar<|>ea :: proc{area_circle, area_rect}
+`, "```odin\narea :: proc{area_circle, area_rect}\n```")
+}
+
+@(test)
+hover_shows_the_type_of_variables :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+speed, li<|>ves := 1.5, 3
+`, "```odin\nlives: int = 3\n```")
+	expect_hover(t, `
+package game
+
+wid<|>th, height: f32
+`, "```odin\nwidth: f32\n```")
+	expect_hover(t, `
+package game
+
+Player :: struct { health: int }
+
+find :: proc() -> (player: ^Player, ok: bool) { return }
+
+main :: proc() {
+	player, ok := find()
+	play<|>er.health = 1
+}
+`, "```odin\nplayer: ^Player\n```")
+	expect_hover(t, `
+package game
+
+Player :: struct { health: int }
+
+main :: proc() {
+	players: map[string]Player
+	for name, player in players {
+		play<|>er
+	}
+}
+`, "```odin\nplayer: Player\n```")
+}
+
+@(test)
+hover_shows_parameters_and_fields_as_written :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+heal :: proc(amount, times: int = 5) { ti<|>mes }
+`, "```odin\ntimes: int = 5\n```")
+	expect_hover(t, `
+package game
+
+log :: proc(#any_int amo<|>unt: int, args: ..any, loc := #caller_location) {}
+`, "```odin\n#any_int amount: int\n```")
+	expect_hover(t, `
+package game
+
+log :: proc(loc := #caller_location) { l<|>oc }
+`, "```odin\nloc := #caller_location\n```")
+	expect_hover(t, `
+package game
+
+Vector :: struct { x, y: f32 }
+Player :: struct { using position: Vector `+"`json:\"at\"`"+` }
+
+main :: proc(player: Player) { player.posi<|>tion }
+`, "```odin\nusing position: Vector `json:\"at\"`\n```")
+	expect_hover(t, `
+package game
+
+Direction :: enum { North = 4, South }
+
+main :: proc() { Direction.Nor<|>th }
+`, "```odin\nNorth = 4\n```")
+	expect_hover(t, `
+package game
+
+Color :: bit_field u32 { red: u8 | 6, green: u8 | 2 }
+
+main :: proc(color: Color) { color.gre<|>en }
+`, "```odin\ngreen: u8 | 2\n```")
+}
+
+@(test)
+hover_removes_the_indentation_around_a_declaration :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+when true {
+	Pla<|>yer :: struct {
+		health: int,
+	}
+}
+`, "```odin\nPlayer :: struct {\n\thealth: int,\n}\n```")
+}
+
+@(test)
+hover_keeps_the_attributes_that_matter_to_a_caller :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+@(require_results, cold)
+@(deprecated="use find_player")
+@(private="file")
+@(link_section="game")
+fi<|>nd :: proc() -> int { return 1 }
+`, "```odin\n@(require_results, deprecated=\"use find_player\", private=\"file\")\nfind :: proc() -> int\n```")
+}
