@@ -32,28 +32,29 @@ Scope :: struct {
 
 @(private)
 create_scope :: proc(c: ^Program, kind: Scope_Kind, parent: ^Scope, node: ^ast.Node) -> ^Scope {
-	allocator := parent.owner.allocator
-	scope := new(Scope, allocator)
+	return create_scope_for(parent.owner, kind, parent, node)
+}
+
+@(private)
+create_instance_scope :: proc(c: ^Program, kind: Scope_Kind, parent: ^Scope, node: ^ast.Node) -> ^Scope {
+	scope := create_scope_for(c.owner, kind, parent, node)
+	scope.is_instance = true
+	return scope
+}
+
+@(private = "file")
+create_scope_for :: proc(owner: ^Package, kind: Scope_Kind, parent: ^Scope, node: ^ast.Node) -> ^Scope {
+	scope := new(Scope, owner.allocator)
 	scope.kind = kind
 	scope.parent = parent
-	scope.owner = parent.owner
+	scope.owner = owner
 	scope.file = parent.file
 	scope.is_instance = parent.is_instance
 	scope.procedure = parent.procedure
 	scope.name = parent.name
 	scope.node = node
-	scope.symbols.allocator = allocator
-	scope.usings.allocator = allocator
-	return scope
-}
-
-@(private)
-create_instance_scope :: proc(c: ^Program, kind: Scope_Kind, parent: ^Scope, node: ^ast.Node) -> ^Scope {
-	scope := create_scope(c, kind, parent, node)
-	scope.is_instance = true
-	scope.owner = c.owner
-	scope.symbols.allocator = c.owner.allocator
-	scope.usings.allocator = c.owner.allocator
+	scope.symbols.allocator = owner.allocator
+	scope.usings.allocator = owner.allocator
 	return scope
 }
 

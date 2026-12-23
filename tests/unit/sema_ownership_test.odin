@@ -35,6 +35,17 @@ Particle :: struct {
 Particles :: struct {
 	all: #soa[]Particle,
 }
+
+LOW :: 3
+
+Packed :: bit_field u16 {
+	low:  u8 | LOW,
+	high: u8 | len([LOW + 2]int),
+}
+
+Aligned :: struct #align(size_of([LOW + 1]u32)) {
+	x: f32,
+}
 `
 
 @(private = "file")
@@ -78,4 +89,10 @@ generic_results_of_a_library_survive_edits_of_their_user :: proc(t: ^testing.T) 
 @(test)
 columns_of_a_library_survive_edits_of_their_user :: proc(t: ^testing.T) {
 	expect_same_after_edits(t, "particles: library.Particles\n", "particles.all.x", "[^]f32")
+}
+
+@(test)
+layouts_of_a_library_survive_edits_of_their_user :: proc(t: ^testing.T) {
+	expect_same_after_edits(t, "", "library.Packed{}", "bit_field u16 {low: u8 | 3, high: u8 | 5 }")
+	expect_same_after_edits(t, "", "[align_of(library.Aligned)]int{}", "[16]int")
 }

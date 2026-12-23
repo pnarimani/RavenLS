@@ -59,6 +59,9 @@ check_expression :: proc(c: ^Program, scope: ^Scope, expression: ^ast.Expr, hint
 		return INVALID
 	}
 	defer end_step(c)
+	previous := c.owner
+	c.owner = scope.owner
+	defer c.owner = previous
 	operand := check_node(c, scope, expression, hint)
 	record(c, scope, expression, operand, hint)
 	return operand

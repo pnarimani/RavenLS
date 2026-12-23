@@ -42,6 +42,7 @@ Program :: struct {
 	intrinsics: ^Package,
 	builtin:    ^Package,
 	owner:      ^Package,
+	scratch:    Package,
 	depth:      int,
 	steps:      int,
 	clock:      int,
@@ -104,6 +105,7 @@ destroy_program :: proc(c: ^Program) {
 	for _, package_ in c.packages {
 		unload_package(c, package_)
 	}
+	arenas.release(c.pool, c.scratch.arena)
 	workspace.release_settings(c.settings)
 	arenas.release(c.pool, c.arena)
 }
@@ -119,6 +121,21 @@ begin_program :: proc(c: ^Program, session: ^Session) {
 		package_.is_stale = package_.is_loaded && !is_current(c, package_)
 	}
 	unload_stale_packages(c)
+	clear_scratch(c)
+}
+
+@(private = "file")
+clear_scratch :: proc(c: ^Program) {
+	if c.scratch.arena != nil {
+		arenas.release(c.pool, c.scratch.arena)
+	}
+	c.scratch = {
+		directory = "one request",
+		arena     = arenas.acquire(c.pool),
+	}
+	c.scratch.allocator = virtual.arena_allocator(c.scratch.arena)
+	c.scratch.instances = make(map[^Symbol][dynamic]^Instance, c.scratch.allocator)
+	c.owner = &c.scratch
 }
 
 @(private = "file")

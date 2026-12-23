@@ -26,5 +26,6 @@ program_of :: proc(session: ^Session) -> ^Program {
 	if session.program == nil {
 		session.program = take_program(session.cache, session)
 	}
+	session.program.owner = &session.program.scratch
 	return session.program
 }

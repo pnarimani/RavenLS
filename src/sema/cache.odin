@@ -101,6 +101,9 @@ take_program :: proc(cache: ^Cache, session: ^Session) -> ^Program {
 
 @(private)
 return_program :: proc(cache: ^Cache, c: ^Program) {
+	when CHECKS_OWNERSHIP {
+		check_ownership(c)
+	}
 	forget_unused_packages(c, cache.budget)
 	c.session = nil
 	surplus: ^Program

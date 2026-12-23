@@ -8,6 +8,9 @@ resolve_type :: proc(c: ^Program, scope: ^Scope, expression: ^ast.Expr, initial:
 	if expression == nil {
 		return nil
 	}
+	previous := c.owner
+	c.owner = scope.owner
+	defer c.owner = previous
 	if array, is_array := unwrapped(expression).derived.(^ast.Array_Type); is_array && is_inferred_count(array.len) {
 		return create_type(c, Array{element = resolve_type(c, scope, array.elem), count = count_elements(c, scope, initial)})
 	}

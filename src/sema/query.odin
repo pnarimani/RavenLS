@@ -155,9 +155,6 @@ members_of :: proc(session: ^Session, type: ^Type, allocator := context.allocato
 	seen := make(map[string]bool, context.temp_allocator)
 	level := make([dynamic]Member, context.temp_allocator)
 	append(&level, Member{})
-	previous := c.owner
-	c.owner = runtime_package(c)
-	defer c.owner = previous
 	for _ in 0 ..= MAX_USING_DEPTH {
 		next := make([dynamic]Member, context.temp_allocator)
 		for outer in level {
