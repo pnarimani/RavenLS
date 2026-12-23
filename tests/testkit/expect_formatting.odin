@@ -3,6 +3,7 @@ package testkit
 import "../../src/lsp"
 import "../../src/text"
 import "base:runtime"
+import "core:strings"
 
 @(private = "file")
 EDITOR_OPTIONS :: lsp.Formatting_Options {
@@ -30,7 +31,39 @@ expect_formatting :: proc(target: Target, diff: string, loc := #caller_location)
 		return
 	}
 	compare_with_change(&session, change, result, loc)
-	expect_nothing_left_to_format(&session, result[session.main.path], loc)
+	if _, _, has_selection := selection_in(session.main.source); !has_selection {
+		expect_nothing_left_to_format(&session, result[session.main.path], loc)
+	}
+}
+
+expect_formatting_after_typing :: proc(target: Target, typed: string, diff: string, loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	change, is_valid := parse_change_or_report(tester_of(target), diff, loc)
+	if !is_valid {
+		return
+	}
+	session, ok := begin_session(target, change.before, loc)
+	defer end_session(session)
+	if !ok {
+		return
+	}
+	source := session.main.source
+	cursor, has_cursor := source.cursor.?
+	if !has_cursor || !strings.has_suffix(strings.trim_right(source.text[:cursor], " \t"), strings.trim_right(typed, " \t")) {
+		report(session.client.t, loc, "the test's code needs a cursor <|> behind the typed text %q", typed)
+		return
+	}
+	params := lsp.Document_On_Type_Formatting_Params {
+		text_document = {uri_in(session.client, session.main.path)},
+		position      = position_in(session.client, source.text, cursor),
+		character     = typed,
+		options       = EDITOR_OPTIONS,
+	}
+	edits, answered := request_result(session.client, "textDocument/onTypeFormatting", params, []lsp.Text_Edit, loc)
+	result := make(map[string]string)
+	if answered && apply_formatting(&session, &result, edits, loc) {
+		compare_with_change(&session, change, result, loc)
+	}
 }
 
 expect_no_formatting :: proc(target: Target, source: string, loc := #caller_location) {
@@ -62,6 +95,12 @@ formatted :: proc(client: ^Client, path: string, loc := #caller_location) -> str
 @(private = "file")
 request_formatting :: proc(session: ^Session, loc: runtime.Source_Code_Location) -> (edits: []lsp.Text_Edit, ok: bool) {
 	document := lsp.Text_Document_Identifier{uri_in(session.client, session.main.path)}
+	if start, end, has_selection := selection_in(session.main.source); has_selection {
+		code := session.main.source.text
+		range := lsp.Range{position_in(session.client, code, start), position_in(session.client, code, end)}
+		params := lsp.Document_Range_Formatting_Params{document, range, EDITOR_OPTIONS}
+		return request_result(session.client, "textDocument/rangeFormatting", params, []lsp.Text_Edit, loc)
+	}
 	return request_result(session.client, "textDocument/formatting", lsp.Document_Formatting_Params{document, EDITOR_OPTIONS}, []lsp.Text_Edit, loc)
 }
 

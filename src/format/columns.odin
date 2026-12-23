@@ -100,6 +100,9 @@ measure :: proc(state: ^State) {
 		token.old_column = column
 		column += width_of(state.code[token.start:token.end], is_ascii)
 		token.width = column - token.old_column
+		if token.is_locked && !token.starts_line {
+			token.gap = token.old_gap
+		}
 		if token.gets_comma {
 			token.width += 1
 		} else if token.is_removed {
@@ -504,16 +507,25 @@ place_columns :: proc(state: ^State, members: []Member) {
 	for id in order {
 		column := columns[id]
 		furthest, smallest_gap := i32(0), max(i32)
+		locked_position := i32(-1)
 		for at := column.last_member; at >= 0; at = members[at].previous {
 			member := members[at]
 			token := state.tokens[member.token]
 			starts_line := member.token == state.lines[member.line].first_token && token.kind != .Comment
+			if token.is_locked {
+				locked_position = position_before(state, member) + token.gap + cell_width(state, member, column)
+				continue
+			}
 			furthest = max(furthest, position_before(state, member) + cell_width(state, member, column))
 			smallest_gap = min(smallest_gap, 0 if starts_line else 1 if column.is_tight else max(token.old_gap, token.gap))
 		}
 		for at := column.last_member; at >= 0; at = members[at].previous {
 			member := members[at]
-			gap := furthest + smallest_gap - position_before(state, member) - cell_width(state, member, column)
+			if state.tokens[member.token].is_locked {
+				continue
+			}
+			position := locked_position if locked_position >= 0 else furthest + smallest_gap
+			gap := position - position_before(state, member) - cell_width(state, member, column)
 			token := &state.tokens[member.token]
 			token.gap = max(gap, min(token.gap, 1))
 		}

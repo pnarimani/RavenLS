@@ -20,7 +20,7 @@ change_optional_tokens :: proc(state: ^State, index: int) {
 			token.is_removed = true
 		}
 	case .Close_Brace, .Close_Paren:
-		if !state.style.keeps_last_commas && token.starts_line && takes_last_comma(scope) && !scope.is_at_start {
+		if !state.style.keeps_last_commas && token.starts_line && takes_last_comma(scope) && !scope.is_at_start && !state.tokens[state.previous_index].is_locked {
 			state.tokens[state.previous_index].gets_comma = true
 		}
 	}

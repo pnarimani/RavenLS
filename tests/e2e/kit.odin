@@ -8,6 +8,7 @@ expect_definition :: testkit.expect_definition
 expect_definition_in_library :: testkit.expect_definition_in_library
 expect_diagnostics :: testkit.expect_diagnostics
 expect_formatting :: testkit.expect_formatting
+expect_formatting_after_typing :: testkit.expect_formatting_after_typing
 expect_hover :: testkit.expect_hover
 expect_no_completions :: testkit.expect_no_completions
 expect_no_definition :: testkit.expect_no_definition

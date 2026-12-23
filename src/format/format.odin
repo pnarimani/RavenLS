@@ -1,5 +1,6 @@
 package format
 
+import "core:odin/ast"
 import "core:strings"
 
 Edit :: struct {
@@ -22,12 +23,35 @@ State :: struct {
 	space_unit:      int,
 }
 
-edits_of :: proc(code: string, style := DEFAULT_STYLE, allocator := context.allocator) -> (edits: []Edit, ok: bool) #optional_ok {
-	context.allocator = allocator
-	return keep_if_safe(code, unchecked_edits_of(code, style))
+Known :: struct {
+	tree:          ^ast.File,
+	error_offsets: []int,
 }
 
-unchecked_edits_of :: proc(code: string, style := DEFAULT_STYLE) -> []Edit {
+edits_of :: proc(code: string, style := DEFAULT_STYLE, known := Known{}, allocator := context.allocator) -> (edits: []Edit, ok: bool) #optional_ok {
+	context.allocator = allocator
+	return safe_edits(code, style, nil, known)
+}
+
+edits_in :: proc(code: string, selection: Range, style := DEFAULT_STYLE, known := Known{}, allocator := context.allocator) -> (edits: []Edit, ok: bool) #optional_ok {
+	context.allocator = allocator
+	return safe_edits(code, style, whole_lines(code, selection), known)
+}
+
+@(private)
+safe_edits :: proc(code: string, style: Style, selection: Maybe(Range), known: Known) -> (edits: []Edit, ok: bool) {
+	edits, ok = keep_if_safe(code, unchecked_edits_of(code, style, selection, known), known.tree)
+	if !ok {
+		careful := style
+		careful.keeps_braces = true
+		careful.keeps_semicolons = true
+		careful.keeps_last_commas = true
+		edits, ok = keep_if_safe(code, unchecked_edits_of(code, careful, selection, known), known.tree)
+	}
+	return
+}
+
+unchecked_edits_of :: proc(code: string, style := DEFAULT_STYLE, selection: Maybe(Range) = nil, known := Known{}) -> []Edit {
 	state := State {
 		code   = code,
 		style  = style,
@@ -36,19 +60,31 @@ unchecked_edits_of :: proc(code: string, style := DEFAULT_STYLE) -> []Edit {
 	if len(state.tokens) == 1 {
 		return nil
 	}
+	lock_regions(&state, selection, known.error_offsets)
+	state.space_unit = find_space_unit(state.code, state.tokens)
+	if selection != nil {
+		follow_file_indentation(&state)
+	}
 	lay_out(&state)
 	line_up(&state)
 	return list_edits(&state)
 }
 
-@(private = "file")
+@(private)
 lay_out :: proc(state: ^State) {
-	state.space_unit = find_space_unit(state.code, state.tokens)
 	state.lines = make([dynamic]Line, 0, len(state.tokens) / 6 + 16)
 	state.scopes = make([dynamic]Scope, 0, 32)
 	append(&state.scopes, Scope{kind = .File, is_at_start = true})
 	for &token, index in state.tokens {
-		change_optional_tokens(state, index)
+		if token.starts_chunk {
+			resize(&state.scopes, 1)
+			start_element(&state.scopes[0])
+			state.previous = {}
+			state.before_previous = {}
+		}
+		if !token.is_locked && (index == 0 || !state.tokens[index - 1].is_locked) {
+			change_optional_tokens(state, index)
+		}
 		if token.starts_line {
 			begin_line(state, index, indentation_in(state.code, token))
 			if token.kind != .Comment {
@@ -86,12 +122,23 @@ list_edits :: proc(state: ^State) -> []Edit {
 		if token.starts_line {
 			line += 1
 		}
+		if token.is_locked {
+			if index > 0 && !state.tokens[index - 1].is_locked && token.line_breaks > 0 {
+				append_edit(&edits, start, start + blanks_before_line_break(old_gap), "")
+			}
+			continue
+		}
 		if token.is_removed {
 			append_edit(&edits, start, int(token.end), "")
 			continue
 		}
 		is_kept := !token.starts_line && token.kind != .EOF && len(old_gap) == int(token.gap) && is_blank(old_gap)
 		if !is_kept && !token.is_gap_verbatim {
+			if index > 0 && state.tokens[index - 1].is_locked && token.line_breaks > 0 {
+				kept := strings.last_index_byte(old_gap, '\n') + 1
+				start += kept
+				old_gap = old_gap[kept:]
+			}
 			replace_gap(&edits, start, old_gap, gap_before(state, index, old_gap, state.lines[line].indentation))
 		}
 		if token.gets_comma {
@@ -102,7 +149,16 @@ list_edits :: proc(state: ^State) -> []Edit {
 }
 
 @(private = "file")
+blanks_before_line_break :: proc(gap: string) -> int {
+	line := gap[:strings.index_byte(gap, '\n')]
+	return len(strings.trim_suffix(line, "\r"))
+}
+
+@(private = "file")
 append_edit :: proc(edits: ^[dynamic]Edit, start, end: int, new_text: string) {
+	if start == end && new_text == "" {
+		return
+	}
 	if len(edits) > 0 {
 		last := &edits[len(edits) - 1]
 		if last.end == start {
@@ -135,9 +191,15 @@ gap_before :: proc(state: ^State, index: int, old_gap: string, indentation: Inde
 	if token.kind == .EOF {
 		return line_break
 	}
-	line_breaks := strings.repeat(line_break, line_breaks_before(state, index))
+	follows_locked := index > 0 && state.tokens[index - 1].is_locked
+	line_breaks := "" if follows_locked else strings.repeat(line_break, line_breaks_before(state, index))
+	return strings.concatenate({line_breaks, indentation_text(state, indentation), spaces})
+}
+
+@(private)
+indentation_text :: proc(state: ^State, indentation: Indentation) -> string {
 	unit := strings.repeat(" ", state.style.tab_width) if state.style.indents_with_spaces else "\t"
-	return strings.concatenate({line_breaks, strings.repeat(unit, indentation.levels), indentation.rest, spaces})
+	return strings.concatenate({strings.repeat(unit, indentation.levels), indentation.rest})
 }
 
 @(private = "file")
@@ -159,7 +221,7 @@ line_breaks_before :: proc(state: ^State, index: int) -> int {
 	return min(limit, int(token.line_breaks))
 }
 
-@(private = "file")
+@(private)
 replace_gap :: proc(edits: ^[dynamic]Edit, start: int, old_gap, new_gap: string) {
 	if old_gap == new_gap {
 		return

@@ -14,6 +14,8 @@ Token :: struct {
 	gets_comma:      bool,
 	is_gap_verbatim: bool,
 	is_anchor:       bool,
+	is_locked:       bool,
+	starts_chunk:    bool,
 	role:            Role,
 	space:           Space,
 	old_gap:         i32,

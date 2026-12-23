@@ -27,12 +27,42 @@ Indentation :: struct {
 begin_line :: proc(state: ^State, index: int, old_indentation: string) {
 	append(&state.lines, Line{first_token = i32(index), old_indentation = old_indentation})
 	line := &state.lines[len(state.lines) - 1]
-	line.indentation = indentation_of(state, index, old_indentation)
+	is_locked := state.tokens[index].is_locked
+	line.indentation = split_indentation(state, old_indentation) if is_locked else indentation_of(state, index, old_indentation)
 	scope := &state.scopes[len(state.scopes) - 1]
 	line.depth = i32(len(state.scopes))
 	line.is_table_row = scope.kind == .Literal && scope.is_at_start && !scope.hangs && line.indentation.rest == ""
 	if line.is_table_row && starts_number(state.tokens[index].kind) {
 		line.number_offset = spaces_before_number(state, state.lines[scope.base_line].old_indentation, old_indentation)
+		if is_locked {
+			line.indentation.rest = line.indentation.rest[:max(len(line.indentation.rest) - int(line.number_offset), 0)]
+		}
+	}
+}
+
+@(private = "file")
+split_indentation :: proc(state: ^State, old: string) -> (indentation: Indentation) {
+	indentation.rest = old
+	unit := strings.repeat(" ", state.space_unit) if state.space_unit > 0 else "\t"
+	for strings.has_prefix(indentation.rest, unit) {
+		indentation.levels += 1
+		indentation.rest = indentation.rest[len(unit):]
+	}
+	return
+}
+
+@(private)
+follow_file_indentation :: proc(state: ^State) {
+	if state.space_unit > 0 {
+		state.style.indents_with_spaces = true
+		state.style.tab_width = state.space_unit
+		return
+	}
+	for token in state.tokens {
+		if token.starts_line && token.start > 0 && state.code[token.start - 1] == '\t' {
+			state.style.indents_with_spaces = false
+			return
+		}
 	}
 }
 

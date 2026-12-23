@@ -7,8 +7,8 @@ import "core:odin/tokenizer"
 import "core:reflect"
 import "core:strings"
 
-keep_if_safe :: proc(code: string, edits: []Edit) -> (safe: []Edit, ok: bool) {
-	if len(edits) == 0 || means_the_same(code, apply(code, edits)) {
+keep_if_safe :: proc(code: string, edits: []Edit, tree: ^ast.File = nil) -> (safe: []Edit, ok: bool) {
+	if len(edits) == 0 || means_the_same(code, apply(code, edits), tree) {
 		return edits, true
 	}
 	return nil, false
@@ -27,7 +27,7 @@ apply :: proc(code: string, edits: []Edit) -> string {
 	return strings.to_string(result)
 }
 
-means_the_same :: proc(old_code, new_code: string) -> bool {
+means_the_same :: proc(old_code, new_code: string, old_tree: ^ast.File = nil) -> bool {
 	old_tokens, new_tokens := scan(old_code), scan(new_code)
 	if differ_only_in_blanks(old_code, new_code, old_tokens, new_tokens) {
 		return true
@@ -42,7 +42,9 @@ means_the_same :: proc(old_code, new_code: string) -> bool {
 			return false
 		}
 	}
-	return tree_shape(old_code, old_words) == tree_shape(new_code, new_words)
+	old_file := old_tree if old_tree != nil else parse(old_code)
+	new_file := parse(new_code)
+	return old_file.syntax_error_count == new_file.syntax_error_count && tree_shape(old_file, old_words) == tree_shape(new_file, new_words)
 }
 
 @(private)
@@ -132,23 +134,22 @@ needs_statement_end :: proc(kind: tokenizer.Token_Kind) -> bool {
 }
 
 @(private = "file")
-Shape :: struct {
-	hash:        u64,
-	error_count: int,
+parse :: proc(code: string) -> ^ast.File {
+	file := new(ast.File)
+	file.src = code
+	state := parser.default_parser()
+	state.err = nil
+	state.warn = nil
+	parser.parse_file(&state, file)
+	return file
 }
 
 @(private = "file")
-tree_shape :: proc(code: string, words: []Word) -> Shape {
+tree_shape :: proc(file: ^ast.File, words: []Word) -> u64 {
 	Walk :: struct {
 		hash:  u64,
 		words: []Word,
 	}
-
-	file := ast.File{src = code}
-	state := parser.default_parser()
-	state.err = nil
-	state.warn = nil
-	parser.parse_file(&state, &file)
 
 	walk := Walk{0xcbf29ce484222325, words}
 	visitor := ast.Visitor {
@@ -169,7 +170,7 @@ tree_shape :: proc(code: string, words: []Word) -> Shape {
 	for declaration in file.decls {
 		ast.walk(&visitor, declaration)
 	}
-	return {walk.hash, state.error_count}
+	return walk.hash
 }
 
 @(private = "file")

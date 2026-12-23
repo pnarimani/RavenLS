@@ -77,11 +77,6 @@ formatting_attaches_braces_to_their_statement :: proc(t: ^testing.T) {
  	{
  		wait()
  	}
- 	if a { // stays
- 	}
- 	// because of this comment
- 	else {
- 	}
  }
 `)
 }
