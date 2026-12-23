@@ -276,7 +276,7 @@ declarations_are_counted_as_soon_as_they_are_remembered :: proc(t: ^testing.T) {
 	defer close_shared(shared)
 	session := &shared.resolver.session
 	sema.names_in_package(session, sema.package_in(session, shared.resolver.directory))
-	testing.expect(t, sema.remembered_declarations(&shared.resolver.cache) > 0)
+	testing.expect(t, sema.remembered_declarations(&shared.resolver.cache) > 1 << 10)
 }
 
 @(private = "file")
