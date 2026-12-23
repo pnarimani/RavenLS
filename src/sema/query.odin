@@ -389,7 +389,7 @@ equally_good_candidates :: proc(session: ^Session, file: ^syntax.File, offset: i
 	return nil
 }
 
-@(private = "file")
+@(private)
 Place :: struct {
 	v:    Visit,
 	file: ^Package_File,
@@ -407,7 +407,7 @@ visit_place :: proc(session: ^Session, file: ^syntax.File, offset: int) -> (plac
 	return visit_range(session, file, offset, offset)
 }
 
-@(private = "file")
+@(private)
 visit_range :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> (place: Place, ok: bool) {
 	c := program_of(session)
 	place.file = file_in_program(c, file)
