@@ -153,7 +153,8 @@ package game
 
 NAME      :: 1
 a_very_long_name :: 2
-OTHER     :: 3
+another_long_name :: 3
+OTHER     :: 4
 `)
 }
 
@@ -208,6 +209,34 @@ formatting_gives_every_member_of_a_column_its_space :: proc(t: ^testing.T) {
 -	check("eleven",11, 2)
 +	check("three",   3, 1)
 +	check("eleven", 11, 2)
+ }
+`)
+}
+
+@(test)
+formatting_leaves_a_group_alone_that_was_never_aligned :: proc(t: ^testing.T) {
+	expect_no_formatting(t, `
+package game
+
+Player :: struct {
+	name: string,
+	health: int,
+	experience: int,
+	id: int,
+}
+`)
+}
+
+@(test)
+formatting_keeps_numbers_aligned_in_code_indented_with_spaces :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+ table := [?]int{
+-      1,  20,
+-    300,   4,
++	  1,  20,
++	300,   4,
  }
 `)
 }

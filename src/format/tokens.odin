@@ -13,6 +13,7 @@ Token :: struct {
 	is_removed:      bool,
 	gets_comma:      bool,
 	is_gap_verbatim: bool,
+	is_anchor:       bool,
 	role:            Role,
 	space:           Space,
 	old_gap:         i32,

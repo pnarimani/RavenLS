@@ -2,7 +2,6 @@ package format
 
 import "core:odin/tokenizer"
 import "core:slice"
-import "core:strings"
 import "core:unicode/utf8"
 
 @(private)
@@ -20,6 +19,7 @@ Column :: struct {
 	old_start:   i32,
 	old_end:     i32,
 	last_member: i32,
+	order:       i32,
 }
 
 @(private = "file")
@@ -53,10 +53,12 @@ line_up :: proc(state: ^State) {
 	}
 	for &line, index in state.lines {
 		line.sibling = i32(sibling_above(state, &above, index))
+	}
+	if state.style.alignment == .Always {
+		align_groups(state, &members)
+	}
+	for &line, index in state.lines {
 		if line.sibling >= 0 {
-			if state.style.alignment == .Always {
-				link_anchors(state, &members, int(line.sibling), index)
-			}
 			link_lines(state, &members, int(line.sibling), index)
 		} else if index > 0 && continues_comment(state, index) {
 			line.indentation = state.lines[index - 1].indentation
@@ -78,7 +80,7 @@ measure :: proc(state: ^State) {
 	for &token, index in state.tokens {
 		if token.starts_line {
 			line += 1
-			token.old_gap = spaces_before_number(state, line, token)
+			token.old_gap = state.lines[line].number_offset
 			token.gap = 0
 			column = token.old_gap
 		} else {
@@ -105,24 +107,6 @@ measure :: proc(state: ^State) {
 			token.gap = 0
 		}
 	}
-}
-
-@(private = "file")
-spaces_before_number :: proc(state: ^State, line: int, token: Token) -> i32 {
-	if !state.lines[line].is_table_row || state.space_unit > 0 || !starts_number(token.kind) {
-		return 0
-	}
-	indentation := state.lines[line].old_indentation
-	return i32(len(indentation) - len(strings.trim_right(indentation, " ")))
-}
-
-@(private = "file")
-starts_number :: proc(kind: tokenizer.Token_Kind) -> bool {
-	#partial switch kind {
-	case .Integer, .Float, .Sub:
-		return true
-	}
-	return false
 }
 
 @(private = "file")
@@ -233,7 +217,7 @@ could_line_up :: proc(token: Token) -> bool {
 @(private = "file")
 have_same_part :: proc(state: ^State, a, b: i32) -> bool {
 	left, right := state.tokens[a], state.tokens[b]
-	if part_of(left.kind) != part_of(right.kind) || left.kind == .Close_Paren || left.kind == .Close_Bracket {
+	if left.is_anchor || right.is_anchor || part_of(left.kind) != part_of(right.kind) || left.kind == .Close_Paren || left.kind == .Close_Bracket {
 		return false
 	}
 	is_first_colon := left.kind == .Colon && state.tokens[a - 1].kind != .Colon && state.tokens[b - 1].kind != .Colon
@@ -333,8 +317,9 @@ link_right_sides :: proc(state: ^State, members: ^[dynamic]Member, upper, lower:
 			b = next_b
 		} else {
 			starts_differ := state.tokens[a].old_column != state.tokens[b].old_column
+			is_free := !state.tokens[a].is_anchor && !state.tokens[b].is_anchor
 			follow_separators := separates_cells(state, a) && separates_cells(state, b)
-			if starts_differ && state.tokens[b].column == 0 && follow_separators && is_aligned_at(state, a, b) {
+			if is_free && starts_differ && state.tokens[b].column == 0 && follow_separators && is_aligned_at(state, a, b) {
 				link(state, members, a, b, upper, lower, .Right)
 			}
 			a = next_a
@@ -373,10 +358,13 @@ cell_end_at :: proc(state: ^State, index: i32, line: int) -> i32 {
 	return end
 }
 
-@(private)
+@(private = "file")
 link :: proc(state: ^State, members: ^[dynamic]Member, a, b: i32, upper, lower: int, wanted_side: Column_Side) {
 	left := &state.tokens[a]
 	right := &state.tokens[b]
+	if right.column != 0 {
+		return
+	}
 	part := part_of(left.kind)
 	end := cell_end_at(state, a, upper)
 	side := wanted_side
@@ -385,11 +373,15 @@ link :: proc(state: ^State, members: ^[dynamic]Member, a, b: i32, upper, lower: 
 	}
 	if left.column == 0 {
 		left.column = i32(len(state.columns))
-		append(&state.columns, Column{side, false, part, left.old_column, end, i32(len(members))})
+		append(&state.columns, Column{side = side, part = part, old_start = left.old_column, old_end = end, last_member = i32(len(members))})
 		append(members, Member{a, i32(upper), -1})
 		link_lines_above(state, members, left.column, upper)
 	}
 	column := &state.columns[left.column]
+	is_neighbour := state.lines[lower].sibling == i32(upper)
+	if !is_neighbour && has_member_in(state, lower, left.column) {
+		return
+	}
 	if column.side == .Either {
 		column.side = side
 	} else if side != .Either && side != column.side {
@@ -401,16 +393,29 @@ link :: proc(state: ^State, members: ^[dynamic]Member, a, b: i32, upper, lower: 
 }
 
 @(private = "file")
+has_member_in :: proc(state: ^State, line: int, column: i32) -> bool {
+	for token in state.tokens[state.lines[line].first_token:end_of_line(state, line)] {
+		if token.column == column {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
 link_lines_above :: proc(state: ^State, members: ^[dynamic]Member, id: i32, start: int) {
 	column := &state.columns[id]
 	for line := state.lines[start].sibling; line >= 0; line = state.lines[line].sibling {
 		found := false
+		if has_member_in(state, int(line), id) {
+			return
+		}
 		for index in first_cell(state, int(line)) ..< end_of_line(state, int(line)) {
 			token := &state.tokens[index]
 			if token.old_column > max(column.old_start, column.old_end) {
 				break
 			}
-			if !could_line_up(token^) || token.column != 0 || part_of(token.kind) != column.part {
+			if !could_line_up(token^) || token.column != 0 || token.is_anchor || part_of(token.kind) != column.part {
 				continue
 			}
 			starts_there := column.side != .Right && token.old_column == column.old_start
@@ -450,9 +455,37 @@ cell_width :: proc(state: ^State, member: Member, column: Column) -> i32 {
 	return width
 }
 
+MAX_ORDER_PASSES :: 16
+
 @(private = "file")
-order_of :: proc(column: Column) -> i32 {
-	return column.old_end if column.side == .Right else column.old_start
+order_columns :: proc(state: ^State) {
+	for &column in state.columns {
+		column.order = column.old_end if column.side == .Right else column.old_start
+	}
+	if state.style.alignment != .Always {
+		return
+	}
+	for _ in 0 ..< MAX_ORDER_PASSES {
+		has_changed := false
+		last := i32(0)
+		for token in state.tokens {
+			if token.starts_line {
+				last = 0
+			}
+			if token.column == 0 {
+				continue
+			}
+			column := &state.columns[token.column]
+			if column.order <= last {
+				column.order = last + 1
+				has_changed = true
+			}
+			last = column.order
+		}
+		if !has_changed {
+			return
+		}
+	}
 }
 
 @(private = "file")
@@ -462,10 +495,11 @@ place_columns :: proc(state: ^State, members: []Member) {
 		index = i32(i) + 1
 	}
 	columns := state.columns[:]
+	order_columns(state)
 	context.user_ptr = &columns
 	slice.sort_by(order, proc(a, b: i32) -> bool {
 		columns := (^[]Column)(context.user_ptr)^
-		return order_of(columns[a]) < order_of(columns[b])
+		return columns[a].order < columns[b].order
 	})
 	for id in order {
 		column := columns[id]
@@ -479,7 +513,9 @@ place_columns :: proc(state: ^State, members: []Member) {
 		}
 		for at := column.last_member; at >= 0; at = members[at].previous {
 			member := members[at]
-			state.tokens[member.token].gap = furthest + smallest_gap - position_before(state, member) - cell_width(state, member, column)
+			gap := furthest + smallest_gap - position_before(state, member) - cell_width(state, member, column)
+			token := &state.tokens[member.token]
+			token.gap = max(gap, min(token.gap, 1))
 		}
 	}
 }

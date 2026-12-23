@@ -257,3 +257,19 @@ removing_alignment_is_an_option :: proc(t: ^testing.T) {
  {"format": {"alignment": "never"}}
 `)
 }
+
+@(test)
+aligned_comments_follow_the_columns_before_them :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+=== main.odin
+ package game
+
+ Player :: struct {
+-	a: int, // first
++	a:                      int, // first
+ 	position_x, position_y: int, // second
+ }
+=== odinls.json
+ {"format": {"alignment": "always"}}
+`)
+}

@@ -7,6 +7,7 @@ import "core:strings"
 Line :: struct {
 	first_token:     i32,
 	is_table_row:    bool,
+	number_offset:   i32,
 	depth:           i32,
 	anchors:         [Anchor]i32,
 	old_indentation: string,
@@ -30,6 +31,26 @@ begin_line :: proc(state: ^State, index: int, old_indentation: string) {
 	scope := &state.scopes[len(state.scopes) - 1]
 	line.depth = i32(len(state.scopes))
 	line.is_table_row = scope.kind == .Literal && scope.is_at_start && !scope.hangs && line.indentation.rest == ""
+	if line.is_table_row && starts_number(state.tokens[index].kind) {
+		line.number_offset = spaces_before_number(state, state.lines[scope.base_line].old_indentation, old_indentation)
+	}
+}
+
+@(private = "file")
+spaces_before_number :: proc(state: ^State, base, old: string) -> i32 {
+	if state.space_unit > 0 {
+		return i32(max(len(old) - len(base) - state.space_unit, 0))
+	}
+	return i32(len(old) - len(strings.trim_right(old, " ")))
+}
+
+@(private)
+starts_number :: proc(kind: tokenizer.Token_Kind) -> bool {
+	#partial switch kind {
+	case .Integer, .Float, .Sub:
+		return true
+	}
+	return false
 }
 
 @(private = "file")
@@ -134,17 +155,27 @@ continue_line :: proc(state: ^State, owner: ^Line, old: string) -> Indentation {
 
 @(private)
 find_space_unit :: proc(code: string, tokens: []Token) -> int {
+	smallest_before_number := 0
 	for token, i in tokens[1:] {
-		if !token.starts_line || tokens[i].kind != .Open_Brace {
+		is_number := starts_number(token.kind)
+		if !token.starts_line || tokens[i].kind != .Open_Brace && !(is_number && tokens[i].kind == .Comma) {
 			continue
 		}
 		indentation := indentation_in(code, token)
 		if indentation == "" {
 			continue
 		}
-		return len(indentation) if strings.trim_left(indentation, " ") == "" else 0
+		if strings.trim_left(indentation, " ") != "" {
+			return 0
+		}
+		if !is_number {
+			return len(indentation)
+		}
+		if smallest_before_number == 0 || len(indentation) < smallest_before_number {
+			smallest_before_number = len(indentation)
+		}
 	}
-	return 0
+	return smallest_before_number
 }
 
 @(private)
