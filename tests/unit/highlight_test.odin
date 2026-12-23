@@ -213,3 +213,14 @@ package game
 import "<|>../shapes*/
 `)
 }
+
+@(test)
+highlights_mark_the_receiver_of_an_arrow_call_once :: proc(t: ^testing.T) {
+	expect_highlights(t, `
+package game
+
+Button :: struct { press: proc(button: ^Button) }
+
+main :: proc(<write|bu<|>tton|>: Button) { <read|button|>.press->call(); <read|button|>->press() }
+`)
+}

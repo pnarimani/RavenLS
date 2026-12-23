@@ -11,6 +11,9 @@ Use :: struct {
 }
 
 uses_at :: proc(session: ^Session, file: ^syntax.File, name: string, offsets: []int, allocator := context.allocator) -> []Use {
+	if len(offsets) == 0 {
+		return nil
+	}
 	c := program_of(session)
 	in_program := file_in_program(c, file)
 	if in_program == nil || is_cancelled(c) {
@@ -26,10 +29,11 @@ uses_at :: proc(session: ^Session, file: ^syntax.File, name: string, offsets: []
 		uses:    [dynamic]Use,
 	}
 	search := Search {
-		file = in_program,
-		name = name,
-		path = make([dynamic]^ast.Node, 0, 32, context.temp_allocator),
-		uses = make([dynamic]Use, 0, len(offsets), allocator),
+		file    = in_program,
+		name    = name,
+		offsets = offsets,
+		path    = make([dynamic]^ast.Node, 0, 32, context.temp_allocator),
+		uses    = make([dynamic]Use, 0, len(offsets), allocator),
 	}
 	visitor := ast.Visitor {
 		data = &search,
@@ -40,8 +44,7 @@ uses_at :: proc(session: ^Session, file: ^syntax.File, name: string, offsets: []
 				return nil
 			}
 			start, end := syntax.extent_of(node)
-			first, _ := slice.binary_search(search.offsets, start)
-			if first == len(search.offsets) || search.offsets[first] > end {
+			if !is_any_within(search.offsets, start, end) {
 				return nil
 			}
 			append(&search.path, node)
@@ -56,26 +59,29 @@ uses_at :: proc(session: ^Session, file: ^syntax.File, name: string, offsets: []
 		},
 	}
 
-	next := 0
-	declarations := syntax.tree(file).decls[:]
-	for &declaration, i in declarations {
-		start, end := syntax.extent_of(declaration)
-		for next < len(offsets) && offsets[next] < start {
-			next += 1
-		}
-		first := next
-		for next < len(offsets) && offsets[next] <= end {
-			visit := Visit{c, {offsets[next], offsets[next]}, nil}
-			visit_declarations(&visit, in_program, declarations[i:][:1])
-			next += 1
-		}
-		if c.is_aborted {
-			return nil
-		}
-		if first < next {
-			search.offsets = offsets[first:next]
-			syntax.walk_with_bodies(&visitor, file, declaration, bodies_of(in_program.package_))
-		}
+	visit := Visit {
+		c       = c,
+		span    = {offsets[0], offsets[len(offsets) - 1]},
+		offsets = offsets,
 	}
-	return search.uses[:]
+	declarations := syntax.tree(file).decls[:]
+	visit_declarations(&visit, in_program, declarations)
+	if c.is_aborted {
+		return nil
+	}
+	for declaration in declarations {
+		syntax.walk_with_bodies(&visitor, file, declaration, bodies_of(in_program.package_))
+	}
+	slice.stable_sort_by(search.uses[:], proc(a, b: Use) -> bool {
+		return a.start < b.start
+	})
+	return slice.unique_proc(search.uses[:], proc(a, b: Use) -> bool {
+		return a.start == b.start
+	})
+}
+
+@(private)
+is_any_within :: proc(offsets: []int, start, end: int) -> bool {
+	next, _ := slice.binary_search(offsets, start)
+	return next < len(offsets) && offsets[next] <= end
 }

@@ -16,6 +16,7 @@ SIGNATURES_OF_A_LARGE_GROUP :: Benchmark{"edit to signature help on 44 overloads
 TYPE_DEFINITION_AFTER_EDIT :: Benchmark{"edit to type definition", Latency{ANSWER_LIMIT, 500, type_definition_after_edit}}
 HIGHLIGHT_AFTER_EDIT :: Benchmark{"edit to highlights of a variable", Latency{ANSWER_LIMIT, 500, highlight_after_edit}}
 HIGHLIGHT_EVERYWHERE :: Benchmark{"edit to highlights of a field used 300 times", Latency{ANSWER_LIMIT, 500, highlight_everywhere}}
+HIGHLIGHT_IN_A_LONG_PROCEDURE :: Benchmark{"edit to highlights of a variable used 3,000 times", Latency{ANSWER_LIMIT, 200, highlight_in_a_long_procedure}}
 USING_ACTIONS_AFTER_EDIT :: Benchmark{"edit to the actions of a using", Latency{ANSWER_LIMIT, 500, using_actions_after_edit}}
 
 MORE_IMPORTS :: "import \"core:math/linalg/hlsl\"\nimport vk \"vendor:vulkan\"\n"
@@ -77,6 +78,15 @@ highlight_after_edit :: proc(recorder: ^Recorder) {
 
 highlight_everywhere :: proc(recorder: ^Recorder) {
 	highlight_in_parser(recorder, ".curr_tok")
+}
+
+highlight_in_a_long_procedure :: proc(recorder: ^Recorder) {
+	LINE :: "\ttotal = total + 1\n"
+	code := strings.concatenate({MORE_CODE, "count_for_long :: proc() -> int {\n\ttotal := 0\n", strings.repeat(LINE, 1_500), "\treturn total\n}\n"})
+	conversation: Conversation
+	recorder.is_failed ||= !begin_conversation(&conversation, features.ALL, MORE_IMPORTS, code)
+	defer end_conversation(&conversation)
+	edit_and_ask(recorder, &conversation, "textDocument/documentHighlight", strings.index(conversation.project.code, "total := 0") + 1, `"kind"`)
 }
 
 @(private = "file")
