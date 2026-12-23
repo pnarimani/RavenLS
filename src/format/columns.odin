@@ -15,6 +15,7 @@ Column_Side :: enum u8 {
 @(private)
 Column :: struct {
 	side:        Column_Side,
+	is_tight:    bool,
 	part:        Line_Part,
 	old_start:   i32,
 	old_end:     i32,
@@ -30,7 +31,7 @@ Line_Part :: enum u8 {
 	Comment,
 }
 
-@(private = "file")
+@(private)
 Member :: struct {
 	token, line, previous: i32,
 }
@@ -47,9 +48,15 @@ line_up :: proc(state: ^State) {
 	state.columns = make([dynamic]Column)
 	append(&state.columns, Column{})
 	above := Lines_Above{make([dynamic]i32)}
+	if state.style.alignment == .Never {
+		return
+	}
 	for &line, index in state.lines {
 		line.sibling = i32(sibling_above(state, &above, index))
 		if line.sibling >= 0 {
+			if state.style.alignment == .Always {
+				link_anchors(state, &members, int(line.sibling), index)
+			}
 			link_lines(state, &members, int(line.sibling), index)
 		} else if index > 0 && continues_comment(state, index) {
 			line.indentation = state.lines[index - 1].indentation
@@ -84,6 +91,7 @@ measure :: proc(state: ^State) {
 				token.gap = 1
 			case .As_Written:
 				is_kept := token.kind == .Comment || state.tokens[index - 1].kind == .Comment || token.is_gap_verbatim
+				is_kept &&= state.style.alignment != .Never || token.is_gap_verbatim
 				token.gap = token.old_gap if is_kept else min(token.old_gap, 1)
 			}
 		}
@@ -365,7 +373,7 @@ cell_end_at :: proc(state: ^State, index: i32, line: int) -> i32 {
 	return end
 }
 
-@(private = "file")
+@(private)
 link :: proc(state: ^State, members: ^[dynamic]Member, a, b: i32, upper, lower: int, wanted_side: Column_Side) {
 	left := &state.tokens[a]
 	right := &state.tokens[b]
@@ -377,7 +385,7 @@ link :: proc(state: ^State, members: ^[dynamic]Member, a, b: i32, upper, lower: 
 	}
 	if left.column == 0 {
 		left.column = i32(len(state.columns))
-		append(&state.columns, Column{side, part, left.old_column, end, i32(len(members))})
+		append(&state.columns, Column{side, false, part, left.old_column, end, i32(len(members))})
 		append(members, Member{a, i32(upper), -1})
 		link_lines_above(state, members, left.column, upper)
 	}
@@ -467,7 +475,7 @@ place_columns :: proc(state: ^State, members: []Member) {
 			token := state.tokens[member.token]
 			starts_line := member.token == state.lines[member.line].first_token && token.kind != .Comment
 			furthest = max(furthest, position_before(state, member) + cell_width(state, member, column))
-			smallest_gap = min(smallest_gap, 0 if starts_line else max(token.old_gap, token.gap))
+			smallest_gap = min(smallest_gap, 0 if starts_line else 1 if column.is_tight else max(token.old_gap, token.gap))
 		}
 		for at := column.last_member; at >= 0; at = members[at].previous {
 			member := members[at]

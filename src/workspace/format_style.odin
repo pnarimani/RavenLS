@@ -8,6 +8,7 @@ Format_Config :: struct {
 	indentation:     string,
 	tab_width:       Maybe(int),
 	max_blank_lines: Maybe(int),
+	alignment:       string,
 	braces:          string,
 	semicolons:      string,
 	trailing_commas: string,
@@ -19,6 +20,7 @@ read_style :: proc(config: Format_Config, problems: ^[dynamic]string) -> format.
 	read_choice(&style.indents_with_spaces, "indentation", config.indentation, {"tabs", "spaces"}, problems)
 	read_number(&style.tab_width, "tab_width", config.tab_width, 1, 16, problems)
 	read_number(&style.max_blank_lines, "max_blank_lines", config.max_blank_lines, 0, 100, problems)
+	read_choice(&style.alignment, "alignment", config.alignment, {"keep", "always", "never"}, problems)
 	read_choice(&style.keeps_braces, "braces", config.braces, {"attached", "keep"}, problems)
 	read_choice(&style.keeps_semicolons, "semicolons", config.semicolons, {"remove", "keep"}, problems)
 	read_choice(&style.keeps_last_commas, "trailing_commas", config.trailing_commas, {"add", "keep"}, problems)

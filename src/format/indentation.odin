@@ -7,6 +7,8 @@ import "core:strings"
 Line :: struct {
 	first_token:     i32,
 	is_table_row:    bool,
+	depth:           i32,
+	anchors:         [Anchor]i32,
 	old_indentation: string,
 	indentation:     Indentation,
 	sibling:         i32,
@@ -26,6 +28,7 @@ begin_line :: proc(state: ^State, index: int, old_indentation: string) {
 	line := &state.lines[len(state.lines) - 1]
 	line.indentation = indentation_of(state, index, old_indentation)
 	scope := &state.scopes[len(state.scopes) - 1]
+	line.depth = i32(len(state.scopes))
 	line.is_table_row = scope.kind == .Literal && scope.is_at_start && !scope.hangs && line.indentation.rest == ""
 }
 

@@ -59,6 +59,7 @@ lay_out :: proc(state: ^State) {
 		if token.kind != .Comment && token.kind != .EOF {
 			state.tokens[index].role = role_of(state, index)
 		}
+		note_anchor(state, index)
 		if !token.starts_line && token.kind != .EOF {
 			state.tokens[index].space = space_before(state, index)
 			state.tokens[index].is_gap_verbatim ||= state.scopes[len(state.scopes) - 1].is_assembly

@@ -202,3 +202,58 @@ largest :: proc(a, b: $T) -> T
 }
 `)
 }
+
+@(test)
+aligning_every_group_is_an_option :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+=== main.odin
+ package game
+
+-SMALL :: 1 // least
+-MEDIUM :: 20 // most
++SMALL  :: 1  // least
++MEDIUM :: 20 // most
+
+ LONGEST_NAME :: 3
+
+ Player :: struct {
+-	name: string,
++	name:           string,
+ 	// in points
+-	kind: Kind,
++	kind:           Kind,
+ 	health, energy: int,
+ }
+
+ Kind :: enum {
+-	Small = 1,
++	Small  = 1,
+ 	Medium = 2,
+ }
+
+ main :: proc() {
+ 	x := 1
+ 	longer := Player{
+-		name = "a",
++		name   = "a",
+ 		energy = 2,
+ 	}
+ }
+=== odinls.json
+ {"format": {"alignment": "always"}}
+`)
+}
+
+@(test)
+removing_alignment_is_an_option :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+=== main.odin
+ package game
+
+-SMALL  :: 1  // least
++SMALL :: 1 // least
+ MEDIUM :: 20 // most
+=== odinls.json
+ {"format": {"alignment": "never"}}
+`)
+}

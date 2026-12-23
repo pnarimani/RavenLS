@@ -1,9 +1,16 @@
 package format
 
+Alignment :: enum u8 {
+	Keep,
+	Always,
+	Never,
+}
+
 Style :: struct {
 	indents_with_spaces: bool,
 	tab_width:           int,
 	max_blank_lines:     int,
+	alignment:           Alignment,
 	keeps_braces:        bool,
 	keeps_semicolons:    bool,
 	keeps_last_commas:   bool,
