@@ -39,14 +39,14 @@ path_in :: proc(root, path: string, allocator := context.allocator) -> string {
 	return full_path
 }
 
-configure_odin_root :: proc(directory, root: string) {
+configure_odin_root :: proc(directory, root, settings: string) {
 	config, _ := os.join_path({directory, workspace.CONFIG_NAME}, context.temp_allocator)
 	fmt.assertf(!os.exists(config), "a project with its own %s has to set \"odin_root\" there", workspace.CONFIG_NAME)
-	write_file(directory, workspace.CONFIG_NAME, odin_root_config(root))
+	write_file(directory, workspace.CONFIG_NAME, odin_root_config(root, settings))
 }
 
-odin_root_config :: proc(root: string) -> string {
-	return fmt.tprintf(`{{"odin_root": %q}}`, root)
+odin_root_config :: proc(root: string, settings := "") -> string {
+	return fmt.tprintf(`{{"odin_root": %q%s%s}}`, root, ", " if settings != "" else "", settings)
 }
 
 fixture_root :: proc(allocator := context.allocator) -> string {

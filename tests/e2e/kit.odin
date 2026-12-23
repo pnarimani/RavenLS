@@ -9,6 +9,7 @@ expect_definition_in_library :: testkit.expect_definition_in_library
 expect_diagnostics :: testkit.expect_diagnostics
 expect_folds :: testkit.expect_folds
 expect_hover :: testkit.expect_hover
+expect_links :: testkit.expect_links
 expect_no_completions :: testkit.expect_no_completions
 expect_no_definition :: testkit.expect_no_definition
 expect_no_hover :: testkit.expect_no_hover

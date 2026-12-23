@@ -50,6 +50,7 @@ Options :: struct {
 	features:           []request.Feature,
 	services:           []service.Service,
 	odin_root:          string,
+	settings:           string,
 	worker_count:       int,
 	position_encodings: []string,
 	watches_files:      bool,
@@ -83,7 +84,7 @@ create_client :: proc(t: ^testing.T, files: []Project_File, directory := "") -> 
 connect_in_process :: proc(t: ^testing.T, files: []Project_File, options: Options, directory := "") -> ^Client {
 	client := create_client(t, files, directory)
 	if options.odin_root != "" && !client.keeps_files {
-		configure_odin_root(client.directory, options.odin_root)
+		configure_odin_root(client.directory, options.odin_root, options.settings)
 	}
 	server_options := server.Options {
 		features     = options.features,

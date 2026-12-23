@@ -49,7 +49,7 @@ start_in_process_server :: proc(t: ^testing.T, files: []Project_File, options: O
 }
 
 @(private)
-begin_session :: proc(target: Target, files: []Project_File, loc: runtime.Source_Code_Location) -> (session: Session, ok: bool) {
+begin_session :: proc(target: Target, files: []Project_File, loc: runtime.Source_Code_Location, options := Maybe(Options){}) -> (session: Session, ok: bool) {
 	session.files = files
 	if len(files) == 0 {
 		return
@@ -57,7 +57,7 @@ begin_session :: proc(target: Target, files: []Project_File, loc: runtime.Source
 	session.main = main_file(files)
 	switch receiver in target {
 	case ^testing.T:
-		session.client = start_in_process_server(receiver, files, default_options(), loc)
+		session.client = start_in_process_server(receiver, files, options.? or_else default_options(), loc)
 	case ^Client:
 		session.client = receiver
 		session.is_borrowed = true
