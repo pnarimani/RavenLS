@@ -49,7 +49,7 @@ use_import :: proc(ctx: ^Context, file: ^syntax.File, directory: string) -> (nam
 use_imports :: proc(ctx: ^Context, file: ^syntax.File, directories: []string) -> (names: []string, edits: []lsp.Text_Edit) {
 	names = make([]string, len(directories))
 	taken := names_at_top_level(ctx, file)
-	own_directory := workspace.directory_of(file.path)
+	own_directory := workspace.directory_in_editor(ctx.view.sources, ctx.view.settings, file, context.temp_allocator)
 	known := make(map[string]string, context.temp_allocator)
 	for imported in syntax.list_imports(file, context.temp_allocator) {
 		name := imported.alias if imported.alias != "" else index.import_name_of("", imported.path)
@@ -65,7 +65,7 @@ use_imports :: proc(ctx: ^Context, file: ^syntax.File, directories: []string) ->
 	for directory, i in directories {
 		if directory not_in known {
 			pkg := find_package(ctx, directory) or_continue
-			path := pkg.import_path if pkg.import_path != "" else workspace.relative_path(own_directory, directory)
+			path := path_to_package(ctx, file, pkg)
 			name := pkg.import_name if pkg.import_name != "" else pkg.name
 			if name in taken {
 				name = strings.concatenate({qualifier_of(pkg.import_path if pkg.import_path != "" else directory), "_", name})
@@ -77,6 +77,14 @@ use_imports :: proc(ctx: ^Context, file: ^syntax.File, directories: []string) ->
 		names[i] = known[directory]
 	}
 	return names, add_imports(ctx, file, wanted[:])
+}
+
+path_to_package :: proc(ctx: ^Context, file: ^syntax.File, pkg: index.Package) -> string {
+	if pkg.import_path != "" {
+		return pkg.import_path
+	}
+	own_directory := workspace.directory_in_editor(ctx.view.sources, ctx.view.settings, file, context.temp_allocator)
+	return workspace.relative_path(own_directory, pkg.link if pkg.link != "" else pkg.directory)
 }
 
 @(private = "file")

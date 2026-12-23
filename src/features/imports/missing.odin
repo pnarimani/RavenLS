@@ -72,7 +72,7 @@ find_candidates :: proc(ctx: ^request.Context, name, field: string) -> []Candida
 			continue
 		}
 		append(&candidates, Candidate{
-			path            = pkg.import_path if pkg.import_path != "" else workspace.relative_path(own_directory, pkg.directory),
+			path            = request.path_to_package(ctx, ctx.file, pkg),
 			alias           = name if pkg.import_name == "" else "",
 			directory       = pkg.directory,
 			is_in_workspace = pkg.is_in_workspace,

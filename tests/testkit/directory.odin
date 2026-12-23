@@ -3,13 +3,22 @@ package testkit
 import "../../src/workspace"
 import "core:fmt"
 import "core:os"
+import "core:strings"
+
+@(private = "file")
+LINK_ARROW :: " -> "
 
 create_directory :: proc(files: []Project_File) -> string {
 	created, error := os.make_directory_temp("", "odinls-*", context.allocator)
 	fmt.assertf(error == nil, "could not create a temporary directory: %v", error)
 	root, _ := os.get_absolute_path(created, context.allocator)
 	for file in files {
-		write_file(root, file.path, file.source.text)
+		if link, is_link, target := strings.partition(file.path, LINK_ARROW); is_link != "" {
+			error = os.symlink(target, path_in(root, link, context.temp_allocator))
+			fmt.assertf(error == nil, "could not link %s: %v", file.path, error)
+		} else {
+			write_file(root, file.path, file.source.text)
+		}
 	}
 	return root
 }

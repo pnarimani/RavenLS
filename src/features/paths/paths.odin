@@ -36,7 +36,7 @@ complete_paths :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> 
 	search := Search {
 		ctx       = ctx,
 		place     = place,
-		directory = workspace.directory_of(ctx.file.path),
+		directory = workspace.directory_in_editor(ctx.view.sources, ctx.view.settings, ctx.file),
 		typed     = ctx.file.text[place.start:cursor],
 		items     = make([dynamic]lsp.Completion_Item),
 	}
@@ -80,11 +80,12 @@ add_packages :: proc(search: ^Search, colon: int) {
 	collection := search.typed[:colon + 1]
 	range := request.range_of(search.ctx, search.ctx.file, search.place.start + len(collection), search.place.end)
 	typed := search.typed[len(collection):]
+	own_directory := workspace.directory_of(search.ctx.file.path)
 	for pkg, i in index.packages(search.ctx.view.index, collection, context.temp_allocator) {
 		if i % 256 == 0 && request.is_cancelled(search.ctx) {
 			return
 		}
-		if !pkg.is_for_target || pkg.directory == search.directory {
+		if !pkg.is_for_target || pkg.directory == own_directory {
 			continue
 		}
 		if collection != "" {
@@ -94,7 +95,7 @@ add_packages :: proc(search: ^Search, colon: int) {
 			continue
 		}
 		if pkg.is_in_workspace {
-			if path := workspace.relative_path(search.directory, pkg.directory); matches(path, typed) && (typed != "" || pkg.import_path == "") {
+			if path := workspace.relative_path(search.directory, pkg.link if pkg.link != "" else pkg.directory); matches(path, typed) && (typed != "" || pkg.import_path == "") {
 				add(search, path, .Module, range, "1", detail_of(pkg))
 			}
 		}

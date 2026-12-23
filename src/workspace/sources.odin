@@ -184,6 +184,30 @@ uri_in_editor :: proc(sources: ^Sources, path: string, allocator := context.allo
 	return uri_from_path(path, allocator)
 }
 
+directory_in_editor :: proc(sources: ^Sources, settings: ^Settings, file: ^syntax.File, allocator := context.allocator) -> string {
+	given, is_file := path_from_uri(file.uri, context.temp_allocator)
+	if is_file && given != file.path {
+		spelled := with_canonical_root(sources, given, context.temp_allocator)
+		for root in settings.roots {
+			if is_inside(spelled, root) {
+				return directory_of(strings.clone(spelled, allocator))
+			}
+		}
+	}
+	return directory_of(file.path)
+}
+
+@(private = "file")
+with_canonical_root :: proc(sources: ^Sources, path: string, allocator := context.allocator) -> string {
+	sync.guard(&sources.mutex)
+	for alias in sources.aliases {
+		if is_inside(path, alias.given) {
+			return strings.concatenate({alias.canonical, path[len(alias.given):]}, allocator)
+		}
+	}
+	return path
+}
+
 @(private = "file")
 record_change :: proc(sources: ^Sources, path: string) {
 	directory := os.dir(path)

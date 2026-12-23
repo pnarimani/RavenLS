@@ -30,7 +30,7 @@ Search :: struct {
 
 @(private)
 find_links :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> []lsp.Document_Link {
-	search := Search{ctx, workspace.directory_of(ctx.file.path), make([dynamic]lsp.Document_Link)}
+	search := Search{ctx, workspace.directory_in_editor(ctx.view.sources, ctx.view.settings, ctx.file), make([dynamic]lsp.Document_Link)}
 	tree := syntax.tree(ctx.file)
 	for declaration in tree.imports {
 		if request.is_cancelled(ctx) {

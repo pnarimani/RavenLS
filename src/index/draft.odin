@@ -13,6 +13,7 @@ Place :: struct {
 	import_path:     string,
 	is_in_workspace: bool,
 	is_outside:      bool,
+	link:            string,
 }
 
 Draft :: struct {
