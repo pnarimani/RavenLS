@@ -625,7 +625,7 @@ fix_advance_to_next_stmt :: proc(p: ^Parser) {
 				p.fix_count += 1
 				return
 			}
-			if t.pos.offset < p.fix_prev_pos.offset {
+			if t.pos.offset > p.fix_prev_pos.offset {
 				p.fix_prev_pos = t.pos
 				p.fix_count = 0
 				return
@@ -3771,7 +3771,7 @@ parse_unary_expr :: proc(p: ^Parser, lhs: bool) -> ^ast.Expr {
 	case .Period:
 		op := advance_token(p)
 		field: ^ast.Ident
-		if p.curr_tok.kind == .Ident && !is_decl_on_later_line(p) {
+		if p.curr_tok.kind == .Ident && !is_on_later_line(p) {
 			field = parse_ident(p)
 		} else {
 			error(p, end_pos(op), "expected a selector")

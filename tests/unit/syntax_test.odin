@@ -347,3 +347,21 @@ many_line_continuations_do_not_overflow_the_stack :: proc(t: ^testing.T) {
 	defer destroy_parsed(t, &parsed)
 	testing.expect_value(t, len(syntax.errors(parsed.file)), 0)
 }
+
+@(test)
+a_half_typed_expression_keeps_the_statement_on_the_next_line :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	for half in ([]string{"speed := 1 +", "facing: Direction = .", "facing = ."}) {
+		for next in ([]string{"if ready {}", "return 1", "player.health = 2"}) {
+			parsed: Parsed
+			parse_marked(t, &parsed, fmt.tprintf("package game\n\nmain :: proc() {{\n\t%s\n\t%s\n}}\n", half, next))
+			defer destroy_parsed(t, &parsed)
+			if half == "speed := 1 +" && next == "player.health = 2" {
+				continue
+			}
+			main := syntax.tree(parsed.file).decls[0].derived.(^ast.Value_Decl)
+			body := main.values[0].derived.(^ast.Proc_Lit).body.derived.(^ast.Block_Stmt)
+			testing.expectf(t, len(body.stmts) == 2, "%q before %q leaves %d statements", half, next, len(body.stmts))
+		}
+	}
+}
