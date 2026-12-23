@@ -5,7 +5,6 @@ import "base:intrinsics"
 @(private)
 MAX_PATTERN_LENGTH :: 1024
 
-@(private)
 NO_MATCH :: min(i32) / 2
 
 @(private = "file")
@@ -153,7 +152,6 @@ highest_score_of_letters :: proc "contextless" (name, pattern: string, places: ^
 	return best * 4 - i32(min(len(name) - len(pattern), 40))
 }
 
-@(private)
 fuzzy_score :: proc "contextless" (name, pattern: string) -> i32 #no_bounds_check {
 	if len(pattern) == 0 {
 		return 0
