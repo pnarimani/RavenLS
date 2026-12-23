@@ -3,7 +3,6 @@ package index
 import "../syntax"
 import "../text"
 import "../workspace"
-import "base:runtime"
 import "core:odin/ast"
 import "core:odin/parser"
 import "core:strings"
@@ -41,16 +40,15 @@ Collector :: struct {
 	file:        ^syntax.File,
 	tree:        ^ast.File,
 	settings:    ^workspace.Settings,
-	allocator:   runtime.Allocator,
+	imports:     []Imported,
 }
 
 draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settings, allocator := context.allocator) -> Draft {
 	context.allocator = allocator
 	collector := Collector {
-		file      = file,
-		tree      = syntax.tree(file),
-		settings  = settings,
-		allocator = allocator,
+		file     = file,
+		tree     = syntax.tree(file),
+		settings = settings,
 	}
 	collector.path = file.path
 	collector.place = place
@@ -61,6 +59,7 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 	if !collector.is_active {
 		return collector.draft
 	}
+	collect_imports(&collector)
 	visibility := flags_of_file(tags)
 	for statement in collector.tree.decls {
 		collect(&collector, statement, visibility)
@@ -112,17 +111,54 @@ collect_values :: proc(collector: ^Collector, node: ^ast.Value_Decl, inherited: 
 			declaration.kind = .Variable
 			declaration.flags = flags
 			declaration.signature = typed_value(collector.file.text, node.type, value, " = ")
+			declaration.type = type_form(collector, node.type) if node.type != nil else type_of_literal(value)
 		} else {
 			reading := read_value(collector.file.text, value)
 			declaration.kind = reading.kind
 			declaration.flags = flags + reading.flags
 			declaration.signature = reading.signature
+			declaration.type = type_of_value(collector, value)
 			if node.type != nil {
 				declaration.signature = typed_value(collector.file.text, node.type, value, " : ")
+				declaration.type = type_form(collector, node.type)
 			}
 		}
 		add(collector, name, declaration)
 	}
+}
+
+@(private = "file")
+type_of_value :: proc(collector: ^Collector, value: ^ast.Expr) -> string {
+	#partial switch node in value.derived {
+	case ^ast.Proc_Lit:
+		return type_of_first_parameter(collector, node.type)
+	case ^ast.Call_Expr:
+		if is_type_instance(node) {
+			return type_form(collector, node)
+		}
+	case ^ast.Proc_Group, ^ast.Basic_Lit, ^ast.Unary_Expr, ^ast.Binary_Expr, ^ast.Comp_Lit:
+	case ^ast.Ident:
+		if node.name != "true" && node.name != "false" && node.name != "nil" {
+			return type_form(collector, node)
+		}
+	case:
+		return type_form(collector, value)
+	}
+	return ""
+}
+
+@(private = "file")
+is_type_instance :: proc(node: ^ast.Call_Expr) -> bool {
+	name: string
+	#partial switch callee in node.expr.derived {
+	case ^ast.Ident:
+		name = callee.name
+	case ^ast.Selector_Expr:
+		if callee.field != nil {
+			name = callee.field.name
+		}
+	}
+	return name != "" && name[0] >= 'A' && name[0] <= 'Z'
 }
 
 @(private = "file")
