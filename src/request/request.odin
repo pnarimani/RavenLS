@@ -13,6 +13,11 @@ Failure :: struct {
 	message: string,
 }
 
+Output :: struct {
+	data: rawptr,
+	send: proc(data: rawptr, body: string),
+}
+
 Context :: struct {
 	client:       ^lsp.Client,
 	view:         ^snapshot.View,
@@ -22,6 +27,7 @@ Context :: struct {
 	cancellation: cancellation.Token,
 	failure:      Failure,
 	providers:    ^Providers,
+	output:       Output,
 }
 
 begin :: proc(ctx: ^Context, client: ^lsp.Client, view: ^snapshot.View, cache: ^sema.Cache, providers: ^Providers) {
@@ -44,6 +50,12 @@ is_cancelled :: proc(ctx: ^Context) -> bool {
 
 fail :: proc(ctx: ^Context, code: lsp.Error_Code, message: string) {
 	ctx.failure = {code, message}
+}
+
+notify :: proc(ctx: ^Context, method: string, params: any) {
+	if ctx.output.send != nil && !is_cancelled(ctx) {
+		ctx.output.send(ctx.output.data, lsp.encode_notification(method, params))
+	}
 }
 
 file_at :: proc(ctx: ^Context, path: string) -> ^syntax.File {

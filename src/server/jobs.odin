@@ -42,6 +42,7 @@ start_job :: proc(server: ^Server, method: request.Method, message: lsp.Message,
 		job.path = document_path_in(server, message.params)
 	}
 	request.begin(&job.ctx, &server.state.client, snapshot.retain(current_view(server)), &server.semantics, &server.providers)
+	job.ctx.output = {server, send_from_request}
 
 	{
 		sync.guard(&server.running.mutex)
@@ -82,6 +83,11 @@ cancel_all :: proc(running: ^Running_Requests, reason: cancellation.Reason) {
 	for job in running.jobs {
 		cancellation.cancel(&job.ctx.cancellation, reason)
 	}
+}
+
+@(private = "file")
+send_from_request :: proc(data: rawptr, body: string) {
+	send((^Server)(data), body)
 }
 
 @(private = "file")
