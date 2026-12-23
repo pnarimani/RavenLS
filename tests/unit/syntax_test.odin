@@ -240,3 +240,110 @@ every_prefix_of_a_program_parses_without_crashing :: proc(t: ^testing.T) {
 		_ = syntax.path_at(file, length, context.temp_allocator)
 	}
 }
+
+@(private = "file")
+expect_declarations :: proc(t: ^testing.T, code: string, names: []string, loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	parsed: Parsed
+	parse_marked(t, &parsed, code)
+	defer destroy_parsed(t, &parsed)
+	found := make([dynamic]string)
+	for declaration in syntax.tree(parsed.file).decls {
+		#partial switch value in declaration.derived {
+		case ^ast.Value_Decl:
+			append(&found, value.names[0].derived.(^ast.Ident).name)
+		case ^ast.Import_Decl:
+			append(&found, value.fullpath)
+		}
+	}
+	testing.expect_value(t, fmt.tprint(found[:]), fmt.tprint(names), loc = loc)
+	testing.expect(t, len(syntax.errors(parsed.file)) > 0, "the unclosed type is not reported", loc = loc)
+}
+
+@(test)
+an_unclosed_type_keeps_the_declarations_after_it :: proc(t: ^testing.T) {
+	openings := []string{
+		"struct {",
+		"struct {\n\thealth: int,",
+		"struct {\n\thealth: int",
+		"struct {\n\tusing entity: Entity,\n\ta, b: int,",
+		"struct #packed {\n\thealth: int,",
+		"enum {\n\tIdle,",
+		"enum {\n\tIdle",
+		"enum int {",
+		"union {\n\tint,",
+		"union {",
+		"bit_field u8 {\n\ta: int | 2,",
+	}
+	for opening in openings {
+		expect_declarations(t, fmt.tprintf("package game\n\nPlayer :: %s\n\nheal :: proc(p: ^Player) {{}}\n\nlives := 3\n", opening), {"Player", "heal", "lives"})
+		expect_declarations(t, fmt.tprintf("package game\n\nPlayer :: %s\n\n@(private)\nheal :: proc(p: ^Player) {{}}\n", opening), {"Player", "heal"})
+		expect_declarations(t, fmt.tprintf("package game\n\nPlayer :: %s\n\nimport \"core:fmt\"\n\nlives := 3\n", opening), {"Player", "\"core:fmt\"", "lives"})
+	}
+}
+
+@(test)
+parameters_with_inferred_types_may_span_lines :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	parsed: Parsed
+	parse_marked(t, &parsed, "package game\n\nheal :: proc(\n\tamount := 1,\n\tlimit := 2,\n) {}\n")
+	defer destroy_parsed(t, &parsed)
+	testing.expect_value(t, len(syntax.errors(parsed.file)), 0)
+}
+
+@(test)
+endless_nesting_is_an_error_and_fits_a_worker_stack :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	cases := []struct {before, open, middle, close, after: string}{
+		{"x := ", "(", "1", ")", ""},
+		{"x: ", "[1]", "int", "", ""},
+		{"x: ", "^", "int", "", ""},
+		{"x := ", "!", "a", "", ""},
+		{"x := ", "f(", "1", ")", ""},
+		{"x := ", "f[", "1", "]", ""},
+		{"x := ", "T{", "1", "}", ""},
+		{"x := ", "proc() { x := ", "1", "}", ""},
+		{"x: ", "proc(a: ", "int", ")", ""},
+		{"x :: ", "struct { a: ", "int", "}", ""},
+		{"x := 1", " + 1", "", "", ""},
+		{"x := 1", " if a else 1", "", "", ""},
+		{"x := 1", " or_else 1", "", "", ""},
+		{"x := a", ".b", "", "", ""},
+		{"x := a", "()", "", "", ""},
+		{"x := ", "#force_inline ", "f()", "", ""},
+		{"", "when a { ", "", "}", ""},
+		{"m :: proc() { ", "if a { ", "", "}", "}"},
+		{"m :: proc() { if a {}", " else if a {}", "", "", "}"},
+		{"m :: proc() { ", "for a { ", "", "}", "}"},
+		{"m :: proc() { ", "{ ", "", "}", "}"},
+		{"m :: proc() { ", "defer ", "f()", "", "}"},
+		{"x := ", "asm(", "int", ")", ""},
+	}
+	for c in cases {
+		parsed: Parsed
+		parse_marked(t, &parsed, strings.concatenate({"package game\n\nbefore :: 1\n", c.before, strings.repeat(c.open, 100_000), c.middle, strings.repeat(c.close, 100_000), c.after, "\n"}))
+		defer destroy_parsed(t, &parsed)
+		visitor := thread.create_and_start_with_poly_data(parsed.file, proc(file: ^syntax.File) {
+			_ = syntax.path_at(file, len(file.text) / 2, context.temp_allocator)
+			free_all(context.temp_allocator)
+		})
+		thread.join(visitor)
+		thread.destroy(visitor)
+
+		is_reported: bool
+		for error in syntax.errors(parsed.file) {
+			is_reported ||= strings.contains(error.message, "nested too deeply")
+		}
+		testing.expectf(t, is_reported, "%s was not reported", c.open)
+		testing.expect(t, len(syntax.tree(parsed.file).decls) >= 1)
+	}
+}
+
+@(test)
+many_line_continuations_do_not_overflow_the_stack :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	parsed: Parsed
+	parse_marked(t, &parsed, strings.concatenate({"package game\n\nx := 1 +", strings.repeat(" \\\n", 200_000), " 2\n"}))
+	defer destroy_parsed(t, &parsed)
+	testing.expect_value(t, len(syntax.errors(parsed.file)), 0)
+}
