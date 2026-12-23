@@ -122,6 +122,7 @@ a_new_server_removes_what_a_killed_one_left_behind :: proc(t: ^testing.T) {
 	defer testkit.remove_directory(temporary)
 	killed, compiler := start_with_hanging_compiler(t, temporary)
 	posix.kill(posix.pid_t(testkit.process_id(killed)), .SIGKILL)
+	expect_ended(killed)
 	testkit.disconnect(killed)
 	posix.killpg(compiler, .SIGKILL)
 	left, _ := os.read_all_directory_by_path(temporary, context.temp_allocator)
