@@ -6,6 +6,7 @@ import "../../src/snapshot"
 import "../../src/syntax"
 import "../../src/workspace"
 import "../testkit"
+import "base:runtime"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -278,8 +279,8 @@ open_disk :: proc(t: ^testing.T, disk: ^Disk, source: string) {
 	files, problem := testkit.parse_project(source)
 	testing.expect_value(t, problem, "")
 	disk.directory = testkit.create_directory(files)
-	arenas.init(&disk.pool, syntax.ARENA_LIMITS)
-	workspace.init_sources(&disk.sources, &disk.pool)
+	arenas.init(&disk.pool, syntax.ARENA_LIMITS, runtime.heap_allocator())
+	workspace.init_sources(&disk.sources, &disk.pool, allocator = runtime.heap_allocator())
 }
 
 @(private = "file")
@@ -417,7 +418,7 @@ large_files_wait_for_room_when_everything_is_read :: proc(t: ^testing.T) {
 	crowd: Crowd
 	crowd.path = join(directory, "main.odin")
 	code_size := len("package game\n\nlives := 3\n")
-	workspace.init_bulk_reader(&crowd.reader, 2 * code_size * workspace.TREE_BYTES_PER_CODE_BYTE)
+	workspace.init_bulk_reader(&crowd.reader, 2 * code_size * workspace.TREE_BYTES_PER_CODE_BYTE, runtime.heap_allocator())
 	defer workspace.destroy_bulk_reader(&crowd.reader)
 
 	threads: [6]^thread.Thread
