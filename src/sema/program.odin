@@ -19,6 +19,7 @@ PROGRAM_ARENA_LIMITS :: arenas.Limits {
 }
 
 @(private)
+VISITS_BETWEEN_CHECKS :: 64
 RESOLVED_SHARE :: 3
 
 @(private)
@@ -44,6 +45,7 @@ Program :: struct {
 	owner:        ^Package,
 	scratch:      Package,
 	depth:        int,
+	visited:      int,
 	steps:        int,
 	clock:        int,
 	depth_limit:  int,
@@ -127,6 +129,7 @@ begin_program :: proc(c: ^Program, session: ^Session) {
 	c.session = session
 	c.depth = 0
 	c.steps = 0
+	c.visited = 0
 	c.is_aborted = false
 	c.is_too_deep = false
 	c.is_retrying = false
@@ -138,12 +141,18 @@ begin_program :: proc(c: ^Program, session: ^Session) {
 		package_.is_stale = package_.is_loaded && !is_current(c, package_, now)
 	}
 	unload_stale_packages(c)
+	trust_libraries(c)
+	clear_scratch(c)
+}
+
+@(private = "file")
+trust_libraries :: proc(c: ^Program) {
+	snapshot.forget_trusted_files(c.session.files)
 	for _, package_ in c.packages {
 		if package_.is_loaded && package_.is_library {
 			snapshot.trust_files(c.session.files, package_.directory, package_.sources)
 		}
 	}
-	clear_scratch(c)
 }
 
 @(private = "file")
@@ -244,35 +253,74 @@ is_cancelled :: proc(c: ^Program) -> bool {
 forget_unused_packages :: proc(c: ^Program, budget: int) {
 	spread_use(c)
 	for {
-		total, resolved := 0, 0
-		oldest, largest: ^Package
-		most := 0
-		for _, package_ in c.packages {
-			if !package_.is_loaded {
-				continue
-			}
-			size := resolved_memory(package_)
-			resolved += size
-			total += size + file_memory(package_)
-			if oldest == nil || package_.last_used < oldest.last_used {
-				oldest = package_
-			}
-			if size > most {
-				largest, most = package_, size
-			}
-		}
-		forgotten: ^Package
-		if resolved > budget / RESOLVED_SHARE {
-			forgotten = largest
-		} else if total > budget && oldest.last_used != c.clock {
-			forgotten = oldest
-		}
-		if forgotten == nil {
+		usage := measure_packages(c)
+		if usage.resolved > budget / RESOLVED_SHARE {
+			forget_package(c, usage.largest)
+		} else if usage.total > budget && usage.oldest.last_used != c.clock {
+			forget_package(c, usage.oldest)
+		} else {
 			return
 		}
-		forgotten.is_stale = true
-		unload_stale_packages(c)
 	}
+}
+
+@(private)
+make_room_while_visiting :: proc(c: ^Program) {
+	c.visited += 1
+	if c.visited % VISITS_BETWEEN_CHECKS == 0 {
+		make_room(c)
+	}
+}
+
+@(private = "file")
+make_room :: proc(c: ^Program) {
+	budget := c.session.cache.budget
+	usage := measure_packages(c)
+	if usage.total <= budget {
+		return
+	}
+	spread_use(c)
+	is_changed := false
+	for usage.total > budget && usage.oldest.last_used != c.clock {
+		forget_package(c, usage.oldest)
+		is_changed = true
+		usage = measure_packages(c)
+	}
+	if is_changed {
+		trust_libraries(c)
+	}
+}
+
+@(private = "file")
+Usage :: struct {
+	total, resolved: int,
+	oldest, largest: ^Package,
+}
+
+@(private = "file")
+measure_packages :: proc(c: ^Program) -> (usage: Usage) {
+	most := 0
+	for _, package_ in c.packages {
+		if !package_.is_loaded {
+			continue
+		}
+		size := resolved_memory(package_)
+		usage.resolved += size
+		usage.total += size + file_memory(package_)
+		if usage.oldest == nil || package_.last_used < usage.oldest.last_used {
+			usage.oldest = package_
+		}
+		if size > most {
+			usage.largest, most = package_, size
+		}
+	}
+	return
+}
+
+@(private = "file")
+forget_package :: proc(c: ^Program, package_: ^Package) {
+	package_.is_stale = true
+	unload_stale_packages(c)
 }
 
 @(private = "file")
@@ -373,6 +421,7 @@ load_package :: proc(c: ^Program, package_: ^Package) {
 	if package_.is_loaded {
 		return
 	}
+	make_room(c)
 	package_.is_loaded = true
 	package_.is_library = workspace.is_library(c.settings, package_.directory)
 	note_check(c, package_, time.tick_now())

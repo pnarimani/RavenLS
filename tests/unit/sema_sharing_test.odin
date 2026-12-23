@@ -336,3 +336,25 @@ an_unreadable_file_does_not_make_its_package_load_again :: proc(t: ^testing.T) {
 	restart(shared)
 	testing.expect(t, symbol_named(shared, session, "", "SECRET") != nil)
 }
+
+@(test)
+packages_of_earlier_requests_make_room_for_new_ones :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	shared := open_shared()
+	defer close_shared(shared)
+	session := &shared.resolver.session
+	shared.resolver.cache.budget = 1 << 20
+	strings_package := sema.package_in(session, ODIN_ROOT + "/core/strings")
+	testing.expect(t, len(sema.names_in_package(session, strings_package)) > 0)
+	restart(shared)
+	testing.expect(t, strings_package.is_loaded)
+	net_package := sema.package_in(session, ODIN_ROOT + "/core/net")
+	names := sema.names_in_package(session, net_package)
+	testing.expect(t, !strings_package.is_loaded, "both packages are in memory at the same time")
+	testing.expect(t, net_package.is_loaded)
+	for symbol in names {
+		sema.type_of(session, symbol)
+	}
+	restart(shared)
+	testing.expect(t, len(sema.names_in_package(session, strings_package)) > 0)
+}

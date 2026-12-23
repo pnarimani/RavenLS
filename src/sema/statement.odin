@@ -47,6 +47,7 @@ visit_declarations :: proc(v: ^Visit, file: ^Package_File, statements: []^ast.St
 			if !touches(v, node) {
 				continue
 			}
+			make_room_while_visiting(v.c)
 			v.innermost = file.scope
 			visit_attributes(v, file.scope, node.attributes[:])
 			for name in node.names {
@@ -711,6 +712,7 @@ visit_procedure :: proc(v: ^Visit, scope: ^Scope, node: ^ast.Proc_Lit) {
 		return
 	}
 	v.innermost = procedure.scope
+	make_room_while_visiting(c)
 	visit_statement(v, procedure.scope, body_of(scope.file.package_, scope.file.file, node))
 }
 
