@@ -3,6 +3,7 @@ package unit_tests
 import "../../src/arenas"
 import "../../src/syntax"
 import "../testkit"
+import "core:mem"
 import "core:odin/ast"
 import "core:strings"
 import "core:testing"
@@ -143,4 +144,25 @@ a_damaged_body_does_not_hide_the_declarations_after_it :: proc(t: ^testing.T) {
 			}
 		}
 	}
+}
+
+@(test)
+parsing_a_body_never_frees_what_it_did_not_allocate :: proc(t: ^testing.T) {
+	pool: arenas.Pool
+	arenas.init(&pool, syntax.ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+	code := "package game\nmain :: proc() {\n\tfor item in items { use(item) }\n\t@(wrong) count += 1\n\tname, { x = 1 }\n}\n"
+	file := syntax.create(&pool, "main.odin", 1, code)
+	defer syntax.release(file)
+	syntax.skip_bodies(file)
+	main := value_named(file, "main").derived.(^ast.Proc_Lit)
+
+	tracker: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&tracker, context.temp_allocator)
+	defer mem.tracking_allocator_destroy(&tracker)
+	tracker.bad_free_callback = mem.tracking_allocator_bad_free_callback_add_to_array
+	memory: syntax.Body_Memory
+	body := syntax.parse_body(file, main, &memory, mem.tracking_allocator(&tracker))
+	testing.expect(t, len(body.derived.(^ast.Block_Stmt).stmts) > 0)
+	testing.expect_value(t, len(tracker.bad_free_array), 0)
 }

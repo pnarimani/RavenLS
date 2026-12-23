@@ -1190,8 +1190,6 @@ parse_for_stmt :: proc(p: ^Parser) -> ^ast.Stmt {
 		if len(assign_stmt.rhs) > 0 {
 			rhs = assign_stmt.rhs[0]
 		}
-		delete(assign_stmt.rhs)
-		free(assign_stmt)
 
 		range_stmt := new_node(p, ast.Range_Stmt, tok.pos, body)
 		range_stmt.for_pos = tok.pos
@@ -1388,8 +1386,6 @@ parse_attribute :: proc(p: ^Parser, tok: tokenizer.Token, open_kind, close_kind:
 		append(&d.attributes, attribute)
 	case:
 		error(p, decl.pos, "expected a value or foreign declaration after an attribute")
-		free(attribute)
-		delete(elems)
 	}
 	return decl
 }
@@ -4228,7 +4224,6 @@ parse_asm_operand :: proc(p: ^Parser, allow_memory_operand: bool) -> ^ast.Expr {
 		label := new_node(p, ast.Asm_Label, token.pos, name)
 		label.token = token
 		label.name  = name.name
-		free(name)
 		return label
 
 	case .Ident:
@@ -4467,7 +4462,6 @@ parse_asm_instruction :: proc(p: ^Parser) -> ^ast.Stmt {
 		label := new_node(p, ast.Asm_Label, token.pos, name)
 		label.token = token
 		label.name  = name.name
-		free(name)
 
 		label_decl := new_node(p, ast.Asm_Label_Decl, token.pos, end_pos(colon))
 		label_decl.label = label
