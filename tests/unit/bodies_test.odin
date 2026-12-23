@@ -4,6 +4,7 @@ import "../../src/arenas"
 import "../../src/syntax"
 import "../testkit"
 import "core:odin/ast"
+import "core:strings"
 import "core:testing"
 
 @(private = "file")
@@ -115,4 +116,31 @@ bodies_are_left_out_before_parsing_or_not_at_all :: proc(t: ^testing.T) {
 	_ = syntax.tree(lazy.file)
 	testing.expect_assert(t, "the bodies can only be left out before the file is parsed")
 	syntax.skip_bodies(lazy.file)
+}
+
+@(test)
+a_damaged_body_does_not_hide_the_declarations_after_it :: proc(t: ^testing.T) {
+	damages := []string{
+		"\tif ready {\n",
+		"\tx := `\n",
+		"\tx := \"\n",
+		"\tcall(\n",
+		"\t/*\n",
+	}
+	for damage in damages {
+		code := strings.concatenate({"package game\n\nstart :: proc() {\n", damage, "}\n\nhealth :: 100\n\n@(private)\nstop :: proc() {\n\ty := `raw`\n\t/* note */\n}\n\nresume :: proc() {}\n}\n"}, context.temp_allocator)
+		pool: arenas.Pool
+		arenas.init(&pool, syntax.ARENA_LIMITS)
+		defer arenas.destroy(&pool)
+		whole := syntax.create(&pool, "main.odin", 1, code)
+		defer syntax.release(whole)
+		lazy := syntax.create(&pool, "main.odin", 1, code)
+		defer syntax.release(lazy)
+		syntax.skip_bodies(lazy)
+		for name in ([]string{"health", "stop", "resume"}) {
+			if value_named(whole, name) != nil {
+				testing.expectf(t, value_named(lazy, name) != nil, "%q hides %s", damage, name)
+			}
+		}
+	}
 }

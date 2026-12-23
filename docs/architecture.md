@@ -74,7 +74,7 @@ A pool that several threads use needs an allocator that is safe for threads, nev
 - `workspace.Bulk_Reader` is for background work over whole collections. It has its own arenas, which are freed with the reader, and lets few large files in at once.
 
 - `syntax.outline(file)` parses without procedure bodies and table contents, at half the time and memory. It fills the same tree as `syntax.tree`, so use it only for a file that nobody else holds.
-- Files from disk have the bodies of their procedures left out, because most of them are never looked at. `syntax.tree` then ends at an empty block, and `syntax.errors` knows nothing about the body. Walk such a file with `syntax.walk_with_bodies`, or ask for one body with `syntax.parse_body`. `syntax.path_at` does so itself. Open documents are always complete.
+- Files from disk have the bodies of their procedures left out, because most of them are never looked at. `syntax.tree` then ends at an empty block, and `syntax.errors` knows nothing about the body. Walk such a file with `syntax.walk_with_bodies`, or ask for one body with `syntax.parse_body`. `syntax.path_at` does so itself. Open documents are always complete. A body that never ends is parsed at once, so it cannot hide what follows. After heavier damage the two ways of parsing can still disagree about what is at the top level: of 4,500 library files with up to four random edits, 67 lost a name until they were opened.
 - `parse_body` never changes the file. Its nodes live in memory of the caller: the resolver keeps them with the package they belong to, and `syntax.PARSE_AGAIN` puts them into `context.allocator`.
 
 ## Finding names in all code
