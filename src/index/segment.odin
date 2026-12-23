@@ -52,6 +52,18 @@ Package_Row :: struct {
 	is_in_workspace: bool,
 }
 
+@(private)
+Keyed_Symbol :: struct {
+	key:    u64,
+	symbol: Symbol_Id,
+}
+
+@(private)
+Promotion :: struct {
+	owner: Symbol_Id,
+	type:  String_Id,
+}
+
 Segment :: struct {
 	characters:      []byte,
 	string_ends:     []u32,
@@ -61,6 +73,10 @@ Segment :: struct {
 	names:           []String_Id,
 	first_symbols:   []Symbol_Id,
 	symbols:         []Symbol,
+	receivers:       []Keyed_Symbol,
+	aliases:         []Keyed_Symbol,
+	memberships:     []Keyed_Symbol,
+	promotions:      []Promotion,
 	arena:           ^virtual.Arena,
 	pool:            ^arenas.Pool,
 	reference_count: int,
@@ -104,8 +120,13 @@ create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
 
 	ranks := rank_names(segment, names[:], &strings_seen, allocator)
 	place_symbols(segment, name_numbers, ranks, allocator)
+	receivers := make([dynamic]Keyed_Symbol, 0, symbol_count, context.temp_allocator)
+	aliases := make([dynamic]Keyed_Symbol, context.temp_allocator)
+	memberships := make([dynamic]Keyed_Symbol, context.temp_allocator)
+	promotions := make([dynamic]Promotion, context.temp_allocator)
 	entry = 0
 	for draft, i in drafts {
+		first_entry := entry
 		for declaration in draft.declarations {
 			segment.symbols[segment.entries[entry]] = {
 				name       = ranks[name_numbers[entry]],
@@ -121,9 +142,31 @@ create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
 				flags      = declaration.flags,
 				kind       = declaration.kind,
 			}
+			if declaration.type != "" && declaration.kind == .Procedure {
+				append(&receivers, Keyed_Symbol{shape_key(declaration.type), segment.entries[entry]})
+			}
+			if declaration.type != "" && is_other_name(declaration) {
+				append(&aliases, Keyed_Symbol{hash_text(declaration.type), segment.entries[entry]})
+			}
 			entry += 1
 		}
+		for link in draft.members {
+			append(&memberships, Keyed_Symbol{key_of_name(link.directory, link.name), segment.entries[first_entry + link.owner]})
+		}
+		for link in draft.promotions {
+			append(&promotions, Promotion{segment.entries[first_entry + link.owner], intern(&strings_seen, link.type)})
+		}
 	}
+	sort_by_key(receivers[:])
+	sort_by_key(aliases[:])
+	sort_by_key(memberships[:])
+	slice.sort_by(promotions[:], proc(a, b: Promotion) -> bool {
+		return a.owner < b.owner
+	})
+	segment.receivers = slice.clone(receivers[:], allocator)
+	segment.aliases = slice.clone(aliases[:], allocator)
+	segment.memberships = slice.clone(memberships[:], allocator)
+	segment.promotions = slice.clone(promotions[:], allocator)
 	segment.characters = slice.clone(strings_seen.characters[:], allocator)
 	segment.string_ends = slice.clone(strings_seen.ends[:], allocator)
 	return segment
@@ -190,6 +233,15 @@ compare_names :: proc(a, b: string) -> slice.Ordering #no_bounds_check {
 @(private)
 fold :: #force_inline proc "contextless" (character: byte) -> byte {
 	return character + 32 if character >= 'A' && character <= 'Z' else character
+}
+
+@(private = "file")
+is_other_name :: proc(declaration: Draft_Declaration) -> bool {
+	#partial switch declaration.kind {
+	case .Alias, .Type, .Constant:
+		return .Distinct not_in declaration.flags && .Generic not_in declaration.flags && !declaration.has_written_type
+	}
+	return false
 }
 
 @(private = "file")

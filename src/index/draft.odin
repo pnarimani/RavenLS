@@ -19,6 +19,21 @@ Draft :: struct {
 	package_name: string,
 	is_active:    bool,
 	declarations: [dynamic]Draft_Declaration,
+	members:      [dynamic]Draft_Member,
+	promotions:   [dynamic]Draft_Promotion,
+}
+
+@(private)
+Draft_Member :: struct {
+	owner:     int,
+	directory: string,
+	name:      string,
+}
+
+@(private)
+Draft_Promotion :: struct {
+	owner: int,
+	type:  string,
 }
 
 Draft_Declaration :: struct {
@@ -32,6 +47,8 @@ Draft_Declaration :: struct {
 	line:       u32,
 	column:     u32,
 	utf16:      u32,
+
+	has_written_type: bool,
 }
 
 @(private)
@@ -54,6 +71,8 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 	collector.place = place
 	collector.package_name = collector.tree.pkg_name
 	collector.declarations = make([dynamic]Draft_Declaration, 0, len(collector.tree.decls))
+	collector.members = make([dynamic]Draft_Member)
+	collector.promotions = make([dynamic]Draft_Promotion)
 	tags := tags_of_file(file)
 	collector.is_active = parser.match_build_tags(tags, {os = settings.target.os, arch = settings.target.arch})
 	if !collector.is_active {
@@ -121,9 +140,39 @@ collect_values :: proc(collector: ^Collector, node: ^ast.Value_Decl, inherited: 
 			if node.type != nil {
 				declaration.signature = typed_value(collector.file.text, node.type, value, " : ")
 				declaration.type = type_form(collector, node.type)
+				declaration.has_written_type = true
 			}
 		}
-		add(collector, name, declaration)
+		if add(collector, name, declaration) && !node.is_mutable && value != nil {
+			collect_links(collector, value)
+		}
+	}
+}
+
+@(private = "file")
+collect_links :: proc(collector: ^Collector, value: ^ast.Expr) {
+	owner := len(collector.declarations) - 1
+	#partial switch node in value.derived {
+	case ^ast.Proc_Group:
+		for member in node.args {
+			#partial switch named in member.derived {
+			case ^ast.Ident:
+				append(&collector.members, Draft_Member{owner, collector.place.directory, named.name})
+			case ^ast.Selector_Expr:
+				if alias, is_ident := named.expr.derived.(^ast.Ident); is_ident && named.field != nil {
+					append(&collector.members, Draft_Member{owner, directory_of_import(collector, alias.name), named.field.name})
+				}
+			}
+		}
+	case ^ast.Struct_Type:
+		if node.fields == nil {
+			return
+		}
+		for field in node.fields.list {
+			if .Using in field.flags || .Subtype in field.flags {
+				append(&collector.promotions, Draft_Promotion{owner, type_form(collector, field.type)})
+			}
+		}
 	}
 }
 
@@ -171,10 +220,10 @@ typed_value :: proc(code: string, type, value: ^ast.Expr, separator: string) -> 
 }
 
 @(private = "file")
-add :: proc(collector: ^Collector, name: ^ast.Expr, declaration: Draft_Declaration) {
+add :: proc(collector: ^Collector, name: ^ast.Expr, declaration: Draft_Declaration) -> bool {
 	ident, is_ident := name.derived.(^ast.Ident)
 	if !is_ident || ident.name == "_" || ident.name == "" {
-		return
+		return false
 	}
 	declaration := declaration
 	start := ident.pos.offset
@@ -186,4 +235,5 @@ add :: proc(collector: ^Collector, name: ^ast.Expr, declaration: Draft_Declarati
 	declaration.column = u32(start - line_start)
 	declaration.utf16 = text.length_in(collector.file.text[line_start:start], .Utf16)
 	append(&collector.declarations, declaration)
+	return true
 }
