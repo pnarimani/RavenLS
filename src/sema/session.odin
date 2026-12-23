@@ -5,14 +5,14 @@ import "../snapshot"
 import "../syntax"
 
 Session :: struct {
-	view:   ^snapshot.View,
+	files:  ^snapshot.Request_Files,
 	cache:  ^Cache,
 	token:  ^cancellation.Token,
 	scopes: map[syntax.File_Id]^Scope,
 }
 
-begin :: proc(view: ^snapshot.View, cache: ^Cache, token: ^cancellation.Token, allocator := context.allocator) -> Session {
-	return {view, cache, token, make(map[syntax.File_Id]^Scope, allocator)}
+begin :: proc(files: ^snapshot.Request_Files, cache: ^Cache, token: ^cancellation.Token, allocator := context.allocator) -> Session {
+	return {files, cache, token, make(map[syntax.File_Id]^Scope, allocator)}
 }
 
 end :: proc(session: ^Session) {

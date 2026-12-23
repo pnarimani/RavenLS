@@ -256,8 +256,9 @@ view_keeper := service.Service {
 		kept := (^Kept_View)(data)
 		if kept.view != nil {
 			assert(len(kept.view.index.packages) > 0)
-			file := snapshot.take_file(kept.view, kept.view.open_files[0].path)
-			snapshot.return_file(kept.view, file)
+			files := snapshot.begin_files(kept.view)
+			assert(snapshot.hold_file(&files, kept.view.settings.roots[0]) == nil)
+			snapshot.end_files(&files)
 			snapshot.release(kept.view)
 		}
 		free(kept, kept.host.allocator)

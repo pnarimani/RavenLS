@@ -76,6 +76,18 @@ document_version :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params
 }
 
 @(private = "file")
+read_while_it_changes :: proc(ctx: ^request.Context, params: Path_Params) -> []string {
+	texts := make([dynamic]string)
+	append(&texts, request.file_at(ctx, params.path).text)
+	_ = os.write_entire_file(params.path, "package changed\n")
+	append(&texts, request.file_at(ctx, params.path).text)
+	request.visit_files(ctx, {params.path}, &texts, proc(ctx: ^request.Context, file: ^syntax.File, texts: ^[dynamic]string) {
+		append(texts, strings.clone(file.text))
+	})
+	return texts[:]
+}
+
+@(private = "file")
 Package_Contents :: struct {
 	texts:      []string,
 	kept_files: int,
@@ -84,12 +96,12 @@ Package_Contents :: struct {
 @(private = "file")
 package_contents :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> Package_Contents {
 	texts := make([dynamic]string)
-	held_before := len(ctx.held_files)
+	held_before := len(ctx.files.held)
 	paths := request.package_files(ctx, os.dir(ctx.file.path))
 	request.visit_files(ctx, paths, &texts, proc(ctx: ^request.Context, file: ^syntax.File, texts: ^[dynamic]string) {
 		append(texts, strings.clone(file.text))
 	})
-	return {texts[:], len(ctx.held_files) - held_before}
+	return {texts[:], len(ctx.files.held) - held_before}
 }
 
 @(private = "file")
@@ -142,6 +154,7 @@ TEST_METHODS := []request.Method {
 	request.method("test/slowRead", read_document_behind_a_slow_door, speed = .Slow),
 	request.method("test/documentVersion", document_version),
 	request.method("test/packageContents", package_contents),
+	request.method("test/readWhileItChanges", read_while_it_changes),
 	request.method("test/packageUris", package_uris),
 	request.method("test/declarations", knows_declaration),
 	request.method("test/unwritable", return_a_procedure),
@@ -728,4 +741,15 @@ one_file_open_under_two_names_keeps_the_text_of_both :: proc(t: ^testing.T) {
 	expect_document(client, "game/main.odin", "package first!\n")
 	testkit.close_document(client, "game/main.odin")
 	expect_document(client, "game/main.odin", "package on_disk\n")
+}
+
+@(test)
+a_request_sees_one_version_of_a_file :: proc(t: ^testing.T) {
+	client := connect(t, "\n=== main.odin\npackage game\n=== player.odin\npackage first\n", test_options())
+	defer testkit.disconnect(client)
+	params := Path_Params{testkit.path_in(client.directory, "player.odin", context.temp_allocator)}
+	texts, _ := testkit.request_result(client, "test/readWhileItChanges", params, []string)
+	testing.expectf(t, slice.equal(texts, []string{"package first\n", "package first\n", "package first\n"}), "got %q", texts)
+	later, _ := testkit.request_result(client, "test/readPath", params, string)
+	testing.expect_value(t, later, "package changed\n")
 }

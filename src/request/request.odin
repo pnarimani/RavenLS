@@ -16,11 +16,11 @@ Failure :: struct {
 Context :: struct {
 	client:       ^lsp.Client,
 	view:         ^snapshot.View,
+	files:        snapshot.Request_Files,
 	file:         ^syntax.File,
 	resolver:     sema.Session,
 	cancellation: cancellation.Token,
 	failure:      Failure,
-	held_files:   [dynamic]^syntax.File,
 	providers:    ^Providers,
 }
 
@@ -28,15 +28,13 @@ begin :: proc(ctx: ^Context, client: ^lsp.Client, view: ^snapshot.View, cache: ^
 	ctx.client = client
 	ctx.view = view
 	ctx.providers = providers
-	ctx.held_files = make([dynamic]^syntax.File)
-	ctx.resolver = sema.begin(view, cache, &ctx.cancellation)
+	ctx.files = snapshot.begin_files(view)
+	ctx.resolver = sema.begin(&ctx.files, cache, &ctx.cancellation)
 }
 
 end :: proc(ctx: ^Context) {
 	sema.end(&ctx.resolver)
-	for file in ctx.held_files {
-		snapshot.return_file(ctx.view, file)
-	}
+	snapshot.end_files(&ctx.files)
 	snapshot.release(ctx.view)
 }
 
@@ -49,19 +47,7 @@ fail :: proc(ctx: ^Context, code: lsp.Error_Code, message: string) {
 }
 
 file_at :: proc(ctx: ^Context, path: string) -> ^syntax.File {
-	if file := snapshot.find_open_file(ctx.view, path); file != nil {
-		return file
-	}
-	for file in ctx.held_files {
-		if file.path == path {
-			return file
-		}
-	}
-	file := snapshot.take_file(ctx.view, path)
-	if file != nil {
-		append(&ctx.held_files, file)
-	}
-	return file
+	return snapshot.hold_file(&ctx.files, path)
 }
 
 visit_files :: proc(ctx: ^Context, paths: []string, data: ^$T, visit: proc(ctx: ^Context, file: ^syntax.File, data: ^T)) -> (completed: bool) {
@@ -75,7 +61,7 @@ visit_files :: proc(ctx: ^Context, paths: []string, data: ^$T, visit: proc(ctx: 
 		if is_cancelled(ctx) {
 			return false
 		}
-		snapshot.visit_file(ctx.view, path, &each, proc(file: ^syntax.File, each: ^Visit) {
+		snapshot.visit_file(&ctx.files, path, &each, proc(file: ^syntax.File, each: ^Visit) {
 			each.visit(each.ctx, file, each.data)
 		})
 	}

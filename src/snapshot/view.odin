@@ -64,27 +64,6 @@ find_open_file :: proc(view: ^View, path: string) -> ^syntax.File {
 	return nil
 }
 
-take_file :: proc(view: ^View, path: string) -> ^syntax.File {
-	if file := find_open_file(view, path); file != nil {
-		return syntax.retain(file)
-	}
-	return workspace.load_source(view.sources, path)
-}
-
-return_file :: proc(view: ^View, file: ^syntax.File) {
-	workspace.return_source(view.sources, file)
-}
-
-visit_file :: proc(view: ^View, path: string, data: ^$T, visit: proc(file: ^syntax.File, data: ^T)) -> bool {
-	file := take_file(view, path)
-	if file == nil {
-		return false
-	}
-	defer return_file(view, file)
-	visit(file, data)
-	return true
-}
-
 package_files :: proc(view: ^View, directory: string) -> []string {
 	return workspace.package_files(view.listings, directory)
 }

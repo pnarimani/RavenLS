@@ -459,9 +459,11 @@ visiting_many_files_keeps_only_the_budget_in_memory :: proc(t: ^testing.T) {
 	defer close_disk(t, &disk)
 	disk.sources.budget = 1
 	view := snapshot.View{sources = &disk.sources}
+	files := snapshot.begin_files(&view)
+	defer snapshot.end_files(&files)
 	peak := Peak{&disk.pool, 0}
 	for name in ([]string{"a.odin", "b.odin", "c.odin", "d.odin"}) {
-		visited := snapshot.visit_file(&view, join(disk.directory, name), &peak, proc(file: ^syntax.File, peak: ^Peak) {
+		visited := snapshot.visit_file(&files, join(disk.directory, name), &peak, proc(file: ^syntax.File, peak: ^Peak) {
 			_ = syntax.tree(file)
 			peak.live = max(peak.live, arenas.live_count(peak.pool))
 		})

@@ -16,7 +16,7 @@ A package may import only the packages listed next to it, plus `base` and `core`
 | `src/workspace` | Config, Odin root, collections, targets, package listing, disk files, reading in bulk | `arenas`, `cancellation`, `syntax` |
 | `src/index` | The immutable symbol index | `arenas` |
 | `src/snapshot` | The `View`: settings, open files, disk files, listings and index at one moment | `index`, `syntax`, `workspace` |
-| `src/sema` | The resolver: a session per request and a cache shared by all of them | `arenas`, `cancellation`, `snapshot`, `syntax`, later `index` |
+| `src/sema` | The resolver: a session per request and a cache shared by all of them | `arenas`, `cancellation`, `index`, `snapshot`, `syntax`, `workspace` |
 | `src/request` | What a handler sees: the context, method and provider registration | everything above, except `arenas` and `tasks` |
 | `src/features/<name>` | One editor feature | everything above, except `arenas` and `tasks` |
 | `src/features` | The table of all features | `request`, `features/<name>` |
@@ -66,6 +66,7 @@ addresses are recycled, and a path or version number can come back with differen
 - `request.file_at(ctx, path)` returns one file, open or from disk, and keeps it until the handler returns. Use it for a few files.
 - `request.visit_files(ctx, paths, &data, visit)` visits any number of files and releases each one after its callback. It returns `false` when the request was cancelled.
 - `request.package_files(ctx, directory)` lists a package for the current target, unsaved new files included. The listing is cached.
+- `ctx.files` owns the files of a request. A file that is held keeps its version until the request ends, for `file_at`, `visit_files` and the resolver alike. A file that was only visited may be newer on the next visit.
 - Disk files are checked for a new size, time or inode whenever they are used, even if no change was reported.
 - `workspace.Bulk_Reader` is for background work over whole collections. It has its own arenas, which are freed with the reader, and lets few large files in at once.
 
@@ -125,7 +126,8 @@ Resolve requests name no document, so `ctx.file` is nil: put the path into `data
 A method registered twice stops the server at startup, and so does registering one of these four shared methods directly.
 
 ### Resolving names
-`&ctx.resolver` is the `sema.Session` of the request. It holds everything it uses until the request ends and shares results through `sema.Cache`, whose keys are file ids.
+`&ctx.resolver` is the `sema.Session` of the request. It reads files with `snapshot.hold_file(session.files, path)` or `snapshot.visit_file`, never from `workspace.Sources`, so it sees the same versions as the handler.
+It holds everything it uses until the request ends and shares results through `sema.Cache`, whose keys are file ids.
 
 ## Adding a background service
 Create `src/services/<name>/<name>.odin` with a `SERVICE`, and add it to `ALL` in `src/services/services.odin`. All callbacks except `start` and `stop` are optional.
