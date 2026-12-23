@@ -161,11 +161,11 @@ Trial :: struct {
 }
 
 @(private = "file")
-begin_trial :: proc(trial: ^Trial, source: string) {
+begin_trial :: proc(trial: ^Trial, source: string, features := WORD_FEATURES) {
 	files, problem := testkit.parse_project(source)
 	assert(problem == "", problem)
 	options := testkit.default_options()
-	options.features = WORD_FEATURES
+	options.features = features
 	trial.client = testkit.start_in_process_server(&trial.verdict, files, options)
 	trial.output = strings.builder_make(runtime.heap_allocator())
 }
@@ -544,4 +544,43 @@ typing_a_diff_that_does_not_match_the_editor_fails :: proc(t: ^testing.T) {
 		testkit.type_in_editor(trial.client, "-package other\n+package game\n")
 	}
 	expect_verdict(t, &trial, "the editor holds different code")
+}
+
+@(private = "file")
+declaration_in_runtime :: proc(ctx: ^request.Context, params: lsp.Text_Document_Position_Params) -> []lsp.Location {
+	name := word_at(ctx.file.text, request.offset_at(ctx, params.position))
+	path := strings.concatenate({ctx.view.settings.odin_root, "/base/runtime/core.odin"})
+	file := request.file_at(ctx, path)
+	start := strings.index(file.text, strings.concatenate({"\n", name, " ::"})) + 1
+	locations := make([]lsp.Location, 1)
+	locations[0] = request.location_of(ctx, file, start, start + len(name))
+	return locations
+}
+
+@(private = "file")
+LIBRARY_METHODS := []request.Method{request.method("textDocument/definition", declaration_in_runtime)}
+
+@(private = "file")
+LIBRARY_FEATURES := []request.Feature{{methods = LIBRARY_METHODS}}
+
+@(test)
+library_definitions_are_checked_by_file_and_name :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	source := "package game\n\nimport \"base:runtime\"\n\nInfo :: runtime.Type_<|>Info\n"
+	passing, failing: Trial
+	begin_trial(&passing, source, LIBRARY_FEATURES)
+	defer end_trial(&passing)
+	{
+		context.logger = recording_logger(&passing)
+		testkit.expect_definition_in_library(passing.client, source, file = "base/runtime/core.odin", name = "Type_Info")
+	}
+	expect_verdict(t, &passing)
+
+	begin_trial(&failing, source, LIBRARY_FEATURES)
+	defer end_trial(&failing)
+	{
+		context.logger = recording_logger(&failing)
+		testkit.expect_definition_in_library(failing.client, source, file = "core/fmt/fmt.odin", name = "Type_Info")
+	}
+	expect_verdict(t, &failing, "base/runtime/core.odin: Type_Info")
 }
