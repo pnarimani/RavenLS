@@ -229,7 +229,8 @@ A method registered twice stops the server at startup, and so does registering o
 | Which procedures can this call mean? | `call_at(session, file, offset) -> Call` |
 | Which overloads and which parameter are being typed? | `call_being_typed(session, file, call, offset) -> (Open_Call, ok)`, which also works while the call is not closed |
 | Which group was a procedure chosen from? | `group_at(session, file, offset) -> ^Symbol`, nil without a group |
-| Which `using` makes a name visible? | `exposure_at(session, file, offset) -> (Exposure, ok)`, `exposures_in(session, file, declaration)` for all names of a declaration |
+| Which `using` makes a name visible? | `exposure_at(session, file, offset) -> (Exposure, ok)`, `brings_known_names(session, operand)` tells whether all of them are known |
+| What does every name of a declaration mean, and what does it do there? | `names_of_declaration(session, file, declaration) -> ([]Written_Name, ok)`, with the role of each name (use, member, key, declaration, ...) and the `using` behind it |
 | Where is the type behind a type declared? | `type_sites(session, type) -> []Site`, through pointers, slices, maps and results |
 | How is a type laid out in memory? | `layout_of_type(session, type) -> (Layout, ok)`, `layouts_of_fields(session, type)` |
 | What does every name in a file mean? | `names_in(session, file) -> []Name` |
