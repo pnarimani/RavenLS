@@ -1,5 +1,7 @@
 package unit_tests
 
+import "core:fmt"
+import "core:strings"
 import "core:testing"
 
 @(test)
@@ -390,4 +392,93 @@ main :: proc(players: []Player, i: int) {
 	first := players[i + 1]<|>
 }
 `, "```odin\nplayers[i + 1]: Player\n```")
+}
+
+@(test)
+hover_tells_where_foreign_names_come_from :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+foreign import physics "physics.a"
+
+@(default_calling_convention="c")
+foreign physics {
+	step :: proc(seconds: f32) ---
+}
+
+main :: proc() { st<|>ep(1) }
+`, "```odin\nstep :: proc(seconds: f32)\n```\n\nForeign, from the library `physics`, with the calling convention `c`")
+	expect_hover(t, `
+package game
+
+foreign import phy<|>sics "physics.a"
+`, "```odin\nforeign import physics \"physics.a\"\n```")
+}
+
+@(test)
+hover_shows_the_types_of_inferred_parameters :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+heal :: proc(amount := 1.5) { print(am<|>ount) }
+`, "```odin\namount := 1.5\n```\n\nType: `f64`")
+	expect_hover(t, `
+package game
+
+heal :: proc(amounts: ..int) { print(am<|>ounts) }
+`, "```odin\namounts: ..int\n```\n\nHere: `[]int`")
+	expect_hover(t, `
+package game
+
+heal :: proc(amount: $T) { print(am<|>ount) }
+`, "```odin\namount: $T\n```")
+}
+
+@(test)
+hover_shows_the_types_of_loop_and_switch_variables :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+main :: proc(names: map[string]int) {
+	for name, age in names { print(a<|>ge) }
+}
+`, "```odin\nage: int\n```")
+	expect_hover(t, `
+package game
+
+Shape :: union { int, f32 }
+
+main :: proc(shape: Shape) {
+	switch value in shape {
+	case f32: print(val<|>ue)
+	}
+}
+`, "```odin\nvalue: f32\n```")
+}
+
+@(test)
+hover_shows_what_a_label_marks :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+main :: proc() {
+	search: for i in 0..<10 {
+		break sea<|>rch
+	}
+}
+`, "```odin\nsearch: for i in 0..<10\n```")
+}
+
+@(test)
+hover_shortens_large_declarations :: proc(t: ^testing.T) {
+	b := strings.builder_make(context.temp_allocator)
+	strings.write_string(&b, "package game\n\nLar<|>ge :: struct {\n")
+	for i in 0 ..< 500 {
+		fmt.sbprintf(&b, "\tfield_%d: int,\n", i)
+	}
+	strings.write_string(&b, "}\n")
+	source := strings.to_string(b)
+	expect_hover(t, source, "\tfield_58: int,\n\t// 441 more lines\n}\n```")
+	expect_hover(t, source, "Size 4000 bytes, alignment 8")
+	expect_no_hover_text(t, source, "`field_40`")
 }

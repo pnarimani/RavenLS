@@ -2,11 +2,13 @@ package documentation
 
 import "../sema"
 import "../syntax"
+import "core:fmt"
 import "core:odin/ast"
 import "core:slice"
 import "core:strings"
 
 MAX_VALUE_LENGTH :: 80
+MAX_LINES :: 60
 
 @(private = "file", rodata)
 ATTRIBUTES_FOR_CALLERS := []string {
@@ -34,9 +36,13 @@ ATTRIBUTES_FOR_CALLERS := []string {
 }
 
 declaration_of :: proc(session: ^sema.Session, symbol: ^sema.Symbol, allocator := context.allocator) -> string {
-	b := strings.builder_make(allocator)
 	if symbol.node == nil {
 		return ""
+	}
+	b := strings.builder_make(allocator)
+	if symbol.kind == .Label {
+		strings.write_string(&b, line_from(symbol.file, symbol.ident.pos.offset))
+		return strings.to_string(b)
 	}
 	#partial switch node in symbol.node.derived {
 	case ^ast.Value_Decl:
@@ -49,7 +55,7 @@ declaration_of :: proc(session: ^sema.Session, symbol: ^sema.Symbol, allocator :
 	case:
 		write_typed_name(session, &b, symbol)
 	}
-	return strings.to_string(b)
+	return shortened(strings.to_string(b), allocator)
 }
 
 typed_name :: proc(session: ^sema.Session, symbol: ^sema.Symbol, allocator := context.allocator) -> string {
@@ -146,6 +152,9 @@ write_field :: proc(b: ^strings.Builder, symbol: ^sema.Symbol, field: ^ast.Field
 	strings.write_string(b, symbol.name)
 	if field.type != nil {
 		strings.write_string(b, ": ")
+		if _, is_variadic := field.type.derived.(^ast.Ellipsis); is_variadic && !strings.has_prefix(symbol.file.text[field.type.pos.offset:], "..") {
+			strings.write_string(b, "..")
+		}
 		strings.write_string(b, source_of(symbol.file, field.type))
 	}
 	if field.default_value != nil {
@@ -156,6 +165,31 @@ write_field :: proc(b: ^strings.Builder, symbol: ^sema.Symbol, field: ^ast.Field
 		strings.write_string(b, " ")
 		strings.write_string(b, field.tag.text)
 	}
+}
+
+@(private = "file")
+shortened :: proc(declaration: string, allocator := context.allocator) -> string {
+	count := strings.count(declaration, "\n") + 1
+	if count <= MAX_LINES + 2 {
+		return declaration
+	}
+	end := 0
+	for _ in 0 ..< MAX_LINES {
+		end += strings.index_byte(declaration[end:], '\n') + 1
+	}
+	last := strings.last_index_byte(declaration, '\n') + 1
+	b := strings.builder_make(0, end + 64, allocator)
+	fmt.sbprintf(&b, "%s\t// %d more lines\n%s", declaration[:end], count - MAX_LINES - 1, declaration[last:])
+	return strings.to_string(b)
+}
+
+@(private = "file")
+line_from :: proc(file: ^syntax.File, start: int) -> string {
+	line := file.text[start:]
+	if end := strings.index_byte(line, '\n'); end >= 0 {
+		line = line[:end]
+	}
+	return strings.trim_right_space(strings.trim_suffix(strings.trim_right_space(line), "{"))
 }
 
 @(private)

@@ -30,6 +30,7 @@ explain_symbol :: proc(sheet: ^Sheet, subject: ^Subject) {
 		sheet.text = documentation.explanation_of(.Intrinsic, symbol.name)
 	}
 	add_package(sheet, subject)
+	add_library(sheet, subject)
 	add_overload(sheet, subject)
 	add_instance(sheet, subject)
 	target := symbol
@@ -186,6 +187,29 @@ add_package :: proc(sheet: ^Sheet, subject: ^Subject) {
 }
 
 @(private = "file")
+add_library :: proc(sheet: ^Sheet, subject: ^Subject) {
+	symbol := subject.symbol
+	if symbol.foreign_block == nil {
+		return
+	}
+	from, with := "", ""
+	if library := symbol.foreign_block.foreign_library; library != nil && library.pos.offset < library.end.offset {
+		from = strings.concatenate({", from the library `", symbol.file.text[library.pos.offset:library.end.offset], "`"})
+	}
+	if base := sema.base_type(sema.type_of(&subject.ctx.resolver, symbol)); base != nil {
+		if procedure, is_procedure := base.variant.(sema.Procedure); is_procedure && procedure.convention != "" {
+			with = strings.concatenate({", with the calling convention `", convention_as_written(procedure.convention), "`"})
+		}
+	}
+	add_fact(sheet, "Foreign%s%s", from, with)
+}
+
+@(private = "file")
+convention_as_written :: proc(convention: string) -> string {
+	return "c" if convention == "cdecl" else convention
+}
+
+@(private = "file")
 is_in_directory :: proc(path, directory: string) -> bool {
 	return workspace.is_inside(path, directory) && strings.last_index_byte(path, '/') == len(directory)
 }
@@ -212,6 +236,16 @@ add_instance :: proc(sheet: ^Sheet, subject: ^Subject) {
 			add_fact(sheet, "Here: `%s`", text)
 		}
 		return
+	}
+	if field, is_field := symbol.node.derived.(^ast.Field); is_field {
+		if field.type == nil {
+			add_fact(sheet, "Type: `%s`", sema.text_of_type(session, sema.type_of(session, symbol)))
+			return
+		}
+		if _, is_variadic := field.type.derived.(^ast.Ellipsis); is_variadic {
+			add_fact(sheet, "Here: `%s`", sema.text_of_type(session, sema.type_of(session, symbol)))
+			return
+		}
 	}
 	if subject.call.outcome != .Selected || !is_generic_procedure(sema.type_of(session, symbol)) {
 		return
