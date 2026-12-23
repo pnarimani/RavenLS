@@ -1,7 +1,5 @@
 package sema
 
-import "../syntax"
-import "core:odin/ast"
 
 type_sites :: proc(session: ^Session, type: ^Type, allocator := context.allocator) -> []Site {
 	sites := make([dynamic]Site, allocator)
@@ -24,7 +22,7 @@ add_type_sites :: proc(session: ^Session, type: ^Type, sites: ^[dynamic]Site, de
 		if symbol == nil || symbol.ident == nil {
 			return
 		}
-		if is_visible_everywhere(symbol) {
+		if _, is_builtin := attribute_of(symbol, "builtin"); is_builtin {
 			count := len(sites)
 			for argument in variant.arguments {
 				add_type_sites(session, argument.type, sites, next)
@@ -78,12 +76,6 @@ add_type_sites :: proc(session: ^Session, type: ^Type, sites: ^[dynamic]Site, de
 			add_site(sites, {file_of(variant.scope), start, start + len("union")})
 		}
 	}
-}
-
-@(private = "file")
-is_visible_everywhere :: proc(symbol: ^Symbol) -> bool {
-	declaration, is_declaration := symbol.node.derived.(^ast.Value_Decl)
-	return is_declaration && syntax.has_attribute(declaration.attributes[:], "builtin")
 }
 
 @(private = "file")

@@ -3,7 +3,6 @@ package hover
 import "../../documentation"
 import "../../request"
 import "../../sema"
-import "../../syntax"
 import "../../workspace"
 import "core:odin/ast"
 import "core:strings"
@@ -91,12 +90,6 @@ explain_universal :: proc(sheet: ^Sheet, subject: ^Subject) {
 }
 
 @(private = "file")
-is_builtin :: proc(symbol: ^sema.Symbol) -> bool {
-	declaration, is_declaration := symbol.node.derived.(^ast.Value_Decl)
-	return is_declaration && syntax.has_attribute(declaration.attributes[:], "builtin")
-}
-
-@(private = "file")
 explain_import :: proc(sheet: ^Sheet, subject: ^Subject) {
 	session := &subject.ctx.resolver
 	site, is_known := sema.package_site(session, subject.symbol.imported)
@@ -171,7 +164,8 @@ add_package :: proc(sheet: ^Sheet, subject: ^Subject) {
 		return
 	}
 	if !is_in_directory(subject.ctx.file.path, symbol.package_.directory) {
-		add_fact(sheet, "From package `%s`%s", name_of_package(subject.ctx, symbol.package_), ", visible everywhere" if is_builtin(symbol) else "")
+		_, is_builtin := sema.attribute_of(symbol, "builtin")
+		add_fact(sheet, "From package `%s`%s", name_of_package(subject.ctx, symbol.package_), ", visible everywhere" if is_builtin else "")
 	}
 }
 
