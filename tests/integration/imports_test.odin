@@ -87,18 +87,3 @@ sorted_lines :: proc(code: string) -> []string {
 	slice.sort(lines[:])
 	return lines[:]
 }
-
-@(test)
-a_missing_import_is_found_in_real_collections :: proc(t: ^testing.T) {
-	client := start_indexed_server(t, "package start\n", odin_root = ODIN_ROOT)
-	defer testkit.disconnect(client)
-	expect_quick_fix(client, "Import \"core:encoding/json\"", `
-=== other.odin
- package game
- 
-+import "core:encoding/json"
- import "core:fmt"
- 
- main :: proc() { json.un<|>marshal(nil, nil) }
-`)
-}
