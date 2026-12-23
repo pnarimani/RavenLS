@@ -9,6 +9,7 @@ check_compound_literal :: proc(c: ^Program, scope: ^Scope, node: ^ast.Comp_Lit, 
 		type = resolve_type(c, scope, node.type, node)
 	}
 	if type == nil {
+		check_items(c, scope, node, nil, nil)
 		return INVALID
 	}
 	check_elements(c, scope, node, type)

@@ -27,6 +27,23 @@ after :: proc(entity: ^Entity) {
 }
 
 @(test)
+elements_of_a_literal_with_an_unknown_type_are_resolved :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+Weapon :: struct { <def: damage|damage|>: int }
+Entity :: struct { weapon: Weapon }
+
+attack :: proc(entity: ^Entity) {
+	a := Missing{strength = <type: Weapon|entity.weapon|>.}
+	b := Missing{<type: Weapon|entity.weapon|>}
+	c := Missing{<type: Context|context|>.}
+	d := Missing{owner = Unknown{weapon = <type: Weapon|entity.weapon|>.<ref: damage|damage|>}}
+}
+`)
+}
+
+@(test)
 cyclic_and_nonsensical_declarations_end :: proc(t: ^testing.T) {
 	expect_resolution(t, `
 package game
