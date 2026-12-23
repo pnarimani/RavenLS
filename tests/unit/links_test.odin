@@ -78,3 +78,15 @@ main :: proc() {
 === assets/a.txt
 `, settings = `"collections": {"res": "assets"}`)
 }
+
+@(test)
+a_closed_file_links_from_inside_of_procedures :: proc(t: ^testing.T) {
+	expect_links(t, `
+package game
+
+main :: proc() {
+	show :: proc() { use(#load("<link: a.txt|a.txt|>")) }
+}
+=== a.txt
+`, is_open = false)
+}

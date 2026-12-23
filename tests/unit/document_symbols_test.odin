@@ -256,3 +256,24 @@ heal :: proc() {}
 	}
 	testing.expect_value(t, strings.join(names[:], ", "), `Player in "", health in "Player", heal in ""`)
 }
+
+@(test)
+the_outline_of_a_closed_file_has_the_types_inside_of_procedures :: proc(t: ^testing.T) {
+	expect_symbols(t, `
+package game
+
+load :: proc() {
+	Entry :: struct { name: string }
+	read :: proc() {
+		State :: enum { Open }
+	}
+}
+`, `
+function load: proc()
+	struct Entry: struct
+		field name: string
+	function read: proc()
+		enum State: enum
+			enum_member Open
+`, is_open = false)
+}

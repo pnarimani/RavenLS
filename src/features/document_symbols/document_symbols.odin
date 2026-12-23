@@ -113,7 +113,8 @@ members_of :: proc(ctx: ^request.Context, value: ^ast.Expr) -> []lsp.Document_Sy
 	members := make(Symbols)
 	#partial switch node in value.derived {
 	case ^ast.Proc_Lit:
-		add_local_declarations(ctx, &members, node.body)
+		memory: syntax.Body_Memory
+		add_local_declarations(ctx, &members, syntax.parse_body(ctx.file, node, &memory))
 	case ^ast.Struct_Type:
 		if node.fields == nil {
 			return nil

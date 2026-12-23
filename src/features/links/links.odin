@@ -48,7 +48,7 @@ find_links :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> [
 		if request.is_cancelled(ctx) {
 			return nil
 		}
-		ast.walk(&visitor, declaration)
+		syntax.walk_with_bodies(&visitor, ctx.file, declaration, syntax.PARSE_AGAIN)
 	}
 	return search.links[:]
 }

@@ -6,10 +6,10 @@ import "base:runtime"
 import "core:fmt"
 import "core:strings"
 
-expect_symbols :: proc(target: Target, source: string, outline: string, loc := #caller_location) {
+expect_symbols :: proc(target: Target, source: string, outline: string, is_open := true, loc := #caller_location) {
 	context.allocator = context.temp_allocator
 	t := tester_of(target)
-	session, ok := begin_session(target, parse_or_report(t, source, loc), loc)
+	session, ok := begin_session(target, parse_or_report(t, source, loc), loc, is_open = is_open)
 	defer end_session(session)
 	if !ok {
 		return

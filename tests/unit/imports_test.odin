@@ -310,6 +310,19 @@ a_local_name_of_another_procedure_does_not_hide_a_missing_import :: proc(t: ^tes
  other :: proc(strings: int) {}
  main :: proc() { str<|>ings.to_upper() }
 `)
+	expect_quick_fix(client, "Import \"core:strings\"", `
+=== game/b.odin
+ package game
+ 
++import "core:strings"
++
+ main :: proc() {
+ 	{
+ 		strings := 1
+ 	}
+ 	str<|>ings.to_upper()
+ }
+`)
 }
 
 @(test)
@@ -348,6 +361,9 @@ names_that_are_declared_need_no_import :: proc(t: ^testing.T) {
 		"foreign import strings \"system:c\"\nmain :: proc() { str<|>ings.to_upper() }",
 		"main :: proc() { text.str<|>ings.to_upper() }",
 		"main :: proc() { name := str<|>ings }",
+		"when ODIN_DEBUG { strings :: Text } else { strings :: Text }\nText :: struct {}\nx :: str<|>ings.to_upper",
+		"foreign import lib \"system:c\"\nforeign lib { strings: Text }\nText :: struct {}\nmain :: proc() { str<|>ings.to_upper() }",
+		"Game :: struct { strings: Text }\nText :: struct {}\nmain :: proc(using game: Game) { str<|>ings.to_upper() }",
 	}
 	for use, i in uses {
 		path := fmt.tprintf("game_%d/main.odin", i)
@@ -356,4 +372,19 @@ names_that_are_declared_need_no_import :: proc(t: ^testing.T) {
 	testkit.open_document(client, "team/names.odin", "package team\n\nstrings: Text\n")
 	expect_symbol_search(client, "team.strings", {"variable team.strings"})
 	expect_no_code_action(client, "Import \"core:strings\"", "\n=== team/main.odin\npackage team\n\nmain :: proc() { str<|>ings.to_upper() }\n")
+}
+
+@(test)
+a_closed_file_knows_its_local_names :: proc(t: ^testing.T) {
+	client := start_with_packages(t)
+	defer testkit.disconnect(client)
+	expect_no_code_action(client, "Import \"core:strings\"", "\n=== game/a.odin\npackage game\n\nmain :: proc() {\n\tstrings := texts()\n\tstr<|>ings.to_upper()\n}\n", is_open = false)
+	expect_quick_fix(client, "Import \"core:strings\"", `
+=== game/b.odin
+ package game
+ 
++import "core:strings"
++
+ main :: proc() { str<|>ings.to_upper() }
+`, is_open = false)
 }

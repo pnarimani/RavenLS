@@ -41,18 +41,18 @@ expect_rename :: proc(target: Target, to: string, diff: string, loc := #caller_l
 	}
 }
 
-expect_quick_fix :: proc(target: Target, title: string, diff: string, loc := #caller_location) {
-	expect_code_action(target, lsp.QUICK_FIX, title, diff, "", loc)
+expect_quick_fix :: proc(target: Target, title: string, diff: string, is_open := true, loc := #caller_location) {
+	expect_code_action(target, lsp.QUICK_FIX, title, diff, "", loc, is_open)
 }
 
 expect_source_action :: proc(target: Target, kind, title, diff: string, loc := #caller_location) {
 	expect_code_action(target, kind, title, diff, "", loc)
 }
 
-expect_no_code_action :: proc(target: Target, title: string, source: string, loc := #caller_location) {
+expect_no_code_action :: proc(target: Target, title: string, source: string, is_open := true, loc := #caller_location) {
 	context.allocator = context.temp_allocator
 	t := tester_of(target)
-	session, ok := begin_session(target, parse_or_report(t, source, loc), loc)
+	session, ok := begin_session(target, parse_or_report(t, source, loc), loc, is_open = is_open)
 	defer end_session(session)
 	if !ok {
 		return
@@ -93,14 +93,14 @@ expect_refused_refactoring :: proc(target: Target, title: string, reason: string
 }
 
 @(private = "file")
-expect_code_action :: proc(target: Target, kind, title, diff, name: string, loc: runtime.Source_Code_Location) {
+expect_code_action :: proc(target: Target, kind, title, diff, name: string, loc: runtime.Source_Code_Location, is_open := true) {
 	context.allocator = context.temp_allocator
 	t := tester_of(target)
 	change, is_valid := parse_change_or_report(t, diff, loc)
 	if !is_valid {
 		return
 	}
-	session, ok := begin_session(target, change.before, loc)
+	session, ok := begin_session(target, change.before, loc, is_open = is_open)
 	defer end_session(session)
 	if !ok {
 		return

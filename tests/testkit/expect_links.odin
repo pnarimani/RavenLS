@@ -5,13 +5,13 @@ import "../../src/text"
 import "../../src/workspace"
 import "core:strings"
 
-expect_links :: proc(target: Target, source: string, settings := "", loc := #caller_location) {
+expect_links :: proc(target: Target, source: string, settings := "", is_open := true, loc := #caller_location) {
 	context.allocator = context.temp_allocator
 	t := tester_of(target)
 	options := default_options()
 	options.odin_root = fixture_root()
 	options.settings = settings
-	session, ok := begin_session(target, parse_or_report(t, source, loc), loc, options)
+	session, ok := begin_session(target, parse_or_report(t, source, loc), loc, options, is_open)
 	defer end_session(session)
 	if !ok {
 		return
