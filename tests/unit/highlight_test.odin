@@ -204,3 +204,12 @@ package game
 main :: proc() { print(unkn<|>own, unknown) }
 `)
 }
+
+@(test)
+highlights_skip_an_import_without_a_name :: proc(t: ^testing.T) {
+	expect_highlights(t, `
+package game
+
+import "<|>../shapes*/
+`)
+}

@@ -28,6 +28,9 @@ find_highlights :: proc(ctx: ^request.Context, params: lsp.Text_Document_Positio
 	}
 	ident := syntax.ident_at(file, offset)
 	name := ident.name if ident != nil else symbol.name
+	if name == "" {
+		return nil
+	}
 
 	highlights := make([dynamic]lsp.Document_Highlight)
 	if symbol.kind == .Import && target.file == file {
