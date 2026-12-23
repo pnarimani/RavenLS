@@ -14,9 +14,11 @@ import "base:runtime"
 import "core:fmt"
 import "core:mem"
 import "core:os"
+import "core:slice"
 import "core:strings"
 import "core:testing"
 import "core:thread"
+import "core:time"
 
 @(private = "file")
 tell :: proc(host: ^service.Host, event, detail: string) {
@@ -63,13 +65,16 @@ reporter := service.Service {
 service_options :: proc(tested: []service.Service, features: []request.Feature = nil) -> testkit.Options {
 	options := testkit.default_options()
 	options.services = tested
+	options.odin_root = testkit.fixture_root(context.temp_allocator)
 	options.features = features
 	return options
 }
 
 @(test)
 services_hear_about_settings_documents_and_files :: proc(t: ^testing.T) {
-	client := connect(t, "\n=== odinls.json\n{\"target\": \"linux_amd64\"}\n=== main.odin\npackage game\n", service_options({reporter}))
+	options := service_options({reporter})
+	options.odin_root = ""
+	client := connect(t, "\n=== odinls.json\n{\"target\": \"linux_amd64\"}\n=== main.odin\npackage game\n", options)
 	defer testkit.disconnect(client)
 	expect_event(client, "settings linux_amd64")
 	testkit.change_on_disk(client, "odinls.json", `{"target": "windows_amd64"}`)
@@ -199,14 +204,15 @@ INDEX_READERS := []request.Method{request.method("test/indexedPackages", indexed
 
 @(private = "file")
 wait_for_package :: proc(client: ^testkit.Client, collection, name: string, loc := #caller_location) {
-	for _ in 0 ..< 2_000 {
+	started := time.tick_now()
+	for time.tick_since(started) < testkit.ANSWER_TIMEOUT {
 		packages, _ := testkit.request_result(client, "test/indexedPackages", struct {}{}, []index.Package, loc)
 		for found in packages {
 			if found.collection == collection && found.name == name {
 				return
 			}
 		}
-		thread.yield()
+		time.sleep(time.Millisecond)
 	}
 	testing.expectf(client.t, false, "%s:%s was never indexed", collection, name, loc = loc)
 }
@@ -217,7 +223,7 @@ a_published_index_reaches_the_next_request :: proc(t: ^testing.T) {
 	defer testkit.disconnect(client)
 	wait_for_package(client, "", "game")
 	wait_for_package(client, "core", "encoding/json")
-	testkit.change_on_disk(client, "odinls.json", `{"collections": {"engine": "libs/engine"}}`)
+	testkit.change_on_disk(client, "odinls.json", fmt.tprintf(`{{"odin_root": %q, "collections": {{"engine": "libs/engine"}}}}`, testkit.fixture_root(context.temp_allocator)))
 	wait_for_package(client, "engine", "render")
 }
 
@@ -365,4 +371,25 @@ a_posted_call_without_a_discard_is_refused :: proc(t: ^testing.T) {
 	testing.expect_assert(t, "a posted call needs a discard procedure")
 	host: service.Host
 	service.post_to_owner(&host, proc(data: ^int, owner: ^service.Owner) {}, nil, nil)
+}
+
+@(test)
+tests_start_no_service_that_they_did_not_name :: proc(t: ^testing.T) {
+	testing.expect_value(t, len(testkit.default_options().services), 0)
+}
+
+@(test)
+the_fixture_root_replaces_the_installed_libraries :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := connect(t, "package game\n", service_options(services.ALL, {{methods = INDEX_READERS}}))
+	defer testkit.disconnect(client)
+	wait_for_package(client, "core", "strings")
+	packages, _ := testkit.request_result(client, "test/indexedPackages", struct {}{}, []index.Package)
+	names := make([]string, len(packages))
+	for found, i in packages {
+		names[i] = strings.concatenate({found.collection, ":", found.name})
+	}
+	slice.sort(names)
+	expected := []string{":", "base:builtin", "base:runtime", "core:encoding/json", "core:fmt", "core:strings", "vendor:raylib"}
+	testing.expectf(t, slice.equal(names, expected), "got %q", names)
 }

@@ -164,6 +164,15 @@ main :: proc() { he<|>al() }
 - Every `expect_*` helper takes `t`, which starts an in-process server, or a `^Client` from `start_server`, which runs the real binary.
 - Checks reject unknown markers and empty expectations. Use `expect_no_definition`, `expect_no_references`, `expect_no_hover` and `expect_no_completions` when nothing should be found.
 - A quick fix must have the kind `quickfix`, and a refactoring `refactor` or a kind below it.
+- In-process servers start no background service. A test that needs one names it, and uses the small libraries in `tests/fixtures/odin` instead of the installed ones:
+
+```odin
+options := testkit.default_options()
+options.services = {indexing.SERVICE}
+options.odin_root = testkit.fixture_root(context.temp_allocator)
+client := testkit.start_in_process_server(t, files, options)
+```
+
 - `includes` and `excludes` check completion labels exactly. `expect_hover` checks for contained text.
 - A refactoring that takes a `name` must return the command `odinls.rename` with one `{textDocument, position}` argument. The kit then renames the new symbol as an editor would.
 

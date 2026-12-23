@@ -66,7 +66,9 @@ stop :: proc(pool: ^Pool) {
 
 submit :: proc(pool: ^Pool, lane: Lane, run: proc(data: rawptr), data: rawptr, discard: proc(data: rawptr) = nil) {
 	if !enqueue(pool, lane, {run, discard, data}) {
-		discard(data)
+		if discard != nil {
+			discard(data)
+		}
 		return
 	}
 	sync.signal(&pool.wake)

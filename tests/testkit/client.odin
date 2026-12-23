@@ -5,7 +5,6 @@ import "../../src/lsp"
 import "../../src/request"
 import "../../src/server"
 import "../../src/service"
-import "../../src/services"
 import "../../src/text"
 import "../../src/workspace"
 import "base:runtime"
@@ -48,6 +47,7 @@ Document :: struct {
 Options :: struct {
 	features:           []request.Feature,
 	services:           []service.Service,
+	odin_root:          string,
 	worker_count:       int,
 	position_encodings: []string,
 	watches_files:      bool,
@@ -58,7 +58,7 @@ Options :: struct {
 ALL_ENCODINGS := []string{"utf-8", "utf-16"}
 
 default_options :: proc() -> Options {
-	return {features = features.ALL, services = services.ALL, worker_count = 2, position_encodings = ALL_ENCODINGS, allocator = runtime.heap_allocator()}
+	return {features = features.ALL, worker_count = 2, position_encodings = ALL_ENCODINGS, allocator = runtime.heap_allocator()}
 }
 
 create_client :: proc(t: ^testing.T, files: []Project_File) -> ^Client {
@@ -77,6 +77,9 @@ create_client :: proc(t: ^testing.T, files: []Project_File) -> ^Client {
 
 connect_in_process :: proc(t: ^testing.T, files: []Project_File, options: Options) -> ^Client {
 	client := create_client(t, files)
+	if options.odin_root != "" {
+		configure_odin_root(client.directory, options.odin_root)
+	}
 	server_options := server.Options {
 		features     = options.features,
 		services     = options.services,

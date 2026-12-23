@@ -1,5 +1,6 @@
 package testkit
 
+import "../../src/workspace"
 import "core:fmt"
 import "core:os"
 
@@ -36,4 +37,19 @@ remove_directory :: proc(root: string) {
 path_in :: proc(root, path: string, allocator := context.allocator) -> string {
 	full_path, _ := os.join_path({root, path}, allocator)
 	return full_path
+}
+
+configure_odin_root :: proc(directory, root: string) {
+	config, _ := os.join_path({directory, workspace.CONFIG_NAME}, context.temp_allocator)
+	fmt.assertf(!os.exists(config), "a project with its own %s has to set \"odin_root\" there", workspace.CONFIG_NAME)
+	write_file(directory, workspace.CONFIG_NAME, odin_root_config(root))
+}
+
+odin_root_config :: proc(root: string) -> string {
+	return fmt.tprintf(`{{"odin_root": %q}}`, root)
+}
+
+fixture_root :: proc(allocator := context.allocator) -> string {
+	root, _ := os.join_path({#directory, "..", "fixtures", "odin"}, allocator)
+	return root
 }
