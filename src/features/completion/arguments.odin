@@ -44,9 +44,15 @@ offer_parameters :: proc(c: ^Completer) {
 			continue
 		}
 		procedure := base.variant.(sema.Procedure) or_continue
+		first := position
+		for parameter, i in procedure.parameters {
+			if .Variadic in parameter.flags {
+				first = min(first, i + 1)
+			}
+		}
 		for parameter, i in procedure.parameters {
 			name := parameter.name
-			if i < position || name == "" || name == "_" || slice.contains(given[:], name) || slice.contains(offered[:], name) {
+			if i < first || name == "" || name == "_" || slice.contains(given[:], name) || slice.contains(offered[:], name) {
 				continue
 			}
 			append(&offered, name)
