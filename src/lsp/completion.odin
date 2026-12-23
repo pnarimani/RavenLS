@@ -64,6 +64,7 @@ Completion_Item :: struct {
 	text_edit:             Maybe(Text_Edit) `json:"textEdit,omitempty"`,
 	additional_text_edits: []Text_Edit `json:"additionalTextEdits,omitempty"`,
 	data:                  json.Value `json:"data,omitempty"`,
+	provider:              Maybe(int) `json:"-"`,
 }
 
 Completion_Label_Details :: struct {

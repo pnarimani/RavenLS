@@ -150,13 +150,7 @@ encode_result :: proc(id: Request_Id, result: any, allocator := context.allocato
 	output := start_message(allocator)
 	write_id(&output, id)
 	strings.write_string(&output, `,"result":`)
-	is_written: bool
-	if list, is_completion := result.(Completion_List); is_completion {
-		is_written = write_completion_list(&output, list)
-	} else {
-		is_written = write_value(&output, result)
-	}
-	if !is_written {
+	if !write_result(&output, result) {
 		return encode_error(id, .Internal_Error, "the result could not be written as JSON", allocator)
 	}
 	return finish_message(&output)
@@ -185,6 +179,17 @@ encode_request :: proc(id: Request_Id, method: string, params: any, allocator :=
 	write_id(&output, id)
 	write_call(&output, method, params)
 	return finish_message(&output)
+}
+
+@(private = "file")
+write_result :: proc(output: ^strings.Builder, result: any) -> bool {
+	switch typed in result {
+	case Completion_List:
+		return write_completion_list(output, typed)
+	case Completion_Item:
+		return write_completion_item(output, typed)
+	}
+	return write_value(output, result)
 }
 
 @(private = "file")

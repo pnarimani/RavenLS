@@ -115,7 +115,12 @@ FEATURE := request.Feature {
 
 The server merges results and capabilities. A provider that fails loses only its own results. A merged list of more than 2,000 items is cut to the first ones by `sort_text` and marked incomplete.
 Code actions whose kind the editor did not ask for are filtered out.
-Any other method registered twice stops the server at startup, `completionItem/resolve` and `codeAction/resolve` included.
+A completion provider must filter by the prefix typed before the cursor before it returns. Otherwise the cut can remove the item the user is typing.
+
+Expensive details belong in the provider's `resolve` procedure. The server remembers which provider made an item and calls that one's `resolve`, with `data` exactly as the provider set it.
+Resolve requests name no document, so `ctx.file` is nil: put the path into `data` and use `request.file_at`. Without a `resolve` procedure, the item comes back unchanged.
+
+A method registered twice stops the server at startup, and so does registering one of these four shared methods directly.
 
 ### Resolving names
 `&ctx.resolver` is the `sema.Session` of the request. It holds everything it uses until the request ends and shares results through `sema.Cache`, whose keys are file ids.

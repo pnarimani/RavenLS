@@ -1,5 +1,6 @@
 package lsp
 
+import "core:encoding/json"
 import "core:strings"
 
 @(private)
@@ -17,7 +18,7 @@ write_completion_list :: proc(output: ^strings.Builder, list: Completion_List) -
 	return true
 }
 
-@(private = "file")
+@(private)
 write_completion_item :: proc(output: ^strings.Builder, item: Completion_Item) -> bool {
 	strings.write_string(output, `{"label":`)
 	write_text(output, item.label)
@@ -58,12 +59,25 @@ write_completion_item :: proc(output: ^strings.Builder, item: Completion_Item) -
 		}
 		strings.write_byte(output, ']')
 	}
-	if item.data != nil {
-		strings.write_string(output, `,"data":`)
-		write_value(output, item.data) or_return
+	if provider, is_tagged := item.provider.?; is_tagged {
+		strings.write_string(output, `,"data":{"provider":`)
+		strings.write_int(output, provider)
+		write_data(output, item.data) or_return
+		strings.write_byte(output, '}')
+	} else {
+		write_data(output, item.data) or_return
 	}
 	strings.write_byte(output, '}')
 	return true
+}
+
+@(private = "file")
+write_data :: proc(output: ^strings.Builder, data: json.Value) -> bool {
+	if data == nil {
+		return true
+	}
+	strings.write_string(output, `,"data":`)
+	return write_value(output, data)
 }
 
 @(private = "file")

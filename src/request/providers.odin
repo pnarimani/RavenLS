@@ -10,14 +10,19 @@ COMPLETION_RESOLVE :: "completionItem/resolve"
 CODE_ACTION :: "textDocument/codeAction"
 CODE_ACTION_RESOLVE :: "codeAction/resolve"
 
+@(private = "file", rodata)
+SHARED_METHODS := []string{COMPLETION, COMPLETION_RESOLVE, CODE_ACTION, CODE_ACTION_RESOLVE}
+
 Completion_Provider :: struct {
 	complete:           proc(ctx: ^Context, params: lsp.Completion_Params) -> lsp.Completion_List,
+	resolve:            proc(ctx: ^Context, item: lsp.Completion_Item) -> lsp.Completion_Item,
 	trigger_characters: []string,
 }
 
 Code_Action_Provider :: struct {
-	offer: proc(ctx: ^Context, params: lsp.Code_Action_Params) -> []lsp.Code_Action,
-	kinds: []string,
+	offer:   proc(ctx: ^Context, params: lsp.Code_Action_Params) -> []lsp.Code_Action,
+	resolve: proc(ctx: ^Context, action: lsp.Code_Action) -> lsp.Code_Action,
+	kinds:   []string,
 }
 
 Providers :: struct {
@@ -36,7 +41,7 @@ collect_providers :: proc(features: []Feature, allocator := context.allocator) -
 	for feature in features {
 		for method in feature.methods {
 			switch {
-			case method.name == COMPLETION || method.name == CODE_ACTION:
+			case slice.contains(SHARED_METHODS, method.name):
 				problem = fmt.tprintf("%s is shared: register a provider instead of a method", method.name)
 			case method.name in providers.methods:
 				problem = fmt.tprintf("two features register %s", method.name)
@@ -45,9 +50,15 @@ collect_providers :: proc(features: []Feature, allocator := context.allocator) -
 		}
 		if feature.completion.complete != nil {
 			append(&providers.completion, feature.completion)
+			if feature.completion.resolve != nil {
+				providers.methods[COMPLETION_RESOLVE] = method(COMPLETION_RESOLVE, resolve_completion)
+			}
 		}
 		if feature.code_actions.offer != nil {
 			append(&providers.code_actions, feature.code_actions)
+			if feature.code_actions.resolve != nil {
+				providers.methods[CODE_ACTION_RESOLVE] = method(CODE_ACTION_RESOLVE, resolve_code_action)
+			}
 		}
 		if feature.advertise != nil {
 			append(&providers.advertisers, feature.advertise)
@@ -105,13 +116,20 @@ is_code_action_wanted :: proc(kind: string, only: []string) -> bool {
 complete :: proc(ctx: ^Context, params: lsp.Completion_Params) -> (merged: lsp.Completion_List) {
 	items := make([dynamic]lsp.Completion_Item)
 	outcome: Outcome
-	for provider in ctx.providers.completion {
+	is_resolvable := COMPLETION_RESOLVE in ctx.providers.methods
+	for provider, i in ctx.providers.completion {
 		list := provider.complete(ctx, params)
 		if is_cancelled(ctx) {
 			return
 		}
 		if succeeded(ctx, &outcome) {
+			first := len(items)
 			append(&items, ..list.items)
+			if is_resolvable {
+				for &item in items[first:] {
+					item.provider = i
+				}
+			}
 			merged.is_incomplete ||= list.is_incomplete
 		}
 	}
@@ -125,7 +143,8 @@ complete :: proc(ctx: ^Context, params: lsp.Completion_Params) -> (merged: lsp.C
 offer_code_actions :: proc(ctx: ^Context, params: lsp.Code_Action_Params) -> []lsp.Code_Action {
 	merged := make([dynamic]lsp.Code_Action)
 	outcome: Outcome
-	for provider in ctx.providers.code_actions {
+	is_resolvable := CODE_ACTION_RESOLVE in ctx.providers.methods
+	for provider, i in ctx.providers.code_actions {
 		actions := provider.offer(ctx, params)
 		if is_cancelled(ctx) {
 			return nil
@@ -133,7 +152,10 @@ offer_code_actions :: proc(ctx: ^Context, params: lsp.Code_Action_Params) -> []l
 		if !succeeded(ctx, &outcome) {
 			continue
 		}
-		for action in actions {
+		for &action in actions {
+			if is_resolvable {
+				action.data = tag(action.data, i)
+			}
 			if is_code_action_wanted(action.kind, params.ctx.only) {
 				append(&merged, action)
 			}
