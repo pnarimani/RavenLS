@@ -29,7 +29,7 @@ Fingerprint :: struct {
 }
 
 @(private = "file")
-fingerprint_of :: proc(file: ^ast.File) -> (fingerprint: Fingerprint) {
+fingerprint_of :: proc(file: ^ast.File, lazy: ^syntax.File = nil) -> (fingerprint: Fingerprint) {
 	visitor := ast.Visitor {
 		visit = proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
 			fingerprint := (^Fingerprint)(visitor.data)
@@ -44,7 +44,14 @@ fingerprint_of :: proc(file: ^ast.File) -> (fingerprint: Fingerprint) {
 		data  = &fingerprint,
 	}
 	for declaration in file.decls {
-		ast.walk(&visitor, declaration)
+		if lazy != nil {
+			syntax.walk_with_bodies(&visitor, lazy, declaration, syntax.PARSE_AGAIN)
+		} else {
+			ast.walk(&visitor, declaration)
+		}
+	}
+	if lazy != nil {
+		return
 	}
 	fingerprint.nodes += len(file.comments) + len(file.imports) + len(file.tags)
 	return
@@ -72,8 +79,23 @@ compare_parsers :: proc(data: rawptr) {
 	comparison.nodes = ours.nodes
 }
 
-@(test)
-our_parser_agrees_with_the_core_parser_on_every_library :: proc(t: ^testing.T) {
+@(private = "file")
+compare_bodies :: proc(data: rawptr) {
+	comparison := (^Comparison)(data)
+	code, _ := os.read_entire_file(comparison.path, context.temp_allocator)
+	whole := syntax.create(comparison.pool, comparison.path, 0, string(code))
+	defer syntax.release(whole)
+	lazy := syntax.create(comparison.pool, comparison.path, 0, string(code))
+	defer syntax.release(lazy)
+	syntax.skip_bodies(lazy)
+	context.allocator = virtual.arena_allocator(lazy.arena)
+	expected, found := fingerprint_of(syntax.tree(whole)), fingerprint_of(syntax.tree(lazy), lazy)
+	comparison.same = expected.hash == found.hash
+	comparison.nodes = found.nodes
+}
+
+@(private = "file")
+compare_every_library :: proc(t: ^testing.T, compare: proc(data: rawptr), loc := #caller_location) {
 	listing: virtual.Arena
 	defer virtual.arena_destroy(&listing)
 	context.allocator = virtual.arena_allocator(&listing)
@@ -93,16 +115,26 @@ our_parser_agrees_with_the_core_parser_on_every_library :: proc(t: ^testing.T) {
 	workers: tasks.Pool
 	tasks.start(&workers, 8)
 	for &comparison in comparisons {
-		tasks.submit(&workers, .Interactive, compare_parsers, &comparison)
+		tasks.submit(&workers, .Interactive, compare, &comparison)
 	}
 	tasks.stop(&workers)
 
 	nodes := 0
 	for comparison in comparisons {
-		testing.expectf(t, comparison.same, "%s is parsed differently", comparison.path)
+		testing.expectf(t, comparison.same, "%s is parsed differently", comparison.path, loc = loc)
 		nodes += comparison.nodes
 	}
-	testing.expectf(t, nodes > 5_000_000, "only %d nodes were compared", nodes)
+	testing.expectf(t, nodes > 5_000_000, "only %d nodes were compared", nodes, loc = loc)
+}
+
+@(test)
+our_parser_agrees_with_the_core_parser_on_every_library :: proc(t: ^testing.T) {
+	compare_every_library(t, compare_parsers)
+}
+
+@(test)
+bodies_parsed_later_are_the_same_in_every_library :: proc(t: ^testing.T) {
+	compare_every_library(t, compare_bodies)
 }
 
 @(test)

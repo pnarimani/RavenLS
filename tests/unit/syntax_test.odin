@@ -368,3 +368,139 @@ a_closing_brace_belongs_to_the_block_around_it :: proc(t: ^testing.T) {
 		}
 	}
 }
+@(test)
+a_half_typed_expression_keeps_the_statement_on_the_next_line :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	for half in ([]string{"speed := 1 +", "facing: Direction = .", "facing = ."}) {
+		for next in ([]string{"if ready {}", "return 1", "player.health = 2"}) {
+			parsed: Parsed
+			parse_marked(t, &parsed, fmt.tprintf("package game\n\nmain :: proc() {{\n\t%s\n\t%s\n}}\n", half, next))
+			defer destroy_parsed(t, &parsed)
+			if half == "speed := 1 +" && next == "player.health = 2" {
+				continue
+			}
+			main := syntax.tree(parsed.file).decls[0].derived.(^ast.Value_Decl)
+			body := main.values[0].derived.(^ast.Proc_Lit).body.derived.(^ast.Block_Stmt)
+			testing.expectf(t, len(body.stmts) == 2, "%q before %q leaves %d statements", half, next, len(body.stmts))
+		}
+	}
+}
+
+@(test)
+a_line_that_ends_at_a_period_keeps_its_receiver_and_the_next_statement :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	lines := []string{"found := player.", "attack(player.", "attack(enemy, player.", "attack(nearest(player.", "found := (player.", "found := Team{leader = player.", "enemies[player.", "attack(player->", "if player.", "if ready && player.", "if found := player.", "if found, ok := player.", "for i := 0; i < player.", "switch player.", "switch found := player."}
+	for line in lines {
+		for next in ([]string{"health = 2", "attack(enemy)", "return", "if ready {}", "when READY {}", "(^int)(health)^ = 2", "[]int{}[0] = 1"}) {
+			parsed: Parsed
+			parse_marked(t, &parsed, fmt.tprintf("package game\n\nmain :: proc() {{\n\t%s\n\t%s\n}}\n", line, next))
+			defer destroy_parsed(t, &parsed)
+			main := syntax.tree(parsed.file).decls[0].derived.(^ast.Value_Decl)
+			body := main.values[0].derived.(^ast.Proc_Lit).body.derived.(^ast.Block_Stmt)
+			testing.expectf(t, len(body.stmts) == 2, "%q before %q leaves %d statements", line, next, len(body.stmts))
+			receiver_count := 0
+			visitor := ast.Visitor {
+				data = &receiver_count,
+				visit = proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
+					if node == nil {
+						return nil
+					}
+					if selector, is_selector := node.derived.(^ast.Selector_Expr); is_selector && selector.field.name == "" {
+						(^int)(visitor.data)^ += 1
+					}
+					return visitor
+				},
+			}
+			ast.walk(&visitor, body)
+			testing.expectf(t, receiver_count == 1, "%q before %q keeps %d receivers", line, next, receiver_count)
+		}
+	}
+}
+
+@(test)
+a_missing_value_in_a_list_keeps_the_values_after_it :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	lines := []string{"turn(speed = , north)", "turn(1 + , north)", "turn(, north)", "turn(cast(int), north)", "turn((), north)", "team := Team{leader = , north}", "team := []int{1, , north}", "turn(teams[], north)", "turn(enemies[1 + ], north)", ")", "], 1", "x := ) + 1", ") ) ]"}
+	for line in lines {
+		parsed: Parsed
+		parse_marked(t, &parsed, fmt.tprintf("package game\n\nmain :: proc() {{\n\t%s\n\tattack(enemy)\n}}\n", line))
+		defer destroy_parsed(t, &parsed)
+		main := syntax.tree(parsed.file).decls[0].derived.(^ast.Value_Decl)
+		body := main.values[0].derived.(^ast.Proc_Lit).body.derived.(^ast.Block_Stmt)
+		Search :: struct {
+			norths, enemies: int,
+		}
+		search: Search
+		visitor := ast.Visitor {
+			data = &search,
+			visit = proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
+				if node == nil {
+					return nil
+				}
+				if ident, is_ident := node.derived.(^ast.Ident); is_ident {
+					search := (^Search)(visitor.data)
+					search.norths += int(ident.name == "north")
+					search.enemies += int(ident.name == "enemy")
+				}
+				return visitor
+			},
+		}
+		ast.walk(&visitor, body)
+		testing.expectf(t, search.norths == strings.count(line, "north"), "%q loses the value after the missing one", line)
+		testing.expectf(t, search.enemies == 1, "%q loses the next statement", line)
+	}
+}
+
+@(private = "file")
+Boundary_Check :: struct {
+	file:   ^syntax.File,
+	strays: [dynamic]string,
+}
+
+@(test)
+nodes_of_broken_code_stay_inside_the_text :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	pool: arenas.Pool
+	arenas.init(&pool, syntax.ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+	for code in ([]string{
+		"drop :: proc(pool: ^Pool($T, foreign $N), index: int) {}",
+		"drop :: proc(pool: ^Pool($T, :=$N), index: int) {}",
+		"drop :: proc(pool: ^Pool($T,  -> T {}",
+		"main :: proc() { open(1, :=2) }",
+		"main :: proc() { open(1, , 2); size.",
+		"main :: proc() { a := entity.size.x \"*\n",
+		"import",
+		"@(",
+		"using",
+		"foreign",
+		"main :: proc() { for",
+		"main :: proc() { case",
+		"Entity :: struct { using",
+		"main :: proc() { entity->",
+		"main :: proc() { break",
+		"main :: proc() { x[",
+		"main :: proc() { #",
+		"main :: proc() { $",
+	}) {
+		check := Boundary_Check {
+			file   = syntax.create(&pool, "main.odin", 1, strings.concatenate({"package game\n", code})),
+			strays = make([dynamic]string),
+		}
+		defer syntax.release(check.file)
+		visitor := ast.Visitor {
+			data = &check,
+			visit = proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
+				check := (^Boundary_Check)(visitor.data)
+				if node != nil && !(0 <= node.pos.offset && node.pos.offset <= node.end.offset && node.end.offset <= len(check.file.text)) {
+					append(&check.strays, fmt.tprintf("%v from %d to %d of %d", reflect.union_variant_typeid(node.derived), node.pos.offset, node.end.offset, len(check.file.text)))
+				}
+				return visitor if node != nil else nil
+			},
+		}
+		for declaration in syntax.tree(check.file).decls {
+			ast.walk(&visitor, declaration)
+		}
+		testing.expectf(t, len(check.strays) == 0, "%q: %v", code, check.strays[:])
+	}
+}

@@ -2,11 +2,15 @@ package workspace
 
 import "../arenas"
 import "../syntax"
+import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:sync"
 
-DEFAULT_SOURCE_BUDGET :: 96 << 20
+DEFAULT_SOURCE_BUDGET :: 64 << 20
+
+@(private = "file")
+GROWTH_BETWEEN_SEARCHES :: 16
 
 Root_Alias :: struct {
 	given:     string,
@@ -14,14 +18,17 @@ Root_Alias :: struct {
 }
 
 Sources :: struct {
-	pool:    ^arenas.Pool,
-	budget:  int,
-	mutex:   sync.Mutex,
-	aliases: [dynamic]Root_Alias,
-	renames: int,
-	files:   map[string]Source,
-	loaded:  int,
-	clock:   int,
+	pool:       ^arenas.Pool,
+	budget:     int,
+	mutex:      sync.Mutex,
+	aliases:    [dynamic]Root_Alias,
+	renames:    int,
+	files:      map[string]Source,
+	loaded:     int,
+	searches:   int,
+	full_until: int,
+	clock:      int,
+	changes:    map[string]int,
 }
 
 @(private)
@@ -37,6 +44,7 @@ init_sources :: proc(sources: ^Sources, pool: ^arenas.Pool, budget := DEFAULT_SO
 	sources.budget = budget
 	sources.files = make(map[string]Source, allocator)
 	sources.aliases = make([dynamic]Root_Alias, allocator)
+	sources.changes = make(map[string]int, allocator)
 }
 
 destroy_sources :: proc(sources: ^Sources) {
@@ -46,6 +54,10 @@ destroy_sources :: proc(sources: ^Sources) {
 	delete(sources.files)
 	forget_aliases(sources)
 	delete(sources.aliases)
+	for directory in sources.changes {
+		delete(directory, sources.changes.allocator)
+	}
+	delete(sources.changes)
 }
 
 use_aliases :: proc(sources: ^Sources, aliases: []Root_Alias) {
@@ -63,6 +75,7 @@ use_aliases :: proc(sources: ^Sources, aliases: []Root_Alias) {
 	}
 	clear(&sources.files)
 	sources.loaded = 0
+	sources.full_until = 0
 }
 
 @(private = "file")
@@ -77,7 +90,7 @@ forget_aliases :: proc(sources: ^Sources) {
 load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
 	stamp, exists := stamp_of(path)
 	if !exists {
-		forget_source(sources, path)
+		forget_missing_source(sources, path)
 		return nil
 	}
 
@@ -93,6 +106,7 @@ load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
 	if file == nil {
 		return nil
 	}
+	syntax.skip_bodies(file)
 
 	sync.guard(&sources.mutex)
 	if sources.renames != renames {
@@ -101,6 +115,9 @@ load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
 	if winner := find_current(sources, path, stamp); winner != nil {
 		syntax.release(file)
 		return syntax.retain(winner)
+	}
+	if path in sources.files {
+		record_change(sources, path)
 	}
 	remove_source(sources, path)
 	sources.clock += 1
@@ -111,19 +128,39 @@ load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
 }
 
 return_source :: proc(sources: ^Sources, file: ^syntax.File) {
-	{
-		sync.guard(&sources.mutex)
-		if source := &sources.files[file.path]; source != nil && source.file == file {
-			measure_source(sources, source)
-			evict_least_used(sources, file)
-		}
+	sync.guard(&sources.mutex)
+	source := &sources.files[file.path]
+	is_known := source != nil && source.file == file
+	if is_known {
+		measure_source(sources, source)
 	}
 	syntax.release(file)
+	if is_known {
+		if !syntax.is_shared(file) {
+			sources.full_until = 0
+		}
+		evict_least_used(sources, file)
+	}
 }
 
 forget_source :: proc(sources: ^Sources, path: string) {
 	sync.guard(&sources.mutex)
+	record_change(sources, path)
 	remove_source(sources, path)
+}
+
+@(private = "file")
+forget_missing_source :: proc(sources: ^Sources, path: string) {
+	sync.guard(&sources.mutex)
+	if path in sources.files {
+		record_change(sources, path)
+		remove_source(sources, path)
+	}
+}
+
+changes_in :: proc(sources: ^Sources, directory: string) -> int {
+	sync.guard(&sources.mutex)
+	return sources.changes[directory]
 }
 
 is_source_loaded :: proc(sources: ^Sources, path: string) -> bool {
@@ -145,6 +182,17 @@ uri_in_editor :: proc(sources: ^Sources, path: string, allocator := context.allo
 		}
 	}
 	return uri_from_path(path, allocator)
+}
+
+@(private = "file")
+record_change :: proc(sources: ^Sources, path: string) {
+	directory := os.dir(path)
+	count := &sources.changes[directory]
+	if count == nil {
+		sources.changes[strings.clone(directory, sources.changes.allocator)] = 1
+	} else {
+		count^ += 1
+	}
 }
 
 @(private = "file")
@@ -176,14 +224,16 @@ remove_source :: proc(sources: ^Sources, path: string) {
 
 @(private = "file")
 evict_least_used :: proc(sources: ^Sources, newest: ^syntax.File) {
-	for sources.loaded > sources.budget {
+	for sources.loaded > max(sources.budget, sources.full_until) {
+		sources.searches += 1
 		oldest: Source
 		for _, source in sources.files {
-			if source.file != newest && (oldest.file == nil || source.last_used < oldest.last_used) {
+			if source.file != newest && !syntax.is_shared(source.file) && (oldest.file == nil || source.last_used < oldest.last_used) {
 				oldest = source
 			}
 		}
 		if oldest.file == nil {
+			sources.full_until = sources.loaded + sources.budget / GROWTH_BETWEEN_SEARCHES
 			return
 		}
 		remove_source(sources, oldest.file.path)

@@ -126,6 +126,27 @@ resolve_import :: proc(settings: ^Settings, importing_directory, import_path: st
 	return "", false
 }
 
+is_library :: proc(settings: ^Settings, directory: string) -> bool {
+	for root in settings.roots {
+		if is_inside(directory, root) {
+			return false
+		}
+	}
+	if is_inside(directory, settings.odin_root) {
+		return true
+	}
+	for collection in settings.collections {
+		if is_inside(directory, collection.path) {
+			return true
+		}
+	}
+	return false
+}
+
+is_inside :: proc(path, directory: string) -> bool {
+	return directory != "" && strings.has_prefix(path, directory) && (len(path) == len(directory) || path[len(directory)] == '/')
+}
+
 find_odin_root :: proc(configured, environment: string, allocator := context.allocator) -> (root: string, problem: string) {
 	if configured != "" {
 		if !is_odin_root(configured) {

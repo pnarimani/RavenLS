@@ -18,6 +18,7 @@ expect_refactoring :: testkit.expect_refactoring
 expect_references :: testkit.expect_references
 expect_refused_refactoring :: testkit.expect_refused_refactoring
 expect_rename :: testkit.expect_rename
+expect_resolution :: testkit.expect_resolution
 expect_type_definition :: testkit.expect_type_definition
 start_server :: testkit.start_server
 stop_server :: testkit.stop_server
