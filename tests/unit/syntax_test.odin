@@ -347,3 +347,24 @@ many_line_continuations_do_not_overflow_the_stack :: proc(t: ^testing.T) {
 	defer destroy_parsed(t, &parsed)
 	testing.expect_value(t, len(syntax.errors(parsed.file)), 0)
 }
+
+@(test)
+a_closing_brace_belongs_to_the_block_around_it :: proc(t: ^testing.T) {
+	bodies := []string{
+		"main :: proc() {\n\ta()\nx := y\n\tb()\n}\n",
+		"main :: proc() {\n\tif a {\n\tx := y\n\t\tb()\n\t}\n}\n",
+		"main :: proc() {\n\tfor {\n\tx := y\n\t\tb()\n\t}\n}\n",
+		"main :: proc()\n{\nx := y\n\tb()\n}\n",
+		"main :: proc() {\n\tswitch a {\n\tcase 1: x := y\n\t\tb()\n\t}\n}\n",
+		"main :: proc() {\n\t{\n\tx := y\n\t\tb()\n\t}\n}\n",
+	}
+	for body in bodies {
+		for line_end in ([]string{"\n", "\r\n"}) {
+			code, _ := strings.replace_all(fmt.tprintf("package game\n\n%s", body), "\n", line_end, context.temp_allocator)
+			parsed: Parsed
+			parse_marked(t, &parsed, code)
+			defer destroy_parsed(t, &parsed)
+			testing.expectf(t, len(syntax.errors(parsed.file)) == 0, "%q has errors: %v", code, syntax.errors(parsed.file))
+		}
+	}
+}
