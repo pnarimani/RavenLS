@@ -16,10 +16,15 @@ Recorded_Usages :: struct {
 
 @(private = "file", rodata)
 RECORDED := []Recorded_Usages {
-	{"core:mem/virtual", 1, 229, 0, 0},
+	{"core:strings", 1, 0, 0, 0},
+	{"core:fmt", 1, 80, 0, 0},
+	{"core:mem/virtual", 1, 175, 0, 0},
 	{"core:encoding/json", 1, 12, 0, 0},
 	{"core:hash/xxhash", 1, 98, 30, 0},
-	{"core:crypto/sha2", 1, 121, 0, 50},
+	{"core:crypto/sha2", 1, 116, 0, 50},
+	{"core:math/linalg", 20, 54, 0, 0},
+	{"core:os", 100, 0, 0, 0},
+	{"vendor:box3d", 1, 15, 32, 0},
 	{"vendor:OpenEXRCore", 1, 1, 20, 0},
 }
 
