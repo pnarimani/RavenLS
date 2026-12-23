@@ -71,7 +71,7 @@ code --install-extension bin/odinls.vsix
 The commands **odinls: Restart Server** and **odinls: Show Output** are in the command palette. The server only starts in folders that you trust.
 
 ## odinls.json
-Put this file into the folder that you open in the editor. Every setting is optional, and comments are allowed. Restart the server after a change.
+Put this file into the folder that you open in the editor. Every setting is optional, and comments are allowed. Changes apply at once.
 
 ```json
 {

@@ -48,10 +48,13 @@ mkdir "$scratch/home" "$scratch/project"
 cp -R "$editors/tests/project/." "$scratch/project"
 
 libraries=$scratch/libraries
-mkdir -p "$libraries/odin/.git" "$libraries/odin/base/runtime" "$libraries/odin/core/health" "$libraries/loose" "$libraries/other/.git"
-for file in odin/core/health/health.odin odin/core/health/other.odin loose/health.odin other/health.odin; do
+mkdir -p "$libraries/odin/.git" "$libraries/odin/base/runtime" "$libraries/odin/core/health" "$libraries/loose" "$libraries/other/.git" "$libraries/first/health" "$libraries/second/health" "$libraries/configured"
+for file in first/health/health.odin second/health/health.odin odin/core/health/health.odin odin/core/health/other.odin loose/health.odin other/health.odin; do
 	printf 'package health\n\nheal :: proc() {}\n' >"$libraries/$file"
 done
+
+echo '{"collections": {"engine": "../first"}}' >"$libraries/configured/odinls.json"
+echo '{"folders": [{"path": "project"}]}' >"$scratch/project.code-workspace"
 
 export ODINLS_LIBRARIES="$libraries"
 export ODINLS_EDITORS="$editors"
@@ -73,7 +76,11 @@ test_nvim() {
 }
 
 start_vscode() {
-	set -- "$scratch/project" \
+	opened=$scratch/project.code-workspace
+	if [ "$answers" = untrusted ]; then
+		opened=$scratch/project
+	fi
+	set -- "$opened" \
 		--user-data-dir="$scratch/home/code" \
 		--extensions-dir="$scratch/home/extensions" \
 		--extensionDevelopmentPath="$editors/vscode" \
