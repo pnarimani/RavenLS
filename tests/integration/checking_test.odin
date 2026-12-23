@@ -205,6 +205,16 @@ an_undo_does_not_bring_back_errors_that_the_compiler_refuted :: proc(t: ^testing
 }
 
 @(test)
+an_empty_file_is_checked_like_any_other :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "exit 0", "\n=== main.odin\npackage game\n=== empty.odin\n")
+	defer testkit.disconnect(client)
+	expect_no_diagnostics(client, "package game\n")
+	testkit.open_document(client, "new.odin", "")
+	type_and_wait(client, "package game\n\nx := 1\n")
+	testing.expect(t, "new.odin" in client.diagnostics, "nothing was published about the empty file")
+}
+
+@(test)
 fast_typing_starts_one_check :: proc(t: ^testing.T) {
 	client := open_with_compiler(t, "exit 0")
 	defer testkit.disconnect(client)

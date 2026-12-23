@@ -212,8 +212,11 @@ is_library :: proc(settings: ^workspace.Settings, directory: string) -> bool {
 	return settings.odin_root != "" && is_inside(directory, settings.odin_root)
 }
 
+@(private = "file")
+FINGERPRINT_OF_NOTHING :: 1
+
 fingerprint_of :: proc(code: string) -> u64 {
-	return xxhash.XXH3_64(transmute([]byte)code)
+	return xxhash.XXH3_64(transmute([]byte)code) if code != "" else FINGERPRINT_OF_NOTHING
 }
 
 @(private)
