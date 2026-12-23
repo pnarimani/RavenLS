@@ -33,6 +33,7 @@ Build :: struct {
 Chunk :: struct {
 	build:   ^Build,
 	sources: []Source,
+	size:    int,
 	segment: ^index.Segment,
 }
 
@@ -79,6 +80,7 @@ is_stopped :: proc(build: ^Build, stop: ^cancellation.Token) -> bool {
 @(private = "file")
 divide_work :: proc(build: ^Build, stop: ^cancellation.Token) {
 	defer release_build(build)
+	threads.set_urgency(.Requested)
 	sources := find_sources(build, stop)
 	if is_stopped(build, stop) {
 		return
@@ -148,12 +150,15 @@ divide :: proc(build: ^Build, sources: []Source) {
 		is_last := i == len(sources) - 1
 		is_last_of_workspace := source.place.is_in_workspace && (is_last || !sources[i + 1].place.is_in_workspace)
 		if size >= CHUNK_BYTES || is_last || is_last_of_workspace {
-			append(&chunks, Chunk{build = build, sources = sources[first:i + 1]})
+			append(&chunks, Chunk{build = build, sources = sources[first:i + 1], size = size})
 			build.workspace_chunks += 1 if source.place.is_in_workspace else 0
 			first, size = i + 1, 0
 		}
 	}
 	build.chunks = chunks[:]
+	slice.stable_sort_by(build.chunks[build.workspace_chunks:], proc(a, b: Chunk) -> bool {
+		return a.size > b.size
+	})
 }
 
 @(private = "file")
@@ -183,9 +188,13 @@ read_chunk :: proc(chunk: ^Chunk, stop: ^cancellation.Token) {
 			continue
 		}
 		reading := Reading{build, source, &drafts}
+		memory := workspace.TREE_BYTES_PER_CODE_BYTE if source.place.is_in_workspace else workspace.OUTLINE_BYTES_PER_CODE_BYTE
 		workspace.visit_in_bulk(&build.reader, source.path, &reading, proc(file: ^syntax.File, reading: ^Reading) {
+			if !reading.source.place.is_in_workspace {
+				_ = syntax.outline(file)
+			}
 			append(reading.drafts, index.draft_file(file, reading.source.place, reading.build.settings, context.temp_allocator))
-		})
+		}, memory)
 	}
 	chunk.segment = index.create_segment(build.host.index_pool, drafts[:])
 
