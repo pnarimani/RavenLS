@@ -1,0 +1,114 @@
+{
+	"name": "odinls",
+	"displayName": "odinls",
+	"description": "Odin language support with the odinls language server",
+	"version": "0.1.0",
+	"publisher": "odinls",
+	"private": true,
+	"categories": [
+		"Programming Languages"
+	],
+	"engines": {
+		"vscode": "^1.91.0"
+	},
+	"main": "./dist/extension.js",
+	"capabilities": {
+		"untrustedWorkspaces": {
+			"supported": "limited",
+			"restrictedConfigurations": ["odinls.server.path"],
+			"description": "The language server starts once you trust the folder. Colours work without it."
+		},
+		"virtualWorkspaces": {
+			"supported": "limited",
+			"description": "The language server needs files on disk. Colours work without them."
+		}
+	},
+	"contributes": {
+		"languages": [
+			{
+				"id": "odin",
+				"aliases": [
+					"Odin"
+				],
+				"extensions": [
+					".odin"
+				],
+				"configuration": "./language-configuration.json"
+			},
+			{
+				"id": "jsonc",
+				"filenames": [
+					"odinls.json"
+				]
+			}
+		],
+		"grammars": [
+			{
+				"language": "odin",
+				"scopeName": "source.odin",
+				"path": "./syntaxes/odin.tmLanguage.json"
+			}
+		],
+		"jsonValidation": [
+			{
+				"fileMatch": "odinls.json",
+				"url": "./schemas/odinls.schema.json"
+			}
+		],
+		"configurationDefaults": {
+			"[odin]": {
+				"editor.insertSpaces": false
+			}
+		},
+		"commands": [
+			{
+				"command": "odinls.restart",
+				"title": "Restart Server",
+				"category": "odinls"
+			},
+			{
+				"command": "odinls.showOutput",
+				"title": "Show Output",
+				"category": "odinls"
+			}
+		],
+		"configuration": {
+			"title": "odinls",
+			"properties": {
+				"odinls.server.path": {
+					"type": "string",
+					"default": "odinls",
+					"scope": "machine-overridable",
+					"markdownDescription": "The `odinls` program. A bare name is searched on the PATH, a relative path starts at the workspace folder, and `~` is your home folder."
+				},
+				"odinls.trace.server": {
+					"type": "string",
+					"enum": [
+						"off",
+						"messages",
+						"verbose"
+					],
+					"default": "off",
+					"scope": "window",
+					"description": "Writes the messages between VS Code and the server to the output. This also needs the log level Trace: choose it for odinls with the command Developer: Set Log Level."
+				}
+			}
+		}
+	},
+	"scripts": {
+		"check": "tsc --noEmit",
+		"build": "esbuild src/extension.ts --bundle --platform=node --target=node20 --external:vscode --minify --metafile=out/bundle.json --outfile=dist/extension.js && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON licences.ts",
+		"build-tests": "esbuild tests/smoke.ts --bundle --platform=node --target=node20 --external:vscode --outfile=out/smoke.js",
+		"unit": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/*_test.ts",
+		"package": "vsce package --no-dependencies --allow-missing-repository --skip-license",
+		"vscode:prepublish": "npm run check && npm run build"
+	},
+	"devDependencies": {
+		"@types/node": "20.19.43",
+		"@types/vscode": "1.91.0",
+		"@vscode/vsce": "4.1.1",
+		"esbuild": "0.28.2",
+		"typescript": "7.1.2",
+		"vscode-languageclient": "12.0.0"
+	}
+}

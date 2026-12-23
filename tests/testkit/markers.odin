@@ -10,6 +10,9 @@ CLOSE :: "|>"
 @(rodata)
 KNOWN_LABELS := []string{"def", "ref", "sel", "error", "warning", "info", "hint", "symbol", "name", "fold", "link"}
 
+@(rodata)
+RESOLUTION_LABELS := []string{"def", "ref", "type", "value", "kind", "expects", "nothing", "candidates"}
+
 Marked_Range :: struct {
 	label:      string,
 	message:    string,

@@ -47,9 +47,10 @@ Features and services never import each other or `server`. A feature sees the wo
 | `snapshot.View` | Reference count | The next edit, once running requests finish |
 | `index.Snapshot` | Reference count | A newer one is published and the last view releases it |
 | `index.Segment` | Reference count | The last snapshot that shares it is released |
-| Disk files in `workspace.Sources` | Least-recently-used cache, 96 MB of arenas including trees | Evicted, or changed on disk |
+| Disk files in `workspace.Sources` | Least-recently-used cache, 64 MB of arenas including trees | Evicted, or changed on disk. Files that something else holds are never evicted: it would free nothing |
 | `workspace.Listings` | Reference count | A document opens or closes, a file or the configuration changes |
-| `sema` scopes | Least-recently-used cache, and the sessions that use them | Evicted, once the sessions end |
+| `sema` declaration tables | Least-recently-used cache of 16 MB, and the programs that use them | Evicted, once no program uses them |
+| `sema` programs: symbols, types, resolved code | The session, and two idle ones in the cache. Each keeps what its last request used, and other packages up to 128 MB with their files. Resolved code alone, with the bodies that were parsed for it, may take a fifth of that. A request that needs room gives up idle programs, then packages that it does not use. Idle programs share one budget, in which a file that several hold counts once | A file or dependency changes, the settings change, or the budget is exceeded |
 | Files in a `workspace.Bulk_Reader` | The callback | The callback returns |
 | Edit buffers | The owner thread | The document closes |
 
@@ -68,11 +69,13 @@ A pool that several threads use needs an allocator that is safe for threads, nev
 - `request.file_at(ctx, path)` returns one file, open or from disk, and keeps it until the handler returns. Use it for a few files.
 - `request.visit_files(ctx, paths, &data, visit)` visits any number of files and releases each one after its callback. It returns `false` when the request was cancelled.
 - `request.package_files(ctx, directory)` lists a package for the current target, unsaved new files included. The listing is cached.
-- `ctx.files` owns the files of a request. A file that is held keeps its version until the request ends, for `file_at`, `visit_files` and the resolver alike. A file that was only visited may be newer on the next visit.
+- `ctx.files` owns the files of a request. A file that is held keeps its version until the request ends or calls `sema.trim`, for `file_at`, `visit_files` and the resolver alike. A file that was only visited may be newer on the next visit.
 - Disk files are checked for a new size, time or inode whenever they are used, even if no change was reported.
 - `workspace.Bulk_Reader` is for background work over whole collections. It has its own arenas, which are freed with the reader, and lets few large files in at once.
 
 - `syntax.outline(file)` parses without procedure bodies and table contents, at half the time and memory. It fills the same tree as `syntax.tree`, so use it only for a file that nobody else holds.
+- Files from disk have the bodies of their procedures left out, because most of them are never looked at. `syntax.tree` then ends at an empty block, and `syntax.errors` knows nothing about the body. Walk such a file with `syntax.walk_with_bodies`, or ask for one body with `syntax.parse_body`. `syntax.path_at` does so itself. Open documents are always complete. A body that never ends is parsed at once, so it cannot hide what follows. After heavier damage the two ways of parsing can still disagree about what is at the top level: of 4,500 library files with up to four random edits, 67 lost a name until they were opened.
+- `parse_body` never changes the file. Its nodes live in memory of the caller: the resolver keeps them with the package they belong to, and `syntax.PARSE_AGAIN` puts them into `context.allocator`.
 
 ## Finding names in all code
 `ctx.view.index` knows every top-level declaration for the current target in the workspace and all collections. It is nil for a moment after the start, then holds the workspace, and is complete when `is_complete` is true.
@@ -189,8 +192,41 @@ Resolve requests name no document, so `ctx.file` is nil: put the path into `data
 A method registered twice stops the server at startup, and so does registering one of these four shared methods directly.
 
 ### Resolving names
-`&ctx.resolver` is the `sema.Session` of the request. It reads files with `snapshot.hold_file(session.files, path)` or `snapshot.visit_file`, never from `workspace.Sources`, so it sees the same versions as the handler.
-It holds everything it uses until the request ends and shares results through `sema.Cache`, whose keys are file ids.
+`&ctx.resolver` is the `sema.Session` of the request. Every question takes it first:
+
+| Question | Procedure |
+| --- | --- |
+| What does the name under the cursor mean? | `symbol_at(session, file, offset) -> ^Symbol`, nil if nothing |
+| Which symbols can it mean, if a call is ambiguous? | `meanings_at(session, file, offset) -> []^Symbol` |
+| Where is it declared? | `declaration_of(session, symbol) -> (Site, ok)`, `package_site(session, package)` |
+| Of what type is a symbol, or the code in a range? | `type_of(session, symbol)`, `type_between(session, file, start, end)` |
+| Which constant is it? | `value_between(session, file, start, end)`, or `symbol.value` |
+| Which type is expected at the cursor? | `expected_type_at(session, file, offset)`, nil if any type is fine |
+| Which names are visible, and why? | `visible_names(session, file, offset) -> []Visible_Name` |
+| What can follow a dot? | `members_of(session, type) -> []Member`, whose `path` lists the `using` fields on the way |
+| What does a package export? | `names_in_package(session, package)`, with `symbol.imported` or `package_in(session, directory)` |
+| Which procedures can this call mean? | `call_at(session, file, offset) -> Call` |
+| What does every name in a file mean? | `names_in(session, file) -> []Name` |
+| How is a type or value written? | `text_of_type`, `text_of_definition`, `text_of_value` |
+| How is a procedure called? | `signature_of(session, type) -> (Signature, ok)`: the text with names and default values, and where each parameter stands in it. `candidate.type` works too |
+| How can I find a symbol again later? | `target_of(session, symbol) -> (Target, ok)`, `find_target(session, target)`, `is_target(session, symbol, target)` |
+
+- Results are allocated in `context.allocator`. Symbols and types belong to the session: use them until the handler returns, never store them.
+- A nil symbol or type means "not known". Half-typed code gives such holes, and so does a cancelled request.
+- `call.outcome` tells whether the compiler would choose `candidates[0]` (`.Selected`), several fit equally well (`.Ambiguous`) or none fits (`.None`). `candidates` always starts with the best fit.
+- A request that reads many files must call `sema.trim(session)` after each of them. Everything a session has read stays in memory until then: all of core takes 1.7 GB without it, and 272 MB with it.
+- After `trim`, no symbol, type, `Site` or file from `hold_file` may be used, except open documents. Keep a `Target`, which is a path and an offset, and ask `is_target` whether a new symbol is the same one.
+- Prefer `names_in` over many calls of `symbol_at` in one file.
+
+A session borrows a `Program` from `sema.Cache` when the first question is asked, so no two requests share one. A program loads packages on demand and remembers every answer.
+The next request keeps what is still valid: a package is dropped when one of its files has another id, or when a package it depends on was dropped.
+Tables of the declarations in each file are shared by all programs.
+
+- Libraries that have no open file are only checked for changes every five seconds (`cache.library_interval`), and at once when a changed file in them is reported. Packages of the project are checked for every request.
+- Everything a program remembers belongs to a package, `c.owner`, and dies with it. A package may only point to its own memory and to packages it depends on. Set `c.owner` before you allocate something that is remembered. Debug builds walk all remembered things after each request and stop at the first one that breaks the rule.
+- An answer that was cut off is never remembered, whether the request was cancelled, took too many steps (`MAX_STEPS`) or nested too deeply (`MAX_DEPTH`). Constants and types that refer to each other in long chains are resolved from the far end instead.
+
+The resolver reads files with `snapshot.hold_file(session.files, path)`, never from `workspace.Sources`, so it sees the same versions as the handler.
 
 ## Adding a background service
 Create `src/services/<name>/<name>.odin` with a `SERVICE`, and add it to `ALL` in `src/services/services.odin`. All callbacks except `start` and `stop` are optional.
@@ -258,6 +294,22 @@ Run `make unit ONLY=unit_tests.some_test` for one test, `make test` for all thre
 
 `make tsan` ignores races inside `posix.errno`, listed in `tests/tsan_suppressions.txt`: errno belongs to one thread, but its address is reused when threads end. It also leaves out tests that expect an assertion, because the test runner abandons their thread and that is reported as a leak.
 
+### Comparing with the compiler
+`make semantics` compares what every name means to us and to the compiler: its declaration, kind, type and constant value. It covers all of base, core and vendor, except the packages that the compiler refuses to check on their own: `base:runtime`, `base:builtin` and `base:intrinsics`.
+
+- `make semantics PACKAGES="core:strings vendor:raylib"` compares some packages, `TARGET=linux_amd64` another target.
+- `tests/semantics/accepted.odin` lists the differences that we accept, each with its reason. Add one only if the compiler's answer is less useful than ours, or missing.
+- A name whose type the compiler does not export counts as not verified, neither as agreed nor as accepted.
+- The integration test compares the packages in `RECORDED`. It fails when there are more differences, more names that could not be verified, or more accepted differences of any one reason than recorded. When agreement improves, lower the numbers there.
+- `type_predicates_agree_with_the_compiler` asks both about every `intrinsics.type_is_*` for many kinds of types.
+
+### Broken and changing code
+Two tests type into code the way an editor does. Their probes in `tests/probes` run longer:
+
+- `insert_half_typed <samples> <file>...` inserts unfinished lines before statements and asks for the type of the receiver there, and in the statement after it. The integration test allows no loss.
+- `edit_randomly <edits> <seed>` edits three packages that use each other, and compares what every name means with the answers of a resolver that starts from nothing. Build it with `-sanitize:address` too. A failure prints the seed and the edit.
+
+### Benchmarks
 `make bench` runs five rounds and prints them all. The median round must stay within the limit, so one busy moment does not fail the build and one lucky round does not pass it.
 
-To add a benchmark, create one file in `bench` with a `Benchmark` constant, and add it to `ALL` in `bench/benchmarks.odin`. `Latency` measures many runs of one action, and `Memory` the peak of a fresh process.
+To add a benchmark, create one file in `bench` with a `Benchmark` constant, and add it to `ALL` in `bench/benchmarks.odin`. `Latency` measures many runs of one action, and `Memory` the peak of a fresh process. The two benchmarks that resolve all of base and core are limited to 275 MB, because the index needs another 25 MB within the 300 MB for the whole server.

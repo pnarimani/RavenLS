@@ -123,8 +123,8 @@ package_uris :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) ->
 @(private = "file")
 knows_declaration :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> []string {
 	names := make([dynamic]string)
-	for name in sema.file_scope(&ctx.resolver, ctx.file).declarations {
-		append(&names, name)
+	for symbol in sema.names_in_package(&ctx.resolver, sema.package_in(&ctx.resolver, os.dir(ctx.file.path))) {
+		append(&names, symbol.name)
 	}
 	slice.sort(names[:])
 	return names[:]

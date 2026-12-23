@@ -39,7 +39,7 @@ path_in :: proc(root, path: string, allocator := context.allocator) -> string {
 	return full_path
 }
 
-configure_odin_root :: proc(directory, root, settings: string) {
+configure_odin_root :: proc(directory, root: string, settings := "") {
 	config, _ := os.join_path({directory, workspace.CONFIG_NAME}, context.temp_allocator)
 	fmt.assertf(!os.exists(config), "a project with its own %s has to set \"odin_root\" there", workspace.CONFIG_NAME)
 	write_file(directory, workspace.CONFIG_NAME, odin_root_config(root, settings))

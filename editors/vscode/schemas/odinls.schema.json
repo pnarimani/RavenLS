@@ -1,0 +1,38 @@
+{
+	"$schema": "http://json-schema.org/draft-07/schema#",
+	"title": "odinls",
+	"description": "Settings of the Odin language server for the folder that contains this file",
+	"type": "object",
+	"additionalProperties": false,
+	"properties": {
+		"odin_root": {
+			"type": "string",
+			"description": "The folder of the Odin installation, which contains base and core. A relative path starts at this file. Without it, the server uses ODIN_ROOT and then asks the odin command on the PATH.",
+			"examples": ["/usr/local/lib/odin"]
+		},
+		"collections": {
+			"type": "object",
+			"description": "More collections besides base, core, vendor and shared: the name that imports use, and its folder. A relative path starts at this file. A collection with one of the four names replaces it.",
+			"additionalProperties": {"type": "string", "description": "The folder of this collection"},
+			"examples": [{"engine": "libraries/engine"}]
+		},
+		"target": {
+			"type": "string",
+			"description": "The platform to read the code for, as in odin build -target. Without it, this computer's platform is used.",
+			"pattern": "^[a-z0-9]+_[a-z0-9_]+(:.+)?$",
+			"examples": ["darwin_arm64", "darwin_amd64", "linux_amd64", "linux_arm64", "windows_amd64", "freebsd_amd64", "js_wasm32"]
+		},
+		"defines": {
+			"type": "object",
+			"description": "Values for #config, as in odin build -define:NAME=value.",
+			"additionalProperties": {"type": ["string", "number", "boolean"]},
+			"examples": [{"ENABLE_LOGGING": true}]
+		},
+		"check_flags": {
+			"type": "array",
+			"description": "More flags of the Odin compiler that your build uses. Flags such as -debug also decide which when branches are read.",
+			"items": {"type": "string"},
+			"examples": [["-vet", "-debug"]]
+		}
+	}
+}

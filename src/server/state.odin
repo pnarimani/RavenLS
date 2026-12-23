@@ -108,8 +108,8 @@ destroy_state :: proc(server: ^Server) {
 	if state.index != nil {
 		index.release(state.index)
 	}
+	sema.destroy_cache(&server.semantics)
 	workspace.destroy_sources(&server.sources)
-	sema.destroy_cache(&server.scopes)
 	if state.settings != nil {
 		workspace.release_settings(state.settings)
 	}

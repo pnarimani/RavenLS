@@ -20,10 +20,11 @@ expect_refactoring :: testkit.expect_refactoring
 expect_references :: testkit.expect_references
 expect_refused_refactoring :: testkit.expect_refused_refactoring
 expect_rename :: testkit.expect_rename
-expect_symbols :: testkit.expect_symbols
+expect_resolution :: testkit.expect_resolution
 expect_selections :: testkit.expect_selections
 expect_source_action :: testkit.expect_source_action
 expect_symbol_search :: testkit.expect_symbol_search
+expect_symbols :: testkit.expect_symbols
 expect_type_definition :: testkit.expect_type_definition
 start_indexed_server :: testkit.start_indexed_server
 start_server :: testkit.start_server
