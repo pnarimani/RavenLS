@@ -94,3 +94,40 @@ definitions_are_inserted_with_their_braces :: proc(t: ^testing.T) {
 +}
 `)
 }
+
+@(test)
+values_can_begin_with_a_type :: proc(t: ^testing.T) {
+	expect_completions(t, inside("x := <|>"), {"map", "struct", "bit_set", "matrix", "union", "enum"}, {"distinct"})
+	expect_completions(t, inside("x := make(ma<|>)"), {"map"})
+	expect_completions(t, inside("x := map<|>[string]int{}"), {"map"})
+	expect_completions(t, inside("x := struct<|>{}"), {"struct"})
+	expect_completions(t, inside("x := size_of(bit_s<|>"), {"bit_set"})
+	editor := testkit.start_editor(t, {snippets = true})
+	defer testkit.stop_server(editor)
+	expect_completion_edit(editor, "map", `
+ package game
+ 
+ main :: proc() {
+-	x := make(ma<|>)
++	x := make(map[$1]$0)
+ }
+`)
+	other := testkit.start_editor(t, {snippets = true})
+	defer testkit.stop_server(other)
+	expect_completion_edit(other, "map", `
+ package game
+ 
+ main :: proc() {
+-	x := ma<|>[string]int{}
++	x := map[string]int{}
+ }
+`)
+}
+
+@(test)
+backing_types_follow_enum_and_bit_field :: proc(t: ^testing.T) {
+	for keyword in ([]string{"enum", "bit_field"}) {
+		expect_completions(t, testkit.join_source("package game\n\nT :: ", keyword, " u<|> {\n}\n"), {"u8", "u32"}, {"using"})
+		expect_completions(t, testkit.join_source("package game\n\nT :: ", keyword, " <|>\n"), {"u8", "int"}, {"main", "len"})
+	}
+}

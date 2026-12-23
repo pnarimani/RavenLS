@@ -241,3 +241,31 @@ calls_with_an_arrow_pass_the_receiver_themselves :: proc(t: ^testing.T) {
 	expect_completions(t, testkit.join_source(code, ".Left, <|>)\n}\n"), {"distance ="}, {"edge =", "window ="})
 	expect_completions(t, testkit.join_source(code, "edge = .<|>)\n}\n"), {"Left"})
 }
+
+@(test)
+values_follow_the_colon_of_a_ternary :: proc(t: ^testing.T) {
+	for start in ([]string{"x := true ? 1 : ", "x: int = true ? 1 : ", "x, y := 1, true ? 1 : ", "x := true ? true ? 1 : 2 : ", "x = true ? 1 : ", "turn(.North, true ? 1 : ", "for i := true ? 1 : "}) {
+		expect_completions(t, with_types(testkit.join_source(start, "<|>")), {"zone", "turn"}, {"struct {"})
+		expect_completions(t, with_types(testkit.join_source(start, "zo<|>")), {"zone"})
+	}
+	expect_completions(t, with_types("x: <|>"), {"Entity"}, {"zone"})
+	expect_completions(t, with_types("x := y.? or_else 1\n\tz: <|>"), {"Entity"}, {"zone"})
+}
+
+@(test)
+cases_of_an_any_offer_types :: proc(t: ^testing.T) {
+	expect_completions(t, with_types("anything: any\n\tswitch value in anything {\n\tcase <|>\n\t}"), {"int", "string", "Entity", "typeid", "map"}, {"zone", "turn", "direction", "cast"})
+	expect_completions(t, with_types("anything: any\n\tswitch value in anything {\n\tcase int:\n\tcase in<|>:\n\t}"), {"int"}, {"zone"})
+	expect_completions(t, with_types("switch value in shape {\n\tcase <|>\n\t}"), {"Circle"}, {"int", "zone", "map", "context"})
+}
+
+@(test)
+named_arguments_can_follow_variadic_ones :: proc(t: ^testing.T) {
+	expect_after_variadic :: proc(t: ^testing.T, call: string, includes: []string, excludes: []string = nil, loc := #caller_location) {
+		expect_completions(t, testkit.join_source("package game\n\nsay :: proc(first: string, args: ..any, sep := \" \", loc := #caller_location) {}\n\nmain :: proc() {\n\t", call, "\n}\n"), includes, excludes, loc = loc)
+	}
+	expect_after_variadic(t, "say(\"a\", 1, 2, 3, <|>)", {"sep =", "loc ="}, {"first =", "args ="})
+	expect_after_variadic(t, "say(\"a\", 1, 2, 3, se<|>", {"sep ="})
+	expect_after_variadic(t, "say(\"a\", 1, sep = \"\", <|>)", {"loc ="}, {"sep =", "args ="})
+	expect_after_variadic(t, "say(\"a\", <|>)", {"args =", "sep =", "loc ="}, {"first ="})
+}

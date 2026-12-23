@@ -144,7 +144,7 @@ slot_after :: proc(code: ^Code, last: int) -> Slot {
 		return .Case
 	case .Colon:
 		return slot_after_colon(code, last)
-	case .Pointer, .Distinct:
+	case .Pointer, .Distinct, .Enum, .Bit_Field:
 		return .Type
 	case .Close_Bracket:
 		return .Type
@@ -205,6 +205,9 @@ is_ternary :: proc(code: ^Code, last: int) -> bool {
 
 @(private = "file")
 slot_after_colon :: proc(code: ^Code, last: int) -> Slot {
+	if code.lexemes[last].is_ternary {
+		return .Expression
+	}
 	level := innermost(code)
 	if level.colons >= 2 {
 		return .Definition

@@ -39,6 +39,7 @@ Lexeme :: struct {
 	bracket:    Bracket,
 	partner:    int,
 	begins:     bool,
+	is_ternary: bool,
 }
 
 @(private)
@@ -285,6 +286,7 @@ add_lexeme :: proc(code: ^Code, added: Lexeme) {
 		switch {
 		case level.questions > 0:
 			level.questions -= 1
+			lexeme.is_ternary = true
 		case level.is_case:
 			level.is_case = false
 			lexeme.begins = true
