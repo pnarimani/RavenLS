@@ -13,7 +13,7 @@ Token :: struct {
 }
 
 cancel :: proc(token: ^Token, reason := Reason.Cancelled) {
-	sync.atomic_store(&token.reason, reason)
+	sync.atomic_compare_exchange_strong(&token.reason, Reason.None, reason)
 }
 
 is_cancelled :: proc(token: ^Token) -> bool {

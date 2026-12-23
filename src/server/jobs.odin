@@ -70,7 +70,7 @@ cancel_by_id :: proc(running: ^Running_Requests, id: lsp.Request_Id) {
 cancel_stale :: proc(running: ^Running_Requests, path: string) {
 	sync.guard(&running.mutex)
 	for job in running.jobs {
-		if job.method.stale == .Cancel && job.path == path && !request.is_cancelled(&job.ctx) {
+		if job.method.stale == .Cancel && job.path == path {
 			cancellation.cancel(&job.ctx.cancellation, .Content_Modified)
 		}
 	}
