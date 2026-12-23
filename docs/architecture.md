@@ -19,8 +19,8 @@ A package may import only the packages listed next to it, plus `base` and `core`
 | `src/request` | What a handler sees: the context, method and provider registration | everything above, except `arenas` and `tasks` |
 | `src/features/<name>` | One editor feature | everything above, except `arenas` and `tasks` |
 | `src/features` | The table of all features | `request`, `features/<name>` |
-| `src/service` | The contract of a background service | `cancellation`, `index`, `lsp`, `snapshot`, `syntax`, `workspace` |
-| `src/services/<name>` | One background service | `service` and what it may import, `arenas` |
+| `src/service` | The contract of a background service | `arenas`, `cancellation`, `index`, `lsp`, `snapshot`, `syntax`, `workspace` |
+| `src/services/<name>` | One background service | `service` and what it may import |
 | `src/services` | The table of all services | `service`, `services/<name>` |
 | `src/server` | Threads, lifecycle, document sync, running requests and services | everything above, except `features` and `services` |
 | `src` | The executable | `features`, `services`, `server` |

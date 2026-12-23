@@ -27,6 +27,7 @@ init_host :: proc(server: ^Server) {
 	server.host = {
 		client = &server.state.client,
 		allocator = server.allocator,
+		index_pool = &server.indexes,
 		server = server,
 		procedures = {submit = submit_background_work, notify = notify_client, post_to_owner = post_call},
 	}

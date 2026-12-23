@@ -1,5 +1,6 @@
 package service
 
+import "../arenas"
 import "../cancellation"
 import "../index"
 import "../lsp"
@@ -21,6 +22,7 @@ Service :: struct {
 Host :: struct {
 	client:     ^lsp.Client,
 	allocator:  runtime.Allocator,
+	index_pool: ^arenas.Pool,
 	server:     rawptr,
 	procedures: Host_Procedures,
 }

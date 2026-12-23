@@ -6,6 +6,7 @@ import "../../src/lsp"
 import "../../src/request"
 import "../../src/service"
 import "../../src/services"
+import "../../src/snapshot"
 import "../../src/syntax"
 import "../../src/workspace"
 import "../testkit"
@@ -224,4 +225,47 @@ a_published_index_reaches_the_next_request :: proc(t: ^testing.T) {
 notifications_carry_any_parameters :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	testing.expect_value(t, lsp.encode_notification("test/event", fmt.tprint("a")), `{"jsonrpc":"2.0","method":"test/event","params":"a"}`)
+}
+
+@(private = "file")
+Kept_View :: struct {
+	host: ^service.Host,
+	view: ^snapshot.View,
+}
+
+@(private = "file")
+view_keeper := service.Service {
+	name = "view keeper",
+	start = proc(host: ^service.Host) -> rawptr {
+		kept := new(Kept_View, host.allocator)
+		kept.host = host
+		return kept
+	},
+	document_changed = proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File) {
+		kept := (^Kept_View)(data)
+		view := service.current_view(owner)
+		if kept.view == nil && view.index != nil {
+			kept.view = snapshot.retain(view)
+			tell(kept.host, "kept", "")
+		}
+	},
+	stop = proc(data: rawptr) {
+		kept := (^Kept_View)(data)
+		if kept.view != nil {
+			assert(len(kept.view.index.packages) > 0)
+			file := snapshot.take_file(kept.view, kept.view.open_files[0].path)
+			snapshot.return_file(kept.view, file)
+			snapshot.release(kept.view)
+		}
+		free(kept, kept.host.allocator)
+	},
+}
+
+@(test)
+a_service_may_keep_a_view_until_it_stops :: proc(t: ^testing.T) {
+	client := connect(t, "package game\n", service_options({services.ALL[0], view_keeper}, {{methods = INDEX_READERS}}))
+	defer testkit.disconnect(client)
+	wait_for_package(client, "", "")
+	testkit.open_document(client, "main.odin", "package game\n")
+	expect_event(client, "kept ")
 }

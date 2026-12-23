@@ -1,6 +1,7 @@
 package server
 
 import "../arenas"
+import "../index"
 import "../lsp"
 import "../request"
 import "../sema"
@@ -41,6 +42,7 @@ Server :: struct {
 	files:        arenas.Pool,
 	messages:     arenas.Pool,
 	listings:     arenas.Pool,
+	indexes:      arenas.Pool,
 	sources:      workspace.Sources,
 	scopes:       sema.Cache,
 	host:         service.Host,
@@ -64,6 +66,7 @@ start :: proc(options: Options, allocator := context.allocator) -> ^Server {
 	arenas.init(&server.files, syntax.ARENA_LIMITS)
 	arenas.init(&server.messages, MESSAGE_ARENA_LIMITS)
 	arenas.init(&server.listings, workspace.LISTINGS_ARENA_LIMITS)
+	arenas.init(&server.indexes, index.ARENA_LIMITS)
 	workspace.init_sources(&server.sources, &server.files)
 	sema.init_cache(&server.scopes)
 	tasks.start(&server.workers, options.worker_count)
@@ -105,6 +108,7 @@ destroy :: proc(server: ^Server) {
 	request.destroy_providers(server.providers)
 	arenas.destroy(&server.messages)
 	arenas.destroy(&server.listings)
+	arenas.destroy(&server.indexes)
 	arenas.destroy(&server.files)
 	free(server)
 }

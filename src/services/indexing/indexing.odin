@@ -1,6 +1,5 @@
 package indexing
 
-import "../../arenas"
 import "../../cancellation"
 import "../../index"
 import "../../service"
@@ -16,7 +15,6 @@ SERVICE := service.Service {
 @(private)
 Indexing :: struct {
 	host:       ^service.Host,
-	pool:       arenas.Pool,
 	generation: int,
 }
 
@@ -32,14 +30,12 @@ Job :: struct {
 start :: proc(host: ^service.Host) -> rawptr {
 	indexing := new(Indexing, host.allocator)
 	indexing.host = host
-	arenas.init(&indexing.pool, index.ARENA_LIMITS, host.allocator)
 	return indexing
 }
 
 @(private)
 stop :: proc(data: rawptr) {
 	indexing := (^Indexing)(data)
-	arenas.destroy(&indexing.pool)
 	free(indexing, indexing.host.allocator)
 }
 
@@ -67,7 +63,7 @@ list_packages :: proc(job: ^Job, stop: ^cancellation.Token) {
 		discard(job)
 		return
 	}
-	job.result = index.create(&job.indexing.pool, packages[:])
+	job.result = index.create(job.indexing.host.index_pool, packages[:])
 	service.post_to_owner(job.indexing.host, publish, job, discard)
 }
 

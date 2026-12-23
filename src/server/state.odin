@@ -71,8 +71,8 @@ own_state :: proc(server: ^Server) {
 	cancel_all(&server.running, .Cancelled)
 	tasks.stop(&server.workers)
 	discard_waiting_calls(&server.inbox)
-	destroy_state(server)
 	stop_services(server)
+	destroy_state(server)
 }
 
 @(private = "file")
