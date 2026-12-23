@@ -80,3 +80,8 @@ start_of_docs :: proc(file: ^File, line, otherwise: int) -> int {
 	}
 	return otherwise
 }
+
+newline_of :: proc(file: ^File) -> string {
+	first := strings.index_byte(file.text, '\n')
+	return "\r\n" if first > 0 && file.text[first - 1] == '\r' else "\n"
+}

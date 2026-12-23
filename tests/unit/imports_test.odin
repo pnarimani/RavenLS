@@ -2,6 +2,9 @@ package unit_tests
 
 import "../../src/lsp"
 import "../testkit"
+import "core:fmt"
+import "core:slice"
+import "core:strings"
 import "core:testing"
 
 @(private = "file")
@@ -147,4 +150,168 @@ imports_that_may_be_used_stay :: proc(t: ^testing.T) {
 	expect_no_code_action(t, REMOVE_ALL, "package game<|>\n\nimport \"core:fmt\"\n\nmain :: proc() {\n\tx := \"unfinished\n}\n")
 	expect_no_code_action(t, REMOVE_ALL, "package game<|>\n\nusing import \"core:fmt\"\n")
 	expect_no_code_action(t, REMOVE_ALL, "package game<|>\n\nimport \"core:my-lib\"\n")
+}
+
+@(private = "file")
+start_with_packages :: proc(t: ^testing.T) -> ^testkit.Client {
+	return start_indexed_server(t, `
+=== start.odin
+package start
+=== shapes/shapes.odin
+package shapes
+
+area :: proc() {}
+=== other/strings/strings.odin
+package strings
+
+shout :: proc() {}
+=== my-lib/lib.odin
+package lib
+
+run :: proc() {}
+=== engine/render/render.odin
+package render
+
+draw :: proc() {}
+=== only_windows/only_windows.odin
+#+build windows
+package only_windows
+`, `"collections": {"engine": "engine"}`)
+}
+
+@(test)
+a_missing_import_is_added_after_the_package :: proc(t: ^testing.T) {
+	client := start_with_packages(t)
+	defer testkit.disconnect(client)
+	expect_quick_fix(client, "Import \"core:strings\"", `
+=== game/a.odin
+ package game
+ 
++import "core:strings"
++
+ shout :: proc(name: string) -> string {
+ 	return str<|>ings.to_upper(name)
+ }
+`)
+	expect_quick_fix(client, "Import \"../shapes\"", `
+=== game/b.odin
+ package game // the game
++
++import "../shapes"
++
+ main :: proc() { shapes.<|>area() }
+`)
+	expect_quick_fix(client, "Import \"engine:render\"", `
+=== game/c.odin
+ package game
+ 
++import "engine:render"
++
+ main :: proc() { x: render.Sha<|>der }
+`)
+	expect_quick_fix(client, "Import \"../my-lib\"", `
+=== game/d.odin
+ package game
+ 
++import lib "../my-lib"
++
+ main :: proc() { li<|>b.run() }
+`)
+}
+
+@(test)
+a_missing_import_joins_the_others_in_order :: proc(t: ^testing.T) {
+	client := start_with_packages(t)
+	defer testkit.disconnect(client)
+	expect_quick_fix(client, "Import \"core:strings\"", `
+=== game/a.odin
+ package game
+ 
+ import "base:runtime"
+ import "core:fmt" // prints
++import "core:strings"
+ import "core:time"
+ 
+ import "vendor:raylib"
+ 
+ shout :: proc() { str<|>ings.to_upper() }
+`)
+	expect_quick_fix(client, "Import \"core:fmt\"", `
+=== game/b.odin
+ package game
+ 
++import "core:fmt"
+ // draws
+ import "vendor:raylib"
+ 
+ shout :: proc() { f<|>mt.println() }
+`)
+	expect_quick_fix(client, "Import \"../shapes\"", `
+=== game/c.odin
+ package game
+ 
+ import "core:fmt"
++import "../shapes"
+ 
+ shout :: proc() { shapes<|>.area() }
+`)
+}
+
+@(test)
+the_package_that_declares_the_name_is_offered_first :: proc(t: ^testing.T) {
+	client := start_with_packages(t)
+	defer testkit.disconnect(client)
+	expect_import_offers(client, "game/a.odin", "strings.to_upper", {"core:strings", "../other/strings"})
+	expect_import_offers(client, "game/b.odin", "strings.shout", {"../other/strings", "core:strings"})
+	expect_import_offers(client, "game/c.odin", "strings.nothing", {"../other/strings", "core:strings"})
+	expect_import_offers(client, "game/d.odin", "json.Value", {"core:encoding/json"})
+	expect_import_offers(client, "game/e.odin", "only_windows.x", {})
+	expect_import_offers(client, "game/f.odin", "nowhere.x", {})
+	expect_import_offers(client, "game/g.odin", "game.x", {})
+}
+
+@(private = "file")
+expect_import_offers :: proc(client: ^testkit.Client, path, use: string, expected: []string, loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	code := testkit.join_source("package game\n\nmain :: proc() { ", use, " }\n")
+	testkit.open_document(client, path, code)
+	cursor := u32(len("main :: proc() { "))
+	params := lsp.Code_Action_Params {
+		text_document = {testkit.uri_in(client, path)},
+		range         = {{2, cursor}, {2, cursor}},
+	}
+	params.ctx.only = {lsp.QUICK_FIX}
+	actions, _ := testkit.request_result(client, "textDocument/codeAction", params, []lsp.Code_Action, loc)
+	offered := make([]string, len(actions))
+	for action, i in actions {
+		offered[i] = strings.trim_suffix(strings.trim_prefix(action.title, "Import \""), "\"")
+	}
+	testing.expectf(client.t, slice.equal(offered, expected), "%s offers %q instead of %q", use, offered, expected, loc = loc)
+}
+
+@(test)
+names_that_are_declared_need_no_import :: proc(t: ^testing.T) {
+	client := start_with_packages(t)
+	defer testkit.disconnect(client)
+	uses := []string {
+		"import \"core:strings\"\nmain :: proc() { str<|>ings.to_upper() }",
+		"import strings \"core:fmt\"\nmain :: proc() { str<|>ings.to_upper() }",
+		"main :: proc(strings: Text) { str<|>ings.to_upper() }",
+		"main :: proc() { strings, ok := texts(); str<|>ings.to_upper() }",
+		"main :: proc() { for strings in texts { str<|>ings.to_upper() } }",
+		"main :: proc() { for text, strings in texts { str<|>ings.to_upper() } }",
+		"main :: proc() { switch strings in text { case Text: str<|>ings.to_upper() } }",
+		"main :: proc() { if strings := text; true { str<|>ings.to_upper() } }",
+		"strings: Text\nmain :: proc() { str<|>ings.to_upper() }",
+		"foreign import strings \"system:c\"\nmain :: proc() { str<|>ings.to_upper() }",
+		"main :: proc() { text.str<|>ings.to_upper() }",
+		"main :: proc() { name := str<|>ings }",
+	}
+	for use, i in uses {
+		path := fmt.tprintf("game_%d/main.odin", i)
+		expect_no_code_action(client, "Import \"core:strings\"", testkit.join_source("\n=== ", path, "\npackage game\n\n", use, "\n"))
+	}
+	testkit.open_document(client, "team/names.odin", "package team\n\nstrings: Text\n")
+	expect_symbol_search(client, "team.strings", {"variable team.strings"})
+	expect_no_code_action(client, "Import \"core:strings\"", "\n=== team/main.odin\npackage team\n\nmain :: proc() { str<|>ings.to_upper() }\n")
 }

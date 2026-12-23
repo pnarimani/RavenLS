@@ -24,6 +24,9 @@ offer_actions :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> 
 		return nil
 	}
 	imported := syntax.list_imports(ctx.file)
+	if wants_fixes {
+		offer_missing(ctx, &actions, params.range.start, imported)
+	}
 	if wants_order {
 		add_action(ctx, &actions, "Organize imports", lsp.SOURCE_ORGANIZE_IMPORTS, organize(ctx, imported))
 	}
@@ -78,10 +81,4 @@ has_errors_before :: proc(file: ^syntax.File, offset: int) -> bool {
 		}
 	}
 	return false
-}
-
-@(private)
-newline_of :: proc(file: ^syntax.File) -> string {
-	first := strings.index_byte(file.text, '\n')
-	return "\r\n" if first > 0 && file.text[first - 1] == '\r' else "\n"
 }

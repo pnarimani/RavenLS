@@ -70,7 +70,7 @@ is_duplicate :: proc(ctx: ^request.Context, kept: []syntax.Import, candidate: sy
 
 @(private)
 write_run :: proc(ctx: ^request.Context, run: []syntax.Import) -> string {
-	newline := newline_of(ctx.file)
+	newline := syntax.newline_of(ctx.file)
 	written := strings.builder_make()
 	for item, i in run {
 		if i > 0 {
