@@ -14,6 +14,7 @@ import "base:runtime"
 import "core:fmt"
 import "core:mem"
 import "core:os"
+import "core:slice"
 import "core:strings"
 import "core:sync"
 import "core:testing"
@@ -429,4 +430,52 @@ services_only_hear_about_folders_and_code_on_disk :: proc(t: ^testing.T) {
 			}
 		}
 	}
+}
+
+@(private = "file")
+stranger := service.Service {
+	name = "stranger",
+	start = proc(host: ^service.Host) -> rawptr {
+		return host
+	},
+	settings_changed = proc(data: rawptr, owner: ^service.Owner, settings: ^workspace.Settings) {
+		tell((^service.Host)(data), "stranger", settings.target.name)
+	},
+	stop = proc(data: rawptr) {},
+}
+
+@(test)
+the_server_keeps_its_own_copy_of_every_list_in_its_options :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> lsp.Completion_List {
+		return {}
+	}
+	offer :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> []lsp.Code_Action {
+		return nil
+	}
+	services := []service.Service{reporter}
+	methods := []request.Method{READERS[0]}
+	triggers := []string{"."}
+	kinds := []string{lsp.QUICK_FIX}
+	features := []request.Feature{{methods = methods, completion = {complete = complete, trigger_characters = triggers}, code_actions = {offer = offer, kinds = kinds}}}
+	options := service_options(services, features)
+	files, _ := testkit.parse_project("package game\n")
+	client := testkit.connect_in_process(t, files, options)
+	defer testkit.disconnect(client)
+
+	services[0] = stranger
+	features[0] = {}
+	methods[0] = {}
+	triggers[0] = "!"
+	kinds[0] = lsp.REFACTOR_REWRITE
+
+	testkit.initialize(client, options)
+	event, _ := testkit.wait_for_call(client, .Notification, "test/event")
+	testing.expectf(t, !strings.contains(event.params, "stranger"), "a list that changed after the start decides which service runs: %s", event.params)
+	completion, _ := client.capabilities.completion_provider.?
+	testing.expectf(t, slice.equal(completion.trigger_characters, []string{"."}), "got %q", completion.trigger_characters)
+	code_action, _ := client.capabilities.code_action_provider.?
+	testing.expectf(t, slice.equal(code_action.code_action_kinds, []string{lsp.QUICK_FIX}), "got %q", code_action.code_action_kinds)
+	answer, answered := testkit.wait_for_answer(client, testkit.send_request(client, READERS[0].name, struct {}{}))
+	testing.expect(t, answered && testkit.error_code_of(answer) != .Method_Not_Found)
 }

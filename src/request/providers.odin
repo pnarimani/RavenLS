@@ -49,13 +49,17 @@ collect_providers :: proc(features: []Feature, allocator := context.allocator) -
 			providers.methods[method.name] = method
 		}
 		if feature.completion.complete != nil {
-			append(&providers.completion, feature.completion)
+			completion := feature.completion
+			completion.trigger_characters = slice.clone(completion.trigger_characters)
+			append(&providers.completion, completion)
 			if feature.completion.resolve != nil {
 				providers.methods[COMPLETION_RESOLVE] = method(COMPLETION_RESOLVE, resolve_completion)
 			}
 		}
 		if feature.code_actions.offer != nil {
-			append(&providers.code_actions, feature.code_actions)
+			code_actions := feature.code_actions
+			code_actions.kinds = slice.clone(code_actions.kinds)
+			append(&providers.code_actions, code_actions)
 			if feature.code_actions.resolve != nil {
 				providers.methods[CODE_ACTION_RESOLVE] = method(CODE_ACTION_RESOLVE, resolve_code_action)
 			}
@@ -74,6 +78,12 @@ collect_providers :: proc(features: []Feature, allocator := context.allocator) -
 }
 
 destroy_providers :: proc(providers: Providers) {
+	for provider in providers.completion {
+		delete(provider.trigger_characters)
+	}
+	for provider in providers.code_actions {
+		delete(provider.kinds)
+	}
 	delete(providers.methods)
 	delete(providers.completion)
 	delete(providers.code_actions)
