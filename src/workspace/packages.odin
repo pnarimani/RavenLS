@@ -10,6 +10,16 @@ Package :: struct {
 	directory: string,
 }
 
+Package_File :: struct {
+	path: string,
+	size: int,
+}
+
+Surveyed_Package :: struct {
+	using contents: Package,
+	files:          []Package_File,
+}
+
 list_package_files :: proc(directory: string, target: Target, allocator := context.allocator) -> []string {
 	files := make([dynamic]string, allocator)
 	canonical_directory := canonical_path(directory, context.temp_allocator)
@@ -23,9 +33,18 @@ list_package_files :: proc(directory: string, target: Target, allocator := conte
 }
 
 list_packages :: proc(root: string, stop: ^cancellation.Token = nil, allocator := context.allocator) -> []Package {
+	surveyed := survey_packages(root, stop, context.temp_allocator)
+	packages := make([]Package, len(surveyed), allocator)
+	for found, i in surveyed {
+		packages[i] = {strings.clone(found.name, allocator), strings.clone(found.directory, allocator)}
+	}
+	return packages
+}
+
+survey_packages :: proc(root: string, stop: ^cancellation.Token = nil, allocator := context.allocator) -> []Surveyed_Package {
 	search := Package_Search {
 		stop     = stop,
-		packages = make([dynamic]Package, allocator),
+		packages = make([dynamic]Surveyed_Package, allocator),
 		visited  = make(map[string]bool, context.temp_allocator),
 	}
 	collect_packages(&search, canonical_path(root, context.temp_allocator), "")
@@ -35,7 +54,7 @@ list_packages :: proc(root: string, stop: ^cancellation.Token = nil, allocator :
 @(private = "file")
 Package_Search :: struct {
 	stop:     ^cancellation.Token,
-	packages: [dynamic]Package,
+	packages: [dynamic]Surveyed_Package,
 	visited:  map[string]bool,
 }
 
@@ -49,12 +68,15 @@ collect_packages :: proc(search: ^Package_Search, directory, name: string) {
 	slice.sort_by(entries, proc(a, b: os.File_Info) -> bool {
 		return a.name < b.name
 	})
+	allocator := search.packages.allocator
+	files := make([dynamic]Package_File, allocator)
 	for entry in entries {
 		if strings.has_suffix(entry.name, ".odin") && !strings.has_prefix(entry.name, ".") && type_of_entry(directory, entry) == .Regular {
-			allocator := search.packages.allocator
-			append(&search.packages, Package{strings.clone(name, allocator), strings.clone(directory, allocator)})
-			break
+			append(&files, Package_File{path_of_entry(directory, entry, allocator), int(entry.size)})
 		}
+	}
+	if len(files) > 0 {
+		append(&search.packages, Surveyed_Package{{strings.clone(name, allocator), strings.clone(directory, allocator)}, files[:]})
 	}
 	for entry in entries {
 		if strings.has_prefix(entry.name, ".") || type_of_entry(directory, entry) != .Directory {

@@ -4,9 +4,10 @@ import "../../../src/lsp"
 import "../../../src/request"
 import "../../../src/server"
 import "../../../src/services"
+import "../index_methods"
 import "core:os"
 
-FEATURES := []request.Feature{{methods = METHODS}}
+FEATURES := []request.Feature{{methods = METHODS}, {methods = index_methods.METHODS}}
 
 METHODS := []request.Method{request.method("test/readDocument", read_document)}
 

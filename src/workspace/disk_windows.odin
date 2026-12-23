@@ -20,3 +20,8 @@ resolve_links :: proc(path: string, allocator := context.allocator) -> (resolved
 	cleaned, _ := os.clean_path(info.fullpath, allocator)
 	return cleaned, true
 }
+
+@(private)
+is_link :: proc(path: string) -> bool {
+	return true
+}

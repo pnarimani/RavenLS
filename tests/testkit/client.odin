@@ -11,6 +11,7 @@ import "base:runtime"
 import "core:fmt"
 import "core:mem/virtual"
 import "core:slice"
+import "core:strings"
 import "core:sync"
 import "core:testing"
 import "core:time"
@@ -38,6 +39,7 @@ Client :: struct {
 	arrived:      sync.Cond,
 	inbox:        [dynamic]lsp.Message,
 	is_closed:    bool,
+	keeps_files:  bool,
 }
 
 Document :: struct {
@@ -65,7 +67,7 @@ default_options :: proc() -> Options {
 	return {features = features.ALL, worker_count = 2, position_encodings = ALL_ENCODINGS, allocator = runtime.heap_allocator()}
 }
 
-create_client :: proc(t: ^testing.T, files: []Project_File) -> ^Client {
+create_client :: proc(t: ^testing.T, files: []Project_File, directory := "") -> ^Client {
 	client := new(Client, runtime.heap_allocator())
 	client.t = t
 	error := virtual.arena_init_growing(&client.arena)
@@ -75,13 +77,14 @@ create_client :: proc(t: ^testing.T, files: []Project_File) -> ^Client {
 	client.documents = make(map[string]Document)
 	client.diagnostics = make(map[string]Published)
 	client.inbox = make([dynamic]lsp.Message)
-	client.directory = create_directory(files)
+	client.keeps_files = directory != ""
+	client.directory = strings.clone(directory) if client.keeps_files else create_directory(files)
 	return client
 }
 
-connect_in_process :: proc(t: ^testing.T, files: []Project_File, options: Options) -> ^Client {
-	client := create_client(t, files)
-	if options.odin_root != "" {
+connect_in_process :: proc(t: ^testing.T, files: []Project_File, options: Options, directory := "") -> ^Client {
+	client := create_client(t, files, directory)
+	if options.odin_root != "" && !client.keeps_files {
 		configure_odin_root(client.directory, options.odin_root)
 	}
 	server_options := server.Options {
@@ -104,7 +107,9 @@ connect_in_process :: proc(t: ^testing.T, files: []Project_File, options: Option
 
 disconnect :: proc(client: ^Client) -> (exit_code: int) {
 	exit_code = client.transport.close(client.transport.data)
-	remove_directory(client.directory)
+	if !client.keeps_files {
+		remove_directory(client.directory)
+	}
 	virtual.arena_destroy(&client.arena)
 	free(client, runtime.heap_allocator())
 	return

@@ -7,6 +7,7 @@ import "../service"
 import "../snapshot"
 import "../syntax"
 import "../tasks"
+import "../threads"
 
 @(private)
 Running_Service :: struct {
@@ -29,7 +30,7 @@ init_host :: proc(server: ^Server) {
 		allocator = server.allocator,
 		index_pool = &server.indexes,
 		server = server,
-		procedures = {submit = submit_background_work, notify = notify_client, post_to_owner = post_call},
+		procedures = {submit = submit_background_work, submit_urgent = submit_urgent_work, notify = notify_client, post_to_owner = post_call},
 	}
 }
 
@@ -114,10 +115,15 @@ tell_file_changed :: proc(server: ^Server, path: string) {
 
 @(private = "file")
 submit_background_work :: proc(host: ^service.Host, run: proc(data: rawptr, stop: ^cancellation.Token), data: rawptr, discard: proc(data: rawptr)) {
+	submit_urgent_work(host, run, data, discard, .Background)
+}
+
+@(private = "file")
+submit_urgent_work :: proc(host: ^service.Host, run: proc(data: rawptr, stop: ^cancellation.Token), data: rawptr, discard: proc(data: rawptr), urgency: threads.Urgency) {
 	server := (^Server)(host.server)
 	work := new(Background_Work, server.allocator)
 	work^ = {server, run, discard, data}
-	tasks.submit(&server.workers, .Background, run_background_work, work, discard_background_work)
+	tasks.submit(&server.workers, .Background, run_background_work, work, discard_background_work, urgency)
 }
 
 @(private = "file")

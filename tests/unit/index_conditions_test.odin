@@ -1,0 +1,166 @@
+package unit_tests
+
+import "../../src/index"
+import "../../src/workspace"
+import "core:strings"
+import "core:testing"
+
+@(private = "file")
+expect_names :: proc(t: ^testing.T, source: string, expected: []string, target := "linux_amd64", defines: []workspace.Define = nil, loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	indexed := start_index(t, source, index_settings(target, defines), loc)
+	defer stop_index(indexed)
+	names := make([dynamic]string)
+	for found in index.declarations_in_package(indexed.snapshot, WORKSPACE) {
+		append(&names, strings.concatenate({found.name, " ?"}) if .Conditional in found.flags else found.name)
+	}
+	expect_lines(t, names[:], expected, loc)
+}
+
+@(test)
+only_the_branch_for_the_target_is_indexed :: proc(t: ^testing.T) {
+	source := `
+package game
+
+when ODIN_OS == .Windows {
+	on_windows :: 1
+} else when ODIN_OS == .Linux && ODIN_ARCH == .amd64 {
+	on_linux :: 1
+} else {
+	elsewhere :: 1
+}
+when !(ODIN_OS != .Darwin) || ODIN_OS_STRING == "windows" {
+	on_mac_or_windows :: 1
+}
+`
+	expect_names(t, source, {"on_linux"})
+	expect_names(t, source, {"on_windows", "on_mac_or_windows"}, target = "windows_amd64")
+	expect_names(t, source, {"elsewhere", "on_mac_or_windows"}, target = "darwin_arm64")
+}
+
+@(test)
+defines_choose_a_branch :: proc(t: ^testing.T) {
+	source := `
+package game
+
+CHEATS :: #config(CHEATS, false)
+LEVELS :: #config(LEVELS, 3)
+when CHEATS { fly :: proc() {} }
+when LEVELS > 5 { boss :: 1 }
+when #config(MODE, "slow") == "fast" { hurry :: 1 }
+`
+	expect_names(t, source, {"CHEATS", "LEVELS"})
+	expect_names(t, source, {"CHEATS", "LEVELS", "fly", "boss", "hurry"}, defines = {{"CHEATS", "true"}, {"LEVELS", "6"}, {"MODE", "fast"}})
+}
+
+@(test)
+every_branch_of_an_unclear_condition_is_kept_and_marked :: proc(t: ^testing.T) {
+	expect_names(t, `
+package game
+
+when #exists("game.txt") { found :: 1 } else { missing :: 1 }
+when ODIN_OS == .Windows && #exists("game.txt") { impossible :: 1 }
+when ODIN_OS == .Linux || #exists("game.txt") { certain :: 1 }
+when LOOP { looped :: 1 }
+LOOP :: LOOP
+`, {"found ?", "missing ?", "certain", "looped ?", "LOOP"})
+}
+
+@(test)
+a_file_for_another_target_adds_no_names :: proc(t: ^testing.T) {
+	expect_names(t, "#+build windows\npackage game\n\nheal :: 1\n", {})
+	expect_names(t, "#+build windows, linux arm64\npackage game\n\nheal :: 1\n", {})
+	expect_names(t, "#+build !windows\npackage game\n\nheal :: 1\n", {"heal"})
+	expect_names(t, "#+ignore\npackage game\n\nheal :: 1\n", {})
+}
+
+@(test)
+constants_that_double_at_every_step_end_quickly :: proc(t: ^testing.T) {
+	expect_names(t, `
+package game
+
+when A { heal :: 1 }
+A :: B == B
+B :: C == C
+C :: D == D
+D :: E == E
+E :: F == F
+F :: G == G
+G :: H == H
+H :: I == I
+I :: J == J
+J :: K == K
+K :: L == L
+L :: true
+`, {"heal ?", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"})
+}
+
+@(test)
+constants_of_the_compiler_choose_a_branch :: proc(t: ^testing.T) {
+	source := `
+package game
+
+when ODIN_DEBUG { debug :: 1 } else { release :: 1 }
+when size_of(rawptr) == 8 { wide_pointer :: 1 } else { narrow_pointer :: 1 }
+when size_of(int) == 4 { narrow_int :: 1 }
+when size_of(builtin.u16) != 2 { odd_number :: 1 }
+when ODIN_ENDIAN == .Big || ODIN_ENDIAN_STRING != "little" { big :: 1 }
+when ODIN_DEFAULT_TO_NIL_ALLOCATOR { no_memory :: 1 }
+when ODIN_PLATFORM_SUBTARGET_IOS { phone :: 1 }
+when ODIN_USE_SEPARATE_MODULES { modules :: 1 }
+`
+	expect_names(t, source, {"release", "wide_pointer", "modules"})
+	expect_names(t, source, {"release", "narrow_pointer", "narrow_int"}, target = "js_wasm32")
+	expect_names(t, source, {"release", "narrow_pointer"}, target = "js_wasm64p32")
+	expect_names(t, source, {"release", "wide_pointer", "no_memory", "modules"}, target = "freestanding_arm64")
+}
+
+@(test)
+flags_for_the_compiler_choose_a_branch :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	settings := index_settings("darwin_arm64")
+	settings.check_flags = {"-vet", "-debug", "-subtarget:iphone"}
+	indexed := start_index(t, "package game\n\nwhen ODIN_DEBUG { debug :: 1 }\nwhen ODIN_PLATFORM_SUBTARGET == .iPhone { phone :: 1 } else { desk :: 1 }\nwhen ODIN_DISABLE_ASSERT { careless :: 1 }\n", settings)
+	defer stop_index(indexed)
+	names := make([dynamic]string)
+	for found in index.declarations_in_package(indexed.snapshot, WORKSPACE) {
+		append(&names, found.name)
+	}
+	expect_lines(t, names[:], {"debug", "phone"})
+}
+
+@(test)
+constants_that_depend_on_a_choice_are_known :: proc(t: ^testing.T) {
+	source := `
+package game
+
+when ODIN_OS == .Windows { SUPPORTED :: false } else { SUPPORTED :: true }
+LIB :: "game.lib" when ODIN_OS == .Windows else "game.a" when ODIN_OS == .Linux else ""
+when SUPPORTED { supported :: 1 }
+when LIB != "" { linked :: 1 } else { missing :: 1 }
+`
+	expect_names(t, source, {"SUPPORTED", "LIB", "supported", "linked"})
+	expect_names(t, source, {"SUPPORTED", "LIB", "supported", "missing"}, target = "darwin_arm64")
+}
+
+@(test)
+only_one_of_two_branches_can_declare_a_name :: proc(t: ^testing.T) {
+	expect_names(t, `
+package game
+
+when #exists("a") {
+	heal :: proc() {}
+	first :: 1
+} else when #exists("b") {
+	heal :: proc(amount: int) {}
+	second :: 1
+} else {
+	heal :: proc(amount: f32) {}
+	second :: 2
+	third :: 1
+}
+when #exists("c") {
+	heal :: proc() {}
+}
+`, {"heal ?", "first ?", "second ?", "third ?", "heal ?"})
+}

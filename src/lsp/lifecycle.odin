@@ -150,8 +150,12 @@ Watched_Files_Options :: struct {
 	watchers: []File_System_Watcher,
 }
 
+WATCH_CREATED :: 1
+WATCH_DELETED :: 4
+
 File_System_Watcher :: struct {
 	glob_pattern: string `json:"globPattern"`,
+	kind:         int `json:"kind,omitempty"`,
 }
 
 Cancel_Params :: struct {

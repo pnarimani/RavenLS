@@ -2,7 +2,7 @@ package index
 
 import "../arenas"
 import "core:mem/virtual"
-import "core:strings"
+import "core:slice"
 import "core:sync"
 
 ARENA_LIMITS :: arenas.Limits {
@@ -12,27 +12,56 @@ ARENA_LIMITS :: arenas.Limits {
 	max_free   = 1,
 }
 
-Package :: struct {
-	collection: string,
-	name:       string,
-	directory:  string,
-}
-
 Snapshot :: struct {
-	packages:        []Package,
 	arena:           ^virtual.Arena,
 	pool:            ^arenas.Pool,
+	parts:           []Part,
+	is_complete:     bool,
 	reference_count: int,
 }
 
-create :: proc(pool: ^arenas.Pool, packages: []Package) -> ^Snapshot {
+@(private)
+Part :: struct {
+	segment:      ^Segment,
+	hidden:       []u64,
+	hidden_count: int,
+}
+
+create :: proc(pool: ^arenas.Pool, segments: []^Segment, is_complete := true) -> ^Snapshot {
+	parts := make([]Part, len(segments), context.temp_allocator)
+	for segment, i in segments {
+		parts[i].segment = segment
+	}
+	return create_from_parts(pool, parts, is_complete)
+}
+
+declarations_in_package :: proc(snapshot: ^Snapshot, directory: string, allocator := context.allocator) -> []Declaration {
+	found := make([dynamic]Declaration, allocator)
+	for part in snapshot.parts {
+		segment := part.segment
+		for file, i in segment.files {
+			if is_hidden(part, File_Id(i)) || text_of(segment, segment.packages[file.pkg].directory) != directory {
+				continue
+			}
+			for entry in segment.entries[file.first_entry:][:file.entry_count] {
+				append(&found, declaration_of(segment, entry))
+			}
+		}
+	}
+	return found[:]
+}
+
+@(private)
+create_from_parts :: proc(pool: ^arenas.Pool, parts: []Part, is_complete: bool) -> ^Snapshot {
 	arena := arenas.acquire(pool)
 	context.allocator = virtual.arena_allocator(arena)
 	snapshot := new(Snapshot)
-	snapshot.packages = make([]Package, len(packages))
-	for source, i in packages {
-		snapshot.packages[i] = {strings.clone(source.collection), strings.clone(source.name), strings.clone(source.directory)}
+	snapshot.parts = slice.clone(parts)
+	for &part in snapshot.parts {
+		retain_segment(part.segment)
+		part.hidden = slice.clone(part.hidden)
 	}
+	snapshot.is_complete = is_complete
 	snapshot.arena = arena
 	snapshot.pool = pool
 	snapshot.reference_count = 1
@@ -46,6 +75,9 @@ retain :: proc(snapshot: ^Snapshot) -> ^Snapshot {
 
 release :: proc(snapshot: ^Snapshot) {
 	if sync.atomic_sub(&snapshot.reference_count, 1) == 1 {
+		for part in snapshot.parts {
+			release_segment(part.segment)
+		}
 		arenas.release(snapshot.pool, snapshot.arena)
 	}
 }

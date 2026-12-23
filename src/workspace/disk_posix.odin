@@ -26,3 +26,10 @@ resolve_links :: proc(path: string, allocator := context.allocator) -> (resolved
 	}
 	return strings.clone(string(cstring(&buffer[0])), allocator), true
 }
+
+@(private)
+is_link :: proc(path: string) -> bool {
+	status: posix.stat_t
+	name := strings.clone_to_cstring(path, context.temp_allocator)
+	return posix.lstat(name, &status) == .OK && posix.S_ISLNK(status.st_mode)
+}

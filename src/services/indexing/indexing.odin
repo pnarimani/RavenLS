@@ -3,90 +3,136 @@ package indexing
 import "../../cancellation"
 import "../../index"
 import "../../service"
+import "../../snapshot"
+import "../../syntax"
 import "../../workspace"
+import "core:slice"
+import "core:strings"
 
 SERVICE := service.Service {
 	name             = "indexing",
 	start            = start,
 	settings_changed = settings_changed,
+	document_changed = document_changed,
+	file_changed     = file_changed,
 	stop             = stop,
 }
 
 @(private)
 Indexing :: struct {
-	host:       ^service.Host,
-	generation: int,
-}
-
-@(private)
-Job :: struct {
-	indexing:   ^Indexing,
-	generation: int,
-	settings:   ^workspace.Settings,
-	result:     ^index.Snapshot,
+	host:        ^service.Host,
+	settings:    ^workspace.Settings,
+	build:       ^Build,
+	current:     ^index.Snapshot,
+	pending:     map[string]^syntax.File,
+	is_updating: bool,
 }
 
 @(private)
 start :: proc(host: ^service.Host) -> rawptr {
 	indexing := new(Indexing, host.allocator)
 	indexing.host = host
+	indexing.pending = make(map[string]^syntax.File, host.allocator)
 	return indexing
 }
 
 @(private)
 stop :: proc(data: rawptr) {
 	indexing := (^Indexing)(data)
+	forget_pending(indexing)
+	delete(indexing.pending)
+	if indexing.build != nil {
+		release_build(indexing.build)
+	}
+	if indexing.current != nil {
+		index.release(indexing.current)
+	}
+	if indexing.settings != nil {
+		workspace.release_settings(indexing.settings)
+	}
 	free(indexing, indexing.host.allocator)
 }
 
 @(private)
 settings_changed :: proc(data: rawptr, owner: ^service.Owner, settings: ^workspace.Settings) {
 	indexing := (^Indexing)(data)
-	indexing.generation += 1
-	job := new(Job, indexing.host.allocator)
-	job.indexing = indexing
-	job.generation = indexing.generation
-	job.settings = workspace.retain_settings(settings)
-	service.submit(indexing.host, list_packages, job, discard)
+	previous := indexing.settings
+	indexing.settings = workspace.retain_settings(settings)
+	if previous != nil {
+		defer workspace.release_settings(previous)
+		if gives_same_index(previous, settings) {
+			return
+		}
+	}
+	rebuild(indexing, owner)
 }
 
 @(private)
-list_packages :: proc(job: ^Job, stop: ^cancellation.Token) {
-	packages := make([dynamic]index.Package, context.temp_allocator)
-	for collection in job.settings.collections {
-		add_packages(&packages, collection.name, collection.path, stop)
+rebuild :: proc(indexing: ^Indexing, owner: ^service.Owner) {
+	if indexing.build != nil {
+		cancellation.cancel(&indexing.build.token)
+		release_build(indexing.build)
 	}
-	for root in job.settings.roots {
-		add_packages(&packages, "", root, stop)
+	indexing.is_updating = false
+	indexing.build = start_build(indexing)
+	forget_pending(indexing)
+	for file in service.current_view(owner).open_files {
+		remember(indexing, file.path, file)
 	}
-	if cancellation.is_cancelled(stop) {
-		discard(job)
+}
+
+@(private)
+document_changed :: proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File) {
+	indexing := (^Indexing)(data)
+	remember(indexing, file.path, file)
+	start_update(indexing, owner)
+}
+
+@(private)
+file_changed :: proc(data: rawptr, owner: ^service.Owner, path: string) {
+	indexing := (^Indexing)(data)
+	if snapshot.find_open_file(service.current_view(owner), path) != nil {
 		return
 	}
-	job.result = index.create(job.indexing.host.index_pool, packages[:])
-	service.post_to_owner(job.indexing.host, publish, job, discard)
+	remember(indexing, path, nil)
+	start_update(indexing, owner)
 }
 
 @(private)
-add_packages :: proc(packages: ^[dynamic]index.Package, collection, root: string, stop: ^cancellation.Token) {
-	for found in workspace.list_packages(root, stop, context.temp_allocator) {
-		append(packages, index.Package{collection, found.name, found.directory})
+replace_index :: proc(indexing: ^Indexing, owner: ^service.Owner, next: ^index.Snapshot) {
+	if indexing.current != nil {
+		index.release(indexing.current)
+	}
+	indexing.current = next
+	service.publish_index(owner, index.retain(next))
+}
+
+@(private)
+remember :: proc(indexing: ^Indexing, path: string, file: ^syntax.File) {
+	waiting, is_waiting := indexing.pending[path]
+	if is_waiting && waiting != nil {
+		syntax.release(waiting)
+	}
+	retained := syntax.retain(file) if file != nil else nil
+	if is_waiting {
+		indexing.pending[path] = retained
+	} else {
+		indexing.pending[strings.clone(path, indexing.host.allocator)] = retained
 	}
 }
 
 @(private)
-publish :: proc(job: ^Job, owner: ^service.Owner) {
-	if job.generation == job.indexing.generation {
-		service.publish_index(owner, index.retain(job.result))
+forget_pending :: proc(indexing: ^Indexing) {
+	for path, file in indexing.pending {
+		if file != nil {
+			syntax.release(file)
+		}
+		delete(path, indexing.host.allocator)
 	}
-	discard(job)
+	clear(&indexing.pending)
 }
 
-@(private)
-discard :: proc(job: ^Job) {
-	if job.result != nil {
-		index.release(job.result)
-	}
-	workspace.release_settings(job.settings)
-	free(job, job.indexing.host.allocator)
+@(private = "file")
+gives_same_index :: proc(a, b: ^workspace.Settings) -> bool {
+	return slice.equal(a.roots, b.roots) && slice.equal(a.collections, b.collections) && index.have_same_constants(a, b)
 }
