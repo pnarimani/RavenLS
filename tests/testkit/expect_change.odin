@@ -89,7 +89,8 @@ expect_code_action :: proc(target: Target, kind, title, diff, name: string, loc:
 		return
 	}
 	edit, has_edit := action.edit.?
-	if !has_edit && session.client.capabilities.code_action_provider.?.resolve_provider {
+	provider, _ := session.client.capabilities.code_action_provider.?
+	if !has_edit && provider.resolve_provider {
 		action = request_result(session.client, "codeAction/resolve", action, lsp.Code_Action, loc) or_else action
 		edit, has_edit = action.edit.?
 	}

@@ -58,7 +58,7 @@ expect_completion_edit :: proc(target: Target, accept: string, diff: string, loc
 		return
 	}
 	item := items[index]
-	if session.client.capabilities.completion_provider.?.resolve_provider {
+	if provider, _ := session.client.capabilities.completion_provider.?; provider.resolve_provider {
 		item = request_result(session.client, "completionItem/resolve", item, lsp.Completion_Item, loc) or_else item
 	}
 
