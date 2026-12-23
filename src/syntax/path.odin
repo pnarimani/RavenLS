@@ -1,0 +1,119 @@
+package syntax
+
+import "core:odin/ast"
+
+path_at :: proc(file: ^File, offset: int, allocator := context.allocator) -> []^ast.Node {
+	Search :: struct {
+		offset: int,
+		depth:  int,
+		path:   [dynamic]^ast.Node,
+	}
+
+	visit :: proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
+		search := (^Search)(visitor.data)
+		if node == nil {
+			search.depth -= 1
+			return nil
+		}
+		if !touches(node, search.offset) {
+			return nil
+		}
+		resize(&search.path, search.depth)
+		append(&search.path, node)
+		search.depth += 1
+		return visitor
+	}
+
+	search := Search {
+		offset = offset,
+		path   = make([dynamic]^ast.Node, 0, 16, allocator),
+	}
+	visitor := ast.Visitor{visit, &search}
+	for declaration in tree(file).decls {
+		ast.walk(&visitor, declaration)
+	}
+	return search.path[:]
+}
+
+ident_at :: proc(file: ^File, offset: int) -> ^ast.Ident {
+	path := path_at(file, offset, context.temp_allocator)
+	if len(path) == 0 {
+		return nil
+	}
+	ident, _ := path[len(path) - 1].derived.(^ast.Ident)
+	return ident
+}
+
+@(private = "file")
+touches :: proc(node: ^ast.Node, offset: int) -> bool {
+	return first_offset(node) <= offset && offset <= last_offset(node)
+}
+
+@(private = "file")
+last_offset :: proc(node: ^ast.Node) -> int {
+	last := node.end.offset
+	#partial switch value in node.derived {
+	case ^ast.Value_Decl:
+		if len(value.values) > 0 {
+			return max(last, last_offset(value.values[len(value.values) - 1]))
+		}
+	case ^ast.Tag_Expr:
+		if value.expr != nil {
+			return max(last, value.expr.end.offset)
+		}
+	}
+	return last
+}
+
+@(private = "file")
+first_offset :: proc(node: ^ast.Node) -> int {
+	first := node.pos.offset
+	leading: ^ast.Node
+	#partial switch value in node.derived {
+	case ^ast.Value_Decl:
+		leading = first_attribute(value.attributes[:])
+	case ^ast.Foreign_Block_Decl:
+		leading = first_attribute(value.attributes[:])
+	case ^ast.Foreign_Import_Decl:
+		leading = first_attribute(value.attributes[:])
+	case ^ast.Array_Type:
+		leading = value.tag
+	case ^ast.Dynamic_Array_Type:
+		leading = value.tag
+	case ^ast.Fixed_Capacity_Dynamic_Array_Type:
+		leading = value.tag
+	case ^ast.Comp_Lit:
+		if value.type != nil {
+			return min(first, first_offset(value.type))
+		}
+	case ^ast.Block_Stmt:
+		leading = value.label
+	case ^ast.If_Stmt:
+		leading = value.label
+	case ^ast.For_Stmt:
+		leading = value.label
+	case ^ast.Range_Stmt:
+		leading = value.label
+	case ^ast.Inline_Range_Stmt:
+		leading = value.label
+	case ^ast.Switch_Stmt:
+		leading = value.label
+	case ^ast.Type_Switch_Stmt:
+		leading = value.label
+	}
+	if leading != nil {
+		first = min(first, leading.pos.offset)
+	}
+	return first
+}
+
+@(private = "file")
+first_attribute :: proc(attributes: []^ast.Attribute) -> ^ast.Node {
+	first: ^ast.Node
+	for attribute in attributes {
+		if first == nil || attribute.pos.offset < first.pos.offset {
+			first = attribute
+		}
+	}
+	return first
+}

@@ -1,0 +1,134 @@
+package lsp
+
+import "core:encoding/json"
+import "core:strings"
+
+@(private)
+write_completion_list :: proc(output: ^strings.Builder, list: Completion_List) -> bool {
+	EXPECTED_ITEM_LENGTH :: 192
+	reserve(&output.buf, strings.builder_len(output^) + len(list.items) * EXPECTED_ITEM_LENGTH)
+	strings.write_string(output, `{"isIncomplete":true,"items":[` if list.is_incomplete else `{"isIncomplete":false,"items":[`)
+	for item, i in list.items {
+		if i > 0 {
+			strings.write_byte(output, ',')
+		}
+		write_completion_item(output, item) or_return
+	}
+	strings.write_string(output, `]}`)
+	return true
+}
+
+@(private)
+write_completion_item :: proc(output: ^strings.Builder, item: Completion_Item) -> bool {
+	strings.write_string(output, `{"label":`)
+	write_text(output, item.label)
+	if details, has_details := item.label_details.?; has_details {
+		strings.write_string(output, `,"labelDetails":`)
+		write_value(output, details) or_return
+	}
+	if kind, has_kind := item.kind.?; has_kind {
+		strings.write_string(output, `,"kind":`)
+		strings.write_int(output, int(kind))
+	}
+	write_optional_text(output, `,"detail":`, item.detail)
+	if documentation, has_documentation := item.documentation.?; has_documentation {
+		strings.write_string(output, `,"documentation":{"kind":`)
+		write_text(output, documentation.kind)
+		strings.write_string(output, `,"value":`)
+		write_text(output, documentation.value)
+		strings.write_byte(output, '}')
+	}
+	write_optional_text(output, `,"sortText":`, item.sort_text)
+	write_optional_text(output, `,"filterText":`, item.filter_text)
+	write_optional_text(output, `,"insertText":`, item.insert_text)
+	if format, has_format := item.insert_text_format.?; has_format {
+		strings.write_string(output, `,"insertTextFormat":`)
+		strings.write_int(output, int(format))
+	}
+	if edit, has_edit := item.text_edit.?; has_edit {
+		strings.write_string(output, `,"textEdit":`)
+		write_edit(output, edit)
+	}
+	if len(item.additional_text_edits) > 0 {
+		strings.write_string(output, `,"additionalTextEdits":[`)
+		for edit, i in item.additional_text_edits {
+			if i > 0 {
+				strings.write_byte(output, ',')
+			}
+			write_edit(output, edit)
+		}
+		strings.write_byte(output, ']')
+	}
+	if provider, is_tagged := item.provider.?; is_tagged {
+		strings.write_string(output, `,"data":{"provider":`)
+		strings.write_int(output, provider)
+		write_data(output, item.data) or_return
+		strings.write_byte(output, '}')
+	} else {
+		write_data(output, item.data) or_return
+	}
+	strings.write_byte(output, '}')
+	return true
+}
+
+@(private = "file")
+write_data :: proc(output: ^strings.Builder, data: json.Value) -> bool {
+	if data == nil {
+		return true
+	}
+	strings.write_string(output, `,"data":`)
+	return write_value(output, data)
+}
+
+@(private = "file")
+write_edit :: proc(output: ^strings.Builder, edit: Text_Edit) {
+	strings.write_string(output, `{"range":{"start":`)
+	write_position(output, edit.range.start)
+	strings.write_string(output, `,"end":`)
+	write_position(output, edit.range.end)
+	strings.write_string(output, `},"newText":`)
+	write_text(output, edit.new_text)
+	strings.write_byte(output, '}')
+}
+
+@(private = "file")
+write_position :: proc(output: ^strings.Builder, position: Position) {
+	strings.write_string(output, `{"line":`)
+	write_number(output, position.line)
+	strings.write_string(output, `,"character":`)
+	write_number(output, position.character)
+	strings.write_byte(output, '}')
+}
+
+@(private = "file")
+write_number :: proc(output: ^strings.Builder, number: u32) {
+	digits: [10]byte
+	first := len(digits)
+	for rest := number; first == len(digits) || rest > 0; rest /= 10 {
+		first -= 1
+		digits[first] = byte('0' + rest % 10)
+	}
+	append(&output.buf, ..digits[first:])
+}
+
+@(private = "file")
+write_optional_text :: proc(output: ^strings.Builder, key, value: string) {
+	if value != "" {
+		strings.write_string(output, key)
+		write_text(output, value)
+	}
+}
+
+@(private = "file")
+write_text :: proc(output: ^strings.Builder, value: string) {
+	for i in 0 ..< len(value) {
+		switch value[i] {
+		case 0 ..< ' ', '"', '\\', 0x7f ..= 0xff:
+			write_value(output, value)
+			return
+		}
+	}
+	strings.write_byte(output, '"')
+	strings.write_string(output, value)
+	strings.write_byte(output, '"')
+}

@@ -1,0 +1,196 @@
+# Architecture
+
+## Packages
+A package may import only the packages listed next to it, plus `base` and `core`.
+
+| Package | Responsibility | May import |
+| --- | --- | --- |
+| `src/text` | Edit buffers, line tables, positions in UTF-8 and UTF-16, applying edits | |
+| `src/cancellation` | The token that tells running work to stop | |
+| `src/arenas` | Pool of recycled arenas | |
+| `src/threads` | Threads with a fixed stack size and an urgency | |
+| `src/tasks` | Worker pool with an interactive, a slow and a background lane | `cancellation`, `threads` |
+| `src/lsp` | Message framing, JSON-RPC, one file of protocol types per feature | `text` |
+| `src/syntax` | Immutable file versions, lazy parsing, nodes at an offset | `arenas`, `text`, `syntax/parser` |
+| `src/syntax/parser` | Altered copy of `core:odin/parser` that produces the same `core:odin/ast` | |
+| `src/workspace` | Config, Odin root, collections, targets, package listing, disk files, reading in bulk | `arenas`, `cancellation`, `syntax` |
+| `src/index` | The immutable symbol index | `arenas` |
+| `src/snapshot` | The `View`: settings, open files, disk files, listings and index at one moment | `index`, `syntax`, `workspace` |
+| `src/sema` | The resolver: a session per request and a cache shared by all of them | `arenas`, `cancellation`, `index`, `snapshot`, `syntax`, `workspace` |
+| `src/request` | What a handler sees: the context, method and provider registration | everything above, except `arenas`, `tasks` and `threads` |
+| `src/features/<name>` | One editor feature | everything above, except `arenas`, `tasks` and `threads` |
+| `src/features` | The table of all features | `request`, `features/<name>` |
+| `src/service` | The contract of a background service | `arenas`, `cancellation`, `index`, `lsp`, `snapshot`, `syntax`, `workspace` |
+| `src/services/<name>` | One background service | `service` and what it may import |
+| `src/services` | The table of all services | `service`, `services/<name>` |
+| `src/server` | Threads, lifecycle, document sync, running requests and services | everything above, except `features` and `services` |
+| `src` | The executable | `features`, `services`, `server` |
+
+Features and services never import each other or `server`. A feature sees the work of a service through the view.
+
+## Threads
+- The **reader** copies each message into an arena and puts it in the inbox. It never looks inside.
+- The **owner** is the only thread that touches `Server.state`: documents, settings, the current view. It must never wait for a worker or do slow work.
+- **Workers** run handlers on a `View`, an immutable snapshot of the settings, open files, listings and index. An edit creates a new view, and old requests keep theirs.
+- Slow requests take at most half of the workers, and slow requests and background work together always leave one worker for quick requests. Register references, rename, workspace symbols and the like with `speed = .Slow`.
+- Tasks must not start threads or wait for other tasks.
+- On macOS, the owner, the reader and workers with quick requests run at the user-interactive quality of service. Slow requests run one class lower, and background work at utility. Waiting workers are always at the highest class so that they wake up quickly. Use `src/threads`, because macOS ignores these classes for threads made by `core:thread`.
+- A handler runs on one worker. Long loops should call `request.is_cancelled` and return early; the server discards the result.
+- An edit cancels running requests about that file with `ContentModified`. Register a method with `stale = .Answer` to opt out.
+
+## Memory
+| Memory | Owner | Lives until |
+| --- | --- | --- |
+| Message, handler allocations, response | The request's arena, which is `context.allocator` in a handler | The response is written |
+| `syntax.File`: text, line table, AST | Reference count | The last view, request or cache releases it |
+| `workspace.Settings` | Reference count | The last view releases it |
+| `snapshot.View` | Reference count | The next edit, once running requests finish |
+| `index.Snapshot` | Reference count | A newer one is published and the last view releases it |
+| Disk files in `workspace.Sources` | Least-recently-used cache, 96 MB of arenas including trees | Evicted, or changed on disk |
+| `workspace.Listings` | Reference count | A document opens or closes, a file or the configuration changes |
+| `sema` scopes | Least-recently-used cache, and the sessions that use them | Evicted, once the sessions end |
+| Files in a `workspace.Bulk_Reader` | The callback | The callback returns |
+| Edit buffers | The owner thread | The document closes |
+
+Handlers free nothing. Files from `ctx.file` and `request.file_at` stay valid until the handler returns.
+A file in a `request.visit_files` callback is only valid inside the callback: clone the strings that you keep. `request.location_of` already does.
+Anything that must live longer needs its own memory and must hold a reference with `syntax.retain`.
+
+`File.id` never repeats while the server runs. It is the only valid cache key for anything derived from a file:
+addresses are recycled, and a path or version number can come back with different content.
+
+`make asan` poisons released arenas and keeps them out of use for a while, so reading a released file or message is reported.
+A pool that several threads use needs an allocator that is safe for threads, never `context.temp_allocator`.
+
+## Files
+- Every path in the server is canonical: links are resolved, so a file has one path however it is reached. URIs sent to the editor use the workspace folder as the editor spelled it.
+- `request.file_at(ctx, path)` returns one file, open or from disk, and keeps it until the handler returns. Use it for a few files.
+- `request.visit_files(ctx, paths, &data, visit)` visits any number of files and releases each one after its callback. It returns `false` when the request was cancelled.
+- `request.package_files(ctx, directory)` lists a package for the current target, unsaved new files included. The listing is cached.
+- `ctx.files` owns the files of a request. A file that is held keeps its version until the request ends, for `file_at`, `visit_files` and the resolver alike. A file that was only visited may be newer on the next visit.
+- Disk files are checked for a new size, time or inode whenever they are used, even if no change was reported.
+- `workspace.Bulk_Reader` is for background work over whole collections. It has its own arenas, which are freed with the reader, and lets few large files in at once.
+
+## Adding a feature
+1. Create `src/features/hover/hover.odin`:
+
+```odin
+package hover
+
+import "../../lsp"
+import "../../request"
+import "../../syntax"
+
+FEATURE := request.Feature {
+	methods   = METHODS,
+	advertise = proc(capabilities: ^lsp.Server_Capabilities, client: ^lsp.Client) {
+		capabilities.hover_provider = true
+	},
+}
+
+@(private)
+METHODS := []request.Method{request.method("textDocument/hover", show_name)}
+
+@(private)
+show_name :: proc(ctx: ^request.Context, params: lsp.Text_Document_Position_Params) -> Maybe(lsp.Hover) {
+	ident := syntax.ident_at(ctx.file, request.offset_at(ctx, params.position))
+	if ident == nil {
+		return nil
+	}
+	return lsp.Hover{contents = {lsp.PLAIN_TEXT, ident.name}}
+}
+```
+
+2. Import it in `src/features/features.odin` and add `hover.FEATURE` to `ALL`.
+
+Use `request.fail` to answer with an error, and `request.location_of` and `request.range_of` to build positions in the client's encoding.
+
+Parameters with a `text_document` field make a document request: `ctx.file` is then never nil, because the server answers `InvalidParams` if the document is missing.
+
+### Completions and code actions
+Several features share these requests, so they register providers instead of methods:
+
+```odin
+FEATURE := request.Feature {
+	completion   = {complete = complete_members, trigger_characters = {"."}},
+	code_actions = {offer = offer_imports, kinds = {lsp.QUICK_FIX}},
+}
+```
+
+The server merges results and capabilities. A provider that fails loses only its own results. A merged list of more than 2,000 items is cut to the first ones by `sort_text` and marked incomplete.
+Code actions whose kind the editor did not ask for are filtered out.
+A completion provider must filter by the prefix typed before the cursor before it returns. Otherwise the cut can remove the item the user is typing.
+
+Expensive details belong in the provider's `resolve` procedure. The server remembers which provider made an item and calls that one's `resolve`, with `data` exactly as the provider set it.
+Resolve requests name no document, so `ctx.file` is nil: put the path into `data` and use `request.file_at`. Without a `resolve` procedure, the item comes back unchanged.
+
+A method registered twice stops the server at startup, and so does registering one of these four shared methods directly.
+
+### Resolving names
+`&ctx.resolver` is the `sema.Session` of the request. It reads files with `snapshot.hold_file(session.files, path)` or `snapshot.visit_file`, never from `workspace.Sources`, so it sees the same versions as the handler.
+It holds everything it uses until the request ends and shares results through `sema.Cache`, whose keys are file ids.
+
+## Adding a background service
+Create `src/services/<name>/<name>.odin` with a `SERVICE`, and add it to `ALL` in `src/services/services.odin`. All callbacks except `start` and `stop` are optional.
+
+| Callback | Called when |
+| --- | --- |
+| `start(host) -> rawptr` | The server was initialized. The result is passed to the other callbacks |
+| `settings_changed(service, owner, settings)` | Right after `start`, and when the configuration changes |
+| `document_changed(service, owner, file)` | A document was opened or edited. Fast typing is reported once |
+| `document_saved(service, owner, file)` | A document was saved |
+| `file_changed(service, owner, path)` | A file changed on disk, or a document closed |
+| `stop(service)` | All work has ended. Free the state here |
+
+Callbacks run on the owner thread and must return quickly. The `owner` argument gives access to the state and only exists there:
+- `service.current_view(owner)` returns the current view. Retain it to use it in background work.
+- `service.publish_index(owner, snapshot)` puts a new index into every later view. It takes over the caller's reference. Create the snapshot in `host.index_pool`, which outlives every service.
+
+The host works on any thread:
+- `service.submit(host, run, data, discard)` runs `run(data, stop)` in the background. Check `stop` with `cancellation.is_cancelled` in long loops.
+- `service.post_to_owner(host, run, data, discard)` runs `run(data, owner)` on the owner thread.
+- `service.notify(host, method, params)` sends a notification to the editor.
+
+Exactly one of `run` and `discard` is called, and it has to free `data`. When the server stops, waiting work is discarded, `stop` is signalled, and posted calls that did not run are discarded.
+`src/services/indexing` shows the whole cycle.
+The compiler checks belong here too, in `src/services/<name>`. They run `odin check` in the background and send the diagnostics with `service.notify`.
+
+## Writing a test
+Tests live in `tests/unit`, `tests/integration` and `tests/e2e`. `kit.odin` in each makes the helpers available:
+
+```odin
+@(test)
+definition_finds_a_procedure :: proc(t: ^testing.T) {
+	expect_definition(t, `
+package game
+
+<def|heal|> :: proc() {}
+
+main :: proc() { he<|>al() }
+`)
+}
+```
+
+- `=== path` starts a file. The file with the cursor or selection is opened in the editor; the others are only on disk.
+- Every `expect_*` helper takes `t`, which starts an in-process server, or a `^Client` from `start_server`, which runs the real binary.
+- Checks reject unknown markers and empty expectations. Use `expect_no_definition`, `expect_no_references`, `expect_no_hover` and `expect_no_completions` when nothing should be found.
+- A quick fix must have the kind `quickfix`, and a refactoring `refactor` or a kind below it.
+- In-process servers start no background service. A test that needs one names it, and uses the small libraries in `tests/fixtures/odin` instead of the installed ones:
+
+```odin
+options := testkit.default_options()
+options.services = {indexing.SERVICE}
+options.odin_root = testkit.fixture_root(context.temp_allocator)
+client := testkit.start_in_process_server(t, files, options)
+```
+
+- `includes` and `excludes` check completion labels exactly. `expect_hover` checks for contained text.
+- A refactoring that takes a `name` must return the command `odinls.rename` with one `{textDocument, position}` argument. The kit then renames the new symbol as an editor would.
+
+Run `make unit ONLY=unit_tests.some_test` for one test, `make test` for all three kinds, and `make all` to add sanitizers and benchmarks.
+
+`make tsan` ignores races inside `posix.errno`, listed in `tests/tsan_suppressions.txt`: errno belongs to one thread, but its address is reused when threads end. It also leaves out tests that expect an assertion, because the test runner abandons their thread and that is reported as a leak.
+
+`make bench` runs five rounds and prints them all. The median round must stay within the limit, so one busy moment does not fail the build and one lucky round does not pass it.
+
+To add a benchmark, create one file in `bench` with a `Benchmark` constant, and add it to `ALL` in `bench/benchmarks.odin`. `Latency` measures many runs of one action, and `Memory` the peak of a fresh process.

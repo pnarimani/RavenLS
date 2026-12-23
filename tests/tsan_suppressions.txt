@@ -1,0 +1,2 @@
+race_top:posix::get_errno
+race_top:posix::set_errno

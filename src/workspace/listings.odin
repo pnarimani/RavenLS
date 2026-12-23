@@ -1,0 +1,79 @@
+package workspace
+
+import "../arenas"
+import "core:mem/virtual"
+import "core:os"
+import "core:slice"
+import "core:strings"
+import "core:sync"
+
+LISTINGS_ARENA_LIMITS :: arenas.Limits {
+	kind       = .Growing,
+	reserve    = 256 << 10,
+	keep_bytes = 256 << 10,
+	max_free   = 2,
+}
+
+Listings :: struct {
+	target:          Target,
+	open_paths:      []string,
+	mutex:           sync.Mutex,
+	directories:     map[string]Listing,
+	arena:           ^virtual.Arena,
+	pool:            ^arenas.Pool,
+	reference_count: int,
+}
+
+@(private)
+Listing :: struct {
+	stamp: Stamp,
+	files: []string,
+}
+
+create_listings :: proc(pool: ^arenas.Pool, target: Target, open_paths: []string) -> ^Listings {
+	arena := arenas.acquire(pool)
+	context.allocator = virtual.arena_allocator(arena)
+	listings := new(Listings)
+	listings.target = target
+	listings.open_paths = make([]string, len(open_paths))
+	for path, i in open_paths {
+		listings.open_paths[i] = strings.clone(path)
+	}
+	listings.directories = make(map[string]Listing)
+	listings.arena = arena
+	listings.pool = pool
+	listings.reference_count = 1
+	return listings
+}
+
+retain_listings :: proc(listings: ^Listings) -> ^Listings {
+	sync.atomic_add(&listings.reference_count, 1)
+	return listings
+}
+
+release_listings :: proc(listings: ^Listings) {
+	if sync.atomic_sub(&listings.reference_count, 1) == 1 {
+		arenas.release(listings.pool, listings.arena)
+	}
+}
+
+package_files :: proc(listings: ^Listings, directory: string) -> []string {
+	stamp, _ := stamp_of(directory)
+	sync.guard(&listings.mutex)
+	if listing, is_known := listings.directories[directory]; is_known && listing.stamp == stamp {
+		return listing.files
+	}
+
+	context.allocator = virtual.arena_allocator(listings.arena)
+	files := slice.to_dynamic(list_package_files(directory, listings.target))
+	for path in listings.open_paths {
+		folder, name := os.split_path(path)
+		is_inside := strings.trim_right(folder, `/\`) == directory
+		if is_inside && is_package_file(name, listings.target) && !slice.contains(files[:], path) {
+			append(&files, path)
+		}
+	}
+	slice.sort(files[:])
+	listings.directories[strings.clone(directory)] = {stamp, files[:]}
+	return files[:]
+}

@@ -1,0 +1,222 @@
+package testkit
+
+import "../../src/lsp"
+import "../../src/request"
+import "../../src/text"
+import "base:runtime"
+import "core:encoding/json"
+import "core:strings"
+
+RENAME_COMMAND :: "odinls.rename"
+
+expect_rename :: proc(target: Target, to: string, diff: string, loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	t := tester_of(target)
+	change, is_valid := parse_change_or_report(t, diff, loc)
+	if !is_valid {
+		return
+	}
+	session, ok := begin_session(target, change.before, loc)
+	defer end_session(session)
+	if !ok {
+		return
+	}
+	cursor, has_cursor := session.main.source.cursor.?
+	if !has_cursor {
+		report(t, loc, "the test's code has no cursor <|>")
+		return
+	}
+	params := lsp.Rename_Params {
+		text_document = {uri_in(session.client, session.main.path)},
+		position      = position_in(session.client, session.main.source.text, cursor),
+		new_name      = to,
+	}
+	edit, answered := request_result(session.client, "textDocument/rename", params, Maybe(lsp.Workspace_Edit), loc)
+	if !answered {
+		return
+	}
+	result := make(map[string]string)
+	if apply_workspace_edit(&session, &result, edit.? or_else {}, loc) {
+		compare_with_change(&session, change, result, loc)
+	}
+}
+
+expect_quick_fix :: proc(target: Target, title: string, diff: string, loc := #caller_location) {
+	expect_code_action(target, lsp.QUICK_FIX, title, diff, "", loc)
+}
+
+expect_refactoring :: proc(target: Target, title: string, diff: string, name := "", loc := #caller_location) {
+	expect_code_action(target, lsp.REFACTOR, title, diff, name, loc)
+}
+
+expect_refused_refactoring :: proc(target: Target, title: string, reason: string, source: string, loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	t := tester_of(target)
+	session, ok := begin_session(target, parse_or_report(t, source, loc), loc)
+	defer end_session(session)
+	if !ok {
+		return
+	}
+	action, is_offered := request_code_action(&session, lsp.REFACTOR, title, loc)
+	if !is_offered {
+		return
+	}
+	if disabled, is_refused := action.disabled.?; !is_refused {
+		report(t, loc, "%q should be refused because %q, but it is offered here:\n%s", title, reason, render_project(session.files))
+	} else if !strings.contains(disabled.reason, reason) {
+		report(t, loc, "%q is refused for another reason.\nexpected: %s\nactual: %s", title, reason, disabled.reason)
+	}
+}
+
+@(private = "file")
+expect_code_action :: proc(target: Target, kind, title, diff, name: string, loc: runtime.Source_Code_Location) {
+	context.allocator = context.temp_allocator
+	t := tester_of(target)
+	change, is_valid := parse_change_or_report(t, diff, loc)
+	if !is_valid {
+		return
+	}
+	session, ok := begin_session(target, change.before, loc)
+	defer end_session(session)
+	if !ok {
+		return
+	}
+	action, is_offered := request_code_action(&session, kind, title, loc)
+	if !is_offered {
+		return
+	}
+	if disabled, is_refused := action.disabled.?; is_refused {
+		report(t, loc, "%q is refused: %s", title, disabled.reason)
+		return
+	}
+	edit, has_edit := action.edit.?
+	provider, _ := session.client.capabilities.code_action_provider.?
+	if !has_edit && provider.resolve_provider {
+		action = request_result(session.client, "codeAction/resolve", action, lsp.Code_Action, loc) or_else action
+		edit, has_edit = action.edit.?
+	}
+	if !has_edit {
+		report(t, loc, "%q comes without an edit", title)
+		return
+	}
+	result := make(map[string]string)
+	if !apply_workspace_edit(&session, &result, edit, loc) {
+		return
+	}
+	if name != "" && !rename_new_symbol(&session, &result, action, name, loc) {
+		return
+	}
+	compare_with_change(&session, change, result, loc)
+}
+
+@(private = "file")
+request_code_action :: proc(session: ^Session, kind, title: string, loc: runtime.Source_Code_Location) -> (action: lsp.Code_Action, ok: bool) {
+	source := session.main.source
+	start, end, has_selection := selection_in(source)
+	if !has_selection {
+		cursor, has_cursor := source.cursor.?
+		if !has_cursor {
+			report(session.client.t, loc, "the test's code has neither a cursor <|> nor a selection <sel|...|>")
+			return
+		}
+		start, end = cursor, cursor
+	}
+	params := lsp.Code_Action_Params {
+		text_document = {uri_in(session.client, session.main.path)},
+		range         = {position_in(session.client, source.text, start), position_in(session.client, source.text, end)},
+	}
+	params.ctx.diagnostics = session.client.diagnostics[session.main.path].items
+	params.ctx.only = make([]string, 1)
+	params.ctx.only[0] = kind
+	actions := request_result(session.client, "textDocument/codeAction", params, []lsp.Code_Action, loc) or_return
+
+	titles := make([dynamic]string)
+	for candidate in actions {
+		if candidate.title == title {
+			if candidate.kind == "" || !request.is_code_action_wanted(candidate.kind, {kind}) {
+				report(session.client.t, loc, "%q has the kind %q instead of %q", title, candidate.kind, kind)
+				return
+			}
+			return candidate, true
+		}
+		append(&titles, candidate.title)
+	}
+	report(session.client.t, loc, "%q is not offered here:\n%s\noffered: %v", title, render_project(session.files), titles)
+	return
+}
+
+@(private = "file")
+rename_new_symbol :: proc(session: ^Session, result: ^map[string]string, action: lsp.Code_Action, name: string, loc: runtime.Source_Code_Location) -> bool {
+	client := session.client
+	command, has_command := action.command.?
+	params: lsp.Rename_Params
+	if has_command && command.command == RENAME_COMMAND && len(command.arguments) == 1 {
+		argument, _ := json.unparse(command.arguments[0])
+		has_command = lsp.decode(argument, &params)
+	} else {
+		has_command = false
+	}
+	if !has_command {
+		report(client.t, loc, "%q must end with the command %s and one argument {{textDocument, position}} to be given the name %q", action.title, RENAME_COMMAND, name)
+		return false
+	}
+	for path, code in result {
+		if path not_in client.documents {
+			open_document(client, path, code_at(client, path))
+		}
+		change_document(client, path, code)
+	}
+	params.new_name = name
+	edit := request_result(client, "textDocument/rename", params, lsp.Workspace_Edit, loc) or_return
+	return apply_workspace_edit(session, result, edit, loc)
+}
+
+@(private = "file")
+apply_workspace_edit :: proc(session: ^Session, result: ^map[string]string, edit: lsp.Workspace_Edit, loc: runtime.Source_Code_Location) -> bool {
+	for uri, edits in edit.changes {
+		apply_or_report(session, result, document_path(session.client, uri), edits, loc) or_return
+	}
+	for document in edit.document_changes {
+		apply_or_report(session, result, document_path(session.client, document.text_document.uri), document.edits, loc) or_return
+	}
+	return true
+}
+
+@(private)
+apply_or_report :: proc(session: ^Session, result: ^map[string]string, path: string, edits: []lsp.Text_Edit, loc: runtime.Source_Code_Location) -> bool {
+	old_code := result[path] or_else code_at(session.client, path)
+	new_code, ok := text.apply_edits(old_code, edits, session.client.encoding)
+	if !ok {
+		report(session.client.t, loc, "the edits of %s overlap: %v", path, edits)
+		return false
+	}
+	result[path] = new_code
+	return true
+}
+
+@(private)
+compare_with_change :: proc(session: ^Session, change: Change, result: map[string]string, loc: runtime.Source_Code_Location) {
+	actual := make([dynamic]Project_File)
+	for file in change.before {
+		append(&actual, Project_File{file.path, {text = result[file.path] or_else file.source.text}})
+	}
+	for path, code in result {
+		if _, known := find_file(actual[:], path); !known {
+			append(&actual, Project_File{path, {text = code}})
+		}
+	}
+	matches := len(actual) == len(change.after)
+	for file in actual {
+		expected, is_expected := find_file(change.after, file.path)
+		matches &&= is_expected && expected.source.text == file.source.text
+	}
+	if !matches {
+		report(
+			session.client.t,
+			loc,
+			"the change is different.\n--- expected\n%s\n--- actual\n%s",
+			render_diff(change.before, change.after),
+			render_diff(change.before, actual[:]),
+		)
+	}
+}

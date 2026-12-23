@@ -1,0 +1,214 @@
+package workspace
+
+import "../arenas"
+import "core:encoding/json"
+import "core:fmt"
+import "core:mem/virtual"
+import "core:os"
+import "core:slice"
+import "core:strings"
+import "core:sync"
+
+CONFIG_NAME :: "odinls.json"
+
+SETTINGS_ARENA_LIMITS :: arenas.Limits {
+	reserve    = 1 << 30,
+	keep_bytes = 256 << 10,
+	max_free   = 16,
+}
+
+Collection :: struct {
+	name: string,
+	path: string,
+}
+
+Define :: struct {
+	name:  string,
+	value: string,
+}
+
+Settings :: struct {
+	roots:           []string,
+	odin_root:       string,
+	collections:     []Collection,
+	target:          Target,
+	defines:         []Define,
+	check_flags:     []string,
+	problems:        []string,
+	is_readable:     bool,
+	arena:           ^virtual.Arena,
+	pool:            ^arenas.Pool,
+	reference_count: int,
+}
+
+@(private = "file")
+Config_File :: struct {
+	odin_root:   string,
+	collections: map[string]string,
+	target:      string,
+	defines:     map[string]json.Value,
+	check_flags: []string,
+}
+
+load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
+	arena := arenas.acquire(pool)
+	context.allocator = virtual.arena_allocator(arena)
+	settings := new(Settings)
+	settings.arena = arena
+	settings.pool = pool
+	settings.reference_count = 1
+	settings.is_readable = true
+	settings.roots = make([]string, len(roots))
+	for root, i in roots {
+		settings.roots[i] = canonical_path(root)
+	}
+
+	problems := make([dynamic]string)
+	config: Config_File
+	config_directory: string
+	for root in settings.roots {
+		path := join(root, CONFIG_NAME)
+		content, error := os.read_entire_file(path, context.allocator)
+		if error == nil {
+			config, settings.is_readable = parse_config(content, &problems)
+			config_directory = root
+			break
+		}
+	}
+
+	environment_root := os.get_env("ODIN_ROOT", context.temp_allocator)
+	root_problem: string
+	configured_root := join(config_directory, config.odin_root) if config.odin_root != "" else ""
+	settings.odin_root, root_problem = find_odin_root(configured_root, environment_root)
+	if root_problem != "" {
+		append(&problems, root_problem)
+	}
+
+	settings.target = host_target()
+	if config.target != "" {
+		if target, known := parse_target(config.target); known {
+			settings.target = target
+		} else {
+			append(&problems, fmt.aprintf("%s: unknown target %q", CONFIG_NAME, config.target))
+		}
+	}
+	settings.collections = list_collections(settings.odin_root, config_directory, config.collections)
+	settings.defines = list_defines(config.defines, &problems)
+	settings.check_flags = config.check_flags
+	settings.problems = problems[:]
+	return settings
+}
+
+retain_settings :: proc(settings: ^Settings) -> ^Settings {
+	sync.atomic_add(&settings.reference_count, 1)
+	return settings
+}
+
+release_settings :: proc(settings: ^Settings) {
+	if sync.atomic_sub(&settings.reference_count, 1) == 1 {
+		arenas.release(settings.pool, settings.arena)
+	}
+}
+
+resolve_import :: proc(settings: ^Settings, importing_directory, import_path: string, allocator := context.allocator) -> (directory: string, ok: bool) {
+	colon := strings.index_byte(import_path, ':')
+	if colon < 0 {
+		return canonical_path(join(importing_directory, import_path, context.temp_allocator), allocator), true
+	}
+	for collection in settings.collections {
+		if collection.name == import_path[:colon] {
+			return canonical_path(join(collection.path, import_path[colon + 1:], context.temp_allocator), allocator), true
+		}
+	}
+	return "", false
+}
+
+find_odin_root :: proc(configured, environment: string, allocator := context.allocator) -> (root: string, problem: string) {
+	if configured != "" {
+		if !is_odin_root(configured) {
+			return "", fmt.aprintf("%s: %q is not an Odin installation", CONFIG_NAME, configured, allocator = allocator)
+		}
+		return join(configured, "", allocator), ""
+	}
+	if environment != "" && is_odin_root(environment) {
+		return join(environment, "", allocator), ""
+	}
+	state, output, errors, error := os.process_exec({command = {"odin", "root"}}, context.temp_allocator)
+	_ = errors
+	reported := strings.trim_space(string(output))
+	if error != nil || !state.success || !is_odin_root(reported) {
+		return "", strings.clone("could not find Odin: put odin on the PATH, or set ODIN_ROOT or \"odin_root\" in " + CONFIG_NAME, allocator)
+	}
+	return join(reported, "", allocator), ""
+}
+
+@(private)
+join :: proc(directory, path: string, allocator := context.allocator) -> string {
+	if os.is_absolute_path(path) {
+		cleaned, _ := os.clean_path(path, allocator)
+		return cleaned
+	}
+	joined, _ := os.join_path({directory, path}, allocator)
+	return joined
+}
+
+@(private = "file")
+is_odin_root :: proc(path: string) -> bool {
+	return path != "" && os.is_directory(join(path, "core", context.temp_allocator)) && os.is_directory(join(path, "base", context.temp_allocator))
+}
+
+@(private = "file")
+parse_config :: proc(content: []byte, problems: ^[dynamic]string) -> (config: Config_File, ok: bool) {
+	error := json.unmarshal(content, &config, .JSON5, context.allocator, {.Disallow_Unknown_Fields})
+	#partial switch problem in error {
+	case json.Unknown_Field_Error:
+		append(problems, fmt.aprintf("%s: unknown setting %q", CONFIG_NAME, problem.field))
+		config = {}
+		error = json.unmarshal(content, &config, .JSON5)
+	}
+	if error == nil {
+		return config, true
+	}
+	if problem, is_type_error := error.(json.Unsupported_Type_Error); is_type_error {
+		append(problems, fmt.aprintf("%s: setting %q has the wrong type", CONFIG_NAME, problem.field))
+	} else {
+		append(problems, CONFIG_NAME + " is not valid JSON")
+	}
+	return {}, false
+}
+
+@(private = "file")
+list_collections :: proc(odin_root, config_directory: string, configured: map[string]string) -> []Collection {
+	collections := make([dynamic]Collection)
+	for name, path in configured {
+		append(&collections, Collection{name, canonical_path(join(config_directory, path))})
+	}
+	if odin_root != "" {
+		for name in ([]string{"base", "core", "vendor", "shared"}) {
+			if name not_in configured {
+				append(&collections, Collection{name, canonical_path(join(odin_root, name))})
+			}
+		}
+	}
+	slice.sort_by(collections[:], proc(a, b: Collection) -> bool {
+		return a.name < b.name
+	})
+	return collections[:]
+}
+
+@(private = "file")
+list_defines :: proc(configured: map[string]json.Value, problems: ^[dynamic]string) -> []Define {
+	defines := make([dynamic]Define)
+	for name, value in configured {
+		#partial switch content in value {
+		case json.Integer, json.Float, json.Boolean, json.String:
+			append(&defines, Define{name, fmt.aprint(content)})
+		case:
+			append(problems, fmt.aprintf("%s: define %q must be a number, a boolean or a string", CONFIG_NAME, name))
+		}
+	}
+	slice.sort_by(defines[:], proc(a, b: Define) -> bool {
+		return a.name < b.name
+	})
+	return defines[:]
+}

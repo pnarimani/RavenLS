@@ -1,0 +1,148 @@
+package server
+
+import "../cancellation"
+import "../index"
+import "../lsp"
+import "../service"
+import "../snapshot"
+import "../syntax"
+import "../tasks"
+
+@(private)
+Running_Service :: struct {
+	using contract: service.Service,
+	data:           rawptr,
+}
+
+@(private)
+Background_Work :: struct {
+	server:  ^Server,
+	run:     proc(data: rawptr, stop: ^cancellation.Token),
+	discard: proc(data: rawptr),
+	data:    rawptr,
+}
+
+@(private)
+init_host :: proc(server: ^Server) {
+	server.host = {
+		client = &server.state.client,
+		allocator = server.allocator,
+		index_pool = &server.indexes,
+		server = server,
+		procedures = {submit = submit_background_work, notify = notify_client, post_to_owner = post_call},
+	}
+}
+
+@(private)
+owner_of :: proc(server: ^Server) -> service.Owner {
+	return {
+		server = server,
+		procedures = {
+			current_view = proc(owner: ^service.Owner) -> ^snapshot.View {
+				return current_view((^Server)(owner.server))
+			},
+			publish_index = proc(owner: ^service.Owner, new_index: ^index.Snapshot) {
+				state := &(^Server)(owner.server).state
+				if state.index != nil {
+					index.release(state.index)
+				}
+				state.index = new_index
+				drop_view(state)
+			},
+		},
+	}
+}
+
+@(private)
+start_services :: proc(server: ^Server) {
+	context.allocator = server.allocator
+	server.services = make([]Running_Service, len(server.options.services))
+	for contract, i in server.options.services {
+		server.services[i] = {contract, contract.start(&server.host)}
+	}
+	tell_settings_changed(server)
+}
+
+@(private)
+stop_services :: proc(server: ^Server) {
+	for running in server.services {
+		running.stop(running.data)
+	}
+	delete(server.services)
+	server.services = nil
+}
+
+@(private)
+tell_settings_changed :: proc(server: ^Server) {
+	owner := owner_of(server)
+	for running in server.services {
+		if running.settings_changed != nil {
+			running.settings_changed(running.data, &owner, server.state.settings)
+		}
+	}
+}
+
+@(private)
+tell_document_changed :: proc(server: ^Server, file: ^syntax.File) {
+	owner := owner_of(server)
+	for running in server.services {
+		if running.document_changed != nil {
+			running.document_changed(running.data, &owner, file)
+		}
+	}
+}
+
+@(private)
+tell_document_saved :: proc(server: ^Server, file: ^syntax.File) {
+	owner := owner_of(server)
+	for running in server.services {
+		if running.document_saved != nil {
+			running.document_saved(running.data, &owner, file)
+		}
+	}
+}
+
+@(private)
+tell_file_changed :: proc(server: ^Server, path: string) {
+	owner := owner_of(server)
+	for running in server.services {
+		if running.file_changed != nil {
+			running.file_changed(running.data, &owner, path)
+		}
+	}
+}
+
+@(private = "file")
+submit_background_work :: proc(host: ^service.Host, run: proc(data: rawptr, stop: ^cancellation.Token), data: rawptr, discard: proc(data: rawptr)) {
+	server := (^Server)(host.server)
+	work := new(Background_Work, server.allocator)
+	work^ = {server, run, discard, data}
+	tasks.submit(&server.workers, .Background, run_background_work, work, discard_background_work)
+}
+
+@(private = "file")
+run_background_work :: proc(data: rawptr) {
+	work := (^Background_Work)(data)
+	server := work.server
+	context.allocator = server.allocator
+	work.run(work.data, &server.workers.stop_signal)
+	free(work, server.allocator)
+}
+
+@(private = "file")
+discard_background_work :: proc(data: rawptr) {
+	work := (^Background_Work)(data)
+	server := work.server
+	work.discard(work.data)
+	free(work, server.allocator)
+}
+
+@(private = "file")
+notify_client :: proc(host: ^service.Host, method: string, params: any) {
+	send((^Server)(host.server), lsp.encode_notification(method, params, context.temp_allocator))
+}
+
+@(private = "file")
+post_call :: proc(host: ^service.Host, run: proc(data: rawptr, owner: ^service.Owner), data: rawptr, discard: proc(data: rawptr)) {
+	deliver(&(^Server)(host.server).inbox, {call = {run, discard, data}})
+}
