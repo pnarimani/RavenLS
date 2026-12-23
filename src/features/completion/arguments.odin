@@ -15,7 +15,7 @@ offer_parameters :: proc(c: ^Completer) {
 		return
 	}
 	given := make([dynamic]string, context.temp_allocator)
-	position := 0
+	position := int(call.has_receiver)
 	for argument in call.node.args {
 		if argument.pos.offset <= c.start && c.start <= argument.end.offset {
 			continue

@@ -209,3 +209,12 @@ main :: proc() {
 }
 `, {"hp", "health"})
 }
+
+@(test)
+calls_with_an_arrow_pass_the_receiver_themselves :: proc(t: ^testing.T) {
+	code := "package game\n\nEdge :: enum { Left, Right }\nWindow :: struct { move: proc(window: ^Window, edge: Edge, distance: int) }\n\nmain :: proc(window: ^Window) {\n\twindow->move("
+	expect_completions(t, testkit.join_source(code, ".<|>)\n}\n"), {"Left", "Right"})
+	expect_completions(t, testkit.join_source(code, "<|>)\n}\n"), {".Left", "edge =", "distance ="}, {"window ="})
+	expect_completions(t, testkit.join_source(code, ".Left, <|>)\n}\n"), {"distance ="}, {"edge =", "window ="})
+	expect_completions(t, testkit.join_source(code, "edge = .<|>)\n}\n"), {"Left"})
+}

@@ -29,10 +29,11 @@ Member :: struct {
 }
 
 Call :: struct {
-	node:       ^ast.Call_Expr,
-	candidates: []Candidate,
-	argument:   int,
-	outcome:    Outcome,
+	node:         ^ast.Call_Expr,
+	candidates:   []Candidate,
+	argument:     int,
+	outcome:      Outcome,
+	has_receiver: bool,
 }
 
 Name :: struct {
@@ -338,7 +339,7 @@ call_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> Call {
 		if !is_resolved {
 			return {node = call, argument = argument_at(call, file.text, offset)}
 		}
-		return {call, resolution.candidates, argument_at(call, file.text, offset), resolution.outcome}
+		return {call, resolution.candidates, argument_at(call, file.text, offset), resolution.outcome, passes_receiver(place.file.package_, call)}
 	}
 	return {}
 }
@@ -482,6 +483,16 @@ import_at :: proc(c: ^Program, file: ^Package_File, offset: int) -> ^Symbol {
 }
 
 @(private = "file")
+passes_receiver :: proc(package_: ^Package, call: ^ast.Call_Expr) -> bool {
+	selector, is_selector := node_as(call.expr, ^ast.Selector_Expr)
+	if !is_selector || selector.op.kind != .Arrow_Right {
+		return false
+	}
+	receiver := package_.memo[selector.expr]
+	return receiver != nil && receiver.mode != .Type
+}
+
+@(private = "file")
 argument_at :: proc(call: ^ast.Call_Expr, text: string, offset: int) -> int {
 	index := 0
 	for argument in call.args {
@@ -507,7 +518,7 @@ expected_inside :: proc(c: ^Program, place: ^Place, node, inner: ^ast.Node, offs
 			ident, _ := pair.field.derived.(^ast.Ident)
 			name = ident.name if ident != nil else ""
 		}
-		return expected_argument(c, package_, value, index, name), true
+		return expected_argument(c, package_, value, index + int(passes_receiver(package_, value)), name), true
 	case ^ast.Comp_Lit:
 		if offset <= value.open.offset {
 			return
