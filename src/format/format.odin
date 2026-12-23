@@ -21,6 +21,8 @@ State :: struct {
 	previous_index:  int,
 	current:         int,
 	space_unit:      int,
+
+	has_carriage_returns: bool,
 }
 
 Known :: struct {
@@ -30,6 +32,9 @@ Known :: struct {
 
 edits_of :: proc(code: string, style := DEFAULT_STYLE, known := Known{}, allocator := context.allocator) -> (edits: []Edit, ok: bool) #optional_ok {
 	context.allocator = allocator
+	if style.sorts_imports && len(known.error_offsets) == 0 {
+		return sorted_edits(code, style)
+	}
 	return safe_edits(code, style, nil, known)
 }
 
@@ -43,6 +48,7 @@ safe_edits :: proc(code: string, style: Style, selection: Maybe(Range), known: K
 	edits, ok = keep_if_safe(code, unchecked_edits_of(code, style, selection, known), known.tree)
 	if !ok {
 		careful := style
+		careful.line_width = 0
 		careful.keeps_braces = true
 		careful.keeps_semicolons = true
 		careful.keeps_last_commas = true
@@ -60,13 +66,14 @@ unchecked_edits_of :: proc(code: string, style := DEFAULT_STYLE, selection: Mayb
 	if len(state.tokens) == 1 {
 		return nil
 	}
+	first_break := strings.index_byte(code, '\n')
+	state.has_carriage_returns = first_break > 0 && code[first_break - 1] == '\r'
 	lock_regions(&state, selection, known.error_offsets)
 	state.space_unit = find_space_unit(state.code, state.tokens)
 	if selection != nil {
 		follow_file_indentation(&state)
 	}
-	lay_out(&state)
-	line_up(&state)
+	lay_out_within_width(&state)
 	return list_edits(&state)
 }
 
@@ -86,7 +93,7 @@ lay_out :: proc(state: ^State) {
 			change_optional_tokens(state, index)
 		}
 		if token.starts_line {
-			begin_line(state, index, indentation_in(state.code, token))
+			begin_line(state, index, old_indentation_of(state, index))
 			if token.kind != .Comment {
 				end_element_at_line_break(state, index)
 			}
@@ -187,7 +194,7 @@ gap_before :: proc(state: ^State, index: int, old_gap: string, indentation: Inde
 	if token.kind != .EOF && !token.starts_line {
 		return spaces
 	}
-	line_break := "\r\n" if strings.contains(old_gap, "\r\n") else "\n"
+	line_break := "\r\n" if state.has_carriage_returns else "\n"
 	if token.kind == .EOF {
 		return line_break
 	}

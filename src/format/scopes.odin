@@ -185,6 +185,7 @@ open_scope :: proc(state: ^State, index: int, scope: ^Scope, is_statement: bool)
 		next += 1
 	}
 	opened.hangs = opened.kind not_in OWN_LINES && !state.tokens[next].starts_line
+	state.tokens[index].opens_list = takes_last_comma(&opened)
 	append(&state.scopes, opened)
 }
 

@@ -20,7 +20,7 @@ change_optional_tokens :: proc(state: ^State, index: int) {
 			token.is_removed = true
 		}
 	case .Close_Brace, .Close_Paren:
-		if !state.style.keeps_last_commas && token.starts_line && takes_last_comma(scope) && !scope.is_at_start && !state.tokens[state.previous_index].is_locked {
+		if (token.is_wrapped || !state.style.keeps_last_commas) && token.starts_line && takes_last_comma(scope) && !scope.is_at_start && !state.tokens[state.previous_index].is_locked {
 			state.tokens[state.previous_index].gets_comma = true
 		}
 	}
@@ -57,7 +57,7 @@ is_unneeded :: proc(state: ^State, index: int) -> bool {
 	return ends_line
 }
 
-@(private = "file")
+@(private)
 takes_last_comma :: proc(scope: ^Scope) -> bool {
 	#partial switch scope.kind {
 	case .Arguments, .Parameters, .Literal, .Fields:

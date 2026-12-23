@@ -14,7 +14,6 @@ keep_if_safe :: proc(code: string, edits: []Edit, tree: ^ast.File = nil) -> (saf
 	return nil, false
 }
 
-@(private)
 apply :: proc(code: string, edits: []Edit) -> string {
 	result := strings.builder_make(0, len(code) + len(code) / 8)
 	written := 0

@@ -10,6 +10,8 @@ Style :: struct {
 	indents_with_spaces: bool,
 	tab_width:           int,
 	max_blank_lines:     int,
+	line_width:          int,
+	sorts_imports:       bool,
 	alignment:           Alignment,
 	keeps_braces:        bool,
 	keeps_semicolons:    bool,
