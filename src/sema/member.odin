@@ -207,7 +207,7 @@ find_enum_value :: proc(type: ^Type, name: string) -> ^Symbol {
 	return nil
 }
 
-@(private = "file")
+@(private)
 enum_behind :: proc(type: ^Type) -> ^Type {
 	if set := variant_of(type, Bit_Set); set != nil {
 		return set.element if is(set.element, Enum) else nil

@@ -114,12 +114,24 @@ locate_in_scope :: proc(c: ^Program, scope: ^Scope, name: string, offset: int, i
 	}
 	#reverse for &used in scope.usings {
 		if is_visible_at(used.visible_from, offset) {
-			if found := find_used_member(c, scope, used, name); found != nil && !(is_outside && found.kind == .Field) {
+			if found := find_used_member(c, scope, used, name); found != nil && !(is_outside && found.kind == .Field && !is_global(c, scope, used)) {
 				return found, &used
 			}
 		}
 	}
 	return nil, nil
+}
+
+@(private)
+is_global :: proc(c: ^Program, scope: ^Scope, used: Used_Members) -> bool {
+	if used.expression == nil {
+		return false
+	}
+	if _, is_name := used.expression.derived.(^ast.Ident); !is_name {
+		return false
+	}
+	symbol := check_value(c, scope, used.expression).symbol
+	return symbol != nil && symbol.kind == .Variable && (symbol.scope == nil || symbol.scope.kind == .File)
 }
 
 @(private)
@@ -153,12 +165,18 @@ find_from_file :: proc(c: ^Program, file: ^Package_File, name: string) -> ^Symbo
 
 @(private)
 scope_of_path :: proc(file: ^Package_File, path: []^ast.Node) -> ^Scope {
-	#reverse for node in path {
-		if scope := scope_of_node(file, node); scope != nil {
+	#reverse for node, i in path {
+		if scope := scope_of_node(file, node); scope != nil && !is_subject_of_switch(path[i:]) {
 			return scope
 		}
 	}
 	return file.scope
+}
+
+@(private = "file")
+is_subject_of_switch :: proc(path: []^ast.Node) -> bool {
+	tag, is_tag := path[0].derived.(^ast.Assign_Stmt)
+	return is_tag && tag.op.kind == .In && len(path) > 1 && len(tag.rhs) > 0 && path[1] == tag.rhs[0]
 }
 
 @(private)

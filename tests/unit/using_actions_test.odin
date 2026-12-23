@@ -1,5 +1,6 @@
 package unit_tests
 
+import "../testkit"
 import "core:testing"
 
 ENABLE :: "Enable 'using' statements in this file"
@@ -95,6 +96,8 @@ rewrite_replaces_a_using_statement :: proc(t: ^testing.T) {
 	expect_refactoring(t, title = EXPLICIT, diff = `
  package game
  
+ print :: proc(values: ..any) {}
+ 
  Point :: struct { x, y: int }
  
  sum :: proc(point: Point) -> int {
@@ -182,6 +185,7 @@ rewrite_replaces_using_of_enums_packages_and_fields :: proc(t: ^testing.T) {
  package game
  
  Direction :: enum { North, South }
+ turn :: proc(to: Direction) {}
  
  main :: proc(facing: Direction) {
 -	us<|>ing Direction
@@ -210,6 +214,8 @@ rewrite_replaces_using_of_enums_packages_and_fields :: proc(t: ^testing.T) {
 	expect_refactoring(t, title = EXPLICIT, diff = `
  package game
  
+ print :: proc(values: ..any) {}
+ 
  Point :: struct { x, y: int }
  Entity :: struct { using position: Point }
  Player :: struct { entity: Entity }
@@ -226,6 +232,8 @@ rewrite_replaces_using_of_enums_packages_and_fields :: proc(t: ^testing.T) {
 rewrite_leaves_other_usings_alone :: proc(t: ^testing.T) {
 	expect_refactoring(t, title = EXPLICIT, diff = `
  package game
+ 
+ print :: proc(values: ..any) {}
  
  Point :: struct { x: int }
  Size :: struct { width: int }
@@ -244,6 +252,8 @@ rewrite_is_refused_when_the_name_means_something_else :: proc(t: ^testing.T) {
 	expect_refused_refactoring(t, title = EXPLICIT, reason = "'point' means something else where 'x' is used", source = `
 package game
 
+print :: proc(values: ..any) {}
+
 Point :: struct { x: int }
 
 main :: proc(point: Point) {
@@ -257,8 +267,191 @@ main :: proc(point: Point) {
 	expect_refused_refactoring(t, title = EXPLICIT, reason = "has no name", source = `
 package game
 
+print :: proc(values: ..any) {}
+
 Point :: struct { x: int }
 
 main :: proc(us<|>ing _: Point) { print(x) }
 `)
+}
+
+@(test)
+rewrite_tells_keys_of_maps_from_names_of_fields :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = EXPLICIT, diff = `
+ #+feature dynamic-literals
+ package game
+ 
+ print :: proc(values: ..any) {}
+ 
+ k := "global"
+ Point :: struct { x: int, k: string }
+ 
+ main :: proc(p: Point) {
+-	us<|>ing p
+-	print(map[string]int{k = x}, Point{x = x, k = k}, [3]int{0 = x})
+-	draw(x = x)
++	print(map[string]int{p.k = p.x}, Point{x = p.x, k = p.k}, [3]int{0 = p.x})
++	draw(x = p.x)
+ }
+ 
+ draw :: proc(x: int) {}
+`)
+}
+
+@(test)
+rewrite_names_the_receiver_of_an_arrow_call_once :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = EXPLICIT, diff = `
+ package game
+ 
+ Button :: struct { press: proc(button: ^Button, times: int) }
+ Panel :: struct { button: Button, times: int }
+ 
+ main :: proc(p: ^Panel) {
+-	us<|>ing p
+-	button->press(times)
++	p.button->press(p.times)
+ }
+`)
+}
+
+@(test)
+rewrite_names_the_subject_of_a_type_switch :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = EXPLICIT, diff = `
+ package game
+ 
+ print :: proc(values: ..any) {}
+ 
+ Value :: union { int, string }
+ Holder :: struct { u: Value }
+ 
+ main :: proc(p: Holder) {
+-	us<|>ing p
+-	switch u in u { case int: print(u); case string: }
++	switch u in p.u { case int: print(u); case string: }
+ }
+`)
+}
+
+@(test)
+rewrite_reaches_into_nested_procedures_for_a_global :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = EXPLICIT, diff = `
+ package game
+ 
+ Point :: struct { x: int }
+ origin: Point
+ 
+ main :: proc() {
+-	us<|>ing origin
+-	inner :: proc() -> int { return x }
++	inner :: proc() -> int { return origin.x }
+ }
+`)
+}
+
+@(test)
+rewrite_leaves_the_name_of_a_field_in_offset_of_alone :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = EXPLICIT, diff = `
+ package game
+ 
+ print :: proc(values: ..any) {}
+ 
+ Point :: struct { x: int }
+ 
+ main :: proc(p: Point) {
+-	us<|>ing p
+-	print(offset_of(Point, x), size_of(x))
++	print(offset_of(Point, x), size_of(p.x))
+ }
+`)
+}
+
+@(test)
+rewrite_changes_code_for_other_platforms :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = EXPLICIT, diff = `
+ package game
+ 
+ print :: proc(values: ..any) {}
+ 
+ Point :: struct { x, y: int }
+ 
+ main :: proc(p: Point) {
+-	us<|>ing p
+ 	when ODIN_OS == .Freestanding {
+ 		x := 1
+-		print(x, y)
++		print(x, p.y)
+ 	}
+ }
+`)
+}
+
+@(test)
+rewrite_is_refused_when_the_names_behind_using_are_unknown :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, title = EXPLICIT, reason = "which names 'p' brings", source = `
+package game
+
+first :: proc(p: ^$T) -> int { us<|>ing p; return x }
+`)
+	expect_refused_refactoring(t, title = EXPLICIT, reason = "which names 'p' brings", source = `
+package game
+
+first :: proc() -> int { p := missing(); us<|>ing p; return x }
+`)
+	expect_refused_refactoring(t, title = EXPLICIT, reason = "which names 'p' brings", source = `
+package game
+
+Holder :: struct($T: typeid) { using inner: T }
+
+first :: proc(us<|>ing p: ^Holder($T)) -> int { return x }
+`)
+}
+
+@(test)
+rewrite_is_refused_when_a_name_is_unknown :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, title = EXPLICIT, reason = "'missing' is not declared", source = `
+package game
+
+Point :: struct { x: int }
+
+main :: proc(p: Point) {
+	us<|>ing p
+	print(x, missing)
+}
+
+print :: proc(values: ..int) {}
+`)
+}
+
+@(test)
+rewrite_is_refused_when_the_code_asks_whether_a_name_exists :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, title = EXPLICIT, reason = "'#defined(x)'", source = `
+package game
+
+Point :: struct { x: int }
+
+main :: proc(p: Point) {
+	us<|>ing p
+	print(#defined(x))
+}
+
+print :: proc(values: ..bool) {}
+`)
+}
+
+@(test)
+rewrite_is_refused_when_only_using_follows_do :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, title = EXPLICIT, reason = "nothing would be left", source = `
+package game
+
+Point :: struct { x: int }
+
+main :: proc(p: Point) { if p.x > 0 do us<|>ing p }
+`)
+}
+
+@(test)
+rewrite_removes_the_whole_line_in_a_file_with_windows_line_ends :: proc(t: ^testing.T) {
+	source := "package game\r\n\r\nPoint :: struct { x: int }\r\n\r\nfirst :: proc(p: Point) -> int {\r\n\tus<|>ing p\r\n\treturn x\r\n}\r\n"
+	expected := "package game\r\n\r\nPoint :: struct { x: int }\r\n\r\nfirst :: proc(p: Point) -> int {\r\n\treturn p.x\r\n}\r\n"
+	testing.expect_value(t, testkit.code_after_refactoring(t, EXPLICIT, source), expected)
 }

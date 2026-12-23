@@ -730,8 +730,9 @@ collect_used :: proc(c: ^Program, names: ^Name_Collector, scope: ^Scope, used: U
 		}
 		type = operand.type
 	}
+	hides_fields := is_outside && !is_global(c, scope, used)
 	for member in members_of(c.session, type, context.temp_allocator) {
-		if is_outside && member.symbol.kind == .Field {
+		if hides_fields && member.symbol.kind == .Field {
 			continue
 		}
 		collect_name(names, member.symbol, .Using)

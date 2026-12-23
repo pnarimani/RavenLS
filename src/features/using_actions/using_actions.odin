@@ -39,6 +39,7 @@ Using :: struct {
 	expressions:       []^ast.Expr,
 	names:             []^ast.Expr,
 	is_always_allowed: bool,
+	is_only_statement: bool,
 }
 
 @(private = "file")
@@ -57,6 +58,7 @@ using_at :: proc(file: ^syntax.File, offset: int) -> (target: Using, ok: bool) {
 				return
 			}
 			target.keyword_end = found.list[0].pos.offset
+			target.is_only_statement = i == 0 || !is_in_list(path[i - 1])
 			return target, true
 		case ^ast.Value_Decl:
 			if !found.is_using || i == 0 || len(found.names) == 0 {
@@ -82,6 +84,17 @@ using_at :: proc(file: ^syntax.File, offset: int) -> (target: Using, ok: bool) {
 		}
 	}
 	return
+}
+
+@(private = "file")
+is_in_list :: proc(parent: ^ast.Node) -> bool {
+	#partial switch node in parent.derived {
+	case ^ast.Block_Stmt:
+		return !node.uses_do
+	case ^ast.Case_Clause:
+		return true
+	}
+	return false
 }
 
 @(private = "file")

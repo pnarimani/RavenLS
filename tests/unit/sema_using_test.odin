@@ -166,3 +166,32 @@ main :: proc(entity: Entity) {
 }
 `)
 }
+
+@(test)
+using_a_global_exposes_its_fields_in_nested_procedures :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+Point :: struct { x: int }
+Shape :: struct { center: Point }
+x :: "outer"
+
+origin: Point
+shape: Shape
+
+main :: proc(point: Point) {
+	{
+		using origin
+		inner :: proc() -> int { return <type: int|x|> }
+	}
+	{
+		using point
+		inner :: proc() -> string { return <type: untyped string|x|> }
+	}
+	{
+		using shape.center
+		inner :: proc() -> string { return <type: untyped string|x|> }
+	}
+}
+`)
+}

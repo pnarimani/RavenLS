@@ -253,7 +253,7 @@ declare_values :: proc(scope: ^Scope, node: ^ast.Value_Decl, visible_from: int) 
 	}
 }
 
-@(private = "file")
+@(private)
 active_branch :: proc(c: ^Program, scope: ^Scope, node: ^ast.When_Stmt) -> ^ast.Stmt {
 	if is_condition_met(c, scope, node.cond, is_else = false) {
 		return node.body
