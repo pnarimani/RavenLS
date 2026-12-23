@@ -42,15 +42,46 @@ Place :: struct {
 find_place :: proc(file: ^syntax.File, cursor: int) -> (place: Place) {
 	place.code = read_code(file, cursor)
 	place.prefix = file.text[place.start:cursor]
+	if is_in_file_tag(&place.code, cursor) {
+		place.surrounding = .Text
+	}
 	switch place.surrounding {
 	case .Nothing:
 	case .Text:
 		place.slot = .Text
+		take_word(&place, cursor)
 	case .Code:
 		forget_a_dot_in_another_line(&place.code)
 		place.slot = slot_after(&place.code, len(place.lexemes) - 1)
 	}
 	return
+}
+
+@(private = "file")
+is_in_file_tag :: proc(code: ^Code, cursor: int) -> bool {
+	last := len(code.lexemes) - 1
+	return kind_at(code, last) == .File_Tag && !strings.contains_rune(code.text[min(code.lexemes[last].end, cursor):cursor], '\n')
+}
+
+@(private = "file")
+take_word :: proc(place: ^Place, cursor: int) {
+	place.start, place.end = cursor, cursor
+	for place.start > 0 && is_in_word(place.text[place.start - 1]) {
+		place.start -= 1
+	}
+	for place.end < len(place.text) && is_in_word(place.text[place.end]) {
+		place.end += 1
+	}
+	place.prefix = place.text[place.start:cursor]
+}
+
+@(private = "file")
+is_in_word :: proc(character: byte) -> bool {
+	switch character {
+	case 'a' ..= 'z', 'A' ..= 'Z', '0' ..= '9', '_', '-', '/', ':':
+		return true
+	}
+	return false
 }
 
 @(private = "file")
@@ -114,7 +145,9 @@ slot_after :: proc(code: ^Code, last: int) -> Slot {
 		return .Type
 	case .Close_Bracket:
 		return .Type
-	case .Close_Paren, .Eq, .Return, .Where, .In, .Not_In, .Or_Else, .Auto_Cast:
+	case .Eq:
+		return slot_of_attribute_value(code, last) if level.bracket == .Attribute else .Expression
+	case .Close_Paren, .Return, .Where, .In, .Not_In, .Or_Else, .Auto_Cast:
 		return .Expression
 	case .If, .When, .For, .Switch:
 		return .Expression
@@ -131,6 +164,12 @@ slot_after :: proc(code: ^Code, last: int) -> Slot {
 	}
 	is_operator := lexeme.kind > .B_Operator_Begin && lexeme.kind < .B_Operator_End && lexeme.kind != .Dollar
 	return .Expression if is_operator else .None
+}
+
+@(private = "file")
+slot_of_attribute_value :: proc(code: ^Code, last: int) -> Slot {
+	name := text_of(code, code.lexemes[last - 1]) if last > 0 else ""
+	return .Procedure_Name if strings.has_prefix(name, "deferred_") else .Expression
 }
 
 @(private)

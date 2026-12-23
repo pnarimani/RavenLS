@@ -7,7 +7,7 @@ import "core:slice"
 import "core:strings"
 import "core:testing"
 
-expect_completions :: proc(target: Target, source: string, includes: []string = nil, excludes: []string = nil, loc := #caller_location) {
+expect_completions :: proc(target: Target, source: string, includes: []string = nil, excludes: []string = nil, typed := "", loc := #caller_location) {
 	if len(includes) == 0 && len(excludes) == 0 {
 		report(tester_of(target), loc, "say what is included or excluded, or use expect_no_completions")
 		return
@@ -19,7 +19,7 @@ expect_completions :: proc(target: Target, source: string, includes: []string = 
 	if !ok {
 		return
 	}
-	items, answered := request_completions(&session, loc)
+	items, answered := request_completions(&session, loc, typed)
 	if !answered {
 		return
 	}
@@ -41,7 +41,7 @@ expect_completions :: proc(target: Target, source: string, includes: []string = 
 	}
 }
 
-expect_no_completions :: proc(target: Target, source: string, loc := #caller_location) {
+expect_no_completions :: proc(target: Target, source: string, typed := "", loc := #caller_location) {
 	context.allocator = context.temp_allocator
 	t := tester_of(target)
 	session, ok := begin_session(target, parse_or_report(t, source, loc), loc)
@@ -49,7 +49,7 @@ expect_no_completions :: proc(target: Target, source: string, loc := #caller_loc
 	if !ok {
 		return
 	}
-	items, answered := request_completions(&session, loc)
+	items, answered := request_completions(&session, loc, typed)
 	if answered && len(items) > 0 {
 		report(t, loc, "nothing should be offered at <|>.\n%s\noffered: %s", render_project(session.files), summarize(labels_of(items)))
 	}
@@ -155,7 +155,7 @@ resolved_item :: proc(session: ^Session, items: []lsp.Completion_Item, label: st
 }
 
 @(private = "file")
-request_completions :: proc(session: ^Session, loc: runtime.Source_Code_Location) -> (items: []lsp.Completion_Item, ok: bool) {
+request_completions :: proc(session: ^Session, loc: runtime.Source_Code_Location, typed := "") -> (items: []lsp.Completion_Item, ok: bool) {
 	cursor, has_cursor := session.main.source.cursor.?
 	if !has_cursor {
 		report(session.client.t, loc, "the test's code has no cursor <|>")
@@ -165,7 +165,8 @@ request_completions :: proc(session: ^Session, loc: runtime.Source_Code_Location
 		text_document = {uri_in(session.client, session.main.path)},
 		position      = position_in(session.client, session.main.source.text, cursor),
 	}
-	params.ctx.trigger_kind = .Invoked
+	params.ctx.trigger_kind = .Trigger_Character if typed != "" else .Invoked
+	params.ctx.trigger_character = typed
 	list := request_result(session.client, "textDocument/completion", params, lsp.Completion_List, loc) or_return
 	slice.stable_sort_by(list.items, proc(a, b: lsp.Completion_Item) -> bool {
 		a_key := a.sort_text if a.sort_text != "" else a.label

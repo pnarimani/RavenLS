@@ -4,7 +4,7 @@ import "../../lsp"
 import "../../request"
 
 FEATURE := request.Feature {
-	completion = {complete = complete, resolve = resolve, trigger_characters = {".", ">"}},
+	completion = {complete = complete, resolve = resolve, trigger_characters = {".", ">", "#", "@", "\""}},
 }
 
 @(private)
@@ -14,6 +14,9 @@ complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> lsp.Co
 		session    = &ctx.resolver,
 		place      = find_place(ctx.file, request.offset_at(ctx, params.position)),
 		candidates = make([dynamic]Candidate, context.temp_allocator),
+	}
+	if params.ctx.trigger_kind == .Trigger_Character && !belongs_to(params.ctx.trigger_character, c.slot) {
+		return {}
 	}
 	#partial switch c.slot {
 	case .Literal:
@@ -37,7 +40,28 @@ complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> lsp.Co
 		offer_selectors(&c)
 	case .Member, .Method:
 		offer_members(&c)
+	case .Attribute:
+		offer_attributes(&c)
+	case .Directive:
+		offer_directives(&c)
+	case .Text:
+		offer_texts(&c)
 	}
 	offer_keywords(&c)
 	return finish(&c)
+}
+
+@(private = "file")
+belongs_to :: proc(character: string, slot: Slot) -> bool {
+	switch character {
+	case ".":
+		return slot == .Member || slot == .Selector
+	case ">":
+		return slot == .Method
+	case "#":
+		return slot == .Directive
+	case "@":
+		return slot == .Attribute
+	}
+	return slot == .Text
 }

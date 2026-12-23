@@ -119,7 +119,7 @@ offer_words :: proc(c: ^Completer, keywords: []Keyword) {
 	}
 }
 
-@(private = "file")
+@(private)
 offer_word :: proc(c: ^Completer, name: string) {
 	offer(c, {label = name, kind = .Keyword})
 }

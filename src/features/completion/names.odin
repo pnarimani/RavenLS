@@ -85,8 +85,11 @@ start_of_statement :: proc(c: ^Completer) -> int {
 
 @(private)
 fits_slot :: proc(c: ^Completer, symbol: ^sema.Symbol) -> bool {
-	if c.purpose == .Type {
+	#partial switch c.purpose {
+	case .Type:
 		return symbol.kind == .Type || symbol.kind == .Import
+	case .Procedure_Name:
+		return symbol.kind == .Procedure || symbol.kind == .Group || symbol.kind == .Import
 	}
 	return symbol.kind != .Library
 }

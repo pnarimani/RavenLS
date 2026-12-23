@@ -24,7 +24,7 @@ main :: proc(entity: ^Entity, entities: #soa[]Entity, list: [dynamic]Entity, sha
 
 @(private = "file")
 expect_after :: proc(t: ^testing.T, code: string, includes: []string, excludes: []string = nil, loc := #caller_location) {
-	expect_completions(t, testkit.join_source(TYPES, code, "\n}\n"), includes, excludes, loc)
+	expect_completions(t, testkit.join_source(TYPES, code, "\n}\n"), includes, excludes, loc = loc)
 }
 
 @(test)
