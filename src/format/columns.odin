@@ -53,6 +53,9 @@ line_up :: proc(state: ^State) {
 	}
 	for &line, index in state.lines {
 		line.sibling = i32(sibling_above(state, &above, index))
+		if line.sibling < 0 && line.is_aligned && state.tokens[line.first_token].kind != .Comment {
+			line.sibling = line.base_line
+		}
 	}
 	if state.style.alignment == .Always {
 		align_groups(state, &members)
@@ -62,6 +65,9 @@ line_up :: proc(state: ^State) {
 			link_lines(state, &members, int(line.sibling), index)
 		} else if index > 0 && continues_comment(state, index) {
 			line.indentation = state.lines[index - 1].indentation
+			line.is_aligned = state.lines[index - 1].is_aligned
+			line.hangs_under = state.lines[index - 1].hangs_under
+			line.base_line = state.lines[index - 1].base_line
 			link(state, &members, line.first_token - 1, line.first_token, index - 1, index, .Left)
 		}
 	}
@@ -82,7 +88,8 @@ measure :: proc(state: ^State) {
 			line += 1
 			token.old_gap = state.lines[line].number_offset
 			token.gap = 0
-			column = token.old_gap
+			note_alignment(state, &state.lines[line])
+			column = old_start_of(state, state.lines[line]) + token.old_gap
 		} else {
 			token.old_gap = 1 if token.line_breaks > 0 else expanded_width(state, state.code[state.tokens[index - 1].end:token.start], column)
 			column += token.old_gap
@@ -163,6 +170,7 @@ continues_comment :: proc(state: ^State, index: int) -> bool {
 		return false
 	}
 	position := expanded_width(state, line.old_indentation, 0) - expanded_width(state, state.lines[index - 1].old_indentation, 0)
+	position += old_start_of(state, state.lines[index - 1])
 	if position != above.old_column {
 		return false
 	}
@@ -549,7 +557,7 @@ position_before :: proc(state: ^State, member: Member) -> i32 {
 	line := &state.lines[member.line]
 	if line.reached_token == 0 || line.reached_token > member.token {
 		line.reached_token = line.first_token
-		line.reached_column = 0
+		line.reached_column = start_of(state, line^)
 	}
 	for line.reached_token < member.token {
 		token := state.tokens[line.reached_token]

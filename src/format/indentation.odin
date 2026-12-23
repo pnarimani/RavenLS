@@ -8,6 +8,8 @@ Line :: struct {
 	first_token:     i32,
 	is_table_row:    bool,
 	number_offset:   i32,
+	hangs_under:     i32,
+	base_line:       i32,
 	depth:           i32,
 	anchors:         [Anchor]i32,
 	old_indentation: string,
@@ -15,6 +17,7 @@ Line :: struct {
 	sibling:         i32,
 	has_wide_gap:    bool,
 	has_column:      bool,
+	is_aligned:      bool,
 	reached_token:   i32,
 	reached_column:  i32,
 }
@@ -33,6 +36,10 @@ begin_line :: proc(state: ^State, index: int, old_indentation: string) {
 	line.indentation = split_indentation(state, old_indentation) if is_locked else indentation_of(state, index, old_indentation)
 	scope := &state.scopes[len(state.scopes) - 1]
 	line.depth = i32(len(state.scopes))
+	if scope.hangs && !is_locked && state.lines[scope.base_line].first_token < scope.first_token {
+		line.hangs_under = scope.first_token
+		line.base_line = scope.base_line
+	}
 	line.is_table_row = scope.kind == .Literal && scope.is_at_start && !scope.hangs && line.indentation.rest == ""
 	if line.is_table_row && starts_number(state.tokens[index].kind) {
 		line.number_offset = spaces_before_number(state, state.lines[scope.base_line].old_indentation, old_indentation)

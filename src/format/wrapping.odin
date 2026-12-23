@@ -10,6 +10,7 @@ lay_out_within_width :: proc(state: ^State) {
 	if state.style.line_width == 0 {
 		lay_out(state)
 		line_up(state)
+		hang_lines(state)
 		return
 	}
 	scanned := state.tokens
@@ -20,6 +21,7 @@ lay_out_within_width :: proc(state: ^State) {
 		state.previous_index = 0
 		lay_out(state)
 		line_up(state)
+		hang_lines(state)
 		if !break_long_lines(state, scanned) {
 			return
 		}

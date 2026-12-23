@@ -43,6 +43,7 @@ Scope :: struct {
 	header_count:     i8,
 	ternary_count:    i8,
 	base_line:        i32,
+	first_token:      i32,
 	element_line:     i32,
 	case_line:        i32,
 	headers:          [MAX_HEADERS]Header,
@@ -184,6 +185,7 @@ open_scope :: proc(state: ^State, index: int, scope: ^Scope, is_statement: bool)
 	for state.tokens[next].kind == .Comment && !state.tokens[next].starts_line {
 		next += 1
 	}
+	opened.first_token = i32(index + 1)
 	opened.hangs = opened.kind not_in OWN_LINES && !state.tokens[next].starts_line
 	state.tokens[index].opens_list = takes_last_comma(&opened)
 	append(&state.scopes, opened)

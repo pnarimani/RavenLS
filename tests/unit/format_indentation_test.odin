@@ -269,3 +269,22 @@ formatting_ends_a_diverging_type_at_the_end_of_its_line :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+formatting_moves_lines_that_hang_under_an_argument :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+-spawn :: proc (name:   string,
+-               health: int) {
+-	create( name,
+-	        Player{health,
+-	               1})
++spawn :: proc(name:   string,
++              health: int) {
++	create(name,
++	       Player{health,
++	              1})
+ }
+`)
+}
