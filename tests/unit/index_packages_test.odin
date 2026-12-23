@@ -1,0 +1,79 @@
+package unit_tests
+
+import "../../src/index"
+import "core:fmt"
+import "core:testing"
+
+@(private = "file")
+LIBRARIES :: `
+=== main.odin
+package main
+=== game/player.odin
+package game
+=== game/enemy.odin
+package game
+=== core/encoding/json/json.odin
+package json
+=== core/encoding/xml/xml.odin
+package encoding_xml
+=== core/encoding/encoding.odin
+#+build windows
+package encoding
+=== vendor/raylib/raylib.odin
+package raylib
+`
+
+@(private = "file")
+expect_packages :: proc(t: ^testing.T, prefix: string, expected: []string, loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	indexed := start_index(t, LIBRARIES, loc = loc)
+	defer stop_index(indexed)
+	lines := make([dynamic]string)
+	for found in index.packages(indexed.snapshot, prefix) {
+		append(&lines, fmt.tprintf("%s %s %s", found.name, found.import_path, found.directory))
+	}
+	expect_lines(t, lines[:], expected, loc)
+}
+
+@(test)
+packages_are_found_by_the_start_of_their_path :: proc(t: ^testing.T) {
+	expect_packages(t, "core:enc", {
+		"encoding core:encoding /odin/core/encoding",
+		"json core:encoding/json /odin/core/encoding/json",
+		"encoding_xml core:encoding/xml /odin/core/encoding/xml",
+	})
+	expect_packages(t, "core:encoding/j", {"json core:encoding/json /odin/core/encoding/json"})
+	expect_packages(t, "vendor:", {"raylib vendor:raylib /odin/vendor/raylib"})
+}
+
+@(test)
+packages_are_found_by_the_start_of_their_name :: proc(t: ^testing.T) {
+	expect_packages(t, "JS", {"json core:encoding/json /odin/core/encoding/json"})
+	expect_packages(t, "xm", {"encoding_xml core:encoding/xml /odin/core/encoding/xml"})
+	expect_packages(t, "ga", {"game  /work/game"})
+	expect_packages(t, "nowhere", {})
+}
+
+@(test)
+no_prefix_lists_every_package_with_the_workspace_first :: proc(t: ^testing.T) {
+	expect_packages(t, "", {
+		"main  /work",
+		"game  /work/game",
+		"encoding core:encoding /odin/core/encoding",
+		"json core:encoding/json /odin/core/encoding/json",
+		"encoding_xml core:encoding/xml /odin/core/encoding/xml",
+		"raylib vendor:raylib /odin/vendor/raylib",
+	})
+}
+
+@(test)
+one_package_is_found_by_its_directory :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	indexed := start_index(t, LIBRARIES)
+	defer stop_index(indexed)
+	found, is_known := index.find_package(indexed.snapshot, "/odin/core/encoding/json")
+	testing.expect(t, is_known)
+	testing.expect_value(t, found.import_path, "core:encoding/json")
+	_, is_known = index.find_package(indexed.snapshot, "/odin/core/nothing")
+	testing.expect(t, !is_known)
+}

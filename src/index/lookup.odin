@@ -30,19 +30,32 @@ range_of_key :: proc(rows: []Keyed_Symbol, key: u64) -> (first, last: int) #no_b
 
 @(private)
 find_name :: proc(segment: ^Segment, name: string) -> (id: Name_Id, ok: bool) {
-	low, high := 0, len(segment.names)
-	for low < high {
-		middle := low + (high - low) / 2
-		switch compare_names(text_of(segment, segment.names[middle]), name) {
-		case .Less:
-			low = middle + 1
-		case .Equal:
-			return Name_Id(middle), true
-		case .Greater:
-			high = middle
+	for id = first_name_from(segment, name); int(id) < len(segment.names); id += 1 {
+		candidate := text_of(segment, segment.names[id])
+		if candidate == name {
+			return id, true
+		}
+		if len(candidate) != len(name) || !has_folded_prefix(candidate, name) {
+			break
 		}
 	}
 	return
+}
+
+@(private)
+first_name_from :: proc(segment: ^Segment, prefix: string) -> Name_Id {
+	low, high := 0, len(segment.names)
+	for low < high {
+		middle := low + (high - low) / 2
+		name := text_of(segment, segment.names[middle])
+		is_before := compare_names(name[:min(len(name), len(prefix))], prefix) == .Less && !has_folded_prefix(name, prefix)
+		if is_before {
+			low = middle + 1
+		} else {
+			high = middle
+		}
+	}
+	return Name_Id(low)
 }
 
 @(private)
