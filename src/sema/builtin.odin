@@ -732,12 +732,13 @@ type_predicate :: proc(c: ^Program, name: string, type: ^Type, second: Operand) 
 	}
 	base := base_type(type)
 	families := families_of(type)
+	numbers := families if !is(type, Bit_Field) else {}
 	kind := basic_kind_of(base)
 	switch name {
 	case "type_is_boolean":
 		return .Boolean in families, true
 	case "type_is_integer":
-		return .Integer in families && kind != .Rune, true
+		return !is(type, Enum) && numbers & {.Integer, .Rune} != {}, true
 	case "type_is_rune":
 		return .Rune in families, true
 	case "type_is_float":
@@ -751,7 +752,7 @@ type_predicate :: proc(c: ^Program, name: string, type: ^Type, second: Operand) 
 	case "type_is_any":
 		return kind == .Any, true
 	case "type_is_string":
-		return kind == .String || kind == .Cstring, true
+		return kind == .String || kind == .Cstring || kind == .String16 || kind == .Cstring16, true
 	case "type_is_string16":
 		return kind == .String16, true
 	case "type_is_cstring":
@@ -759,19 +760,22 @@ type_predicate :: proc(c: ^Program, name: string, type: ^Type, second: Operand) 
 	case "type_is_cstring16":
 		return kind == .Cstring16, true
 	case "type_is_endian_little":
-		return .Big_Endian not_in families, true
+		endianness, is_ordered := byte_order_of(type)
+		return is_ordered && .Big_Endian not_in endianness, true
 	case "type_is_endian_big":
-		return .Big_Endian in families, true
+		endianness, _ := byte_order_of(type)
+		return .Big_Endian in endianness, true
 	case "type_is_endian_platform":
-		return families & {.Little_Endian, .Big_Endian} == {}, true
+		endianness, is_ordered := byte_order_of(type)
+		return is_ordered && endianness == {}, true
 	case "type_is_unsigned":
-		return .Unsigned in families, true
+		return .Unsigned in numbers, true
 	case "type_is_numeric":
 		return numeric_element(type), true
 	case "type_is_ordered":
 		return families & ORDERED != {} || is(type, Pointer) || is(type, Multi_Pointer), true
 	case "type_is_ordered_numeric":
-		return families & {.Integer, .Rune, .Float} != {}, true
+		return numbers & {.Integer, .Rune, .Float} != {}, true
 	case "type_is_indexable":
 		return is_indexable(base), true
 	case "type_is_sliceable":
@@ -779,15 +783,16 @@ type_predicate :: proc(c: ^Program, name: string, type: ^Type, second: Operand) 
 	case "type_is_comparable":
 		return is_comparable(c, type), true
 	case "type_is_valid_map_key":
-		return is_comparable(c, type), true
+		size, _ := size_of_type(c, type)
+		return is_comparable(c, type) && size > 0, true
 	case "type_is_simple_compare":
 		return is_simple_compare(c, type, false), true
 	case "type_is_nearly_simple_compare":
 		return is_simple_compare(c, type, true), true
 	case "type_is_dereferenceable":
-		return is(type, Pointer), true
+		return is(type, Pointer) || is(type, Soa_Pointer), true
 	case "type_is_valid_matrix_elements":
-		return families & NUMERIC != {}, true
+		return is(type, Basic) && families & {.Integer, .Rune, .Float, .Complex} != {}, true
 	case "type_is_named":
 		_, is_named := type.variant.(Named)
 		return is_named || base == type && kind != .Invalid, true
@@ -826,7 +831,7 @@ type_predicate :: proc(c: ^Program, name: string, type: ^Type, second: Operand) 
 	case "type_has_nil":
 		return has_nil(type), true
 	case "type_is_internally_pointer_like":
-		return is(type, Pointer) || is(type, Multi_Pointer) || is(type, Procedure) || kind == .Rawptr || kind == .Cstring, true
+		return is(type, Pointer) || is(type, Multi_Pointer) || is(type, Procedure) || kind == .Rawptr || kind == .Cstring || kind == .Cstring16, true
 	case "type_is_specialization_of":
 		named, is_named := type.variant.(Named)
 		other, is_other_named := exact_variant(second.type, Named)
@@ -864,18 +869,40 @@ type_predicate :: proc(c: ^Program, name: string, type: ^Type, second: Operand) 
 numeric_element :: proc(type: ^Type) -> bool {
 	base := base_type(type)
 	if array := variant_of(base, Array); array != nil {
-		return numeric_element(array.element)
+		return !array.is_simd && numeric_element(array.element)
 	}
-	return families_of(base) & NUMERIC != {} && !is(type, Enum)
+	return families_of(base) & NUMERIC != {} && !is(type, Bit_Field)
+}
+
+@(private = "file")
+byte_order_of :: proc(type: ^Type) -> (order: Families, ok: bool) {
+	core := core_type(type)
+	if core == nil {
+		return
+	}
+	#partial switch variant in core.variant {
+	case Basic:
+		return variant.families & {.Little_Endian, .Big_Endian}, true
+	case Bit_Set:
+		if variant.underlying == nil {
+			return {}, true
+		}
+		return byte_order_of(variant.underlying)
+	case Pointer, Multi_Pointer:
+		return {}, true
+	}
+	return
 }
 
 @(private = "file")
 is_indexable :: proc(base: ^Type) -> bool {
 	#partial switch variant in base.variant {
-	case Array, Enumerated_Array, Slice, Dynamic_Array, Fixed_Dynamic_Array, Map, Multi_Pointer, Matrix, Soa:
+	case Array:
+		return !variant.is_simd
+	case Enumerated_Array, Slice, Dynamic_Array, Fixed_Dynamic_Array, Map, Multi_Pointer, Matrix, Soa:
 		return true
 	case Basic:
-		return variant.kind == .String || variant.kind == .Cstring || variant.kind == .String16
+		return variant.kind == .String || variant.kind == .String16
 	}
 	return false
 }
@@ -883,7 +910,9 @@ is_indexable :: proc(base: ^Type) -> bool {
 @(private = "file")
 is_sliceable :: proc(base: ^Type) -> bool {
 	#partial switch variant in base.variant {
-	case Array, Slice, Dynamic_Array, Fixed_Dynamic_Array, Enumerated_Array, Soa:
+	case Array:
+		return !variant.is_simd
+	case Slice, Dynamic_Array, Fixed_Dynamic_Array, Soa:
 		return true
 	case Basic:
 		return variant.kind == .String || variant.kind == .String16
@@ -951,6 +980,9 @@ is_simple_compare :: proc(c: ^Program, type: ^Type, allows_floats: bool, depth :
 			}
 		}
 		return true
+	case Union:
+		variants := variants_of(c, &variant)
+		return len(variants) == 1 && is_simple_compare(c, variants[0], allows_floats, depth + 1)
 	}
 	return false
 }

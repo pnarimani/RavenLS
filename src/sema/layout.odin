@@ -170,7 +170,7 @@ union_layout :: proc(c: ^Program, found: ^Union, depth: int) -> (size, alignment
 		size = max(size, variant_size)
 		alignment = max(alignment, variant_alignment)
 	}
-	if len(variants) == 1 && is_pointer_like(variants[0]) {
+	if len(variants) == 0 || len(variants) == 1 && is_pointer_like(variants[0]) {
 		return size, alignment, true
 	}
 	return round_up(size + 1, alignment), alignment, true
