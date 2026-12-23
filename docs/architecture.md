@@ -86,8 +86,9 @@ Queries never touch the disk. The strings they return live as long as the view, 
 | `index.find_package(snapshot, directory)` | One package |
 | `index.declarations_in_package(snapshot, directory)` | Everything a package declares, private names included |
 | `index.procedures_accepting(snapshot, {type, name_prefix, from, limit}, &ctx.cancellation)` | Procedures and procedure groups that take the type first |
-| `index.files_mentioning(snapshot, name)` | Workspace files that may contain a word. Files without it are never needed; a few extra files are possible |
+| `snapshot.files_mentioning(ctx.view, name)` | Workspace files that may contain a word, and `is_complete`. Files without it are never needed; a few extra files are possible |
 
+- `files_mentioning` reads open files from the view, so it knows the last keystroke. As long as `is_complete` is false, files are missing: a rename must be refused with an error then, and usages are only a part. Do not call `index.files_mentioning`, which only knows the text of the last update.
 - `from` is the path of the asking file. Private names are only returned where they are visible, so without `from` there are none. `search` returns them unless `leaves_out_private` is set.
 - A `Declaration` has the name, kind, flags, one-line signature, package, path and offsets. `index.name_range` gives its range in the client's encoding, and `workspace.uri_in_editor(ctx.view.sources.aliases, path)` the URI.
 - `pkg.import_path` is what an `import` needs, such as `core:encoding/json`, or `engine:.` for the root of a collection. It is empty for a workspace package outside of every collection, which needs a relative path.

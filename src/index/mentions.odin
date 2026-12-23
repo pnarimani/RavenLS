@@ -1,5 +1,7 @@
 package index
 
+import "core:strings"
+
 Indexed_File :: struct {
 	path:      string,
 	is_active: bool,
@@ -26,6 +28,21 @@ files_mentioning :: proc(snapshot: ^Snapshot, name: string, allocator := context
 		}
 	}
 	return found[:]
+}
+
+has_word :: proc(code, word: string) -> bool {
+	for start := 0; start + len(word) <= len(code); {
+		offset := strings.index(code[start:], word)
+		if offset < 0 {
+			return false
+		}
+		first, end := start + offset, start + offset + len(word)
+		if (first == 0 || !is_word_byte(code[first - 1])) && (end == len(code) || !is_word_byte(code[end])) {
+			return true
+		}
+		start = first + 1
+	}
+	return false
 }
 
 @(private)

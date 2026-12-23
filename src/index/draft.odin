@@ -77,7 +77,7 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 		collector.filter = filter_of_words(file.text)
 	}
 	tags := tags_of_file(file)
-	collector.is_active = workspace.is_package_file(os.base(file.path), settings.target) && parser.match_build_tags(tags, {os = settings.target.os, arch = settings.target.arch})
+	collector.is_active = is_file_for(file, tags, settings.target)
 	if !collector.is_active {
 		return collector.draft
 	}
@@ -87,6 +87,15 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 		collect(&collector, statement, visibility)
 	}
 	return collector.draft
+}
+
+is_active :: proc(file: ^syntax.File, target: workspace.Target) -> bool {
+	return is_file_for(file, tags_of_file(file), target)
+}
+
+@(private = "file")
+is_file_for :: proc(file: ^syntax.File, tags: parser.File_Tags, target: workspace.Target) -> bool {
+	return workspace.is_package_file(os.base(file.path), target) && parser.match_build_tags(tags, {os = target.os, arch = target.arch})
 }
 
 @(private = "file")

@@ -3,6 +3,7 @@ package index_methods
 import "../../../src/index"
 import "../../../src/lsp"
 import "../../../src/request"
+import "../../../src/snapshot"
 import "../../../src/workspace"
 import "core:strings"
 
@@ -63,7 +64,7 @@ find_packages :: proc(ctx: ^request.Context, params: Text_Params) -> []string {
 
 @(private)
 find_mentions :: proc(ctx: ^request.Context, params: Text_Params) -> []string {
-	found := index.files_mentioning(ctx.view.index, params.text)
+	found, _ := snapshot.files_mentioning(ctx.view, params.text)
 	uris := make([]string, len(found))
 	for file, i in found {
 		uris[i] = workspace.uri_in_editor(ctx.view.sources.aliases, file.path)
