@@ -74,7 +74,7 @@ visit_package :: proc(search: ^Search, subject: ^Subject, visitor: Visitor) -> (
 	return !request.is_cancelled(search.ctx)
 }
 
-@(private = "file")
+@(private)
 visit_importing_file :: proc(search: ^Search, subject: ^Subject, path: string, visitor: Visitor) {
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 	file := file_at(search, path)
@@ -82,8 +82,10 @@ visit_importing_file :: proc(search: ^Search, subject: ^Subject, path: string, v
 		return
 	}
 	names := make([dynamic]string, context.temp_allocator)
-	for declaration in syntax.tree(file).decls {
-		collect_imports(search, subject.directory, file, declaration, &names)
+	for imported in imports_of(search, file) {
+		if imported.directory == subject.directory {
+			append(&names, sema.name_of_import(imported.node))
+		}
 	}
 	session := session_for(search, file)
 	for name in names {
@@ -95,29 +97,43 @@ visit_importing_file :: proc(search: ^Search, subject: ^Subject, path: string, v
 	}
 }
 
+@(private)
+Import :: struct {
+	node:      ^ast.Import_Decl,
+	directory: string,
+}
+
+@(private)
+imports_of :: proc(search: ^Search, file: ^syntax.File) -> []Import {
+	imports := make([dynamic]Import, context.temp_allocator)
+	for declaration in syntax.tree(file).decls {
+		collect_imports(search, file, declaration, &imports)
+	}
+	return imports[:]
+}
+
 @(private = "file")
-collect_imports :: proc(search: ^Search, directory: string, file: ^syntax.File, statement: ^ast.Stmt, names: ^[dynamic]string) {
+collect_imports :: proc(search: ^Search, file: ^syntax.File, statement: ^ast.Stmt, imports: ^[dynamic]Import) {
 	if statement == nil {
 		return
 	}
 	#partial switch node in statement.derived {
 	case ^ast.Import_Decl:
 		path := strings.trim(node.relpath.text, "\"`")
-		found, is_resolved := workspace.resolve_import(search.view.settings, os.dir(file.path), path, context.temp_allocator)
-		if is_resolved && found == directory {
-			append(names, sema.name_of_import(node))
+		if directory, is_resolved := workspace.resolve_import(search.view.settings, os.dir(file.path), path, context.temp_allocator); is_resolved {
+			append(imports, Import{node, directory})
 		}
 	case ^ast.When_Stmt:
-		collect_imports(search, directory, file, node.body, names)
-		collect_imports(search, directory, file, node.else_stmt, names)
+		collect_imports(search, file, node.body, imports)
+		collect_imports(search, file, node.else_stmt, imports)
 	case ^ast.Block_Stmt:
 		for inner in node.stmts {
-			collect_imports(search, directory, file, inner, names)
+			collect_imports(search, file, inner, imports)
 		}
 	}
 }
 
-@(private = "file")
+@(private)
 longest_word :: proc(text: string) -> string {
 	longest: string
 	rest := text

@@ -129,7 +129,7 @@ visit_usages :: proc(search: ^Search, subject: ^Subject, visitor: Visitor) -> (c
 	return visit_declarations_elsewhere(search, subject, visitor)
 }
 
-@(private = "file")
+@(private)
 visit_file :: proc(search: ^Search, subject: ^Subject, word, path: string, words: ^[dynamic]string, visitor: Visitor) {
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 	file := file_at(search, path)

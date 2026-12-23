@@ -271,15 +271,19 @@ completed := usages.visit(&search, &subject, &data, proc(usage: ^usages.Usage, d
 
 - A `Subject` is one name with all of its declarations: a name that several targets declare, in files or in the branches of a `when`, counts as one. `subject_at` with `.Declaration` sees through a group to the member that a call picks. `.Name` takes the name as it is written, which is what a rename wants. `subject_of` starts from a `sema.Symbol`.
 - A `Usage` has `file`, `start` and `end`, and the `path` of nodes from the declaration around it down to the name, enough to edit around it. It is only valid inside the callback: clone what you keep.
-- `role` tells what the code does: `Read`, `Write`, `Read_Write`, `Address`, `Call`, `Type`, `Declaration`, `Qualifier`, `Import`, `Argument_Name`, `Field_Name`, `Group_Member`, `Attribute`, `Label` or `Package_Clause`. `is_partial` is set if only a part is touched, as in `point.x = 1`. What lies behind a pointer or slice is no part: there the name itself is only read. `call` and `argument` give the call that the usage belongs to and its position in it. The position is that in the source: named arguments and `->` calls do not count like parameters.
+- `role` tells what the code does: `Read`, `Write`, `Read_Write`, `Address`, `Place`, `Call`, `Type`, `Declaration`, `Qualifier`, `Import`, `Argument_Name`, `Field_Name`, `Group_Member`, `Attribute`, `Label` or `Package_Clause`. `Address` is a written `&`. `Place` needs the place of the value as well, without one: `x[:]`, `for &item in x` and `x.press->call()`. `is_partial` is set if only a part is touched, as in `point.x = 1`. What lies behind a pointer or slice is no part: there the name itself is only read. `call` and `argument` give the call that the usage belongs to and its position in it. The position is that in the source: named arguments and `->` calls do not count like parameters.
 - `symbol` is what the name means and `written` the name in the source. They differ at a call of a group. `usage.session` must be used for more questions, not `ctx.resolver`: the file may belong to another target.
 - The nearest files come first. `visit` returns `false` if the request was cancelled. `search.is_complete` is `false` while the index is incomplete, and `search.unresolved` lists places where nobody can tell whether the name is meant, such as `value.name` with a `$T` value. A change must be refused in both cases, a list of usages need not be.
+- `usages.visit_in_file` visits one file and `search.uses_one_target = true` skips the code of other targets: that is how highlights answer within milliseconds after an edit. A name inside a declaration is only looked for there, and where it could name an argument.
+- `visit` leaves out folders that `exclude` names. `usages.visit_excluded` finds the usages there and reads only packages that can reach the declaration. A change to a name that they use must be refused, because nobody would see the broken code. Rename does this.
 - `usages.session_for(&search, file)` resolves a file as a target sees it that builds the file. `usages.trim` releases files and answers once they take too much memory: call it between files, never while you hold a file or symbol.
 
 Ask these before you introduce or change a name:
 - `sema.name_in_the_way(session, file, offset, name)` returns what a new local would collide with or hide at a place: names in the same scope whatever their order, and every outer name that is visible there. `nil` means that the name is free.
 - `sema.declaration_in_file` finds a name at the top level of a file, for the other targets too. `sema.member_named` finds a field or enum value, also behind `using`.
 - `sema.link_of(symbol)` tells whether the linker knows the declaration by its name.
+
+`sema.names_of_declaration` has roles as well, but answers another question: `Name_Role` tells whether a name is looked up in a scope at all, for every name of one declaration, even one without a meaning. `usages.Role` tells what the code does with the value behind one known name. Use the first to move or copy code into another scope, the second to change a name or value.
 
 These see names that are hidden by the new one. The other way round, a deeper scope may capture the new name. So check the result as rename does: `usages.begin_edited(&edited, ctx, texts)` starts a search in which files have other texts, although nothing was written. Resolve what you changed there, and check that the older usages of the new name still mean the same (`src/features/rename/result.odin`).
 
@@ -378,7 +382,7 @@ The user gets one message for each kind of failure until the settings change. Sy
 | `target` | The target to list files for and to check | The computer's own |
 | `defines` | Values for `#config` | The defaults in the code |
 | `check_flags` | Further flags for `odin check` | Nothing is vetted, and at most 1,000 errors are shown |
-| `exclude` | Folders in a workspace folder that are neither indexed nor searched for packages that import an edited one: a name anywhere, or a path from this file. Collections inside them are still indexed | Only hidden folders are skipped |
+| `exclude` | Folders in a workspace folder that are neither indexed nor searched for packages that import an edited one: a name anywhere, or a path from this file. Collections inside them are still indexed. Rename is refused if they use the name | Only hidden folders are skipped |
 
 The compiler is `odin` in the installation, or else the one on the `PATH`. These flags are ignored in `check_flags`, with a message, because they would change what is checked or break the report:
 `-help`, `-json-errors`, `-overlay`, `-no-entry-point`, `-file`, `-workspace`, `-target`, `-error-pos-style`, `-show-*`, `-export-*`, and `-collection` for `base`, `core` and `vendor`.

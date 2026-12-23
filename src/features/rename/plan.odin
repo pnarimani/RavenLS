@@ -57,6 +57,10 @@ make_plan :: proc(search: ^usages.Search, subject: ^usages.Subject, new_name: st
 		refuse(&plan, INCOMPLETE)
 		return
 	}
+	usages.visit_excluded(search, subject, &plan, refuse_excluded)
+	if plan.reason != "" {
+		return
+	}
 	if len(search.unresolved) > 0 {
 		place := search.unresolved[0]
 		file := usages.file_at(search, place.path)
@@ -66,6 +70,11 @@ make_plan :: proc(search: ^usages.Search, subject: ^usages.Subject, new_name: st
 	check_syntax(&plan)
 	sort_plan(&plan)
 	return
+}
+
+@(private = "file")
+refuse_excluded :: proc(usage: ^usages.Usage, plan: ^Plan) {
+	refuse(plan, fmt.aprintf("%q is used in %s, in a folder that the project excludes", plan.subject.name, place_of(plan.search, usage.file, usage.start)))
 }
 
 @(private = "file")

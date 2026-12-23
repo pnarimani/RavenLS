@@ -14,6 +14,7 @@ Walk_Progress :: enum {
 
 Package_Walk :: struct {
 	excluded:  []string,
+	skipped:   [dynamic]string,
 	waiting:   [dynamic]string,
 	visited:   map[string]bool,
 	allocator: runtime.Allocator,
@@ -25,6 +26,7 @@ begin_walk :: proc(walk: ^Package_Walk, settings: ^Settings, allocator := contex
 	for &folder in walk.excluded {
 		folder = strings.clone(folder, allocator)
 	}
+	walk.skipped = make([dynamic]string, allocator)
 	walk.waiting = make([dynamic]string, allocator)
 	walk.visited = make(map[string]bool, allocator)
 	#reverse for root in settings.roots {
@@ -37,6 +39,10 @@ end_walk :: proc(walk: ^Package_Walk) {
 		delete(folder, walk.allocator)
 	}
 	delete(walk.excluded, walk.allocator)
+	for directory in walk.skipped {
+		delete(directory, walk.allocator)
+	}
+	delete(walk.skipped)
 	for directory in walk.waiting {
 		delete(directory, walk.allocator)
 	}
@@ -64,6 +70,25 @@ next_package :: proc(walk: ^Package_Walk, stop: ^cancellation.Token = nil) -> (d
 		}
 	}
 	return "", .Finished
+}
+
+survey_excluded_packages :: proc(settings: ^Settings, stop: ^cancellation.Token = nil, allocator := context.allocator) -> []Surveyed_Package {
+	if len(settings.excluded) == 0 {
+		return nil
+	}
+	walk: Package_Walk
+	begin_walk(&walk, settings)
+	defer end_walk(&walk)
+	for {
+		if _, progress := next_package(&walk, stop); progress != .Found {
+			break
+		}
+	}
+	packages := make([dynamic]Surveyed_Package, allocator)
+	for folder in walk.skipped {
+		append(&packages, ..survey_packages(folder, stop, allocator))
+	}
+	return packages[:]
 }
 
 is_excluded :: proc(excluded: []string, root, directory: string) -> bool {
@@ -96,9 +121,8 @@ visit_folder :: proc(walk: ^Package_Walk, directory: string) -> (holds_code: boo
 			holds_code ||= strings.has_suffix(entry.name, ".odin")
 		case .Directory:
 			path := path_of_entry(directory, entry, context.temp_allocator)
-			if !is_excluded_folder(walk.excluded, entry.name, path) {
-				append(&walk.waiting, strings.clone(path, walk.allocator))
-			}
+			is_skipped := is_excluded_folder(walk.excluded, entry.name, path)
+			append(&walk.skipped if is_skipped else &walk.waiting, strings.clone(path, walk.allocator))
 		}
 	}
 	return

@@ -662,3 +662,69 @@ rename_of_a_foreign_library_may_take_the_name_from_another_file :: proc(t: ^test
  }
 `)
 }
+
+@(private = "file")
+EXCLUDING :: `
+=== odinls.json
+{"exclude": ["build"]}`
+
+@(test)
+rename_is_refused_when_an_excluded_folder_uses_the_name :: proc(t: ^testing.T) {
+	expect_refused_rename(t, "size", "\"area\" is used in build/report/report.odin:5, in a folder that the project excludes", EXCLUDING + `
+=== shapes/shapes.odin
+package shapes
+
+ar<|>ea :: proc() {}
+=== build/report/report.odin
+package report
+
+import "../../shapes"
+
+report :: proc() { shapes.area() }
+`)
+	expect_refused_rename(t, "size", "in a folder that the project excludes", EXCLUDING + `
+=== shapes/shapes.odin
+package shapes
+
+Shape :: struct { ar<|>ea: int }
+=== build/first/first.odin
+package first
+
+import "../second"
+
+show :: proc() { print(second.shape().area) }
+=== build/second/second.odin
+package second
+
+import "../../shapes"
+
+shape :: proc() -> shapes.Shape { return {} }
+`)
+	expect_refused_rename(t, "forms", "in a folder that the project excludes", EXCLUDING + `
+=== shapes/shapes.odin
+package sha<|>pes
+=== build/report/report.odin
+package report
+
+import "../../shapes"
+`)
+}
+
+@(test)
+rename_ignores_excluded_folders_that_cannot_use_the_name :: proc(t: ^testing.T) {
+	expect_rename(t, "size", `
+=== odinls.json
+ {"exclude": ["build"]}
+=== shapes/shapes.odin
+ package shapes
+
+-Shape :: struct { ar<|>ea: int }
++Shape :: struct { size: int }
+=== build/copies/copies.odin
+ package copies
+
+ import "missing"
+
+ show :: proc() { print(missing.shape().area) }
+`)
+}
