@@ -15,7 +15,7 @@ define check_test_names
 	done
 endef
 
-.PHONY: all debug release unit integration e2e test asan tsan bench clean
+.PHONY: all debug release unit integration e2e test asan tsan bench editors canned-server nvim-test vscode-test vsix clean
 
 all: debug test asan tsan bench
 
@@ -63,6 +63,38 @@ tsan: | bin
 bench: | bin
 	$(ODIN) build bench $(VET) -o:speed -out:bin/bench
 	bin/bench $(ONLY)
+
+editors: nvim-test vscode-test vsix
+
+canned-server: | bin
+	$(ODIN) build editors/tests/canned_server $(VET) -out:bin/canned-server
+
+nvim-test: release canned-server
+	editors/tests/run_test.sh $(CURDIR)/bin/canned-server
+	editors/tests/run.sh nvim bin/canned-server canned
+	editors/tests/run.sh nvim bin/odinls
+
+ifneq ($(shell command -v npm),)
+VSCODE := editors/vscode
+VSCODE_PACKAGES := $(VSCODE)/node_modules/.package-lock.json
+
+$(VSCODE_PACKAGES): $(VSCODE)/package-lock.json
+	npm ci --prefix $(VSCODE) --ignore-scripts --no-audit --no-fund
+	touch $@
+
+vscode-test: release canned-server $(VSCODE_PACKAGES)
+	cd $(VSCODE) && npm run check && npm run unit && npm run build && npm run build-tests
+	editors/tests/copy_test.sh
+	editors/tests/run.sh vscode bin/canned-server canned
+	editors/tests/run.sh vscode bin/canned-server untrusted
+	editors/tests/run.sh vscode bin/odinls
+
+vsix: $(VSCODE_PACKAGES) | bin
+	cd $(VSCODE) && npm run package -- --out $(CURDIR)/bin/odinls.vsix
+else
+vscode-test vsix:
+	@echo "SKIPPED: npm is not installed, so the VS Code extension was neither built nor tested"
+endif
 
 ifdef ASAN_STUB
 $(ASAN_STUB): | bin
