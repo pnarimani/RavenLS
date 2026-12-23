@@ -2,7 +2,7 @@
 	<id>odinls</id>
 	<name>Odin (odinls)</name>
 	<vendor>odinls</vendor>
-	<description><![CDATA[Odin language support with the odinls language server.]]></description>
+	<description><![CDATA[Support for the Odin programming language with the language server odinls, which has to be built separately.]]></description>
 	<depends>com.intellij.modules.platform</depends>
 	<depends>com.intellij.modules.lsp</depends>
 	<depends>org.jetbrains.plugins.textmate</depends>
@@ -11,5 +11,20 @@
 		<textmate.bundleProvider implementation="odinls.OdinGrammar"/>
 		<fileIndentOptionsProvider implementation="odinls.OdinIndent" order="last"/>
 		<enterHandlerDelegate implementation="odinls.EnterBetweenBrackets"/>
+		<platform.lsp.serverSupportProvider implementation="odinls.OdinServerProvider"/>
+		<applicationService serviceImplementation="odinls.OdinSettings"/>
+		<applicationConfigurable parentId="language" id="odinls" displayName="Odin" instance="odinls.OdinConfigurable"/>
+		<notificationGroup id="odinls" displayType="BALLOON"/>
+		<toolWindow id="odinls" anchor="bottom" icon="/icons/odin.svg" factoryClass="odinls.OdinOutput$Window"/>
 	</extensions>
+	<applicationListeners>
+		<listener class="odinls.RestartServer$WhenTrusted" topic="com.intellij.ide.trustedProjects.TrustedProjectsListener"/>
+	</applicationListeners>
+	<projectListeners>
+		<listener class="odinls.OdinRoots$Follower" topic="com.intellij.openapi.fileEditor.FileEditorManagerListener"/>
+	</projectListeners>
+	<actions>
+		<action id="odinls.restart" class="odinls.RestartServer" text="odinls: Restart Server"/>
+		<action id="odinls.output" class="odinls.OdinOutput$Show" text="odinls: Show Output"/>
+	</actions>
 </idea-plugin>

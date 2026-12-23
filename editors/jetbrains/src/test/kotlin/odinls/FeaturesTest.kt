@@ -1,0 +1,166 @@
+package odinls
+
+import com.google.gson.Gson
+import com.google.gson.annotations.SerializedName
+import com.intellij.lang.documentation.ide.IdeDocumentationTargetProvider
+import com.intellij.openapi.actionSystem.AnAction
+import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.actionSystem.CommonDataKeys
+import com.intellij.openapi.actionSystem.IdeActions
+import com.intellij.openapi.actionSystem.ex.AnActionListener
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.command.WriteCommandAction
+import com.intellij.openapi.components.service
+import com.intellij.openapi.editor.Editor
+import com.intellij.openapi.fileEditor.FileDocumentManager
+import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.vfs.VfsUtil
+import com.intellij.platform.backend.documentation.impl.computeDocumentationBlocking
+import java.nio.file.Files
+
+class FeaturesTest : ServerTestCase() {
+	private data class Row(
+		val check: String,
+		val landed: Boolean,
+		val file: String,
+		val at: String,
+		val type: String?,
+		val select: Int?,
+		val to: String?,
+		val title: String?,
+		@SerializedName("expect") val expected: String,
+	)
+
+	fun `test canned answers`() = checkAll(CANNED) { true }
+
+	fun `test the real server`() = checkAll(REAL) { it.landed }
+
+	private fun checkAll(binary: String, isReady: (Row) -> Boolean) {
+		service<OdinSettings>().serverPath = binary
+		val rows = Gson().fromJson(Files.readString(EDITORS.resolve("tests/features.json")), Array<Row>::class.java)
+		val failures = mutableListOf<Throwable>()
+		for (row in rows) {
+			val result = when {
+				!isReady(row) -> "pending "
+				row.check == "rename" && !canRename -> "too old "
+				else -> runCatching { check(row) }.fold({ "ok      " }, { failures += AssertionError(row.check, it); "FAILED  " })
+			}
+			println("$result ${row.check}")
+			forgetEdits()
+		}
+		failures.firstOrNull()?.let { first ->
+			failures.drop(1).forEach(first::addSuppressed)
+			throw first
+		}
+	}
+
+	private fun check(row: Row) {
+		val path = folder.resolve("project").resolve(row.file)
+		val before = Files.readString(path)
+		val place = before.indexOf(row.at.replace("|", ""))
+		assertTrue("the file does not contain ${row.at}", place >= 0)
+		val offset = place + row.at.indexOf('|')
+		if (row.check == "settings problem") {
+			return checkSettingsProblem(row, before.replaceRange(offset, offset, row.type!!))
+		}
+		val file = open(path)
+		serverFor(file)
+		val editor = fixture.editor
+		row.type?.let { WriteCommandAction.runWriteCommandAction(fixture.project) { editor.document.insertString(offset, it) } }
+		editor.caretModel.moveToOffset(offset + (row.type?.length ?: 0))
+		row.select?.let { editor.selectionModel.setSelection(offset, offset + it) }
+		when (row.check) {
+			"diagnostics" -> expect(row) { fixture.doHighlighting().mapNotNull { it.description }.joinToString("\n") }
+			"definition" -> expect(row) {
+				FileEditorManager.getInstance(fixture.project).openFile(file, true)
+				fixture.openFileInEditor(file)
+				fixture.editor.caretModel.moveToOffset(offset)
+				fixture.performEditorAction(IdeActions.ACTION_GOTO_DECLARATION)
+				currentLine()
+			}
+			"hover" -> expect(row) {
+				IdeDocumentationTargetProvider.getInstance(fixture.project)
+					.documentationTargets(editor, fixture.file, offset)
+					.mapNotNull { computeDocumentationBlocking(it.createPointer())?.html }
+					.joinToString("\n").replace(Regex("<[^>]*>"), "")
+			}
+			"completion" -> expect(row) {
+				val chosen = fixture.completeBasic()
+				if (chosen == null) currentLine() else fixture.lookupElementStrings.orEmpty().joinToString("\n")
+			}
+			"formatting" -> expect(row) {
+				fixture.performEditorAction(IdeActions.ACTION_EDITOR_REFORMAT)
+				editor.document.text
+			}
+			"rename" -> {
+				fixture.renameElementAtCaretUsingHandler(row.to!!)
+				expect(row) { allTexts() }
+			}
+			"code action" -> checkCodeAction(row, editor)
+			else -> error("no check for ${row.check}")
+		}
+	}
+
+	private fun checkSettingsProblem(row: Row, after: String) {
+		serverFor(open(folder.resolve("project/main.odin")))
+		val settings = file(folder.resolve("project").resolve(row.file))
+		val before = VfsUtil.loadText(settings)
+		val output = fixture.project.service<OdinOutput>()
+		write { settings.delete(this) }
+		fun save(text: String) = write { file(folder.resolve("project")).createChildData(this, row.file).setBinaryContent(text.toByteArray()) }
+		save(after)
+		expect(row) { output.text }
+		write { file(folder.resolve("project")).findChild(row.file)!!.delete(this) }
+		save(before)
+	}
+
+	private fun checkCodeAction(row: Row, editor: Editor) {
+		var renamed: String? = null
+		ApplicationManager.getApplication().messageBus.connect(testRootDisposable).subscribe(AnActionListener.TOPIC, object : AnActionListener {
+			override fun beforeActionPerformed(action: AnAction, event: AnActionEvent) {
+				if (event.actionManager.getId(action) == IdeActions.ACTION_RENAME) {
+					renamed = event.getData(CommonDataKeys.EDITOR)?.let(::wordAtCaret)
+				}
+			}
+		})
+		eventually("the action ${row.title}") { fixture.filterAvailableIntentions(row.title!!).isNotEmpty() }
+		fixture.launchAction(fixture.findSingleIntention(row.title!!))
+		if (canRename) {
+			expect(row) { "renaming $renamed" }
+		} else {
+			expect(row) { "renaming ${wordAtCaret(editor)}" }
+		}
+	}
+
+	private fun wordAtCaret(editor: Editor): String =
+		editor.document.text.substring(editor.caretModel.offset).takeWhile { it.isLetterOrDigit() || it == '_' }
+
+	private fun currentLine(): String {
+		val editor = checkNotNull(FileEditorManager.getInstance(fixture.project).selectedTextEditor)
+		val file = checkNotNull(FileDocumentManager.getInstance().getFile(editor.document))
+		val line = editor.document.text.lines()[editor.caretModel.logicalPosition.line]
+		return "${folder.resolve("project").relativize(file.toNioPath())}: $line"
+	}
+
+	private fun allTexts() = listOf("main.odin", "game/player.odin").joinToString("\n") {
+		FileDocumentManager.getInstance().getDocument(file(folder.resolve("project").resolve(it)))!!.text
+	}
+
+	private fun write(action: () -> Unit) = ApplicationManager.getApplication().runWriteAction(action)
+
+	private fun expect(row: Row, answer: () -> String) {
+		var actual = ""
+		try {
+			eventually(row.expected) {
+				actual = answer()
+				row.expected in actual
+			}
+		} catch (_: IllegalStateException) {
+			fail("expected <${row.expected}>\nactual   <${actual.replace("\n", "\\n")}>")
+		}
+	}
+
+	private companion object {
+		val canRename = runCatching { Class.forName("com.intellij.platform.lsp.api.customization.LspRenameSupport") }.isSuccess
+	}
+}

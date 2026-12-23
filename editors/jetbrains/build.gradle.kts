@@ -72,6 +72,13 @@ tasks {
 		}
 	}
 	test {
+		val repository = file("../..")
+		val temporary = layout.buildDirectory.dir("temporary").get().asFile
+		doFirst { temporary.mkdirs() }
+		systemProperty("java.io.tmpdir", temporary.path)
 		systemProperty("java.awt.headless", "true")
+		systemProperty("odinls.editors", "$repository/editors")
+		systemProperty("odinls.canned", "$repository/bin/canned-server")
+		systemProperty("odinls.real", "$repository/bin/odinls")
 	}
 }
