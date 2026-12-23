@@ -111,3 +111,8 @@ long_names_are_found_by_everything_they_contain :: proc(t: ^testing.T) {
 	expect_found(t, source, {text = whole}, {whole})
 	expect_found(t, source, {text = whole[4:]}, {whole})
 }
+
+@(test)
+a_limit_leaves_room_for_names_with_many_word_starts :: proc(t: ^testing.T) {
+	expect_found(t, "package game\n\na1bbc :: 1\na_b_c :: 1\n", {text = "abc", limit = 1}, {"a_b_c"})
+}

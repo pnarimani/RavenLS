@@ -66,7 +66,7 @@ last :: 1
 an_outline_reads_everything_when_a_body_has_no_clear_end :: proc(t: ^testing.T) {
 	expect_outline(t, "package game\n\nheal :: proc() { x := 1 }\nbroken :: proc() {\n\tx := 1\n\nafter :: 1\n", {"heal 0 }", "broken 1 \n", "after"})
 	expect_outline(t, "package game\n\nbroken :: proc() { a := \"x\n}\nafter :: 1\n", {"broken 1 }", "after"})
-	expect_outline(t, "package game\n\nbroken :: proc() { a := \"x\n}\nname :: \"b\"\nother :: proc() { b := 1 }\nafter :: 1\n", {"broken 1 }", "name", "other 0 }", "after"})
+	expect_outline(t, "package game\n\nbroken :: proc() { a := \"x\n}\nname :: 1\n// \"}\nafter :: 1\n", {"broken 1 }", "name", "after"})
 }
 
 @(test)

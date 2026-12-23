@@ -88,3 +88,16 @@ the_binary_answers_every_search_even_when_cancelled_or_overtaken :: proc(t: ^tes
 		}
 	}
 }
+
+@(test)
+the_binary_keeps_unsaved_text_when_its_folder_is_deleted :: proc(t: ^testing.T) {
+	client := start_indexed_server(t, "\n=== main.odin\npackage main\n=== game/player.odin\npackage game\n\nheal_saved :: proc() {}\n=== game/enemy.odin\npackage game\n\nheal_enemy :: proc() {}\n")
+	defer testkit.stop_server(client)
+	testkit.open_document(client, "game/player.odin", "package game\n\nheal_typed :: proc() {}\n")
+	mentions, _ := testkit.request_result(client, "test/findMentions", index_methods.Text_Params{"heal_typed"}, []string)
+	testing.expect_value(t, len(mentions), 1)
+	expect_search(client, "heal", {"game/enemy.odin heal_enemy", "game/player.odin heal_typed"})
+	testing.expect(t, os.remove_all(testkit.path_in(client.directory, "game", context.temp_allocator)) == nil)
+	testkit.tell_changed_on_disk(client, "game")
+	expect_search(client, "heal", {"game/player.odin heal_typed"})
+}

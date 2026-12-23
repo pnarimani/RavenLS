@@ -738,3 +738,17 @@ hidden_files_stay_out_of_the_index :: proc(t: ^testing.T) {
 	testkit.change_on_disk(client, ".copy.odin", "package main\n\ncopied_again :: 1\n")
 	expect_settled_names(client, "main")
 }
+
+@(test)
+hidden_files_are_not_even_searched_for_names :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project := create_project("\n=== main.odin\npackage main\n=== .copy.odin\npackage main\n\ncopied :: 1\n")
+	defer testkit.remove_directory(project)
+	library := create_project("")
+	defer testkit.remove_directory(library)
+	fake := start_fake_server()
+	defer stop_fake_server(t, fake)
+	use_settings(fake, project, library)
+	run_all_work(fake)
+	testing.expect_value(t, len(index.files_mentioning(fake.latest, "copied")), 0)
+}

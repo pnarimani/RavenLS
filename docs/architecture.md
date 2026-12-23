@@ -123,7 +123,9 @@ Each match tells the `adjustment` that the value needs, the type it `accepts`, a
 A `Snapshot` is a short list of `Segment`s, each with a set of hidden files. A segment is immutable and flat: every string is stored once and referred to by a 4-byte number, names are sorted, and a declaration takes 44 bytes.
 An edit builds a segment for that file and hides the file in the segment that had it. Everything else is shared with the old version. Small segments of similar size are merged, so their number stays low.
 
-`src/services/indexing` builds the index in segments of about 1 MB of code and publishes the workspace first. Changes wait until a running build or update is done, so an older result never replaces a newer one. New settings only cause a build if the roots, collections, target or defines differ.
+`src/services/indexing` builds the index in segments of about 1 MB of code and publishes the workspace first. A package is never split over two segments. Changes wait until a running build or update is done, so an older result never replaces a newer one. A worker reads the changes and creates the next version; the owner only swaps the pointer. More than 128 changed files start a new build, which all workers share. New settings only cause a build if the roots or collections differ, or anything that decides a `when`: the target, the defines, and flags such as `-debug`.
+
+If an edit makes a package declare its own `int`, or stop doing so, its other files keep their old reading until they change too.
 
 ## Adding a feature
 1. Create `src/features/hover/hover.odin`:
