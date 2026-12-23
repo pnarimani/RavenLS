@@ -22,7 +22,7 @@ begin_ranking :: proc(snapshot: ^Snapshot, limit: int) -> Ranking {
 
 @(private)
 lowest_useful_score :: #force_inline proc(ranking: ^Ranking) -> i32 {
-	return ranking.best[0].score if ranking.limit > 0 && len(ranking.best) == ranking.limit else min(i32)
+	return ranking.best[0].score if ranking.limit > 0 && len(ranking.best) == ranking.limit else min(i32) / 2
 }
 
 @(private)

@@ -34,10 +34,17 @@ Receiver_Match :: struct {
 
 @(private = "file")
 Offer :: struct {
-	type:            string,
-	adjustment:      Adjustment,
-	fit:             Fit,
-	is_only_a_shape: bool,
+	type:       string,
+	adjustment: Adjustment,
+	fit:        Fit,
+	reach:      Reach,
+}
+
+@(private = "file")
+Reach :: enum u8 {
+	Everything,
+	Only_Its_Name,
+	Only_Its_Shape,
 }
 
 @(private = "file")
@@ -72,7 +79,7 @@ procedures_accepting :: proc(snapshot: ^Snapshot, query: Receiver_Query, token: 
 		visited  = make(map[Visited]bool),
 	}
 	is_pointer := strings.has_prefix(query.type, "^")
-	offer_type(&offers, query.type[1:] if is_pointer else query.type, is_pointer, .Exact)
+	offer_type(&offers, query.type[1:] if is_pointer else query.type, is_pointer, .Exact, .Everything)
 
 	found := make(Found)
 	for offer in offers.list {
@@ -106,13 +113,13 @@ procedures_accepting :: proc(snapshot: ^Snapshot, query: Receiver_Query, token: 
 }
 
 @(private = "file")
-offer_type :: proc(offers: ^Offers, type: string, is_pointer: bool, fit: Fit) {
+offer_type :: proc(offers: ^Offers, type: string, is_pointer: bool, fit: Fit, reach: Reach) {
 	visited := Visited{type, is_pointer}
 	if visited in offers.visited {
 		return
 	}
 	offers.visited[visited] = true
-	offer_shapes(offers, type, is_pointer, fit, false)
+	offer_shapes(offers, type, is_pointer, fit, reach)
 
 	for part in offers.snapshot.parts {
 		segment := part.segment
@@ -122,12 +129,12 @@ offer_type :: proc(offers: ^Offers, type: string, is_pointer: bool, fit: Fit) {
 			if is_hidden(part, symbol.file) || text_of(segment, symbol.type) != type {
 				continue
 			}
-			offer_type(offers, name_of_type(segment, symbol), is_pointer, fit)
+			offer_type(offers, name_of_type(segment, symbol), is_pointer, fit, .Only_Its_Name)
 		}
 	}
 
 	directory, name := parts_of_named_type(type)
-	if name == "" {
+	if name == "" || reach == .Only_Its_Name {
 		return
 	}
 	for part in offers.snapshot.parts {
@@ -140,14 +147,14 @@ offer_type :: proc(offers: ^Offers, type: string, is_pointer: bool, fit: Fit) {
 			}
 			#partial switch symbol.kind {
 			case .Alias:
-				offer_type(offers, text_of(segment, symbol.type), is_pointer, fit)
+				offer_type(offers, text_of(segment, symbol.type), is_pointer, fit, .Everything)
 			case .Struct:
 				offer_promoted_types(offers, segment, id, is_pointer)
 			case .Type:
 				if .Distinct in symbol.flags {
-					offer_shapes(offers, text_of(segment, symbol.type), is_pointer, fit, true)
+					offer_shapes(offers, text_of(segment, symbol.type), is_pointer, fit, .Only_Its_Shape)
 				} else {
-					offer_type(offers, text_of(segment, symbol.type), is_pointer, fit)
+					offer_type(offers, text_of(segment, symbol.type), is_pointer, fit, .Everything)
 				}
 			}
 		}
@@ -165,27 +172,27 @@ offer_promoted_types :: proc(offers: ^Offers, segment: ^Segment, owner: Symbol_I
 		}
 		type := text_of(segment, promotion.type)
 		if strings.has_prefix(type, "^") {
-			offer_type(offers, type[1:], true, .Promoted)
+			offer_type(offers, type[1:], true, .Promoted, .Everything)
 		} else {
-			offer_type(offers, type, is_pointer, .Promoted)
+			offer_type(offers, type, is_pointer, .Promoted, .Everything)
 		}
 	}
 }
 
 @(private = "file")
-offer_shapes :: proc(offers: ^Offers, type: string, is_pointer: bool, fit: Fit, is_only_a_shape: bool) {
+offer_shapes :: proc(offers: ^Offers, type: string, is_pointer: bool, fit: Fit, reach: Reach) {
 	if type == "" {
 		return
 	}
 	pointer := strings.concatenate({"^", type})
 	if is_pointer {
-		append(&offers.list, Offer{pointer, .None, fit, is_only_a_shape}, Offer{type, .Dereference, fit, is_only_a_shape})
+		append(&offers.list, Offer{pointer, .None, fit, reach}, Offer{type, .Dereference, fit, reach})
 	} else {
-		append(&offers.list, Offer{type, .None, fit, is_only_a_shape}, Offer{pointer, .Address, fit, is_only_a_shape})
+		append(&offers.list, Offer{type, .None, fit, reach}, Offer{pointer, .Address, fit, reach})
 	}
 	if type[0] == '[' && !strings.has_prefix(type, "[]") && !strings.has_prefix(type, "[^]") {
 		element := type[strings.index_byte(type, ']') + 1:]
-		append(&offers.list, Offer{strings.concatenate({"[]", element}), .Slice, fit, is_only_a_shape})
+		append(&offers.list, Offer{strings.concatenate({"[]", element}), .Slice, fit, reach})
 	}
 }
 
@@ -193,8 +200,10 @@ offer_shapes :: proc(offers: ^Offers, type: string, is_pointer: bool, fit: Fit, 
 collect_procedures :: proc(snapshot: ^Snapshot, offer: Offer, found: ^Found) {
 	keys: [MAX_TYPE_DEPTH + 3]u64
 	count := shape_keys(offer.type, (^[MAX_TYPE_DEPTH + 1]u64)(&keys))
-	first_key := 1 if offer.is_only_a_shape && count > 1 else 0
-	if offer.adjustment == .None {
+	first_key := 1 if offer.reach == .Only_Its_Shape && count > 1 else 0
+	if offer.reach == .Only_Its_Name {
+		count = 1
+	} else if offer.adjustment == .None {
 		keys[count] = shape_key("any")
 		count += 1
 		if is_integer(offer.type) {
@@ -221,7 +230,7 @@ collect_procedures :: proc(snapshot: ^Snapshot, offer: Offer, found: ^Found) {
 					continue
 				case strings.contains(accepts, ANYTHING):
 					candidate.fit = .Generic
-				case offer.is_only_a_shape:
+				case offer.reach == .Only_Its_Shape:
 					continue
 				}
 				keep_best(found, {u32(part_number), receiver.symbol}, candidate)

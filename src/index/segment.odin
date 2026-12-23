@@ -79,6 +79,7 @@ Segment :: struct {
 	filters:         []u64,
 	names:           []String_Id,
 	letters:         []u64,
+	word_starts:     []u64,
 	first_symbols:   []Symbol_Id,
 	symbols:         []Symbol,
 	receivers:       []Keyed_Symbol,
@@ -312,10 +313,11 @@ rank_names :: proc(segment: ^Segment, names: []string, strings_seen: ^String_Tab
 	})
 	segment.names = make([]String_Id, len(names), allocator)
 	segment.letters = make([]u64, len(names), allocator)
+	segment.word_starts = make([]u64, len(names), allocator)
 	ranks := make([]Name_Id, len(names), context.temp_allocator)
 	for entry, rank in sorted {
 		segment.names[rank] = intern(strings_seen, entry.name)
-		segment.letters[rank] = letters_in(entry.name)
+		segment.letters[rank], segment.word_starts[rank] = letters_in(entry.name)
 		ranks[entry.number] = Name_Id(rank)
 	}
 	return ranks

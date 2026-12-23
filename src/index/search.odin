@@ -23,7 +23,7 @@ search :: proc(snapshot: ^Snapshot, query: Search_Query, token: ^cancellation.To
 	package_pattern := query.text[:max(dot, 0)]
 	pattern := strings.trim_space(query.text[dot + 1:])
 	query.is_only_in_workspace ||= query.text == ""
-	letters := letters_in(pattern)
+	letters, _ := letters_in(pattern)
 
 	ranking := begin_ranking(snapshot, query.limit)
 	for part, part_number in snapshot.parts {
@@ -31,6 +31,7 @@ search :: proc(snapshot: ^Snapshot, query: Search_Query, token: ^cancellation.To
 		if query.is_only_in_workspace && !segment.has_workspace_files {
 			continue
 		}
+		highest_bonus := i32(WORKSPACE_BONUS) if segment.has_workspace_files else 0
 		accepted := packages_to_search(segment, query, package_pattern)
 		for name_letters, rank_of_name in segment.letters {
 			if rank_of_name % NAMES_BETWEEN_CHECKS == 0 && token != nil && cancellation.is_cancelled(token) {
@@ -39,8 +40,14 @@ search :: proc(snapshot: ^Snapshot, query: Search_Query, token: ^cancellation.To
 			if name_letters & letters != letters {
 				continue
 			}
-			score := fuzzy_score(text_of(segment, segment.names[rank_of_name]), pattern)
-			if score == NO_MATCH || score + WORKSPACE_BONUS < lowest_useful_score(&ranking) {
+			name := text_of(segment, segment.names[rank_of_name])
+			needed := lowest_useful_score(&ranking) - highest_bonus
+			word_starts := segment.word_starts[rank_of_name]
+			if highest_score(name, pattern, word_starts, true) < needed || highest_score(name, pattern, word_starts, false) < needed && !has_piece(name, pattern) {
+				continue
+			}
+			score := fuzzy_score(name, pattern)
+			if score == NO_MATCH || score < needed {
 				continue
 			}
 			for id in segment.first_symbols[rank_of_name] ..< segment.first_symbols[rank_of_name + 1] {

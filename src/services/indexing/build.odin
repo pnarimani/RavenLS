@@ -4,6 +4,7 @@ import "../../cancellation"
 import "../../index"
 import "../../service"
 import "../../syntax"
+import "../../threads"
 import "../../workspace"
 import "core:mem/virtual"
 import "core:slice"
@@ -171,6 +172,7 @@ Reading :: struct {
 read_chunk :: proc(chunk: ^Chunk, stop: ^cancellation.Token) {
 	build := chunk.build
 	defer release_build(build)
+	threads.set_urgency(.Requested)
 	drafts := make([dynamic]index.Draft, 0, len(chunk.sources), context.temp_allocator)
 	for source in chunk.sources {
 		if is_stopped(build, stop) {
