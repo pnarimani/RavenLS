@@ -23,8 +23,9 @@ Visible_Name :: struct {
 }
 
 Member :: struct {
-	symbol: ^Symbol,
-	path:   []^Symbol,
+	symbol:      ^Symbol,
+	path:        []^Symbol,
+	method_name: string,
 }
 
 Call :: struct {
@@ -77,6 +78,11 @@ type_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> 
 		return single_value(session.program, operand_of_finding(finding)).type
 	}
 	return finding.type
+}
+
+operand_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> (operand: Operand, ok: bool) {
+	finding := finding_between(session, file, start, end) or_return
+	return single_value(session.program, operand_of_finding(finding)), true
 }
 
 value_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> Value {
@@ -155,18 +161,22 @@ members_of :: proc(session: ^Session, type: ^Type, allocator := context.allocato
 	seen := make(map[string]bool, context.temp_allocator)
 	level := make([dynamic]Member, context.temp_allocator)
 	append(&level, Member{})
+	methods := make([dynamic]Member, context.temp_allocator)
 	for _ in 0 ..= MAX_USING_DEPTH {
 		next := make([dynamic]Member, context.temp_allocator)
 		for outer in level {
 			inner_type := type if outer.symbol == nil else type_of_symbol(c, outer.symbol)
 			path := outer.path if outer.symbol == nil else extended_path(outer, allocator)
+			for method in methods_of(c, inner_type) {
+				append(&methods, Member{method.symbol, path, method.name})
+			}
 			for field in fields_of(c, dereferenced(inner_type)) {
 				if field.name != "_" && field.name not_in seen {
 					seen[field.name] = true
-					append(&members, Member{field, path})
+					append(&members, Member{symbol = field, path = path})
 				}
 				if .Using in field.flags {
-					append(&next, Member{field, path})
+					append(&next, Member{symbol = field, path = path})
 				}
 			}
 		}
@@ -181,10 +191,28 @@ members_of :: proc(session: ^Session, type: ^Type, allocator := context.allocato
 		}
 	}
 	collect_components(c, type, &members)
-	for method in methods_of(c, type) {
-		append(&members, Member{symbol = method.symbol})
+	for method in methods {
+		if method.method_name not_in seen {
+			seen[method.method_name] = true
+			append(&members, method)
+		}
 	}
 	return members[:]
+}
+
+variants_in :: proc(session: ^Session, type: ^Type) -> []^Type {
+	found := variant_of(type, Union)
+	return variants_of(program_of(session), found) if found != nil else nil
+}
+
+is_class_method :: proc(symbol: ^Symbol) -> bool {
+	declaration, is_declared := node_as(symbol.node, ^ast.Value_Decl)
+	if !is_declared {
+		return false
+	}
+	value, is_set := attribute_value(declaration.attributes[:], "objc_is_class_method")
+	ident := ident_of(value) or_else nil
+	return is_set && (ident == nil || ident.name != "false")
 }
 
 package_in :: proc(session: ^Session, directory: string) -> ^Package {
