@@ -3,6 +3,8 @@ VET     := -vet -strict-style -vet-tabs -vet-style -disallow-do
 ONLY    ?=
 TESTS   := $(VET) -debug -define:ODIN_TEST_FANCY=false $(if $(ONLY),-define:ODIN_TEST_NAMES=$(ONLY))
 
+LIBRARY_TESTS := integration_tests.formatting_the_libraries_changes_no_meaning_and_settles_at_once,integration_tests.no_style_changes_the_meaning_of_the_libraries,integration_tests.formatting_code_that_breaks_off_keeps_every_word
+
 ifeq ($(shell uname),Darwin)
 ASAN_STUB := bin/asan_version.o
 ASAN_LINK := -extra-linker-flags:$(CURDIR)/$(ASAN_STUB)
@@ -15,7 +17,7 @@ define check_test_names
 	done
 endef
 
-.PHONY: all debug release unit integration e2e test asan tsan bench clean
+.PHONY: all debug release unit integration e2e test libraries asan tsan bench clean
 
 all: debug test asan tsan bench
 
@@ -37,6 +39,9 @@ unit: | bin
 integration: | bin
 	$(call check_test_names,integration)
 	$(ODIN) test tests/integration $(TESTS) -out:bin/integration
+
+libraries: | bin
+	$(ODIN) test tests/integration $(VET) -o:speed -define:ODIN_TEST_FANCY=false -define:LIBRARY_STEP=1 -define:ODIN_TEST_NAMES=$(LIBRARY_TESTS) -out:bin/libraries
 
 e2e: release
 	$(call check_test_names,e2e)
