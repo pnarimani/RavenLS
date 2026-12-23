@@ -214,6 +214,7 @@ The user gets one message for each kind of failure until the settings change. Sy
 	"target": "windows_amd64",
 	"defines": {"VOLUME": 7},
 	"check_flags": ["-vet", "-strict-style", "-max-error-count:200"],
+	"exclude": ["build", "vendored/old"],
 }
 ```
 
@@ -224,9 +225,10 @@ The user gets one message for each kind of failure until the settings change. Sy
 | `target` | The target to list files for and to check | The computer's own |
 | `defines` | Values for `#config` | The defaults in the code |
 | `check_flags` | Further flags for `odin check` | Nothing is vetted, and at most 1,000 errors are shown |
+| `exclude` | Folders in which nobody looks for packages that import an edited one: a name anywhere, or a path from this file | Only hidden folders are skipped |
 
-The compiler is `odin` in the installation, or else the one on the `PATH`. These flags are ignored in `check_flags`, because they would change what is checked or break the report:
-`-json-errors`, `-overlay`, `-no-entry-point`, `-file`, `-workspace`, `-target`, `-error-pos-style`, `-show-*`, `-export-*`, and `-collection` for `base`, `core` and `vendor`.
+The compiler is `odin` in the installation, or else the one on the `PATH`. These flags are ignored in `check_flags`, with a message, because they would change what is checked or break the report:
+`-help`, `-json-errors`, `-overlay`, `-no-entry-point`, `-file`, `-workspace`, `-target`, `-error-pos-style`, `-show-*`, `-export-*`, and `-collection` for `base`, `core` and `vendor`.
 
 ## Writing a test
 Tests live in `tests/unit`, `tests/integration` and `tests/e2e`. `kit.odin` in each makes the helpers available:

@@ -16,6 +16,7 @@ Failure :: enum {
 	Flooded,
 	Unreadable,
 	Rejected,
+	Ignored_Flags,
 }
 
 failure_message :: proc(failure: Failure, detail := "", allocator := context.temp_allocator) -> string {
@@ -39,6 +40,8 @@ failure_message :: proc(failure: Failure, detail := "", allocator := context.tem
 		return fmt.aprintf("The Odin compiler answered something unexpected: %s", line if line != "" else "nothing at all", allocator = allocator)
 	case .Rejected:
 		return fmt.aprintf("The Odin compiler refused to check your code: %s", line, allocator = allocator)
+	case .Ignored_Flags:
+		return fmt.aprintf("These check_flags in odinls.json do not work in an editor and are ignored: %s", line, allocator = allocator)
 	}
 	return ""
 }

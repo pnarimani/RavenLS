@@ -99,11 +99,21 @@ command_for :: proc(compiler: string, settings: ^workspace.Settings, abilities: 
 	return command[:]
 }
 
+ignored_flags :: proc(settings: ^workspace.Settings, allocator := context.allocator) -> []string {
+	ignored := make([dynamic]string, allocator)
+	for flag in settings.check_flags {
+		if !is_allowed(flag) {
+			append(&ignored, flag)
+		}
+	}
+	return ignored[:]
+}
+
 @(private = "file")
 is_allowed :: proc(flag: string) -> bool {
 	name := flag_name(flag)
 	switch name {
-	case "-json-errors", "-overlay", "-no-entry-point", "-file", "-workspace", "-target", "-error-pos-style":
+	case "-help", "-json-errors", "-overlay", "-no-entry-point", "-file", "-workspace", "-target", "-error-pos-style":
 		return false
 	case "-collection":
 		collection, _, _ := strings.partition(flag[len(name) + 1:] if len(flag) > len(name) else "", "=")

@@ -107,6 +107,19 @@ new_settings_restart_the_check :: proc(t: ^testing.T) {
 }
 
 @(test)
+the_user_hears_once_about_ignored_flags :: proc(t: ^testing.T) {
+	client := open_with_compiler(t, "exit 0")
+	defer testkit.disconnect(client)
+	testkit.change_on_disk(client, "odinls.json", `{"odin_root": "odin", "check_flags": ["-help", "-vet", "-show-timings"]}`)
+	type_and_wait(client, "package game\n\nx := 1\n")
+	type_and_wait(client, "package game\n\nx := 2\n")
+	expect_messages(client, "-help, -show-timings")
+	runs := testkit.compiler_runs(client)
+	testing.expect(t, strings.contains(runs[len(runs) - 1], "-vet"))
+	testing.expect(t, !strings.contains(runs[len(runs) - 1], "-help"))
+}
+
+@(test)
 nothing_runs_when_nothing_changed :: proc(t: ^testing.T) {
 	client := open_with_compiler(t, "exit 0")
 	defer testkit.disconnect(client)

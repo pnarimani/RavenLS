@@ -167,6 +167,9 @@ adopt_settings :: proc(runner: ^Runner, view: ^snapshot.View) {
 	}
 	runner.shown_failures = {}
 	runner.compiler.stamp = {}
+	if ignored := ignored_flags(view.settings, context.temp_allocator); len(ignored) > 0 {
+		show_failure(runner, .Ignored_Flags, strings.join(ignored, ", ", context.temp_allocator))
+	}
 }
 
 @(private = "file")

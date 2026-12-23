@@ -49,9 +49,11 @@ the_configuration_reaches_the_compiler :: proc(t: ^testing.T) {
 @(test)
 flags_that_would_break_the_report_are_left_out :: proc(t: ^testing.T) {
 	settings := workspace.Settings {
-		check_flags = {"-json-errors", "-overlay:mine.json", "-no-entry-point", "-file", "-workspace", "-target:linux_amd64", "-error-pos-style:unix", "-show-timings", "-export-timings:json", "-collection:core=/mine", "-vet", "-vet", "-max-error-count:5"},
+		check_flags = {"-help", "-json-errors", "-overlay:mine.json", "-no-entry-point", "-file", "-workspace", "-target:linux_amd64", "-error-pos-style:unix", "-show-timings", "-export-timings:json", "-collection:core=/mine", "-vet", "-vet", "-max-error-count:5"},
 	}
 	expect_command(t, settings, {packages = {"/game"}}, "/odin/odin check /game -json-errors -no-entry-point -vet -max-error-count:5", {.Json_Errors})
+	ignored := strings.join(checking.ignored_flags(&settings, context.temp_allocator), " ", context.temp_allocator)
+	testing.expect_value(t, ignored, "-help -json-errors -overlay:mine.json -no-entry-point -file -workspace -target:linux_amd64 -error-pos-style:unix -show-timings -export-timings:json -collection:core=/mine")
 }
 
 @(test)
