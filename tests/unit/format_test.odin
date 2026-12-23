@@ -37,7 +37,7 @@ formatting_leaves_an_empty_file_alone :: proc(t: ^testing.T) {
 @(test)
 formatting_keeps_carriage_returns :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
-	code := "package game\r\n\r\nmain :: proc()\r\n{\r\n  a(1 ) \r\n\r\n}"
+	code := "#+build darwin\r\npackage game\r\n\r\nmain :: proc()\r\n{\r\n  a(1 ) // one\r\n\r\n}"
 	formatted := format.apply(code, format.edits_of(code))
-	testing.expect_value(t, formatted, "package game\r\n\r\nmain :: proc() {\r\n\ta(1)\r\n}\r\n")
+	testing.expect_value(t, formatted, "#+build darwin\r\npackage game\r\n\r\nmain :: proc() {\r\n\ta(1) // one\r\n}\r\n")
 }
