@@ -63,7 +63,7 @@ call_being_typed :: proc(session: ^Session, file: ^syntax.File, call: ^ast.Call_
 	for candidate, i in candidates {
 		procedure := variant_of(candidate.type, Procedure)
 		open.choices[i] = {candidate.symbol, candidate.type, parameter_being_typed(procedure, before) if procedure != nil else -1}
-		if i > 0 && is_likelier(candidate, open.choices[i], candidates[open.best], open.choices[open.best], is_empty) {
+		if i > 0 && is_likelier(candidate, open.choices[i], candidates[open.best], open.choices[open.best], is_empty, open.argument) {
 			open.best = i
 		}
 	}
@@ -140,7 +140,7 @@ is_missing :: proc(expression: ^ast.Expr) -> bool {
 }
 
 @(private = "file")
-is_likelier :: proc(a: Candidate, a_choice: Choice, b: Candidate, b_choice: Choice, is_empty: bool) -> bool {
+is_likelier :: proc(a: Candidate, a_choice: Choice, b: Candidate, b_choice: Choice, is_empty: bool, argument: int) -> bool {
 	a_fits, b_fits := a.suitability != .Mismatch, b.suitability != .Mismatch
 	if a_fits != b_fits {
 		return a_fits
@@ -148,10 +148,10 @@ is_likelier :: proc(a: Candidate, a_choice: Choice, b: Candidate, b_choice: Choi
 	if a_has, b_has := a_choice.parameter >= 0, b_choice.parameter >= 0; a_has != b_has {
 		return a_has
 	}
-	if a.fit != b.fit || !a_fits || is_empty {
+	if a.fit != b.fit || !a_fits || is_empty && argument == 0 {
 		return a.fit > b.fit
 	}
-	if a.suitability != b.suitability {
+	if !is_empty && a.suitability != b.suitability {
 		return a.suitability > b.suitability
 	}
 	return !is_generic_candidate(a) && is_generic_candidate(b)

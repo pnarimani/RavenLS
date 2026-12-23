@@ -1,6 +1,7 @@
 package testkit
 
 import "../../src/lsp"
+import "../../src/text"
 import "base:runtime"
 import "core:strings"
 
@@ -85,12 +86,14 @@ render_signatures :: proc(help: lsp.Signature_Help) -> string {
 			strings.write_string(&b, signature.label)
 			continue
 		}
-		label := signature.parameters[active].label
-		strings.write_string(&b, signature.label[:label[0]])
+		units := signature.parameters[active].label
+		start := text.offset_at(signature.label, {0}, {0, units[0]}, .Utf16)
+		end := text.offset_at(signature.label, {0}, {0, units[1]}, .Utf16)
+		strings.write_string(&b, signature.label[:start])
 		strings.write_string(&b, "<|")
-		strings.write_string(&b, signature.label[label[0]:label[1]])
+		strings.write_string(&b, signature.label[start:end])
 		strings.write_string(&b, "|>")
-		strings.write_string(&b, signature.label[label[1]:])
+		strings.write_string(&b, signature.label[end:])
 	}
 	return strings.to_string(b)
 }

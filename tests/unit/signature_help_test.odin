@@ -436,3 +436,103 @@ main :: proc(count: int) {
 }
 `)
 }
+
+@(test)
+signature_help_marks_parameters_behind_other_alphabets :: proc(t: ^testing.T) {
+	expect_signatures(t, `
+package game
+
+heal :: proc(größe := "👾é", amount: int) {}
+
+main :: proc() { heal("a", <|>) }
+`, "heal(größe := \"👾é\", <|amount: int|>)")
+}
+
+@(test)
+signature_help_prefers_the_overload_with_a_parameter_for_the_argument :: proc(t: ^testing.T) {
+	expect_signatures(t, `
+package game
+
+open_name :: proc(name: string) {}
+open_size :: proc(name: string, size: int) {}
+open :: proc{open_name, open_size}
+
+main :: proc() { open("a", <|>) }
+`, `
+  open_name(name: string)
+> open_size(name: string, <|size: int|>)`)
+}
+
+@(test)
+signature_help_prefers_the_overload_that_is_not_generic :: proc(t: ^testing.T) {
+	expect_signatures(t, `
+package game
+
+show_any :: proc(value: $T, width: int) {}
+show_int :: proc(value: int, width: int) {}
+show :: proc{show_any, show_int}
+
+main :: proc() {
+	value: int
+	show(value, <|>)
+}
+`, `
+  show_any(value: int, <|width: int|>)
+> show_int(value: int, <|width: int|>)`)
+	expect_signatures(t, `
+package game
+
+show_any :: proc(value: $T, width: int) {}
+show_int :: proc(value: int, width: int) {}
+show :: proc{show_any, show_int}
+
+main :: proc() {
+	value: int
+	show(value, 1<|>)
+}
+`, `
+  show_any(value: int, <|width: int|>)
+> show_int(value: int, <|width: int|>)`)
+}
+
+@(test)
+signature_help_ignores_later_lines_in_an_unclosed_call :: proc(t: ^testing.T) {
+	expect_signatures(t, `
+package game
+
+open_name :: proc(name: string) {}
+open_size :: proc(name: string, size: int) {}
+open :: proc{open_name, open_size}
+other: int
+
+main :: proc() {
+	open("a"<|>,
+	other
+}
+`, `
+> open_name(<|name: string|>)
+  open_size(<|name: string|>, size: int)`)
+}
+
+@(test)
+signature_help_marks_nothing_for_a_name_that_is_unknown :: proc(t: ^testing.T) {
+	expect_signatures(t, `
+package game
+
+heal :: proc(name: string, amount: int) {}
+
+main :: proc() { heal(amount = 1, <|>) }
+`, "heal(name: string, amount: int)")
+}
+
+@(test)
+signature_help_lists_only_direct_fields_of_a_literal :: proc(t: ^testing.T) {
+	expect_signatures(t, `
+package game
+
+Base :: struct { id: int }
+Player :: struct { using base: Base, health: int }
+
+player := Player{{}, <|>}
+`, "Player{base: Base, <|health: int|>}")
+}
