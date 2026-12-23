@@ -1,6 +1,7 @@
 package unit_tests
 
 import "../../src/lsp"
+import "../../src/text"
 import "../testkit"
 import "core:fmt"
 import "core:slice"
@@ -287,6 +288,40 @@ expect_import_offers :: proc(client: ^testkit.Client, path, use: string, expecte
 		offered[i] = strings.trim_suffix(strings.trim_prefix(action.title, "Import \""), "\"")
 	}
 	testing.expectf(client.t, slice.equal(offered, expected), "%s offers %q instead of %q", use, offered, expected, loc = loc)
+}
+
+@(test)
+a_local_name_of_another_procedure_does_not_hide_a_missing_import :: proc(t: ^testing.T) {
+	client := start_with_packages(t)
+	defer testkit.disconnect(client)
+	expect_quick_fix(client, "Import \"core:strings\"", `
+=== game/a.odin
+ package game
+ 
++import "core:strings"
++
+ other :: proc(strings: int) {}
+ main :: proc() { str<|>ings.to_upper() }
+`)
+}
+
+@(test)
+windows_line_endings_are_kept_by_import_actions :: proc(t: ^testing.T) {
+	code :: "package game\r\n\r\nimport \"core:os\"\r\nimport \"vendor:raylib\"\r\nimport \"core:fmt\"\r\n"
+	client := start_with_packages(t)
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "game/a.odin", code)
+	params := lsp.Code_Action_Params {
+		text_document = {testkit.uri_in(client, "game/a.odin")},
+	}
+	params.ctx.only = {lsp.SOURCE_ORGANIZE_IMPORTS}
+	actions, _ := testkit.request_result(client, "textDocument/codeAction", params, []lsp.Code_Action)
+	if !testing.expect_value(t, len(actions), 1) {
+		return
+	}
+	edits := actions[0].edit.(lsp.Workspace_Edit).changes[params.text_document.uri]
+	organized, _ := text.apply_edits(code, edits, client.encoding, context.temp_allocator)
+	testing.expect_value(t, organized, "package game\r\n\r\nimport \"core:fmt\"\r\nimport \"core:os\"\r\n\r\nimport \"vendor:raylib\"\r\n")
 }
 
 @(test)
