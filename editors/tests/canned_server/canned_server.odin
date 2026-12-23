@@ -24,6 +24,8 @@ FEATURES := []request.Feature {
 			request.method("textDocument/prepareRename", prepare_rename),
 			request.method("textDocument/rename", rename),
 			request.method("textDocument/formatting", format),
+			request.method("textDocument/rangeFormatting", format_range),
+			request.method("workspace/symbol", find_symbol),
 		},
 		completion = {complete = complete, trigger_characters = {"."}},
 		code_actions = {offer = extract_variable, kinds = {lsp.REFACTOR_EXTRACT}},
@@ -31,6 +33,8 @@ FEATURES := []request.Feature {
 			capabilities.hover_provider = true
 			capabilities.definition_provider = true
 			capabilities.formatting_provider = true
+			capabilities.range_formatting_provider = true
+			capabilities.workspace_symbol_provider = true
 			capabilities.rename_provider = lsp.Rename_Options{true}
 		},
 	},
@@ -75,6 +79,10 @@ definition :: proc(ctx: ^request.Context, params: lsp.Text_Document_Position_Par
 	if word_at(ctx, params.position).text != HEAL {
 		return nil
 	}
+	return signature_in_player(ctx)
+}
+
+signature_in_player :: proc(ctx: ^request.Context) -> lsp.Location {
 	file := project_file(ctx, PLAYER)
 	start := strings.index(file.text, SIGNATURE)
 	return request.location_of(ctx, file, start, start + len(HEAL))
@@ -101,11 +109,24 @@ rename :: proc(ctx: ^request.Context, params: lsp.Rename_Params) -> lsp.Workspac
 	return {changes = changes}
 }
 
-format :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> []lsp.Text_Edit {
+format :: proc(ctx: ^request.Context, _: lsp.Text_Document_Params) -> []lsp.Text_Edit {
+	return remove_extra_spaces(ctx, 0, len(ctx.file.text))
+}
+
+Range_Params :: struct {
+	text_document: lsp.Text_Document_Identifier `json:"textDocument"`,
+	range:         lsp.Range,
+}
+
+format_range :: proc(ctx: ^request.Context, params: Range_Params) -> []lsp.Text_Edit {
+	return remove_extra_spaces(ctx, request.offset_at(ctx, params.range.start), request.offset_at(ctx, params.range.end))
+}
+
+remove_extra_spaces :: proc(ctx: ^request.Context, from, to: int) -> []lsp.Text_Edit {
 	edits := make([dynamic]lsp.Text_Edit)
-	for start := 0; start < len(ctx.file.text); start += 1 {
+	for start := from; start < to; start += 1 {
 		end := start
-		for end < len(ctx.file.text) && ctx.file.text[end] == ' ' {
+		for end < to && ctx.file.text[end] == ' ' {
 			end += 1
 		}
 		if end - start > 1 {
@@ -114,6 +135,15 @@ format :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> []lsp
 		}
 	}
 	return edits[:]
+}
+
+find_symbol :: proc(ctx: ^request.Context, params: lsp.Workspace_Symbol_Params) -> []lsp.Workspace_Symbol {
+	if params.query != HEAL {
+		return nil
+	}
+	symbols := make([]lsp.Workspace_Symbol, 1)
+	symbols[0] = {name = HEAL, kind = .Function, location = signature_in_player(ctx)}
+	return symbols
 }
 
 complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> (list: lsp.Completion_List) {

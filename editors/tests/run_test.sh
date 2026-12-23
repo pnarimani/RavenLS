@@ -66,4 +66,12 @@ ODINLS_LIMIT_SECONDS=3
 expect_failure "tests that never end" "took longer than 3 seconds"
 ODINLS_LIMIT_SECONDS=20
 
+break_a_copy
+echo 'local local' >>"$scratch/broken/nvim/lua/odinls/suggested.lua"
+expect_failure "a syntax error in the suggestions" "suggested.lua"
+
+break_a_copy
+sed -i.bak 's#textDocument/definition#textDocument/nonsense#' "$scratch/broken/nvim/lua/odinls/suggested.lua"
+expect_failure "a mapping to an unknown method" "gd"
+
 [ "$failures" -eq 0 ]

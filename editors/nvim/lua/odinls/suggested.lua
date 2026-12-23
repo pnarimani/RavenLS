@@ -1,7 +1,8 @@
 local mappings = {
   { 'n', 'gd', 'textDocument/definition', vim.lsp.buf.definition, 'Go to definition' },
   { 'n', 'gW', 'workspace/symbol', vim.lsp.buf.workspace_symbol, 'Find a symbol in the workspace' },
-  { { 'n', 'x' }, '<leader>f', 'textDocument/formatting', vim.lsp.buf.format, 'Format' },
+  { 'n', '<leader>f', 'textDocument/formatting', vim.lsp.buf.format, 'Format the file' },
+  { 'x', '<leader>f', 'textDocument/rangeFormatting', vim.lsp.buf.format, 'Format the selection' },
 }
 
 vim.api.nvim_create_autocmd('LspAttach', {
@@ -12,9 +13,9 @@ vim.api.nvim_create_autocmd('LspAttach', {
       return
     end
     for _, mapping in ipairs(mappings) do
-      local modes, keys, method, action, description = unpack(mapping)
+      local mode, keys, method, action, description = unpack(mapping)
       if client:supports_method(method) then
-        vim.keymap.set(modes, keys, function()
+        vim.keymap.set(mode, keys, function()
           action()
         end, { buffer = event.buf, desc = description })
       end

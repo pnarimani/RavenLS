@@ -192,18 +192,102 @@ local function forget_edits()
   end
 end
 
+local function press(keys)
+  vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(keys, true, false, true), 'x', false)
+end
+
+local editor_checks = {}
+
+editor_checks['gd goes to the definition'] = function(buffer)
+  vim.api.nvim_win_set_cursor(0, { 6, 6 })
+  press('gd')
+  eventually(function()
+    return vim.api.nvim_get_current_buf() ~= buffer and vim.api.nvim_get_current_line()
+  end, 'heal :: proc')
+end
+
+editor_checks['gW finds a symbol'] = function()
+  press('gWheal<CR>')
+  eventually(function()
+    return vim.iter(vim.fn.getqflist()):map(function(item)
+      return item.text
+    end):join('\n')
+  end, 'heal')
+  vim.cmd('silent cclose')
+end
+
+editor_checks['the leader key and f format the file'] = function(buffer)
+  vim.api.nvim_buf_set_lines(buffer, 5, 6, true, { '\tgame.heal(5)    // now' })
+  press('<leader>f')
+  eventually(function()
+    return text_of(buffer)
+  end, '\tgame.heal(5) // now')
+end
+
+editor_checks['the leader key and f format the selection'] = function(buffer)
+  vim.api.nvim_buf_set_lines(buffer, 4, 6, true, { 'main   :: proc() {', '\tgame.heal(5)    // now' })
+  vim.api.nvim_win_set_cursor(0, { 6, 0 })
+  press('V<leader>f')
+  eventually(function()
+    return text_of(buffer)
+  end, 'main   :: proc() {\n\tgame.heal(5) // now')
+end
+
+editor_checks['completion opens while typing'] = function(buffer)
+  assert(#vim.api.nvim_get_autocmds({ event = 'InsertCharPre', buffer = buffer }) > 0, 'nothing listens to typed characters')
+end
+
+editor_checks['mappings appear only if the server supports them'] = function(buffer, client)
+  local function mapped()
+    local keys = {}
+    for _, mode in ipairs({ 'n', 'x' }) do
+      for _, mapping in ipairs(vim.api.nvim_buf_get_keymap(buffer, mode)) do
+        if mapping.lhs ~= 'K' then
+          table.insert(keys, mode .. ' ' .. mapping.lhs)
+          vim.keymap.del(mode, mapping.lhs, { buffer = buffer })
+        end
+      end
+    end
+    table.sort(keys)
+    return table.concat(keys, ', ')
+  end
+  assert(mapped() == 'n \\f, n gW, n gd, x \\f')
+  local capabilities = client.server_capabilities
+  client.server_capabilities = {}
+  vim.api.nvim_exec_autocmds('LspAttach', { group = 'odinls.suggested', buffer = buffer, data = { client_id = client.id } })
+  client.server_capabilities = capabilities
+  local unexpected = mapped()
+  vim.api.nvim_exec_autocmds('LspAttach', { group = 'odinls.suggested', buffer = buffer, data = { client_id = client.id } })
+  assert(unexpected == '', unexpected .. ' is mapped although the server supports nothing')
+end
+
 local failures = 0
+local function run(name, action)
+  local passed, problem = xpcall(action, debug.traceback)
+  io.stdout:write(('%s  %s\n'):format(passed and 'ok     ' or 'FAILED ', name))
+  if not passed then
+    failures = failures + 1
+    io.stdout:write(problem, '\n')
+  end
+  forget_edits()
+end
+
 for _, row in ipairs(vim.json.decode(read(vim.env.ODINLS_FEATURES))) do
   if row.landed or is_canned then
-    local passed, problem = xpcall(check, debug.traceback, row)
-    io.stdout:write(('%s  %s\n'):format(passed and 'ok     ' or 'FAILED ', row.check))
-    if not passed then
-      failures = failures + 1
-      io.stdout:write(problem, '\n')
-    end
-    forget_edits()
+    run(row.check, function()
+      check(row)
+    end)
   else
     io.stdout:write(('pending  %s\n'):format(row.check))
+  end
+end
+
+if is_canned then
+  for name, editor_check in vim.spairs(editor_checks) do
+    run(name, function()
+      local buffer = open('main.odin')
+      editor_check(buffer, attached_client(buffer))
+    end)
   end
 end
 return failures == 0
