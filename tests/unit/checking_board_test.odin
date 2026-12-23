@@ -52,8 +52,10 @@ begin_board :: proc(trial: ^Board_Trial, t: ^testing.T) {
 		}
 		strings.write_string(&shown, testkit.render_markers({text = file.text, ranges = ranges[:]}))
 		append(&trial.published, strings.to_string(shown))
-		trial.last = params
-		trial.last.diagnostics = slice.clone(params.diagnostics)
+		if os.base(path) == "main.odin" {
+			trial.last = params
+			trial.last.diagnostics = slice.clone(params.diagnostics)
+		}
 	})
 }
 

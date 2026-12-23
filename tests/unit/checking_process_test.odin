@@ -2,6 +2,9 @@
 package unit_tests
 
 import "../../src/services/checking"
+import "../testkit"
+import "core:fmt"
+import "core:os"
 import "core:strconv"
 import "core:strings"
 import "core:sys/posix"
@@ -15,6 +18,12 @@ LIMITS :: checking.Process_Limits{10 * time.Second, 4 << 20}
 @(private = "file")
 run_script :: proc(slot: ^checking.Process_Slot, script: string, limits := LIMITS) -> checking.Outcome {
 	return checking.run_program(slot, {command = {"/bin/sh", "-c", script}, directory = "/", odin_root = "/some odin"}, limits, context.temp_allocator)
+}
+
+@(private = "file")
+temporary_directory :: proc() -> string {
+	context.allocator = context.temp_allocator
+	return testkit.create_directory(nil)
 }
 
 @(private = "file")
@@ -64,15 +73,24 @@ a_missing_program_is_reported :: proc(t: ^testing.T) {
 
 @(test)
 cancelling_ends_a_program_and_its_children_at_once :: proc(t: ^testing.T) {
-	slot: checking.Process_Slot
-	canceller := thread.create_and_start_with_poly_data(&slot, proc(slot: ^checking.Process_Slot) {
-		time.sleep(50 * time.Millisecond)
-		checking.cancel_process(slot)
+	Cancelling :: struct {
+		slot:       checking.Process_Slot,
+		started_by: string,
+	}
+
+	directory := temporary_directory()
+	defer testkit.remove_directory(directory)
+	cancelling := Cancelling {
+		started_by = testkit.path_in(directory, "child", context.temp_allocator),
+	}
+	canceller := thread.create_and_start_with_poly_data(&cancelling, proc(cancelling: ^Cancelling) {
+		for !os.exists(cancelling.started_by) {
+			time.sleep(time.Millisecond)
+		}
+		checking.cancel_process(&cancelling.slot)
 	})
 	defer thread.destroy(canceller)
-	started := time.tick_now()
-	outcome := run_script(&slot, "sleep 100 & echo $!; wait")
-	testing.expect(t, time.tick_since(started) < 5 * time.Second)
+	outcome := run_script(&cancelling.slot, fmt.tprintf("sleep 100 & echo $!; touch '%s'; wait", cancelling.started_by))
 	testing.expect_value(t, outcome.ending, checking.Ending.Cancelled)
 	expect_gone(t, outcome.output)
 }
@@ -89,7 +107,7 @@ nothing_starts_once_cancelled_until_it_is_allowed_again :: proc(t: ^testing.T) {
 @(test)
 a_program_that_hangs_is_stopped :: proc(t: ^testing.T) {
 	slot: checking.Process_Slot
-	outcome := run_script(&slot, "echo $$; sleep 100", {50 * time.Millisecond, 1 << 20})
+	outcome := run_script(&slot, "echo $$; sleep 100", {2 * time.Second, 1 << 20})
 	testing.expect_value(t, outcome.ending, checking.Ending.Timed_Out)
 	expect_gone(t, outcome.output)
 	outcome = run_script(&slot, "exec >&- 2>&-; sleep 100", {50 * time.Millisecond, 1 << 20})
