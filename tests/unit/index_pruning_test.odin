@@ -22,12 +22,15 @@ a_limit_returns_the_first_of_all_results :: proc(t: ^testing.T) {
 	}
 	indexed := start_index(t, strings.to_string(code))
 	defer stop_index(indexed)
+	cut := 0
 	for pattern in ([]string{"a", "b", "ab", "abc", "Bc", "a_b", "ab1", "cab2"}) {
 		all := index.search(indexed.snapshot, {text = pattern})
 		first := index.search(indexed.snapshot, {text = pattern, limit = 20})
 		testing.expect_value(t, len(first), min(20, len(all)))
+		cut += 1 if len(all) > len(first) else 0
 		for found, i in first {
 			testing.expectf(t, found.name == all[i].name, "%s: number %d is %s instead of %s", pattern, i, found.name, all[i].name)
 		}
 	}
+	testing.expectf(t, cut >= 5, "the limit mattered for only %d patterns", cut)
 }
