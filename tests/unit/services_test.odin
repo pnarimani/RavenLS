@@ -194,7 +194,7 @@ endless_background_work_neither_blocks_requests_nor_outlives_the_server :: proc(
 }
 
 @(private = "file")
-indexed_packages :: proc(ctx: ^request.Context, params: struct {}) -> []index.Package {
+indexed_packages :: proc(ctx: ^request.Context, params: struct {}) -> []index.Listed_Package {
 	return ctx.view.index.packages if ctx.view.index != nil else nil
 }
 
@@ -205,7 +205,7 @@ INDEX_READERS := []request.Method{request.method("test/indexedPackages", indexed
 wait_for_package :: proc(client: ^testkit.Client, collection, name: string, loc := #caller_location) {
 	started := time.tick_now()
 	for time.tick_since(started) < testkit.ANSWER_TIMEOUT {
-		packages, _ := testkit.request_result(client, "test/indexedPackages", struct {}{}, []index.Package, loc)
+		packages, _ := testkit.request_result(client, "test/indexedPackages", struct {}{}, []index.Listed_Package, loc)
 		for found in packages {
 			if found.collection == collection && found.name == name {
 				return
@@ -388,7 +388,7 @@ the_fixture_root_replaces_the_installed_libraries :: proc(t: ^testing.T) {
 	client := connect(t, "package game\n", service_options(services.ALL, {{methods = INDEX_READERS}}))
 	defer testkit.disconnect(client)
 	wait_for_package(client, "core", "strings")
-	packages, _ := testkit.request_result(client, "test/indexedPackages", struct {}{}, []index.Package)
+	packages, _ := testkit.request_result(client, "test/indexedPackages", struct {}{}, []index.Listed_Package)
 	names := make([]string, len(packages))
 	for found, i in packages {
 		names[i] = strings.concatenate({found.collection, ":", found.name})

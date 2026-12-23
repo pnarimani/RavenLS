@@ -12,24 +12,55 @@ ARENA_LIMITS :: arenas.Limits {
 	max_free   = 1,
 }
 
-Package :: struct {
+Listed_Package :: struct {
 	collection: string,
 	name:       string,
 	directory:  string,
 }
 
 Snapshot :: struct {
-	packages:        []Package,
+	packages:        []Listed_Package,
 	arena:           ^virtual.Arena,
 	pool:            ^arenas.Pool,
+	parts:           []Part,
 	reference_count: int,
 }
 
-create :: proc(pool: ^arenas.Pool, packages: []Package) -> ^Snapshot {
+@(private)
+Part :: struct {
+	segment: ^Segment,
+}
+
+create_from_segments :: proc(pool: ^arenas.Pool, segments: []^Segment) -> ^Snapshot {
+	snapshot := create(pool, nil)
+	snapshot.parts = make([]Part, len(segments), virtual.arena_allocator(snapshot.arena))
+	for segment, i in segments {
+		snapshot.parts[i] = {retain_segment(segment)}
+	}
+	return snapshot
+}
+
+declarations_in_package :: proc(snapshot: ^Snapshot, directory: string, allocator := context.allocator) -> []Declaration {
+	found := make([dynamic]Declaration, allocator)
+	for part in snapshot.parts {
+		segment := part.segment
+		for file in segment.files {
+			if text_of(segment, segment.packages[file.pkg].directory) != directory {
+				continue
+			}
+			for entry in segment.entries[file.first_entry:][:file.entry_count] {
+				append(&found, declaration_of(segment, entry))
+			}
+		}
+	}
+	return found[:]
+}
+
+create :: proc(pool: ^arenas.Pool, packages: []Listed_Package) -> ^Snapshot {
 	arena := arenas.acquire(pool)
 	context.allocator = virtual.arena_allocator(arena)
 	snapshot := new(Snapshot)
-	snapshot.packages = make([]Package, len(packages))
+	snapshot.packages = make([]Listed_Package, len(packages))
 	for source, i in packages {
 		snapshot.packages[i] = {strings.clone(source.collection), strings.clone(source.name), strings.clone(source.directory)}
 	}
@@ -46,6 +77,9 @@ retain :: proc(snapshot: ^Snapshot) -> ^Snapshot {
 
 release :: proc(snapshot: ^Snapshot) {
 	if sync.atomic_sub(&snapshot.reference_count, 1) == 1 {
+		for part in snapshot.parts {
+			release_segment(part.segment)
+		}
 		arenas.release(snapshot.pool, snapshot.arena)
 	}
 }

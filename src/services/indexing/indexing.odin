@@ -52,7 +52,7 @@ settings_changed :: proc(data: rawptr, owner: ^service.Owner, settings: ^workspa
 
 @(private)
 list_packages :: proc(job: ^Job, stop: ^cancellation.Token) {
-	packages := make([dynamic]index.Package, context.temp_allocator)
+	packages := make([dynamic]index.Listed_Package, context.temp_allocator)
 	for collection in job.settings.collections {
 		add_packages(&packages, collection.name, collection.path, stop)
 	}
@@ -68,9 +68,9 @@ list_packages :: proc(job: ^Job, stop: ^cancellation.Token) {
 }
 
 @(private)
-add_packages :: proc(packages: ^[dynamic]index.Package, collection, root: string, stop: ^cancellation.Token) {
+add_packages :: proc(packages: ^[dynamic]index.Listed_Package, collection, root: string, stop: ^cancellation.Token) {
 	for found in workspace.list_packages(root, stop, context.temp_allocator) {
-		append(packages, index.Package{collection, found.name, found.directory})
+		append(packages, index.Listed_Package{collection, found.name, found.directory})
 	}
 }
 

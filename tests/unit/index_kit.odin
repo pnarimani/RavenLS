@@ -1,0 +1,91 @@
+package unit_tests
+
+import "../../src/arenas"
+import "../../src/index"
+import "../../src/syntax"
+import "../../src/workspace"
+import "../testkit"
+import "base:runtime"
+import "core:fmt"
+import "core:slice"
+import "core:strings"
+import "core:testing"
+
+WORKSPACE :: "/work"
+
+Indexed :: struct {
+	t:         ^testing.T,
+	sources:   arenas.Pool,
+	indexes:   arenas.Pool,
+	settings:  workspace.Settings,
+	files:     []testkit.Project_File,
+	snapshot:  ^index.Snapshot,
+	allocator: runtime.Allocator,
+}
+
+index_settings :: proc(target := "linux_amd64", defines: []workspace.Define = nil) -> (settings: workspace.Settings) {
+	settings.roots = slice.clone([]string{WORKSPACE}, context.temp_allocator)
+	settings.collections = slice.clone([]workspace.Collection{{"base", "/odin/base"}, {"core", "/odin/core"}, {"vendor", "/odin/vendor"}}, context.temp_allocator)
+	settings.target, _ = workspace.parse_target(target)
+	settings.defines = defines
+	return
+}
+
+place_in_index :: proc(path: string) -> (full_path: string, place: index.Place) {
+	folder := path[:max(0, strings.last_index_byte(path, '/'))]
+	for collection in ([]string{"base", "core", "vendor"}) {
+		if strings.has_prefix(folder, collection) && strings.has_prefix(folder[len(collection):], "/") {
+			return fmt.tprintf("/odin/%s", path), {fmt.tprintf("/odin/%s", folder), fmt.tprintf("%s:%s", collection, folder[len(collection) + 1:]), false}
+		}
+	}
+	directory := WORKSPACE if folder == "" else fmt.tprintf("%s/%s", WORKSPACE, folder)
+	return fmt.tprintf("%s/%s", WORKSPACE, path), {directory, "", true}
+}
+
+start_index :: proc(t: ^testing.T, source: string, settings := workspace.Settings{}, loc := #caller_location) -> ^Indexed {
+	indexed := new(Indexed, context.temp_allocator)
+	indexed.t = t
+	indexed.settings = settings if settings.roots != nil else index_settings()
+	arenas.init(&indexed.sources, syntax.ARENA_LIMITS, context.temp_allocator)
+	arenas.init(&indexed.indexes, index.ARENA_LIMITS, context.temp_allocator)
+	problem: string
+	indexed.files, problem = testkit.parse_project(source)
+	testing.expect_value(t, problem, "", loc = loc)
+
+	segments := make([dynamic]^index.Segment, context.temp_allocator)
+	for file in indexed.files {
+		append(&segments, segment_of(indexed, file.path, file.source.text))
+	}
+	indexed.snapshot = index.create_from_segments(&indexed.indexes, segments[:])
+	for segment in segments {
+		index.release_segment(segment)
+	}
+	return indexed
+}
+
+segment_of :: proc(indexed: ^Indexed, path, code: string) -> ^index.Segment {
+	full_path, place := place_in_index(path)
+	file := syntax.create(&indexed.sources, full_path, 1, code)
+	defer syntax.release(file)
+	draft := index.draft_file(file, place, &indexed.settings, context.temp_allocator)
+	return index.create_segment(&indexed.indexes, {draft})
+}
+
+stop_index :: proc(indexed: ^Indexed) {
+	index.release(indexed.snapshot)
+	testing.expect_value(indexed.t, arenas.live_count(&indexed.indexes), 0)
+	testing.expect_value(indexed.t, arenas.live_count(&indexed.sources), 0)
+	arenas.destroy(&indexed.indexes)
+	arenas.destroy(&indexed.sources)
+}
+
+expect_lines :: proc(t: ^testing.T, actual, expected: []string, loc := #caller_location) {
+	testing.expectf(
+		t,
+		slice.equal(actual, expected),
+		"expected:\n%s\nbut got:\n%s",
+		strings.join(expected, "\n", context.temp_allocator),
+		strings.join(actual, "\n", context.temp_allocator),
+		loc = loc,
+	)
+}
