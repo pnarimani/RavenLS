@@ -3,6 +3,7 @@ package unit_tests
 import "../../src/services/checking"
 import "../../src/workspace"
 import "core:slice"
+import "core:strings"
 import "core:testing"
 
 @(private = "file")
@@ -73,4 +74,22 @@ broken_code_still_has_a_header :: proc(t: ^testing.T) {
 	for code in ([]string{"package", "import", "import \"", "import x", "/*", "#+build", "#+", "\"", "package game\nimport \"core:fmt"}) {
 		header_of(code)
 	}
+}
+
+@(test)
+code_inside_strings_and_comments_is_not_read :: proc(t: ^testing.T) {
+	for quote in ([]string{"`", "```", "\"\"\""}) {
+		context.allocator = context.temp_allocator
+		inside := "\nmain :: proc() {}\nimport \"core:fake\"\npackage fake\n/*\n"
+		header := header_of(strings.concatenate({"package game\n\nTEMPLATE :: ", quote, inside, quote, "\nimport \"core:fmt\"\n"}))
+		testing.expect_value(t, header.package_name, "game")
+		testing.expectf(t, !header.declares_main, "read main inside %s", quote)
+		testing.expectf(t, slice.equal(header.imports, []string{"core:fmt"}), "read %q inside %s", header.imports, quote)
+	}
+	header := header_of("/* `\n/* package fake\n*/ main :: proc() {}\n*/\npackage game\nmain :: proc() {}\n")
+	testing.expect_value(t, header.package_name, "game")
+	testing.expect(t, header.declares_main)
+	closed := header_of("package game\nA :: ```\n` ``\nmain :: proc() {}\n```\nB :: \"\"\"\n\\\"\"\"\nmain :: proc() {}\n\"\"\"\nC :: \"\"\nD :: `one`\n")
+	testing.expect(t, !closed.declares_main)
+	testing.expect(t, header_of("package game\nA :: ``` ``` /* */ // `\nmain :: proc() {}\n").declares_main)
 }

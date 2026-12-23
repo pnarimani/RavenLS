@@ -16,10 +16,10 @@ Header :: struct {
 read_header :: proc(code: string, target: workspace.Target, allocator := context.allocator) -> (header: Header) {
 	imports := make([dynamic]string, allocator)
 	tags := make([dynamic]tokenizer.Token, context.temp_allocator)
-	comment_depth := 0
+	enclosure: Enclosure
 	rest := code
 	for line in strings.split_lines_iterator(&rest) {
-		if comment_depth == 0 {
+		if enclosure == {} {
 			statement := strings.trim_left_space(line)
 			switch {
 			case strings.has_prefix(statement, "import"):
@@ -32,7 +32,7 @@ read_header :: proc(code: string, target: workspace.Target, allocator := context
 				header.declares_main ||= strings.has_prefix(strings.trim_left_space(line[len("main"):]), "::")
 			}
 		}
-		comment_depth = comment_depth_after(line, comment_depth)
+		enclosure = enclosure_after(line, enclosure)
 	}
 	header.imports = imports[:]
 	header.is_included = strings.trim_space(code) != "" && matches_target(tags, target)
@@ -80,26 +80,47 @@ first_word :: proc(line: string) -> string {
 }
 
 @(private = "file")
-comment_depth_after :: proc(line: string, depth: int) -> int {
-	depth := depth
-	if depth == 0 && !strings.contains(line, "/*") {
-		return 0
+Enclosure :: struct {
+	comment_depth: int,
+	closing_quote: string,
+}
+
+@(private = "file")
+enclosure_after :: proc(line: string, before: Enclosure) -> Enclosure {
+	if before == {} && strings.index_byte(line, '`') < 0 && !strings.contains(line, "/*") && !strings.contains(line, `"""`) {
+		return {}
 	}
-	for i := 0; i < len(line); i += 1 {
-		pair := line[i:min(i + 2, len(line))]
+	enclosure := before
+	for i := 0; i < len(line); {
+		rest := line[i:]
 		switch {
-		case pair == "/*":
-			depth += 1
+		case enclosure.closing_quote != "":
+			if strings.has_prefix(rest, enclosure.closing_quote) {
+				i += len(enclosure.closing_quote)
+				enclosure.closing_quote = ""
+			} else {
+				i += 2 if rest[0] == '\\' && enclosure.closing_quote == `"""` else 1
+			}
+		case strings.has_prefix(rest, "/*"):
+			enclosure.comment_depth += 1
+			i += 2
+		case enclosure.comment_depth > 0:
+			is_end := strings.has_prefix(rest, "*/")
+			enclosure.comment_depth -= int(is_end)
+			i += 2 if is_end else 1
+		case strings.has_prefix(rest, "//"):
+			return {}
+		case strings.has_prefix(rest, `"""`), strings.has_prefix(rest, "```"):
+			enclosure.closing_quote = `"""` if rest[0] == '"' else "```"
+			i += 3
+		case rest[0] == '`':
+			enclosure.closing_quote = "`"
 			i += 1
-		case depth > 0 && pair == "*/":
-			depth -= 1
+		case rest[0] == '"' || rest[0] == '\'':
+			i += quoted_length(rest)
+		case:
 			i += 1
-		case depth > 0:
-		case pair == "//":
-			return 0
-		case line[i] == '"' || line[i] == '`' || line[i] == '\'':
-			i += quoted_length(line[i:]) - 1
 		}
 	}
-	return depth
+	return enclosure
 }
