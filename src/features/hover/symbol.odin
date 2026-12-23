@@ -60,10 +60,12 @@ explain_universal :: proc(sheet: ^Sheet, subject: ^Subject) {
 	#partial switch symbol.kind {
 	case .Builtin:
 		sheet.text = documentation.explanation_of(.Builtin, symbol.name)
-		if documented := documentation.symbol_of_builtin(session, symbol); documented != nil {
+		if written, is_written := documentation.written_signature_of(symbol.name); is_written {
+			append(&sheet.code, strings.concatenate({symbol.name, " :: proc(", strings.join(written.parameters, ", "), ") -> ", written.result}))
+		} else if documented := documentation.symbol_of_builtin(session, symbol); documented != nil {
 			append(&sheet.code, documentation.declaration_of(session, documented))
-			if comment := documentation.comment_of(documented); comment != "" {
-				sheet.text = comment
+			if sheet.text == "" {
+				sheet.text = documentation.comment_of(documented)
 			}
 		} else {
 			append(&sheet.code, symbol.name)

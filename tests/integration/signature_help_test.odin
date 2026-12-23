@@ -111,3 +111,25 @@ heal :: proc(name: string, amount: int) {}
 main :: proc() { heal("a", <|>) }
 `, "heal(name: string, <|amount: int|>)")
 }
+
+@(test)
+signature_help_knows_procedures_of_the_language :: proc(t: ^testing.T) {
+	expect_signatures(t, `
+package game
+
+least := min(1, 2, <|>)
+`, "min(<|values: ..T|>) -> T")
+	expect_signatures(t, `
+package game
+
+zipped := soa_zip(first, <|>)
+`, "soa_zip(<|slices: ...|>) -> #soa[]Struct")
+	expect_signatures(t, `
+package game
+
+Point :: struct { x: int }
+offset := offset_of(Point, <|>)
+`, `
+  offset_of(selector: $T) -> uintptr
+> offset_of($T: typeid, <|member: $M|>) -> uintptr`)
+}

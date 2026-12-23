@@ -130,3 +130,26 @@ heal :: proc(amount: f32) {}
 main :: proc() { he<|>al() }
 `, "heal :: proc(amount: f32)\n```\n\n---\n\nGives health back.")
 }
+
+@(test)
+hover_explains_procedures_of_the_language :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	expected := [][3]string {
+		{"len", "len :: proc(array: Array_Type) -> int", "The number of elements"},
+		{"offset_of", "offset_of :: proc{offset_of_selector, offset_of_member}", "How many bytes lie before a field"},
+		{"quaternion", "quaternion :: proc(imag, jmag, kmag, real: Float) -> Quaternion_Type", "Makes a quaternion from its four named parts"},
+		{"expand_values", "expand_values :: proc(value: Struct_Or_Array) -> (A, B, C, ...)\n", "into several values"},
+		{"compress_values", "compress_values :: proc(values: ...) -> Struct_Or_Array_Like_Type\n", "the opposite of `expand_values`"},
+		{"min", "min :: proc(values: ..T) -> T\n", "The smallest of the values"},
+		{"max", "max :: proc(values: ..T) -> T", "The largest of the values"},
+		{"soa_zip", "soa_zip :: proc(slices: ...) -> #soa[]Struct\n", "Joins slices"},
+		{"soa_unzip", "soa_unzip :: proc(value: $S/#soa[]$E) -> (slices: ...)\n", "one slice for each field"},
+		{"unreachable", "unreachable :: proc() -> !\n", "never gets here"},
+		{"raw_data", "raw_data :: proc(t: $T) -> rawptr", "The pointer to the first element"},
+	}
+	for builtin in expected {
+		source := strings.concatenate({"package game\n\nmain :: proc() { ", builtin[0][:1], "<|>", builtin[0][1:], "() }\n"})
+		expect_hover(t, source, builtin[1])
+		expect_hover(t, source, builtin[2])
+	}
+}

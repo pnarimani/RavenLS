@@ -6,6 +6,7 @@ import "../../request"
 import "../../sema"
 import "../../syntax"
 import "core:odin/ast"
+import "core:strings"
 
 FEATURE := request.Feature {
 	methods   = METHODS,
@@ -190,6 +191,9 @@ help_with_generic_type :: proc(ctx: ^request.Context, call: ^ast.Call_Expr, open
 @(private = "file")
 help_with_builtin :: proc(ctx: ^request.Context, call: ^ast.Call_Expr, open: sema.Open_Call) -> Maybe(lsp.Signature_Help) {
 	session := &ctx.resolver
+	if written, is_written := documentation.written_signature_of(open.callee.name); is_written {
+		return help_with_written(ctx, written, open.argument)
+	}
 	documented := documentation.symbol_of_builtin(session, open.callee)
 	if documented == nil {
 		return nil
@@ -214,11 +218,36 @@ help_with_builtin :: proc(ctx: ^request.Context, call: ^ast.Call_Expr, open: sem
 		label: Label
 		names := write_as_declared(&label, open.callee.name, member.file, type)
 		single := information(&label, active_name(call.args, ctx.file.text, call.open.offset, names, open.argument))
-		comment := documentation.comment_of(member)
-		describe(ctx, &single, comment if comment != "" else documentation.explanation_of(.Builtin, member.name))
+		text := documentation.explanation_of(.Builtin, member.name)
+		describe(ctx, &single, text if text != "" else documentation.comment_of(member))
 		append(&signatures, single)
 	}
-	return finished(signatures[:], 0)
+	active := 0
+	for signature, i in signatures {
+		if signature.active_parameter.? < len(signature.parameters) {
+			active = i
+			break
+		}
+	}
+	return finished(signatures[:], active)
+}
+
+@(private = "file")
+help_with_written :: proc(ctx: ^request.Context, written: documentation.Written_Signature, argument: int) -> Maybe(lsp.Signature_Help) {
+	label: Label
+	begin_label(&label, written.name)
+	add_text(&label, "(")
+	for parameter, i in written.parameters {
+		add_separator(&label, i)
+		add_parameter(&label, parameter)
+		label.is_open = strings.contains(parameter, "..")
+	}
+	add_text(&label, ") -> ")
+	add_text(&label, written.result)
+	signatures := make([]lsp.Signature_Information, 1)
+	signatures[0] = information(&label, argument)
+	describe(ctx, &signatures[0], documentation.explanation_of(.Builtin, written.name))
+	return finished(signatures, 0)
 }
 
 @(private = "file")
