@@ -1,0 +1,34 @@
+package testkit
+
+import "core:fmt"
+import "core:os"
+
+create_directory :: proc(files: []Project_File) -> string {
+	created, error := os.make_directory_temp("", "odinls-*", context.allocator)
+	fmt.assertf(error == nil, "could not create a temporary directory: %v", error)
+	root, _ := os.get_absolute_path(created, context.allocator)
+	for file in files {
+		write_file(root, file.path, file.source.text)
+	}
+	return root
+}
+
+write_file :: proc(root, path, code: string) {
+	full_path := path_in(root, path)
+	directory := os.dir(full_path)
+	if !os.is_directory(directory) {
+		error := os.make_directory_all(directory)
+		fmt.assertf(error == nil, "could not create %s: %v", directory, error)
+	}
+	error := os.write_entire_file(full_path, code)
+	fmt.assertf(error == nil, "could not write %s: %v", full_path, error)
+}
+
+remove_directory :: proc(root: string) {
+	_ = os.remove_all(root)
+}
+
+path_in :: proc(root, path: string) -> string {
+	full_path, _ := os.join_path({root, path}, context.allocator)
+	return full_path
+}
