@@ -146,12 +146,13 @@ local function check_settings_problem(row)
   end
   local path = project .. '/' .. row.file
   local before = read(path)
+  local place = row.at:gsub('|', '')
+  local start = assert(before:find(place, 1, true), 'the file does not contain ' .. place) + row.at:find('|', 1, true) - 1
+  local after = before:sub(1, start - 1) .. row.type .. before:sub(start)
   eventually(function()
-    vim.fn.writefile(vim.split((before:gsub(vim.pesc((row.at:gsub('|', ''))), function()
-      return (row.at:gsub('|', function()
-        return row.type
-      end))
-    end)), '\n'), path, 'b')
+    vim.fn.delete(path)
+    vim.wait(500)
+    vim.fn.writefile(vim.split(after, '\n'), path, 'b')
     vim.wait(1000, function()
       return #messages > 0
     end, 10)
