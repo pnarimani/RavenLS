@@ -233,33 +233,35 @@ CONDITIONS :: []string {
 	"size_of(i128) == 16",
 }
 
-@(test)
-conditions_are_decided_like_in_the_compiler :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	code := strings.builder_make()
-	strings.write_string(&code, "package conditions\n\n")
-	for condition, i in CONDITIONS {
-		fmt.sbprintf(&code, "when %s {{\n\tyes_%d :: 1\n\t#panic(\"yes_%d;\")\n}} else {{\n\tno_%d :: 1\n\t#panic(\"no_%d;\")\n}}\n", condition, i, i, i, i)
-	}
-	directory := testkit.create_directory({{path = "main.odin", source = {text = strings.to_string(code)}}})
-	defer testkit.remove_directory(directory)
-	pool: arenas.Pool
-	arenas.init(&pool, syntax.ARENA_LIMITS)
-	defer arenas.destroy(&pool)
-	for target in ([]string{"linux_amd64", "windows_i386", "js_wasm32", "js_wasm64p32", "freestanding_arm64"}) {
-		_, _, errors, _ := os.process_exec({command = {"odin", "check", directory, "-no-entry-point", "-max-error-count:200", fmt.tprintf("-target:%s", target)}}, context.allocator)
-		settings: workspace.Settings
-		settings.target, _ = workspace.parse_target(target)
-		file := syntax.create(&pool, "/work/main.odin", 1, strings.to_string(code))
-		defer syntax.release(file)
-		names := make(map[string]bool)
-		for declaration in index.draft_file(file, {directory = "/work"}, &settings).declarations {
-			names[declaration.name] = true
-		}
+when .Thread not_in ODIN_SANITIZER_FLAGS {
+	@(test)
+	conditions_are_decided_like_in_the_compiler :: proc(t: ^testing.T) {
+		context.allocator = context.temp_allocator
+		code := strings.builder_make()
+		strings.write_string(&code, "package conditions\n\n")
 		for condition, i in CONDITIONS {
-			for branch in ([]string{"yes", "no"}) {
-				name := fmt.tprintf("%s_%d", branch, i)
-				testing.expectf(t, strings.contains(string(errors), fmt.tprintf("%s;", name)) == (name in names), "%s: is %q %s?", target, condition, branch)
+			fmt.sbprintf(&code, "when %s {{\n\tyes_%d :: 1\n\t#panic(\"yes_%d;\")\n}} else {{\n\tno_%d :: 1\n\t#panic(\"no_%d;\")\n}}\n", condition, i, i, i, i)
+		}
+		directory := testkit.create_directory({{path = "main.odin", source = {text = strings.to_string(code)}}})
+		defer testkit.remove_directory(directory)
+		pool: arenas.Pool
+		arenas.init(&pool, syntax.ARENA_LIMITS)
+		defer arenas.destroy(&pool)
+		for target in ([]string{"linux_amd64", "windows_i386", "js_wasm32", "js_wasm64p32", "freestanding_arm64"}) {
+			_, _, errors, _ := os.process_exec({command = {"odin", "check", directory, "-no-entry-point", "-max-error-count:200", fmt.tprintf("-target:%s", target)}}, context.allocator)
+			settings: workspace.Settings
+			settings.target, _ = workspace.parse_target(target)
+			file := syntax.create(&pool, "/work/main.odin", 1, strings.to_string(code))
+			defer syntax.release(file)
+			names := make(map[string]bool)
+			for declaration in index.draft_file(file, {directory = "/work"}, &settings).declarations {
+				names[declaration.name] = true
+			}
+			for condition, i in CONDITIONS {
+				for branch in ([]string{"yes", "no"}) {
+					name := fmt.tprintf("%s_%d", branch, i)
+					testing.expectf(t, strings.contains(string(errors), fmt.tprintf("%s;", name)) == (name in names), "%s: is %q %s?", target, condition, branch)
+				}
 			}
 		}
 	}
