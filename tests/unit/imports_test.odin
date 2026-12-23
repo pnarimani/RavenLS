@@ -291,6 +291,13 @@ expect_import_offers :: proc(client: ^testkit.Client, path, use: string, expecte
 }
 
 @(test)
+an_import_cut_off_at_the_end_of_the_file_is_no_problem :: proc(t: ^testing.T) {
+	for ending in ([]string{"import", "import ", "import\n", "import f", "import f ", "import \"", "import \"core:fmt", "@(require) import", "import \"a\" import", "using import", "import `", "import 'a", "import é"}) {
+		expect_no_code_action(t, ORGANIZE, testkit.join_source("package game<|>\n\n", ending))
+	}
+}
+
+@(test)
 a_local_name_of_another_procedure_does_not_hide_a_missing_import :: proc(t: ^testing.T) {
 	client := start_with_packages(t)
 	defer testkit.disconnect(client)

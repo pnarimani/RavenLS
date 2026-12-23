@@ -48,7 +48,7 @@ read_import :: proc(file: ^File, declaration: ^ast.Import_Decl) -> (found: Impor
 	quoted, is_quoted := quoted_text(declaration.relpath.text, declaration.relpath.pos.offset)
 	found.path = quoted.value
 
-	start := first_offset(declaration)
+	start := min(first_offset(declaration), len(code))
 	line := text.line_at(file.lines, start)
 	found.start = int(file.lines[line])
 	is_first_in_line := strings.trim_space(code[found.start:start]) == ""
@@ -56,7 +56,7 @@ read_import :: proc(file: ^File, declaration: ^ast.Import_Decl) -> (found: Impor
 		found.start = start_of_docs(file, line, found.start)
 	}
 
-	end := declaration.relpath.pos.offset + len(declaration.relpath.text)
+	end := min(declaration.relpath.pos.offset + len(declaration.relpath.text), len(code))
 	_, end_of_line := text.line_span(code, file.lines, text.line_at(file.lines, end))
 	found.end = max(end, end_of_line)
 	rest := strings.trim_space(code[end:found.end])
