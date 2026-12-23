@@ -10,7 +10,8 @@ Block_End :: struct {
 }
 
 Body_Memory :: struct {
-	nodes: []byte,
+	nodes:   []byte,
+	pending: Pending,
 }
 
 parse_skipped_body :: proc(source: ^ast.File, body: ^ast.Block_Stmt, memory: ^Body_Memory) -> ^ast.Block_Stmt {
@@ -24,6 +25,7 @@ parse_skipped_body :: proc(source: ^ast.File, body: ^ast.Block_Stmt, memory: ^Bo
 	p.file = &file
 	p.curr_proc = body
 	p.node_memory = memory.nodes
+	p.pending = &memory.pending
 	p.tok.flags += {.Insert_Semicolon}
 	init_tokenizer(&p.tok, source.src[:body.end.offset], source.fullpath, nil)
 	p.tok.line_count = body.open.line

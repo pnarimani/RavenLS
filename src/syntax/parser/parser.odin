@@ -5,6 +5,7 @@ import "core:odin/ast"
 import "core:odin/tokenizer"
 
 import "core:fmt"
+import "core:slice"
 import "core:strings"
 
 Warning_Handler :: #type proc(pos: tokenizer.Pos, fmt: string, args: ..any)
@@ -54,6 +55,7 @@ Parser :: struct {
 	skips_bodies: bool,
 
 	node_memory: []byte,
+	pending: ^Pending,
 }
 
 NODE_CHUNK_SIZE :: 32 << 10
@@ -98,6 +100,29 @@ new_node_until :: proc(p: ^Parser, $T: typeid, pos: tokenizer.Pos, last: ^ast.No
 }
 
 @(private)
+Pending :: struct {
+	nodes:    [dynamic]rawptr,
+	prefixed: [dynamic]Expr_And_Flags,
+	comments: [dynamic]tokenizer.Token,
+}
+
+@(private)
+take_pending :: proc(p: ^Parser, first: int, $T: typeid) -> []^T {
+	taken := copy_exactly(slice.reinterpret([]^T, p.pending.nodes[first:]))
+	resize(&p.pending.nodes, first)
+	return taken
+}
+
+@(private)
+copy_exactly :: proc(list: []$E) -> []E {
+	if len(list) == 0 {
+		return nil
+	}
+	copied := make([]E, len(list))
+	copy(copied, list)
+	return copied
+}
+
 new_node :: proc {
 	new_node_between,
 	new_node_until,
@@ -221,6 +246,10 @@ parse_file :: proc(p: ^Parser, file: ^ast.File) -> bool {
 	}
 
 	p.tok.flags += {.Insert_Semicolon}
+
+	pending: Pending
+	p.pending = &pending
+	defer p.pending = nil
 
 	p.file = file
 	init_tokenizer(&p.tok, file.src, file.fullpath, p.err)
@@ -391,21 +420,19 @@ consume_comment :: proc(p: ^Parser) -> (tok: tokenizer.Token, end_line: int) {
 }
 
 consume_comment_group :: proc(p: ^Parser, n: int) -> (comments: ^ast.Comment_Group, end_line: int) {
-	list: [dynamic]tokenizer.Token
+	clear(&p.pending.comments)
 	end_line = p.curr_tok.pos.line
 	for p.curr_tok.kind == .Comment &&
 	    p.curr_tok.pos.line <= end_line+n {
 		comment: tokenizer.Token
 		comment, end_line = consume_comment(p)
-		append(&list, comment)
+		append(&p.pending.comments, comment)
 	}
 
-	if len(list) > 0 && !p.peeking {
+	if list := p.pending.comments[:]; len(list) > 0 && !p.peeking {
 		comments = new_node(p, ast.Comment_Group, list[0].pos, end_pos(list[len(list)-1]))
-		comments.list = list[:]
+		comments.list = copy_exactly(list)
 		append(&p.file.comments, comments)
-	} else {
-		delete(list)
 	}
 
 	return
@@ -857,7 +884,7 @@ expect_block_close :: proc(p: ^Parser) -> tokenizer.Token {
 }
 
 parse_stmt_list :: proc(p: ^Parser) -> []^ast.Stmt {
-	list: [dynamic]^ast.Stmt
+	first := len(p.pending.nodes)
 	for p.curr_tok.kind != .Case &&
 	    p.curr_tok.kind != .Close_Brace &&
 	    p.curr_tok.kind != .EOF &&
@@ -865,7 +892,7 @@ parse_stmt_list :: proc(p: ^Parser) -> []^ast.Stmt {
 		stmt := parse_stmt(p)
 		if stmt != nil {
 			if _, ok := stmt.derived.(^ast.Empty_Stmt); !ok {
-				append(&list, stmt)
+				append(&p.pending.nodes, stmt)
 				if es, es_ok := stmt.derived.(^ast.Expr_Stmt); es_ok && es.expr != nil {
 					if _, pl_ok := es.expr.derived.(^ast.Proc_Lit); pl_ok {
 						error(p, stmt.pos, "procedure literal evaluated but not used")
@@ -874,7 +901,7 @@ parse_stmt_list :: proc(p: ^Parser) -> []^ast.Stmt {
 			}
 		}
 	}
-	return list[:]
+	return take_pending(p, first, ast.Stmt)
 }
 
 parse_block_stmt :: proc(p: ^Parser, is_when: bool, header := tokenizer.Pos{}) -> ^ast.Stmt {
@@ -2153,7 +2180,7 @@ check_procedure_name_list :: proc(p: ^Parser, names: []^ast.Expr) -> bool {
 }
 
 parse_ident_list :: proc(p: ^Parser, allow_poly_names: bool) -> []^ast.Expr {
-	list: [dynamic]^ast.Expr
+	first := len(p.pending.nodes)
 
 	for {
 		if allow_poly_names && p.curr_tok.kind == .Dollar {
@@ -2164,10 +2191,10 @@ parse_ident_list :: proc(p: ^Parser, allow_poly_names: bool) -> []^ast.Expr {
 			}
 			poly_name := new_node(p, ast.Poly_Type, tok.pos, ident)
 			poly_name.type = ident
-			append(&list, poly_name)
+			append(&p.pending.nodes, poly_name)
 		} else {
 			ident := parse_ident(p)
-			append(&list, ident)
+			append(&p.pending.nodes, ident)
 		}
 		if p.curr_tok.kind != .Comma ||
 		   p.curr_tok.kind == .EOF {
@@ -2176,12 +2203,12 @@ parse_ident_list :: proc(p: ^Parser, allow_poly_names: bool) -> []^ast.Expr {
 		advance_token(p)
 	}
 
-	return list[:]
+	return take_pending(p, first, ast.Expr)
 }
 
 parse_field_list :: proc(p: ^Parser, follow: tokenizer.Token_Kind, allowed_flags: ast.Field_Flags) -> (field_list: ^ast.Field_List, total_name_count: int) {
 	handle_field :: proc(p: ^Parser,
-	                     seen_ellipsis: ^bool, fields: ^[dynamic]^ast.Field,
+	                     seen_ellipsis: ^bool,
 	                     docs: ^ast.Comment_Group,
 	                     names: []^ast.Expr,
 	                     allowed_flags, set_flags: ast.Field_Flags,
@@ -2273,7 +2300,7 @@ parse_field_list :: proc(p: ^Parser, follow: tokenizer.Token_Kind, allowed_flags
 		field.docs    = docs
 		field.flags   = flags
 		field.comment = p.line_comment if p.line_comment != nil else line_comment
-		append(fields, field)
+		append(&p.pending.nodes, field)
 
 		return ok
 	}
@@ -2282,10 +2309,9 @@ parse_field_list :: proc(p: ^Parser, follow: tokenizer.Token_Kind, allowed_flags
 
 	docs := p.lead_comment
 
-	fields: [dynamic]^ast.Field
-
-	list: [dynamic]Expr_And_Flags
-	defer delete(list)
+	first := len(p.pending.nodes)
+	first_prefixed := len(p.pending.prefixed)
+	defer resize(&p.pending.prefixed, first_prefixed)
 
 	seen_ellipsis := false
 
@@ -2305,10 +2331,11 @@ parse_field_list :: proc(p: ^Parser, follow: tokenizer.Token_Kind, allowed_flags
 		}
 
 		eaf := Expr_And_Flags{param, prefix_flags}
-		append(&list, eaf)
+		append(&p.pending.prefixed, eaf)
 		allow_token(p, .Comma) or_break
 	}
 
+	list := p.pending.prefixed[first_prefixed:]
 	if p.curr_tok.kind != .Colon {
 		for eaf in list {
 			type := eaf.expr
@@ -2333,10 +2360,10 @@ parse_field_list :: proc(p: ^Parser, follow: tokenizer.Token_Kind, allowed_flags
 			field.docs    = docs
 			field.flags   = flags
 			field.comment = p.line_comment
-			append(&fields, field)
+			append(&p.pending.nodes, field)
 		}
 	} else {
-		names := convert_to_ident_list(p, list[:], true, allow_poly_names)
+		names := convert_to_ident_list(p, list, true, allow_poly_names)
 		if len(names) == 0 {
 			error(p, p.curr_tok.pos, "empty field declaration")
 		}
@@ -2346,7 +2373,7 @@ parse_field_list :: proc(p: ^Parser, follow: tokenizer.Token_Kind, allowed_flags
 			set_flags = list[0].flags
 		}
 		total_name_count += len(names)
-		handle_field(p, &seen_ellipsis, &fields, docs, names, allowed_flags, set_flags)
+		handle_field(p, &seen_ellipsis, docs, names, allowed_flags, set_flags)
 
 		for !is_field_list_end(p, follow) {
 			docs = p.lead_comment
@@ -2354,12 +2381,12 @@ parse_field_list :: proc(p: ^Parser, follow: tokenizer.Token_Kind, allowed_flags
 			names = parse_ident_list(p, allow_poly_names)
 
 			total_name_count += len(names)
-			handle_field(p, &seen_ellipsis, &fields, docs, names, allowed_flags, set_flags) or_break
+			handle_field(p, &seen_ellipsis, docs, names, allowed_flags, set_flags) or_break
 		}
 	}
 
 	field_list = new_node(p, ast.Field_List, start_tok.pos, p.curr_tok.pos)
-	field_list.list = fields[:]
+	field_list.list = take_pending(p, first, ast.Field)
 	return
 }
 
@@ -3442,7 +3469,7 @@ parse_literal_value :: proc(p: ^Parser, type: ^ast.Expr) -> ^ast.Comp_Lit {
 }
 
 parse_call_expr :: proc(p: ^Parser, operand: ^ast.Expr) -> ^ast.Expr {
-	args: [dynamic]^ast.Expr
+	first := len(p.pending.nodes)
 
 	ellipsis: tokenizer.Token
 
@@ -3485,7 +3512,7 @@ parse_call_expr :: proc(p: ^Parser, operand: ^ast.Expr) -> ^ast.Expr {
 			error(p, arg.pos, "Positional arguments are not allowed after '..'")
 		}
 
-		append(&args, arg)
+		append(&p.pending.nodes, arg)
 
 		if ellipsis.pos.line != 0 {
 			seen_ellipsis = true
@@ -3500,7 +3527,7 @@ parse_call_expr :: proc(p: ^Parser, operand: ^ast.Expr) -> ^ast.Expr {
 	ce := new_node(p, ast.Call_Expr, operand.pos, end_pos(close))
 	ce.expr     = operand
 	ce.open     = open.pos
-	ce.args     = args[:]
+	ce.args     = take_pending(p, first, ast.Expr)
 	ce.ellipsis = ellipsis
 	ce.close    = close.pos
 
@@ -3943,17 +3970,17 @@ parse_binary_expr :: proc(p: ^Parser, lhs: bool, prec_in: int) -> ^ast.Expr {
 }
 
 parse_expr_list :: proc(p: ^Parser, lhs: bool) -> ([]^ast.Expr) {
-	list: [dynamic]^ast.Expr
+	first := len(p.pending.nodes)
 	for {
 		expr := parse_expr(p, lhs)
-		append(&list, expr)
+		append(&p.pending.nodes, expr)
 		if p.curr_tok.kind != .Comma || p.curr_tok.kind == .EOF {
 			break
 		}
 		advance_token(p)
 	}
 
-	return list[:]
+	return take_pending(p, first, ast.Expr)
 }
 parse_lhs_expr_list :: proc(p: ^Parser) -> []^ast.Expr {
 	return parse_expr_list(p, true)
