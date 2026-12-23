@@ -1,20 +1,26 @@
 package unit_tests
 
 import "../../src/arenas"
+import "../../src/cancellation"
+import "../../src/index"
 import "../../src/lsp"
 import "../../src/request"
 import "../../src/sema"
 import "../../src/server"
+import "../../src/service"
 import "../../src/syntax"
+import "../../src/workspace"
 import "../testkit"
 import "base:runtime"
 import "core:mem"
+import "core:mem/virtual"
 import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:sync"
 import "core:testing"
 import "core:thread"
+import "core:time"
 
 @(private = "file")
 read_document :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> string {
@@ -91,6 +97,7 @@ read_while_it_changes :: proc(ctx: ^request.Context, params: Path_Params) -> []s
 Package_Contents :: struct {
 	texts:      []string,
 	kept_files: int,
+	listed:     int,
 }
 
 @(private = "file")
@@ -101,7 +108,7 @@ package_contents :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params
 	request.visit_files(ctx, paths, &texts, proc(ctx: ^request.Context, file: ^syntax.File, texts: ^[dynamic]string) {
 		append(texts, strings.clone(file.text))
 	})
-	return {texts[:], len(ctx.files.held) - held_before}
+	return {texts[:], len(ctx.files.held) - held_before, len(paths)}
 }
 
 @(private = "file")
@@ -404,6 +411,22 @@ files_on_disk_are_reread_after_a_watched_change :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_reported_change_counts_even_if_the_file_looks_the_same :: proc(t: ^testing.T) {
+	client := connect(t, "package game\n", test_options())
+	defer testkit.disconnect(client)
+	path := testkit.path_in(client.directory, "main.odin", context.temp_allocator)
+	long_ago := time.unix(1_000_000_000, 0)
+	_ = os.change_times(path, long_ago, long_ago)
+	expect_document(client, "main.odin", "package game\n")
+
+	testkit.write_file(client.directory, "main.odin", "package fame\n")
+	_ = os.change_times(path, long_ago, long_ago)
+	events := []lsp.File_Event{{testkit.uri_in(client, "main.odin"), .Changed}}
+	testkit.notify(client, "workspace/didChangeWatchedFiles", lsp.Did_Change_Watched_Files_Params{events})
+	expect_document(client, "main.odin", "package fame\n")
+}
+
+@(test)
 saving_updates_what_other_files_see :: proc(t: ^testing.T) {
 	client := connect(t, "package old\n", test_options())
 	defer testkit.disconnect(client)
@@ -500,15 +523,33 @@ nothing_outlives_the_server :: proc(t: ^testing.T) {
 	}
 }
 
+@(private = "file")
+publisher := service.Service {
+	name = "publisher",
+	start = proc(host: ^service.Host) -> rawptr {
+		return host
+	},
+	settings_changed = proc(data: rawptr, owner: ^service.Owner, settings: ^workspace.Settings) {
+		host := (^service.Host)(data)
+		for _ in 0 ..< 3 {
+			service.publish_index(owner, index.create(host.index_pool, nil))
+			_ = service.current_view(owner)
+		}
+	},
+	stop = proc(data: rawptr) {},
+}
+
 @(test)
 arenas_are_all_returned_when_the_server_stops :: proc(t: ^testing.T) {
-	counted := server.start({features = TEST_FEATURES, worker_count = 2, output = {nil, proc(data: rawptr, body: string) {}}}, runtime.heap_allocator())
+	counted := server.start({features = TEST_FEATURES, services = {publisher}, worker_count = 2, output = {nil, proc(data: rawptr, body: string) {}}}, runtime.heap_allocator())
 	server.post(counted, `{"id":1,"method":"initialize","params":{}}`)
 	server.post(counted, `{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///a.odin","version":1,"text":"package a"}}}`)
 	server.post(counted, `{"id":2,"method":"test/countDeclarations","params":{"textDocument":{"uri":"file:///a.odin"}}}`)
 	server.stop(counted)
 	testing.expect_value(t, arenas.live_count(&counted.files), 0)
 	testing.expect_value(t, arenas.live_count(&counted.messages), 0)
+	testing.expect_value(t, arenas.live_count(&counted.listings), 0)
+	testing.expect_value(t, arenas.live_count(&counted.indexes), 0)
 	server.destroy(counted)
 }
 
@@ -557,6 +598,7 @@ expect_package :: proc(client: ^testkit.Client, path: string, expected: []string
 	contents, _ := testkit.request_result(client, "test/packageContents", document_params(client, path), Package_Contents, loc)
 	testing.expectf(client.t, slice.equal(contents.texts, expected), "expected %q, got %q", expected, contents.texts, loc = loc)
 	testing.expect_value(client.t, contents.kept_files, 0, loc = loc)
+	testing.expect_value(client.t, contents.listed, len(expected), loc = loc)
 }
 
 @(test)
@@ -752,4 +794,29 @@ a_request_sees_one_version_of_a_file :: proc(t: ^testing.T) {
 	testing.expectf(t, slice.equal(texts, []string{"package first\n", "package first\n", "package first\n"}), "got %q", texts)
 	later, _ := testkit.request_result(client, "test/readPath", params, string)
 	testing.expect_value(t, later, "package changed\n")
+}
+
+@(test)
+nothing_is_accepted_before_the_server_is_initialized :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project("package on_disk\n")
+	client := testkit.connect_in_process(t, files, test_options())
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "main.odin", "package too_early\n")
+	testkit.initialize(client, test_options())
+	expect_document(client, "main.odin", "package on_disk\n")
+}
+
+@(test)
+a_cancelled_result_is_not_written :: proc(t: ^testing.T) {
+	arena: virtual.Arena
+	defer virtual.arena_destroy(&arena)
+	context.allocator = virtual.arena_allocator(&arena)
+	answer_too_late :: proc(ctx: ^request.Context, params: struct {}) -> string {
+		cancellation.cancel(&ctx.cancellation)
+		return "nobody waits for this"
+	}
+	method := request.method("test/late", answer_too_late)
+	ctx: request.Context
+	testing.expect_value(t, method.run(&ctx, i64(1), ""), "")
 }

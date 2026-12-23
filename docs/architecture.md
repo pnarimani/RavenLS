@@ -17,8 +17,8 @@ A package may import only the packages listed next to it, plus `base` and `core`
 | `src/index` | The immutable symbol index | `arenas` |
 | `src/snapshot` | The `View`: settings, open files, disk files, listings and index at one moment | `index`, `syntax`, `workspace` |
 | `src/sema` | The resolver: a session per request and a cache shared by all of them | `arenas`, `cancellation`, `index`, `snapshot`, `syntax`, `workspace` |
-| `src/request` | What a handler sees: the context, method and provider registration | everything above, except `arenas` and `tasks` |
-| `src/features/<name>` | One editor feature | everything above, except `arenas` and `tasks` |
+| `src/request` | What a handler sees: the context, method and provider registration | everything above, except `arenas`, `tasks` and `threads` |
+| `src/features/<name>` | One editor feature | everything above, except `arenas`, `tasks` and `threads` |
 | `src/features` | The table of all features | `request`, `features/<name>` |
 | `src/service` | The contract of a background service | `arenas`, `cancellation`, `index`, `lsp`, `snapshot`, `syntax`, `workspace` |
 | `src/services/<name>` | One background service | `service` and what it may import |
@@ -44,7 +44,7 @@ Features and services never import each other or `server`. A feature sees the wo
 | Message, handler allocations, response | The request's arena, which is `context.allocator` in a handler | The response is written |
 | `syntax.File`: text, line table, AST | Reference count | The last view, request or cache releases it |
 | `workspace.Settings` | Reference count | The last view releases it |
-| `workspace.View` | Reference count | The next edit, once running requests finish |
+| `snapshot.View` | Reference count | The next edit, once running requests finish |
 | `index.Snapshot` | Reference count | A newer one is published and the last view releases it |
 | Disk files in `workspace.Sources` | Least-recently-used cache, 96 MB of arenas including trees | Evicted, or changed on disk |
 | `workspace.Listings` | Reference count | A document opens or closes, a file or the configuration changes |
@@ -60,6 +60,7 @@ Anything that must live longer needs its own memory and must hold a reference wi
 addresses are recycled, and a path or version number can come back with different content.
 
 `make asan` poisons released arenas and keeps them out of use for a while, so reading a released file or message is reported.
+A pool that several threads use needs an allocator that is safe for threads, never `context.temp_allocator`.
 
 ## Files
 - Every path in the server is canonical: links are resolved, so a file has one path however it is reached. URIs sent to the editor use the workspace folder as the editor spelled it.
@@ -143,7 +144,7 @@ Create `src/services/<name>/<name>.odin` with a `SERVICE`, and add it to `ALL` i
 
 Callbacks run on the owner thread and must return quickly. The `owner` argument gives access to the state and only exists there:
 - `service.current_view(owner)` returns the current view. Retain it to use it in background work.
-- `service.publish_index(owner, snapshot)` puts a new index into every later view. It takes over the caller's reference.
+- `service.publish_index(owner, snapshot)` puts a new index into every later view. It takes over the caller's reference. Create the snapshot in `host.index_pool`, which outlives every service.
 
 The host works on any thread:
 - `service.submit(host, run, data, discard)` runs `run(data, stop)` in the background. Check `stop` with `cancellation.is_cancelled` in long loops.

@@ -27,6 +27,14 @@ text_ids_and_any_key_order_are_accepted :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_request_with_the_id_null_is_still_a_request :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	message, problem := lsp.parse_message(`{"id":null,"method":"shutdown"}`)
+	testing.expect_value(t, problem, nil)
+	testing.expect_value(t, message.kind, lsp.Message_Kind.Request)
+}
+
+@(test)
 messages_without_an_id_are_notifications :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	message, problem := lsp.parse_message(`{"method":"initialized"}`)

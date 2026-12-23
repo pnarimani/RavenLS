@@ -2,6 +2,7 @@ package unit_tests
 
 import "../../src/cancellation"
 import "../../src/tasks"
+import "base:runtime"
 import "core:sync"
 import "core:testing"
 import "core:thread"
@@ -141,4 +142,36 @@ interactive_work_overtakes_everything_that_waits :: proc(t: ^testing.T) {
 	testing.expect(t, sync.wait_with_timeout(&interactive.finished, PATIENCE), "waiting work ran first")
 	sync.post(&waiting.open, 2)
 	tasks.stop(&pool)
+}
+
+@(private = "file")
+Temporary_Use :: struct {
+	before:   [4]uint,
+	taken:    int,
+	finished: sync.Sema,
+}
+
+@(test)
+workers_give_back_temporary_memory_after_every_task :: proc(t: ^testing.T) {
+	use: Temporary_Use
+	pool: tasks.Pool
+	tasks.start(&pool, 1)
+	for _ in use.before {
+		tasks.submit(&pool, .Interactive, proc(data: rawptr) {
+			use := (^Temporary_Use)(data)
+			use.before[use.taken] = temporary_memory_in_use()
+			use.taken += 1
+			_ = make([]byte, 1 << 20, context.temp_allocator)
+			sync.post(&use.finished)
+		}, &use)
+		testing.expect(t, sync.wait_with_timeout(&use.finished, PATIENCE))
+	}
+	tasks.stop(&pool)
+	for used in use.before {
+		testing.expect(t, used < 1 << 20)
+	}
+}
+
+temporary_memory_in_use :: proc() -> uint {
+	return (^runtime.Default_Temp_Allocator)(context.temp_allocator.data).arena.total_used
 }

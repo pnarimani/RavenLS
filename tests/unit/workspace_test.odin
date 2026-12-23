@@ -471,3 +471,48 @@ visiting_many_files_keeps_only_the_budget_in_memory :: proc(t: ^testing.T) {
 	}
 	testing.expect_value(t, peak.live, 1)
 }
+
+@(test)
+a_tree_parsed_after_loading_also_makes_room :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	disk: Disk
+	open_disk(t, &disk, "\n=== a.odin\npackage a\n=== b.odin\npackage b\n")
+	defer close_disk(t, &disk)
+	first := workspace.load_source(&disk.sources, join(disk.directory, "a.odin"))
+	_ = syntax.tree(first)
+	workspace.return_source(&disk.sources, first)
+	one_tree := workspace.loaded_memory(&disk.sources)
+	disk.sources.budget = one_tree + one_tree / 2
+
+	second := workspace.load_source(&disk.sources, join(disk.directory, "b.odin"))
+	testing.expect(t, workspace.is_source_loaded(&disk.sources, join(disk.directory, "a.odin")), "the unparsed file should still fit")
+	_ = syntax.tree(second)
+	workspace.return_source(&disk.sources, second)
+	testing.expect(t, !workspace.is_source_loaded(&disk.sources, join(disk.directory, "a.odin")))
+	testing.expect(t, workspace.is_source_loaded(&disk.sources, join(disk.directory, "b.odin")))
+}
+
+@(test)
+an_environment_that_points_nowhere_is_ignored :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	root, problem := workspace.find_odin_root("", "/no/such/odin")
+	testing.expect_value(t, problem, "")
+	testing.expect(t, os.is_directory(join(root, "core", "fmt")), root)
+}
+
+@(test)
+a_file_created_without_a_report_joins_its_package :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project("package game\n")
+	directory := testkit.create_directory(files)
+	defer testkit.remove_directory(directory)
+	pool: arenas.Pool
+	arenas.init(&pool, workspace.LISTINGS_ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+	listings := workspace.create_listings(&pool, workspace.host_target(), nil)
+	defer workspace.release_listings(listings)
+
+	testing.expect_value(t, len(workspace.package_files(listings, directory)), 1)
+	testkit.write_file(directory, "player.odin", "package game\n")
+	testing.expect_value(t, len(workspace.package_files(listings, directory)), 2)
+}

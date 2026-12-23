@@ -183,14 +183,14 @@ complete_with_numbers :: proc(ctx: ^request.Context, params: lsp.Completion_Para
 @(private = "file")
 explain_note :: proc(ctx: ^request.Context, item: lsp.Completion_Item) -> lsp.Completion_Item {
 	item := item
-	item.detail = fmt.aprintf("note: %v", item.data)
+	item.detail = fmt.aprintf("%snote: %v", item.detail, item.data)
 	return item
 }
 
 @(private = "file")
 explain_number :: proc(ctx: ^request.Context, item: lsp.Completion_Item) -> lsp.Completion_Item {
 	item := item
-	item.detail = fmt.aprintf("number: %v", item.data)
+	item.detail = fmt.aprintf("%snumber: %v", item.detail, item.data)
 	return item
 }
 
@@ -225,7 +225,7 @@ completions_are_resolved_by_the_provider_that_made_them :: proc(t: ^testing.T) {
 		testing.expect_value(t, resolved.label, item.label)
 		testing.expect_value(t, resolved.detail, expected[i])
 		again, _ := testkit.request_result(client, "completionItem/resolve", resolved, lsp.Completion_Item)
-		testing.expect_value(t, again.detail, expected[i])
+		testing.expect_value(t, again.detail, strings.concatenate({expected[i], expected[i]}, context.temp_allocator))
 	}
 	foreign_item, _ := testkit.request_result(client, "completionItem/resolve", lsp.Completion_Item{label = "unknown", data = json.Integer(3)}, lsp.Completion_Item)
 	testing.expect_value(t, foreign_item.label, "unknown")

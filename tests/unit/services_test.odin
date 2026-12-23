@@ -1,5 +1,6 @@
 package unit_tests
 
+import "../../src/arenas"
 import "../../src/cancellation"
 import "../../src/index"
 import "../../src/lsp"
@@ -16,6 +17,7 @@ import "core:mem"
 import "core:os"
 import "core:slice"
 import "core:strings"
+import "core:sync"
 import "core:testing"
 import "core:thread"
 import "core:time"
@@ -232,8 +234,9 @@ notifications_carry_any_parameters :: proc(t: ^testing.T) {
 
 @(private = "file")
 Kept_View :: struct {
-	host: ^service.Host,
-	view: ^snapshot.View,
+	host:  ^service.Host,
+	view:  ^snapshot.View,
+	files: snapshot.Request_Files,
 }
 
 @(private = "file")
@@ -249,6 +252,9 @@ view_keeper := service.Service {
 		view := service.current_view(owner)
 		if kept.view == nil && view.index != nil {
 			kept.view = snapshot.retain(view)
+			kept.files = snapshot.begin_files(view, kept.host.allocator)
+			player, _ := os.join_path({view.settings.roots[0], "player.odin"}, context.temp_allocator)
+			assert(snapshot.hold_file(&kept.files, player) != nil)
 			tell(kept.host, "kept", "")
 		}
 	},
@@ -256,9 +262,7 @@ view_keeper := service.Service {
 		kept := (^Kept_View)(data)
 		if kept.view != nil {
 			assert(len(kept.view.index.packages) > 0)
-			files := snapshot.begin_files(kept.view)
-			assert(snapshot.hold_file(&files, kept.view.settings.roots[0]) == nil)
-			snapshot.end_files(&files)
+			snapshot.end_files(&kept.files)
 			snapshot.release(kept.view)
 		}
 		free(kept, kept.host.allocator)
@@ -267,7 +271,7 @@ view_keeper := service.Service {
 
 @(test)
 a_service_may_keep_a_view_until_it_stops :: proc(t: ^testing.T) {
-	client := connect(t, "package game\n", service_options({services.ALL[0], view_keeper}, {{methods = INDEX_READERS}}))
+	client := connect(t, "\n=== main.odin\npackage game\n=== player.odin\npackage game\n", service_options({services.ALL[0], view_keeper}, {{methods = INDEX_READERS}}))
 	defer testkit.disconnect(client)
 	wait_for_package(client, "", "")
 	testkit.open_document(client, "main.odin", "package game\n")
@@ -390,4 +394,128 @@ the_fixture_root_replaces_the_installed_libraries :: proc(t: ^testing.T) {
 	slice.sort(names)
 	expected := []string{":", "base:builtin", "base:runtime", "core:encoding/json", "core:fmt", "core:strings", "vendor:raylib"}
 	testing.expectf(t, slice.equal(names, expected), "got %q", names)
+}
+
+@(private = "file")
+wasteful := service.Service {
+	name = "wasteful",
+	start = proc(host: ^service.Host) -> rawptr {
+		return host
+	},
+	file_changed = proc(data: rawptr, owner: ^service.Owner, path: string) {
+		in_use := temporary_memory_in_use()
+		_ = make([]byte, 1 << 20, context.temp_allocator)
+		tell((^service.Host)(data), os.base(path), "clean" if in_use < 1 << 20 else "wasted")
+	},
+	stop = proc(data: rawptr) {},
+}
+
+@(test)
+the_state_owner_gives_back_temporary_memory :: proc(t: ^testing.T) {
+	client := connect(t, "package game\n", service_options({wasteful}))
+	defer testkit.disconnect(client)
+	for name in ([]string{"a.odin", "b.odin", "c.odin"}) {
+		testkit.change_on_disk(client, name, "package game\n")
+		expect_event(client, strings.concatenate({name, " clean"}, context.temp_allocator))
+	}
+}
+
+@(private = "file")
+Blocked_Owner :: struct {
+	host:          ^service.Host,
+	entered, open: sync.Sema,
+}
+
+@(private = "file")
+blocked_owner: Blocked_Owner
+
+@(private = "file")
+owner_blocker := service.Service {
+	name = "owner blocker",
+	start = proc(host: ^service.Host) -> rawptr {
+		blocked_owner.host = host
+		return nil
+	},
+	file_changed = proc(data: rawptr, owner: ^service.Owner, path: string) {
+		sync.post(&blocked_owner.entered)
+		sync.wait(&blocked_owner.open)
+	},
+	stop = proc(data: rawptr) {},
+}
+
+@(test)
+a_call_posted_right_behind_exit_is_discarded :: proc(t: ^testing.T) {
+	client := connect(t, "package game\n", service_options({owner_blocker}))
+	defer testkit.disconnect(client)
+	testkit.change_on_disk(client, "main.odin", "package game\n")
+	sync.wait(&blocked_owner.entered)
+	testkit.notify(client, "exit", nil)
+	host := blocked_owner.host
+	work := new(Late_Work, host.allocator)
+	work^ = {host, "behind exit"}
+	service.post_to_owner(host, proc(work: ^Late_Work, owner: ^service.Owner) {}, work, tell_discarded)
+	sync.post(&blocked_owner.open)
+	expect_event(client, "discarded behind exit")
+}
+
+@(private = "file")
+Recorded_Work :: struct {
+	run:  proc(data: rawptr, stop: ^cancellation.Token),
+	data: rawptr,
+}
+
+@(private = "file")
+Fake_Server :: struct {
+	submitted: [dynamic]Recorded_Work,
+	published: [dynamic]string,
+}
+
+@(test)
+an_index_of_old_settings_never_replaces_a_newer_one :: proc(t: ^testing.T) {
+	context.allocator = runtime.heap_allocator()
+	fake: Fake_Server
+	defer delete(fake.submitted)
+	defer delete(fake.published)
+	index_pool, settings_pool: arenas.Pool
+	arenas.init(&index_pool, index.ARENA_LIMITS)
+	defer arenas.destroy(&index_pool)
+	arenas.init(&settings_pool, workspace.SETTINGS_ARENA_LIMITS)
+	defer arenas.destroy(&settings_pool)
+	host := service.Host {
+		allocator = context.allocator,
+		index_pool = &index_pool,
+		server = &fake,
+		procedures = {
+			submit = proc(host: ^service.Host, run: proc(data: rawptr, stop: ^cancellation.Token), data: rawptr, discard: proc(data: rawptr)) {
+				append(&(^Fake_Server)(host.server).submitted, Recorded_Work{run, data})
+			},
+			post_to_owner = proc(host: ^service.Host, run: proc(data: rawptr, owner: ^service.Owner), data: rawptr, discard: proc(data: rawptr)) {
+				owner := service.Owner {
+					server = host.server,
+					procedures = {publish_index = proc(owner: ^service.Owner, new_index: ^index.Snapshot) {
+						append(&(^Fake_Server)(owner.server).published, "nothing" if len(new_index.packages) == 0 else "packages")
+						index.release(new_index)
+					}},
+				}
+				run(data, &owner)
+			},
+		},
+	}
+	old := workspace.load_settings(&settings_pool, nil)
+	defer workspace.release_settings(old)
+	latest := workspace.load_settings(&settings_pool, nil)
+	defer workspace.release_settings(latest)
+	latest.collections = nil
+
+	indexing := services.ALL[0]
+	state := indexing.start(&host)
+	owner: service.Owner
+	indexing.settings_changed(state, &owner, old)
+	indexing.settings_changed(state, &owner, latest)
+	stop: cancellation.Token
+	fake.submitted[1].run(fake.submitted[1].data, &stop)
+	fake.submitted[0].run(fake.submitted[0].data, &stop)
+	indexing.stop(state)
+	testing.expectf(t, slice.equal(fake.published[:], []string{"nothing"}), "got %q", fake.published)
+	testing.expect_value(t, arenas.live_count(&index_pool), 0)
 }
