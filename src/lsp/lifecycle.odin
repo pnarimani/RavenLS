@@ -41,6 +41,9 @@ Client_Capabilities :: struct {
 		document_symbol: struct {
 			hierarchical: bool `json:"hierarchicalDocumentSymbolSupport"`,
 		} `json:"documentSymbol"`,
+		folding_range:   struct {
+			line_folding_only: bool `json:"lineFoldingOnly"`,
+		} `json:"foldingRange"`,
 	} `json:"textDocument"`,
 }
 
