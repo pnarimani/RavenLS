@@ -71,6 +71,7 @@ Segment :: struct {
 	files:           []File,
 	entries:         []Symbol_Id,
 	names:           []String_Id,
+	letters:         []u64,
 	first_symbols:   []Symbol_Id,
 	symbols:         []Symbol,
 	receivers:       []Keyed_Symbol,
@@ -80,6 +81,8 @@ Segment :: struct {
 	arena:           ^virtual.Arena,
 	pool:            ^arenas.Pool,
 	reference_count: int,
+
+	has_workspace_files: bool,
 }
 
 create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
@@ -117,6 +120,9 @@ create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
 		}
 	}
 	segment.packages = slice.clone(packages[:], allocator)
+	for row in segment.packages {
+		segment.has_workspace_files ||= row.is_in_workspace
+	}
 
 	ranks := rank_names(segment, names[:], &strings_seen, allocator)
 	place_symbols(segment, name_numbers, ranks, allocator)
@@ -273,9 +279,11 @@ rank_names :: proc(segment: ^Segment, names: []string, strings_seen: ^String_Tab
 		return compare_names(a.name, b.name) == .Less
 	})
 	segment.names = make([]String_Id, len(names), allocator)
+	segment.letters = make([]u64, len(names), allocator)
 	ranks := make([]Name_Id, len(names), context.temp_allocator)
 	for entry, rank in sorted {
 		segment.names[rank] = intern(strings_seen, entry.name)
+		segment.letters[rank] = letters_in(entry.name)
 		ranks[entry.number] = Name_Id(rank)
 	}
 	return ranks

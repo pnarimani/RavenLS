@@ -1,7 +1,5 @@
 package index
 
-import "core:slice"
-
 Name_Query :: struct {
 	name:      string,
 	is_prefix: bool,
@@ -9,28 +7,36 @@ Name_Query :: struct {
 	limit:     int,
 }
 
+@(private = "file")
+IN_WORKSPACE :: 1 << 20
+@(private = "file")
+SAME_CASE :: 1 << 21
+
 exported :: proc(snapshot: ^Snapshot, query: Name_Query, allocator := context.allocator) -> []Declaration {
-	found := make([dynamic]Global_Symbol, context.temp_allocator)
+	ranking := begin_ranking(snapshot, query.limit)
 	for part, part_number in snapshot.parts {
 		segment := part.segment
 		first, last := names_to_search(segment, query)
-		for id in segment.first_symbols[first] ..< segment.first_symbols[last] {
-			symbol := segment.symbols[id]
-			if !is_hidden(part, symbol.file) && is_visible_from(segment, symbol, query.from) {
-				append(&found, Global_Symbol{u32(part_number), id})
+		for name in first ..< last {
+			written := text_of(segment, segment.names[name])
+			score := -i32(len(written))
+			if written == query.name {
+				score += SAME_CASE
+			}
+			if score + IN_WORKSPACE < lowest_useful_score(&ranking) {
+				continue
+			}
+			for id in segment.first_symbols[name] ..< segment.first_symbols[name + 1] {
+				symbol := segment.symbols[id]
+				if is_hidden(part, symbol.file) || !is_visible_from(segment, symbol, query.from) {
+					continue
+				}
+				bonus := i32(IN_WORKSPACE) if segment.packages[segment.files[symbol.file].pkg].is_in_workspace else 0
+				rank(&ranking, {{u32(part_number), id}, score + bonus})
 			}
 		}
 	}
-	context.user_ptr = snapshot
-	slice.sort_by(found[:], proc(a, b: Global_Symbol) -> bool {
-		return comes_first((^Snapshot)(context.user_ptr), a, b)
-	})
-	count := min(query.limit, len(found)) if query.limit > 0 else len(found)
-	declarations := make([]Declaration, count, allocator)
-	for &declaration, i in declarations {
-		declaration = declaration_of(snapshot.parts[found[i].part].segment, found[i].symbol)
-	}
-	return declarations
+	return finish_ranking(&ranking, allocator)
 }
 
 @(private = "file")
@@ -45,19 +51,4 @@ names_to_search :: proc(segment: ^Segment, query: Name_Query) -> (first, last: N
 		last += 1
 	}
 	return
-}
-
-@(private = "file")
-comes_first :: proc(snapshot: ^Snapshot, a, b: Global_Symbol) -> bool {
-	first, second := snapshot.parts[a.part].segment, snapshot.parts[b.part].segment
-	x, y := first.symbols[a.symbol], second.symbols[b.symbol]
-	pkg_x, pkg_y := first.packages[first.files[x.file].pkg], second.packages[second.files[y.file].pkg]
-	if pkg_x.is_in_workspace != pkg_y.is_in_workspace {
-		return pkg_x.is_in_workspace
-	}
-	directory_x, directory_y := text_of(first, pkg_x.directory), text_of(second, pkg_y.directory)
-	if directory_x != directory_y {
-		return directory_x < directory_y
-	}
-	return compare_names(text_of(first, first.names[x.name]), text_of(second, second.names[y.name])) == .Less
 }

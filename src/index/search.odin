@@ -1,0 +1,68 @@
+package index
+
+import "../cancellation"
+import "core:strings"
+
+Search_Query :: struct {
+	text:                 string,
+	limit:                int,
+	from:                 string,
+	is_only_in_workspace: bool,
+	leaves_out_private:   bool,
+}
+
+@(private = "file")
+WORKSPACE_BONUS :: 40
+
+@(private = "file")
+NAMES_BETWEEN_CHECKS :: 1 << 11
+
+search :: proc(snapshot: ^Snapshot, query: Search_Query, token: ^cancellation.Token = nil, allocator := context.allocator) -> []Declaration {
+	query := query
+	dot := strings.last_index_byte(query.text, '.')
+	package_pattern := query.text[:max(dot, 0)]
+	pattern := strings.trim_space(query.text[dot + 1:])
+	query.is_only_in_workspace ||= query.text == ""
+	letters := letters_in(pattern)
+
+	ranking := begin_ranking(snapshot, query.limit)
+	for part, part_number in snapshot.parts {
+		segment := part.segment
+		if query.is_only_in_workspace && !segment.has_workspace_files {
+			continue
+		}
+		accepted := packages_to_search(segment, query, package_pattern)
+		for name_letters, rank_of_name in segment.letters {
+			if rank_of_name % NAMES_BETWEEN_CHECKS == 0 && token != nil && cancellation.is_cancelled(token) {
+				return nil
+			}
+			if name_letters & letters != letters {
+				continue
+			}
+			score := fuzzy_score(text_of(segment, segment.names[rank_of_name]), pattern)
+			if score == NO_MATCH || score + WORKSPACE_BONUS < lowest_useful_score(&ranking) {
+				continue
+			}
+			for id in segment.first_symbols[rank_of_name] ..< segment.first_symbols[rank_of_name + 1] {
+				symbol := segment.symbols[id]
+				pkg := segment.files[symbol.file].pkg
+				if !accepted[pkg] || is_hidden(part, symbol.file) || query.leaves_out_private && !is_visible_from(segment, symbol, query.from) {
+					continue
+				}
+				bonus := i32(WORKSPACE_BONUS) if segment.packages[pkg].is_in_workspace else 0
+				rank(&ranking, {{u32(part_number), id}, score + bonus})
+			}
+		}
+	}
+	return finish_ranking(&ranking, allocator)
+}
+
+@(private = "file")
+packages_to_search :: proc(segment: ^Segment, query: Search_Query, pattern: string) -> []bool {
+	accepted := make([]bool, len(segment.packages), context.temp_allocator)
+	for row, i in segment.packages {
+		is_in_scope := row.is_in_workspace || !query.is_only_in_workspace
+		accepted[i] = is_in_scope && (pattern == "" || has_folded_prefix(text_of(segment, row.name), pattern))
+	}
+	return accepted
+}
