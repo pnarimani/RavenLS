@@ -360,8 +360,8 @@ main :: proc(numbers: []f32, entity: Entity) {
 	<type: [^]f32|raw_data(numbers)|>
 	<type: typeid|typeid_of(int)|>
 	<type: ^Type_Info|type_info_of(int)|>
-	<type: complex64|complex(f32(1), 2)|>
-	<type: f32|real(complex(f32(1), 2))|>
+	<type: complex64|complex(numbers[0], 2)|>
+	<type: f32|real(complex(numbers[0], 2))|>
 	<type: [2]f32|swizzle([4]f32{}, 1, 0)|>
 	health, name := expand_values(entity)
 	<type: string|name|>
@@ -378,13 +378,13 @@ main :: proc(numbers: []f32, entity: Entity) {
 }
 
 @(test)
-matrices_multiply_like_the_compiler_says :: proc(t: ^testing.T) {
+matrices_multiply_to_matrices :: proc(t: ^testing.T) {
 	expect_resolution(t, `
 package game
 
 main :: proc(a: matrix[2, 3]f32, b: matrix[3, 4]f32, v: [3]f32) {
 	<type: matrix[2, 4]f32|a * b|>
-	<type: [2]f32|a * v|>
+	<type: matrix[2, 1]f32|a * v|>
 	<type: matrix[2, 3]f32|a * 2|>
 	<type: [3]f32|2 * v|>
 }
@@ -632,6 +632,81 @@ package game
 main :: proc() {
 	mask := <value: 2147483647|~(uint(1) << 31)|>
 	small := <value: 4294967295|max(uint)|>
+}
+`)
+}
+
+@(test)
+builtin_numbers_take_the_type_of_their_typed_arguments :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+import "base:intrinsics"
+
+Number :: distinct f32
+one := f32(1)
+half := f16(1)
+number: Number
+short := i16(1)
+
+main :: proc() {
+	a := complex(1, f32(2)); <type: complex128|a|>
+	b := complex(1, one); <type: complex64|b|>
+	c := complex(half, 2); <type: complex32|c|>
+	d := complex(number, 2); <type: complex64|d|>
+	e := quaternion(w = f32(1), x = 2, y = 3, z = 4); <type: quaternion256|e|>
+	f := quaternion(w = one, x = 2, y = 3, z = 4); <type: quaternion128|f|>
+	g := quaternion(w = 1, x = 2, y = 3, z = one); <type: quaternion128|g|>
+	h := quaternion(real = half, imag = 2, jmag = 3, kmag = 4); <type: quaternion64|h|>
+	i, _ := intrinsics.overflow_add(1, i32(2)); <type: i32|i|>
+	j, _ := intrinsics.overflow_sub(1, short); <type: i16|j|>
+	k, _ := intrinsics.overflow_mul(u8(1), 2); <type: u8|k|>
+	l := intrinsics.saturating_add(1, short); <type: i16|l|>
+	m := clamp(1, 2, one); <type: f32|m|>
+	n := min(1, 2, short); <type: i16|n|>
+}
+`)
+}
+
+@(test)
+products_of_matrices_and_vectors_have_the_shape_of_a_matrix :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+main :: proc() {
+	wide: matrix[3, 4]f32
+	small: matrix[2, 3]f32
+	square: matrix[4, 4]f32
+	rows: #row_major matrix[3, 4]f32
+	three: [3]f32
+	four: [4]f32
+	<type: matrix[2, 4]f32|small * wide|>
+	<type: matrix[3, 1]f32|wide * four|>
+	<type: matrix[1, 4]f32|three * wide|>
+	<type: #row_major matrix[3, 1]f32|rows * four|>
+	<type: [4]f32|square * four|>
+	<type: [4]f32|four * square|>
+}
+`)
+}
+
+@(test)
+pointers_into_struct_of_arrays_reach_the_fields_of_an_element :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+Entity :: struct { <def: health|health|>: int, position: [3]f32 }
+
+main :: proc(slice: #soa[]Entity) {
+	entities: #soa[dynamic]Entity
+	fixed: #soa[4]Entity
+	first := &entities[0]
+	<type: #soa ^#soa[dynamic]Entity|first|>
+	first.<ref: health|health|> = 1
+	<type: [3]f32|first.position|>
+	<type: Entity|first^|>
+	(&fixed[1]).<ref: health|health|> = 2
+	<type: [3]f32|(&slice[1]).position|>
 }
 `)
 }

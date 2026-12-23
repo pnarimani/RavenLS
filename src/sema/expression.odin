@@ -578,14 +578,14 @@ matrix_product :: proc(c: ^Program, left, right: ^Type) -> ^Type {
 		if a.rows == b.rows && a.columns == b.columns && a.rows == a.columns {
 			return left
 		}
-		return create_type(c, Matrix{element = a.element, rows = a.rows, columns = b.columns, generic_rows = a.generic_rows, generic_columns = b.generic_columns})
+		return create_type(c, Matrix{element = a.element, rows = a.rows, columns = b.columns, generic_rows = a.generic_rows, generic_columns = b.generic_columns, is_row_major = a.is_row_major})
 	}
 	if a != nil {
 		if vector := variant_of(right, Array); vector != nil {
 			if a.rows == a.columns && a.generic_rows == nil {
 				return right
 			}
-			return create_type(c, Array{element = a.element, count = a.rows, generic_count = a.generic_rows})
+			return create_type(c, Matrix{element = a.element, rows = a.rows, columns = 1, generic_rows = a.generic_rows, is_row_major = a.is_row_major})
 		}
 		return left
 	}
@@ -594,7 +594,7 @@ matrix_product :: proc(c: ^Program, left, right: ^Type) -> ^Type {
 			if b.rows == b.columns && b.generic_rows == nil {
 				return left
 			}
-			return create_type(c, Array{element = b.element, count = b.columns, generic_count = b.generic_columns})
+			return create_type(c, Matrix{element = b.element, rows = 1, columns = b.columns, generic_columns = b.generic_columns, is_row_major = b.is_row_major})
 		}
 		return right
 	}

@@ -216,7 +216,8 @@ dereferenced :: proc(type: ^Type) -> ^Type {
 	case Pointer:
 		return variant.element
 	case Soa_Pointer:
-		return variant.element
+		columns := variant_of(variant.element, Soa)
+		return columns.element if columns != nil else variant.element
 	}
 	return type
 }

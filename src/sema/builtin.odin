@@ -238,6 +238,9 @@ Float_Kind :: enum u8 {
 @(private = "file")
 check_complex :: proc(operands: []Operand, hint: ^Type, kinds: [Float_Kind]Basic_Kind, default: Basic_Kind) -> Operand {
 	for operand in operands {
+		if operand.mode == .Constant {
+			continue
+		}
 		#partial switch basic_kind_of(base_type(operand.type)) {
 		case .F16:
 			return {mode = .Value, type = basic(kinds[.F16])}
@@ -481,6 +484,9 @@ check_intrinsic_call :: proc(c: ^Program, scope: ^Scope, node: ^ast.Call_Expr, s
 	if procedure == nil {
 		return {mode = .No_Value}
 	}
+	if len(operands) > 1 && is_untyped(first.type) && !is_untyped(second.type) && share_a_type(c, procedure) {
+		operands[0].type = second.type
+	}
 	arguments := make([]Argument, len(operands), context.temp_allocator)
 	for operand, i in operands {
 		arguments[i] = {
@@ -490,6 +496,15 @@ check_intrinsic_call :: proc(c: ^Program, scope: ^Scope, node: ^ast.Call_Expr, s
 	}
 	candidate := match_procedure(c, scope, symbol, symbol.type, arguments)
 	return result_of_call(c, candidate.type)
+}
+
+@(private = "file")
+share_a_type :: proc(c: ^Program, procedure: ^Procedure) -> bool {
+	if len(procedure.parameters) < 2 {
+		return false
+	}
+	type := type_of_symbol(c, procedure.parameters[0])
+	return is_generic(type) && type == type_of_symbol(c, procedure.parameters[1])
 }
 
 @(private)
