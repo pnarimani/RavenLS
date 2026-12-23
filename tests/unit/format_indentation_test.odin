@@ -238,3 +238,20 @@ formatting_indents_conditional_and_foreign_declarations :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+formatting_tells_a_set_in_a_switch_from_its_body :: proc(t: ^testing.T) {
+	expect_no_formatting(t, `
+package game
+
+main :: proc() {
+	switch flags & {.Fast, .Slow} {
+	case {.Fast}:
+		run()
+	}
+	for mode in ([]Mode{.Fast}) {
+		run()
+	}
+}
+`)
+}

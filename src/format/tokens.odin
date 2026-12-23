@@ -10,6 +10,8 @@ Token :: struct {
 	line_breaks:     i32,
 	ends_statement:  bool,
 	is_gap_verbatim: bool,
+	role:            Role,
+	space:           Space,
 }
 
 @(private)

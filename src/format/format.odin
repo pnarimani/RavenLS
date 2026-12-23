@@ -15,6 +15,7 @@ State :: struct {
 	scopes:          [dynamic]Scope,
 	previous:        Token,
 	before_previous: Token,
+	current:         int,
 	space_unit:      int,
 }
 
@@ -44,12 +45,19 @@ lay_out :: proc(state: ^State) {
 				end_element_at_line_break(state, index)
 			}
 		}
+		state.current = index
+		if token.kind != .Comment && token.kind != .EOF {
+			state.tokens[index].role = role_of(state, index)
+		}
+		if index > 0 && token.line_breaks == 0 && token.kind != .EOF {
+			state.tokens[index].space = space_before(state, index)
+		}
 		if token.kind == .Comment || token.kind == .EOF {
 			continue
 		}
 		follow_token(state, index)
 		state.before_previous = state.previous
-		state.previous = token
+		state.previous = state.tokens[index]
 	}
 }
 
@@ -75,7 +83,14 @@ list_edits :: proc(state: ^State) -> []Edit {
 @(private = "file")
 gap_before :: proc(token: Token, old_gap: string, indentation: Indentation, is_first: bool) -> string {
 	if token.line_breaks == 0 && !is_first && token.kind != .EOF {
-		return old_gap
+		switch token.space {
+		case .None:
+			return ""
+		case .One:
+			return " "
+		case .As_Written:
+			return old_gap
+		}
 	}
 	line_break := "\r\n" if strings.contains(old_gap, "\r\n") else "\n"
 	if token.kind == .EOF {
