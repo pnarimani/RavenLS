@@ -22,3 +22,11 @@ test('the schema describes exactly the settings that the server reads', () => {
 		assert.ok(setting.description, `${name} has no description`);
 	}
 });
+
+test('the README explains every setting', () => {
+	const readme = readFileSync(join(repository, 'README.md'), 'utf8');
+	const manifest = JSON.parse(readFileSync(join(extension, 'package.json'), 'utf8'));
+	for (const name of [...settingsOfTheServer(), ...Object.keys(manifest.contributes.configuration.properties)]) {
+		assert.ok(readme.includes(`| \`${name}\` |`), `${name} is missing`);
+	}
+});
