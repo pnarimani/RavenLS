@@ -8,7 +8,7 @@ import "core:time"
 
 expect_symbol_search :: proc(client: ^Client, query: string, expected: []string, loc := #caller_location) {
 	context.allocator = context.temp_allocator
-	deadline := time.time_add(time.now(), SEARCH_PATIENCE)
+	deadline := time.time_add(time.now(), ANSWER_TIMEOUT)
 	for {
 		found, is_answered := search_symbols(client, query)
 		wanted := strings.join(expected, "\n")
@@ -23,9 +23,6 @@ expect_symbol_search :: proc(client: ^Client, query: string, expected: []string,
 		time.sleep(5 * time.Millisecond)
 	}
 }
-
-@(private = "file")
-SEARCH_PATIENCE :: 5 * time.Second
 
 @(private = "file")
 search_symbols :: proc(client: ^Client, query: string) -> (lines: []string, ok: bool) {
