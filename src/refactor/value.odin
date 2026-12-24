@@ -336,7 +336,10 @@ rank_of :: proc(default_name: string) -> int {
 both_dependent :: proc(session: ^sema.Session, file: ^syntax.File, left, right: ^ast.Expr) -> (default_name: string, is_dependent: bool) {
 	first := dependence(session, file, left) or_return
 	second := dependence(session, file, right) or_return
-	if first == "" || rank_of(second) > rank_of(first) {
+	if first == "" || second == "" {
+		return "", true
+	}
+	if rank_of(second) > rank_of(first) {
 		return second, true
 	}
 	return first, true

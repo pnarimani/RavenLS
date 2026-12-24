@@ -478,6 +478,49 @@ extract_variable_writes_the_type_of_a_literal_that_is_replaced_everywhere :: pro
 }
 
 @(test)
+extract_variable_writes_the_array_type_of_a_literal_beside_a_number :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+ run :: proc(v: [3]f32, k: f32) {
+ 	v := v
+-	v += <sel|{1, 2, 3}|> * k
++	value: [3]f32 = {1, 2, 3}
++	v += value * k
+ }
+`)
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+ run :: proc(v: [3]f32, k: f32) -> [3]f32 {
+-	return v + <sel|{k, 0, 0}|> * k
++	value: [3]f32 = {k, 0, 0}
++	return v + value * k
+ }
+`)
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+ run :: proc(v: [3]f32) {
+ 	v := v
+-	v += <sel|{1, 2, 3} * 2|>
++	product: [3]f32 = {1, 2, 3} * 2
++	v += product
+ }
+`)
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+ run :: proc(v: [3]f32) {
+ 	v := v
+-	v += {1, 2, 3} * <sel|2|>
++	value: f32 = 2
++	v += {1, 2, 3} * value
+ }
+`)
+}
+
+@(test)
 extract_variable_keeps_a_string_that_has_to_be_a_constant :: proc(t: ^testing.T) {
 	expect_refactoring(t, EXTRACT, `
  package game

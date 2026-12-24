@@ -421,10 +421,15 @@ operand_place :: proc(site: Site, binary: ^ast.Binary_Expr, at: int) -> Place {
 	case .Cmp_Eq, .Not_Eq, .Lt, .Gt, .Lt_Eq, .Gt_Eq, .Ellipsis, .Range_Half, .Range_Full:
 		return {type = typed(site, other) or_else nil}
 	}
-	if type, is_typed := typed(site, other); is_typed {
-		return {type = scalar_of(type) if is_splat(site, cast(^ast.Expr)node) else type}
+	value := cast(^ast.Expr)node
+	if type, is_typed := typed(site, other); is_typed && (sema.holds_its_parts(type) || is_bit_set(type) || !holds_literal(value)) {
+		return {type = scalar_of(type) if is_splat(site, value) else type}
 	}
-	return place_at(site, at - 1)
+	place := place_at(site, at - 1)
+	if holds_literal(other) && is_splat(site, value) {
+		place.type = scalar_of(place.type)
+	}
+	return place
 }
 
 @(private = "file")
@@ -445,6 +450,25 @@ is_string_only_of_constants :: proc(type: ^sema.Type) -> bool {
 	}
 	basic := base.variant.(sema.Basic) or_return
 	return .String in basic.families && basic.name != "string"
+}
+
+@(private = "file")
+holds_literal :: proc(value: ^ast.Expr) -> bool {
+	#partial switch node in value.derived {
+	case ^ast.Comp_Lit:
+		return node.type == nil
+	case ^ast.Paren_Expr:
+		return holds_literal(node.expr)
+	case ^ast.Unary_Expr:
+		return holds_literal(node.expr)
+	case ^ast.Binary_Expr:
+		return !sema.is_comparison(node.op.kind) && (holds_literal(node.left) || holds_literal(node.right))
+	case ^ast.Ternary_If_Expr:
+		return holds_literal(node.x) || holds_literal(node.y)
+	case ^ast.Ternary_When_Expr:
+		return holds_literal(node.x) || holds_literal(node.y)
+	}
+	return false
 }
 
 @(private = "file")
