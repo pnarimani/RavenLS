@@ -202,21 +202,86 @@ delete_in_file :: proc(r: ^Refactoring, work: ^File_Work, deletion: ^Deletion) {
 		}
 	}
 	removed := make([dynamic]Removed)
+	cuts := make([dynamic]Span)
 	scans := make(map[^ast.Node]^refactor.Scan)
 	for call in work.calls {
-		is_ours, is_read := read_call(r, work, call)
+		outer, is_copied, is_dropped := removed_around(removed[:], call.call)
+		if is_dropped {
+			continue
+		}
+		is_ours, is_read := read_call(r, work, call, is_copied)
 		if !is_read {
 			return
 		}
 		if !is_ours {
 			continue
 		}
-		delete_from_call(r, work, call, deletion, &removed, &scans)
+		if is_copied && is_in_literal(call, outer) {
+			refuse_declaration(r, work, call.call.pos.offset, "a removed argument that has to stay calls it inside a procedure literal")
+			return
+		}
+		delete_from_call(r, work, call, deletion, &removed, &cuts, &scans)
 		if r.reason != "" {
 			return
 		}
 	}
-	write_lines(r, work, removed[:])
+	slice.sort_by(cuts[:], proc(a, b: Span) -> bool {
+		return a[0] < b[0] || a[0] == b[0] && a[1] > b[1]
+	})
+	write_lines(r, work, removed[:], cuts[:])
+	for cut in cuts {
+		if !is_inside_removed(removed[:], cut) {
+			refactor.replace(&r.plan, work.file, cut[0], cut[1], "")
+		}
+	}
+}
+
+@(private = "file")
+removed_around :: proc(removed: []Removed, call: ^ast.Call_Expr) -> (first: int, is_copied, is_dropped: bool) {
+	for item in removed {
+		start, end := syntax.extent_of(item.value)
+		if start <= call.pos.offset && call.end.offset <= end {
+			first, is_copied = start, true
+			is_dropped ||= !item.is_kept
+		}
+	}
+	return
+}
+
+@(private = "file")
+is_inside_removed :: proc(removed: []Removed, cut: Span) -> bool {
+	for item in removed {
+		start, end := syntax.extent_of(item.value)
+		if start <= cut[0] && cut[1] <= end {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+is_in_literal :: proc(call: Found_Call, from: int) -> bool {
+	for node in call.path[:call.at] {
+		if _, is_literal := node.derived.(^ast.Proc_Lit); is_literal && node.pos.offset >= from {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+is_unevaluated :: proc(found: ^refactor.Scan, call: Found_Call) -> bool {
+	for node in call.path[:call.at] {
+		outer := node.derived.(^ast.Call_Expr) or_continue
+		callee := outer.expr.derived.(^ast.Ident) or_continue
+		switch callee.name {
+		case "align_of", "offset_of", "size_of", "type_info_of", "type_of", "typeid_of":
+			if name := refactor.name_at(found, callee.pos.offset); name != nil && name.written != nil && name.written.kind == .Builtin {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 @(private = "file")
@@ -273,7 +338,7 @@ scan_of :: proc(work: ^File_Work, call: Found_Call, scans: ^map[^ast.Node]^refac
 }
 
 @(private = "file")
-delete_from_call :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call, deletion: ^Deletion, removed: ^[dynamic]Removed, scans: ^map[^ast.Node]^refactor.Scan) {
+delete_from_call :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call, deletion: ^Deletion, removed: ^[dynamic]Removed, cuts: ^[dynamic]Span, scans: ^map[^ast.Node]^refactor.Scan) {
 	arguments := read_arguments(work.session, work.file, call.call)
 	parameters := r.signature
 	first, last := -1, -1
@@ -303,7 +368,7 @@ delete_from_call :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call, de
 			refuse_declaration(r, work, call.call.pos.offset, "the code around a call could not be read")
 			return
 		}
-		is_kept := must_keep(found, argument.value)
+		is_kept := !is_unevaluated(found, call) && must_keep(found, argument.value)
 		if is_kept {
 			if reason := keeping_problem(found, call, argument.value); reason != "" {
 				value := syntax.source_of(work.file, argument.value)
@@ -314,7 +379,7 @@ delete_from_call :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call, de
 		append(removed, Removed{argument.value, call, found, is_kept})
 	}
 	start, end := removal_of(call_list(work.file.text, call.call, arguments), first, last)
-	refactor.replace(&r.plan, work.file, start, end, "")
+	append(cuts, Span{start, end})
 }
 
 @(private = "file")
@@ -439,7 +504,7 @@ is_loud_before :: proc(found: ^refactor.Scan, statement: ^ast.Node, limit: int) 
 }
 
 @(private = "file")
-write_lines :: proc(r: ^Refactoring, work: ^File_Work, removed: []Removed) {
+write_lines :: proc(r: ^Refactoring, work: ^File_Work, removed: []Removed, cuts: []Span) {
 	lines := make([dynamic]Statement_Line)
 	for item in removed {
 		if item.is_kept {
@@ -484,13 +549,27 @@ write_lines :: proc(r: ^Refactoring, work: ^File_Work, removed: []Removed) {
 			write_statement(&line, &count)
 			refactor.write(&line.text, name)
 		}
+		slice.sort_by(statement.kept[:], proc(a, b: ^ast.Expr) -> bool {
+			return a.end.offset < b.end.offset
+		})
 		for value in statement.kept {
 			write_statement(&line, &count)
-			first, last := syntax.extent_of(value)
-			refactor.copy_code(&line.text, work.file, first, last)
+			copy_without(&line.text, work.file, value, cuts)
 		}
 		refactor.close_line(&line)
 	}
+}
+
+@(private = "file")
+copy_without :: proc(text: ^refactor.Text, file: ^syntax.File, value: ^ast.Expr, cuts: []Span) {
+	cursor, last := syntax.extent_of(value)
+	for cut in cuts {
+		if cut[0] >= cursor && cut[1] <= last {
+			refactor.copy_code(text, file, cursor, cut[0])
+			cursor = cut[1]
+		}
+	}
+	refactor.copy_code(text, file, cursor, last)
 }
 
 @(private = "file")

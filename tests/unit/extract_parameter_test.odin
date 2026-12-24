@@ -523,3 +523,46 @@ extract_parameter_writes_the_default_of_another_parameter_for_a_call_that_leaves
  }
 `, is_indexed = true)
 }
+
+@(test)
+extract_parameter_copies_a_unary_argument_that_stands_late_in_its_file :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "doubled", diff = `
+ package game
+
+-f :: proc(n: int) -> int { return <sel|n * 2|> }
++f :: proc(n: int, doubled: int) -> int { return doubled }
+
+ run :: proc() {
+ 	x := 1
+-	_ = f(-x)
++	_ = f(-x, -x * 2)
+ }
+`, is_indexed = true)
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "found", diff = `
+ package game
+
+-f :: proc(p: ^int) -> bool { return <sel|p != nil|> }
++f :: proc(p: ^int, found: bool) -> bool { return found }
+
+ run :: proc() {
+ 	x := 1
+-	_ = f(&x)
++	_ = f(&x, &x != nil)
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_does_not_write_an_argument_twice_that_calls_the_procedure_itself :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT_PARAMETER, "an argument that would be written twice calls the procedure itself", `
+ package game
+
+ f :: proc(then: proc()) -> bool {
+ 	return <sel|then == nil|>
+ }
+
+ run :: proc() {
+ 	_ = f(proc() { _ = f(nil) })
+ }
+`, is_indexed = true)
+}

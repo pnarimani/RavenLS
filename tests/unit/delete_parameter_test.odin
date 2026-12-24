@@ -693,3 +693,64 @@ delete_parameter_does_not_move_a_call_that_runs_something_later :: proc(t: ^test
  }
 `, is_indexed = true)
 }
+
+@(test)
+delete_parameter_deals_with_a_call_of_itself_in_a_removed_argument :: proc(t: ^testing.T) {
+	expect_refactoring(t, DELETE_PARAMETER, `
+ package game
+
+-f :: proc(a: int, <|>b: int) -> int { return a }
++f :: proc(a: int) -> int { return a }
+
+ g :: proc() -> int { return 1 }
+
+ run :: proc() {
+-	_ = f(1, f(2, 3))
+-	_ = f(1, f(2, g()))
+-	_ = f(1, f(2, f(3, g())))
++	_ = f(2)
++	_ = f(1)
++	_ = g()
++	_ = f(2)
++	_ = f(1)
++	_ = g()
++	_ = f(3)
++	_ = f(2)
++	_ = f(1)
+ }
+`, is_indexed = true)
+}
+
+@(test)
+delete_parameter_drops_a_call_of_itself_in_a_removed_procedure_literal :: proc(t: ^testing.T) {
+	expect_refactoring(t, DELETE_PARAMETER, `
+ package game
+
+-f :: proc(a: int, <|>then: proc()) {}
++f :: proc(a: int) {}
+
+ run :: proc() {
+-	f(1, proc() { f(2, nil) })
++	f(1)
+ }
+`, is_indexed = true)
+}
+
+@(test)
+delete_parameter_leaves_no_statement_for_a_call_that_is_never_evaluated :: proc(t: ^testing.T) {
+	expect_refactoring(t, DELETE_PARAMETER, `
+ package game
+
+-f :: proc(a: int, <|>b: int) -> int { return a }
++f :: proc(a: int) -> int { return a }
+
+ g :: proc() -> int { return 1 }
+
+ run :: proc() {
+-	x: type_of(f(1, g())) = 1
+-	_ = size_of(f(x, g()))
++	x: type_of(f(1)) = 1
++	_ = size_of(f(x))
+ }
+`, is_indexed = true)
+}

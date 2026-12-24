@@ -294,6 +294,10 @@ extract_in_file :: proc(r: ^Refactoring, work: ^File_Work, addition: ^Addition) 
 		if !is_read {
 			return
 		}
+		if is_ours && work.file.path == r.search.ctx.file.path && addition.start <= call.call.pos.offset && call.call.end.offset <= addition.start + len(addition.value) {
+			refuse_declaration(r, work, call.call.pos.offset, "the expression calls the procedure itself")
+			return
+		}
 		if is_ours && addition.variant != .Default {
 			pass_value(r, work, call, addition, &scans)
 		}
@@ -435,19 +439,22 @@ write_value :: proc(r: ^Refactoring, written: ^refactor.Text, work: ^File_Work, 
 				replaced, replacement = parent, reference.expr
 			}
 		}
+		if from_file == work.file && holds_a_call(work, replacement) {
+			refuse_declaration(r, work, call.call.pos.offset, "an argument that would be written twice calls the procedure itself")
+			return
+		}
 		from, to := syntax.extent_of(replaced)
 		if failure, failed := refactor.copy_qualified(written, source, declaring, cursor, from, work.file, call.call.pos.offset).?; failed {
 			refuse_declaration(r, work, call.call.pos.offset, failure)
 			return
 		}
 		start, end := syntax.extent_of(replacement)
-		passed := from_file.text[start:end]
 		path := make([dynamic]^ast.Node, 0, len(use.path))
 		append(&path, ..use.path)
 		for path[len(path) - 1] != replaced {
 			pop(&path)
 		}
-		is_wrapped := prefix == "" && suffix == "" && refactor.needs_parentheses(declaring.text, path[:], replacement, passed)
+		is_wrapped := prefix == "" && suffix == "" && refactor.needs_parentheses(declaring.text, path[:], replacement, from_file.text)
 		refactor.write(written, "(" if is_wrapped else prefix)
 		if from_file == work.file {
 			refactor.copy_code(written, work.file, start, end)
@@ -463,6 +470,17 @@ write_value :: proc(r: ^Refactoring, written: ^refactor.Text, work: ^File_Work, 
 		return
 	}
 	return reads, true
+}
+
+@(private = "file")
+holds_a_call :: proc(work: ^File_Work, value: ^ast.Expr) -> bool {
+	first, last := syntax.extent_of(value)
+	for call in work.calls {
+		if first <= call.call.pos.offset && call.call.end.offset <= last {
+			return true
+		}
+	}
+	return false
 }
 
 @(private = "file")

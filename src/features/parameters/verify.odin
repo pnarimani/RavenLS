@@ -17,10 +17,14 @@ Noted_Call :: struct {
 }
 
 @(private)
-read_call :: proc(r: ^Refactoring, work: ^File_Work, found: Found_Call) -> (is_ours: bool, ok: bool) {
+read_call :: proc(r: ^Refactoring, work: ^File_Work, found: Found_Call, is_copied := false) -> (is_ours: bool, ok: bool) {
 	call := sema.call_at(work.session, work.file, found.call.open.offset + 1)
 	if len(call.candidates) == 0 || call.group != nil && call.outcome != .Selected {
 		refuse_declaration(r, work, found.call.open.offset, "it is unknown which procedure a call calls")
+		return
+	}
+	if is_copied && call.group != nil {
+		refuse_declaration(r, work, found.call.open.offset, "a removed argument that has to stay calls a procedure group")
 		return
 	}
 	noted := Noted_Call {
@@ -30,7 +34,9 @@ read_call :: proc(r: ^Refactoring, work: ^File_Work, found: Found_Call) -> (is_o
 		suitability = call.candidates[0].suitability,
 	}
 	noted.target, _ = sema.target_of(work.session, call.candidates[0].symbol)
-	append(&r.noted, noted)
+	if !is_copied {
+		append(&r.noted, noted)
+	}
 	for variant in r.variants {
 		is_ours ||= variant.path == noted.target.path && variant.offset == noted.target.offset
 	}
