@@ -37,6 +37,19 @@ send_part :: proc(answer: ^Answer) {
 	}
 }
 
+@(private = "file")
+add_location :: proc(usage: ^usages.Usage, answer: ^Answer) {
+	is_declaration := usage.role == .Declaration || usage.role == .Package_Clause
+	if is_declaration && !answer.includes_declaration {
+		return
+	}
+	if usage.file != answer.file && (!answer.has_sent || len(answer.locations) >= LOCATIONS_PER_PART) {
+		send_part(answer)
+	}
+	answer.file = usage.file
+	append(&answer.locations, request.location_of(answer.ctx, usage.file, usage.start, usage.end))
+}
+
 @(private)
 find_references :: proc(ctx: ^request.Context, params: lsp.Reference_Params) -> []lsp.Location {
 	search: usages.Search
@@ -55,17 +68,8 @@ find_references :: proc(ctx: ^request.Context, params: lsp.Reference_Params) -> 
 		locations            = make([dynamic]lsp.Location),
 		token                = params.partial_result_token,
 	}
-	usages.visit(&search, &subject, &answer, proc(usage: ^usages.Usage, answer: ^Answer) {
-		is_declaration := usage.role == .Declaration || usage.role == .Package_Clause
-		if is_declaration && !answer.includes_declaration {
-			return
-		}
-		if usage.file != answer.file && (!answer.has_sent || len(answer.locations) >= LOCATIONS_PER_PART) {
-			send_part(answer)
-		}
-		answer.file = usage.file
-		append(&answer.locations, request.location_of(answer.ctx, usage.file, usage.start, usage.end))
-	})
+	usages.visit(&search, &subject, &answer, add_location)
+	usages.visit_collections_outside(&search, &subject, &answer, add_location)
 	if answer.has_sent {
 		send_part(&answer)
 	}

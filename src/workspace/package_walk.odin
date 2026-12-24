@@ -91,6 +91,27 @@ survey_excluded_packages :: proc(settings: ^Settings, stop: ^cancellation.Token 
 	return packages[:]
 }
 
+survey_collections_outside :: proc(settings: ^Settings, stop: ^cancellation.Token = nil, allocator := context.allocator) -> []Surveyed_Package {
+	packages := make([dynamic]Surveyed_Package, allocator)
+	for collection in settings.collections {
+		if is_inside(collection.path, settings.odin_root) || !is_library(settings, collection.path) {
+			continue
+		}
+		surveyed: for found in survey_packages(collection.path, stop, allocator, settings.excluded) {
+			if !is_library(settings, found.directory) || is_inside(found.directory, settings.odin_root) {
+				continue
+			}
+			for known in packages {
+				if known.directory == found.directory {
+					continue surveyed
+				}
+			}
+			append(&packages, found)
+		}
+	}
+	return packages[:]
+}
+
 is_excluded :: proc(excluded: []string, root, directory: string) -> bool {
 	for folder := directory; len(folder) > len(root); folder = os.dir(folder) {
 		if is_excluded_folder(excluded, os.base(folder), folder) {

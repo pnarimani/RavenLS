@@ -700,3 +700,43 @@ player: game.Player
 	answer, _ := testkit.wait_for_answer(client, id)
 	testing.expect_value(t, answer.result, "[]")
 }
+
+@(private = "file")
+SHARED_CODE :: `
+=== game/odinls.json
+{"collections": {"game": ".", "shared": "../shared"}}`
+
+@(test)
+references_from_a_collection_outside_the_workspace :: proc(t: ^testing.T) {
+	expect_references(t, SHARED_CODE + `
+=== game/shapes/shapes.odin
+package shapes
+
+<ref|ar<|>ea|> :: proc() {}
+=== game/main.odin
+package main
+
+import "shared:report"
+
+main :: proc() { report.report() }
+=== shared/report/report.odin
+package report
+
+import "game:shapes"
+
+report :: proc() { shapes.<ref|area|>() }
+=== shared/other/other.odin
+package other
+
+area :: proc() {}
+show :: proc() { area() }
+`)
+	expect_references(t, SHARED_CODE + `
+=== game/shapes/shapes.odin
+package <ref|sha<|>pes|>
+=== shared/report/report.odin
+package report
+
+import <ref|"game:shapes"|>
+`)
+}

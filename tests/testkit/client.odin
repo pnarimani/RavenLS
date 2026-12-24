@@ -52,6 +52,7 @@ Options :: struct {
 	services:           []service.Service,
 	odin_root:          string,
 	settings:           string,
+	folder:             string,
 	worker_count:       int,
 	position_encodings: []string,
 	watches_files:      bool,
@@ -196,7 +197,7 @@ error_code_of :: proc(message: lsp.Message) -> lsp.Error_Code {
 
 initialize :: proc(client: ^Client, options: Options, loc := #caller_location) -> bool {
 	context.allocator = client.allocator
-	folders := []lsp.Workspace_Folder{{uri_in(client, ""), "test"}}
+	folders := []lsp.Workspace_Folder{{uri_in(client, options.folder), "test"}}
 	params := lsp.Initialize_Params {
 		root_uri          = folders[0].uri,
 		workspace_folders = folders,

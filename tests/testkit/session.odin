@@ -3,6 +3,7 @@ package testkit
 import "../../src/workspace"
 import "base:runtime"
 import "core:strings"
+import "core:os"
 import "core:testing"
 
 Target :: union {
@@ -72,12 +73,24 @@ start_server_in :: proc(t: ^testing.T, directory: string, options: Options, loc 
 start_indexed_project :: proc(t: ^testing.T, files: []Project_File, odin_root := "", loc := #caller_location) -> ^Client {
 	context.allocator = context.temp_allocator
 	options := with_index(default_options())
-	if _, is_configured := find_file(files, workspace.CONFIG_NAME); !is_configured {
+	options.folder = folder_with_config(files)
+	if _, is_configured := find_file(files, workspace.CONFIG_NAME); !is_configured && options.folder == "" {
 		options.odin_root = odin_root if odin_root != "" else fixture_root()
 	}
 	client := start_in_process_server(t, files, options, loc)
 	wait_for_index(client, loc)
 	return client
+}
+
+@(private = "file")
+folder_with_config :: proc(files: []Project_File) -> string {
+	for file in files {
+		if os.base(file.path) == workspace.CONFIG_NAME {
+			folder, _, _ := strings.partition(file.path, workspace.CONFIG_NAME)
+			return strings.trim_suffix(folder, "/")
+		}
+	}
+	return ""
 }
 
 @(private)
