@@ -647,3 +647,74 @@ extract_parameter_refuses_every_other_use_of_the_procedure_in_the_value :: proc(
  }
 `, is_indexed = true)
 }
+
+@(test)
+extract_parameter_takes_the_type_from_the_place_of_the_value :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "amount", diff = `
+ package game
+
+-f :: proc(x: u32) -> u32 { return x << <sel|2|> }
++f :: proc(x: u32, amount: uint) -> u32 { return x << amount }
+
+ run :: proc() {
+-	_ = f(1)
++	_ = f(1, 2)
+ }
+`, is_indexed = true)
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "factor", diff = `
+ package game
+
+ Meters :: distinct f32
+
+-f :: proc(x: Meters) -> Meters { return x * <sel|2|> }
++f :: proc(x: Meters, factor: Meters) -> Meters { return x * factor }
+
+ run :: proc() {
+-	_ = f(1)
++	_ = f(1, 2)
+ }
+`, is_indexed = true)
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "limit", diff = `
+ package game
+
+-f :: proc(x: u8) -> bool { return 0 < x && x < <sel|10|> }
++f :: proc(x: u8, limit: u8) -> bool { return 0 < x && x < limit }
+
+ run :: proc() {
+-	_ = f(1)
++	_ = f(1, 10)
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_keeps_a_shift_amount_unsigned_wherever_it_is_written :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "amount", diff = `
+ package game
+
+ SHIFT :: 2
+
+-f :: proc(x: u32) -> u32 { return x << (<sel|SHIFT|>) }
++f :: proc(x: u32, amount: uint) -> u32 { return x << (amount) }
+
+ run :: proc() {
+-	_ = f(1)
++	_ = f(1, SHIFT)
+ }
+`, is_indexed = true)
+	expect_refactoring(t, EXTRACT_PARAMETER + " with a default value", name = "amount", diff = `
+ package game
+
+-f :: proc(x: u32) -> u32 { return x << <sel|2|> }
++f :: proc(x: u32, amount: uint = 2) -> u32 { return x << amount }
+`, is_indexed = true)
+	expect_no_code_action(t, EXTRACT_PARAMETER + ", replace 2 occurrences", `
+ package game
+
+ f :: proc(x: u32) -> u32 {
+ 	count := 2
+ 	_ = count
+ 	return x << <sel|2|>
+ }
+`)
+}

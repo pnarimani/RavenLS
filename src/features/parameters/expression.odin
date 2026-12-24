@@ -452,36 +452,31 @@ may_leave :: proc(x: ^Extraction, statement: ^ast.Stmt) -> bool {
 
 @(private = "file")
 type_of_value :: proc(x: ^Extraction) -> (type: ^sema.Type, name: string, reason: refactor.Reason) {
-	UNKNOWN :: "the type of the expression is unknown"
-	start, end := x.value.pos.offset, x.value.end.offset
+	type, name, reason = refactor.written_type(x.found, x.path)
+	if reason != nil || name != "" {
+		return
+	}
 	default_name, is_dependent := refactor.context_dependence(x.found, x.value)
-	if !is_dependent {
-		type = sema.type_between(x.session, x.file, start, end)
+	if type == nil {
+		name = default_name
+	}
+	if type == nil && name == "" {
+		type = sema.type_between(x.session, x.file, x.value.pos.offset, x.value.end.offset)
 		if type == nil {
-			return nil, "", UNKNOWN
+			return nil, "", "the type of the expression is unknown"
 		}
 		if basic, is_basic := type.variant.(sema.Basic); is_basic && basic.name != "any" {
 			type = sema.default_type(type)
 		}
 		return
 	}
-	expected := sema.expected_between(x.session, x.file, start, end)
-	if expected == nil {
-		expected = sema.expected_type_at(x.session, x.file, start)
+	if is_dependent {
+		written := name if type == nil else sema.text_of_type(x.session, type)
+		if reason = folding_problem(x, written); reason != nil {
+			return nil, "", reason
+		}
 	}
-	if expected != nil && !refactor.is_open_type(expected) {
-		type = expected
-	} else if default_name == "" {
-		return nil, "", UNKNOWN
-	}
-	written := default_name
-	if type != nil {
-		written = sema.text_of_type(x.session, type)
-	}
-	if reason = folding_problem(x, written); reason != nil {
-		return nil, "", reason
-	}
-	return type, default_name, nil
+	return
 }
 
 @(private = "file")
