@@ -1,8 +1,10 @@
 package invert_if
 
 import "../../lsp"
+import "../../refactor"
 import "../../request"
 import "../../syntax"
+import "../../usages"
 import "core:odin/ast"
 import "core:strings"
 
@@ -47,6 +49,12 @@ Plan :: struct {
 }
 
 @(private = "file")
+Offer :: struct {
+	title: string,
+	plan:  Plan,
+}
+
+@(private = "file")
 offer :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> []lsp.Code_Action {
 	if !request.is_code_action_wanted(lsp.REFACTOR_REWRITE, params.ctx.only) {
 		return nil
@@ -55,49 +63,63 @@ offer :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> []lsp.Co
 	if !is_found || is_broken(ctx.file, choice.path[0]) {
 		return nil
 	}
+	search: usages.Search
+	usages.begin(&search, ctx)
+	defer usages.end(&search)
+	source := source_of_choice(&search, ctx.file, choice.path)
 	actions := make([dynamic]lsp.Code_Action)
-	if choice.is_when {
-		if choice.otherwise != nil {
-			append(&actions, action_of(ctx, choice, WHEN_TITLE, plan_swap(ctx, choice)))
-		}
-		return actions[:]
+	for offered in offers_of(&source, choice) {
+		append_action(ctx, &actions, choice, offered)
 	}
-	if choice.otherwise == nil {
-		around := surroundings_of(choice)
-		if guard, is_guard := guard_of(ctx, choice, around); is_guard {
-			append(&actions, action_of(ctx, choice, TITLE, plan_wrap(ctx, choice, around, guard)))
-			return actions[:]
-		}
-		if exit, is_possible := exit_of(ctx, choice, around); is_possible {
-			append(&actions, action_of(ctx, choice, TITLE, plan_exit(ctx, choice, around, exit)))
-			append(&actions, action_of(ctx, choice, SWAP_TITLE, plan_swap(ctx, choice)))
-			return actions[:]
-		}
-	}
-	append(&actions, action_of(ctx, choice, TITLE, plan_swap(ctx, choice)))
 	return actions[:]
 }
 
 @(private = "file")
-action_of :: proc(ctx: ^request.Context, choice: Choice, title: string, plan: Plan) -> lsp.Code_Action {
-	action := lsp.Code_Action {
-		title = title,
-		kind  = lsp.REFACTOR_REWRITE,
+offers_of :: proc(source: ^Source, choice: Choice) -> []Offer {
+	offers := make([dynamic]Offer, 0, 2)
+	if choice.is_when {
+		if choice.otherwise != nil && has_content(choice.otherwise) {
+			append(&offers, Offer{WHEN_TITLE, plan_swap(source, choice)})
+		}
+		return offers[:]
 	}
+	around := surroundings_of(choice)
+	if choice.otherwise == nil {
+		if guard, is_guard := guard_of(source, choice, around); is_guard {
+			append(&offers, Offer{TITLE, plan_wrap(source, choice, around, guard)})
+		} else if exit, is_possible := exit_of(source, choice, around); is_possible {
+			append(&offers, Offer{TITLE, plan_exit(source, choice, around, exit)})
+		} else if leaves_to_the_code_after_it(source, choice, around) {
+			append(&offers, Offer{TITLE, plan_wrap(source, choice, around, {forms = {.Into_Else}})})
+		}
+		return offers[:]
+	}
+	exit, is_possible := else_exit_of(source, choice, around)
+	if is_possible {
+		append(&offers, Offer{TITLE, plan_exit(source, choice, around, exit)})
+	}
+	if has_content(choice.otherwise) {
+		append(&offers, Offer{SWAP_TITLE if is_possible else TITLE, plan_swap(source, choice)})
+	}
+	return offers[:]
+}
+
+@(private = "file")
+append_action :: proc(ctx: ^request.Context, actions: ^[dynamic]lsp.Code_Action, choice: Choice, offered: Offer) {
+	plan := offered.plan
 	problem := plan.problem
 	if problem == "" && !is_parsed_again(ctx, choice.path[0], plan.edit) {
 		problem = "the result would have a syntax error"
 	}
 	if problem != "" {
-		action.disabled = lsp.Disabled_Reason{problem}
-		return action
+		refactor.append_disabled(ctx, actions, offered.title, lsp.REFACTOR_REWRITE, problem)
+		return
 	}
 	edits := make([]lsp.Text_Edit, 1)
 	edits[0] = {request.range_of(ctx, ctx.file, plan.edit.start, plan.edit.end), plan.edit.text}
 	changes := make(map[string][]lsp.Text_Edit)
 	changes[ctx.file.uri] = edits
-	action.edit = lsp.Workspace_Edit{changes = changes}
-	return action
+	append(actions, lsp.Code_Action{title = offered.title, kind = lsp.REFACTOR_REWRITE, edit = lsp.Workspace_Edit{changes = changes}})
 }
 
 @(private = "file")

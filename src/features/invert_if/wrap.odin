@@ -1,6 +1,5 @@
 package invert_if
 
-import "../../request"
 import "../../syntax"
 import "core:fmt"
 import "core:odin/ast"
@@ -11,6 +10,7 @@ Form :: enum {
 	Common_End,
 	Falls_Off,
 	Returns_After,
+	Into_Else,
 }
 
 @(private)
@@ -20,44 +20,54 @@ Guard :: struct {
 }
 
 @(private)
-guard_of :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings) -> (guard: Guard, ok: bool) {
+guard_of :: proc(source: ^Source, choice: Choice, around: Surroundings) -> (guard: Guard, ok: bool) {
 	if around.block == nil {
 		return
 	}
-	body := body_of(ctx.file.text, choice.body) or_return
+	code := source.file.text
+	body := body_of(code, choice.body) or_return
 	count := len(body.statements)
 	following := around.following
 	if count == 0 || !is_jump(body.statements[count - 1]) || len(following) == 0 || len(following) == 1 && is_jump(following[0]) {
 		return
 	}
-	for statement in following {
-		if branch, is_branch := statement.derived.(^ast.Branch_Stmt); is_branch && branch.tok.kind == .Fallthrough {
-			return
-		}
+	if has_fallthrough(following) {
+		return
 	}
 	guard.jump = body.statements[count - 1]
-	if source_of(ctx, guard.jump) == source_of(ctx, following[len(following) - 1]) {
+	if text_of(code, guard.jump) == text_of(code, following[len(following) - 1]) {
 		guard.forms += {.Common_End}
 	}
-	if never_continues(ctx, following[len(following) - 1]) {
+	if never_continues(source, following[len(following) - 1]) {
 		guard.forms += {.Returns_After}
 	}
-	#partial switch jump in guard.jump.derived {
-	case ^ast.Branch_Stmt:
-		is_here := jump.label == nil || jump.label.name == around.loop_label
-		if jump.tok.kind == .Continue && around.tail == .Loop && is_here {
-			guard.forms += {.Falls_Off}
-		}
-	case ^ast.Return_Stmt:
-		switch {
-		case around.tail != .Procedure:
-		case has_results(around.procedure):
-			guard.forms += {.Returns_After}
-		case len(jump.results) == 0 && !is_diverging(around.procedure):
-			guard.forms += {.Falls_Off}
-		}
+	if falls_off(guard.jump, around) {
+		guard.forms += {.Falls_Off}
+	}
+	if _, is_return := guard.jump.derived.(^ast.Return_Stmt); is_return && around.tail == .Procedure && has_results(around.procedure) {
+		guard.forms += {.Returns_After}
 	}
 	return guard, guard.forms != {}
+}
+
+@(private)
+leaves_to_the_code_after_it :: proc(source: ^Source, choice: Choice, around: Surroundings) -> bool {
+	if around.block == nil || len(around.following) == 0 || has_fallthrough(around.following) {
+		return false
+	}
+	body := body_of(source.file.text, choice.body) or_return
+	count := len(body.statements)
+	return count > 0 && never_continues(source, body.statements[count - 1])
+}
+
+@(private = "file")
+has_fallthrough :: proc(statements: []^ast.Stmt) -> bool {
+	for statement in statements {
+		if branch, is_branch := statement.derived.(^ast.Branch_Stmt); is_branch && branch.tok.kind == .Fallthrough {
+			return true
+		}
+	}
+	return false
 }
 
 @(private = "file")
@@ -71,8 +81,8 @@ Parts :: struct {
 }
 
 @(private)
-plan_wrap :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings, guard: Guard) -> (plan: Plan) {
-	code := ctx.file.text
+plan_wrap :: proc(source: ^Source, choice: Choice, around: Surroundings, guard: Guard) -> (plan: Plan) {
+	code := source.file.text
 	body, _ := body_of(code, choice.body)
 	close_line := code[body.end:line_end(code, body.end)]
 	switch {
@@ -85,8 +95,8 @@ plan_wrap :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings, g
 	case !body.is_tidy || !is_trivia(close_line):
 		return {problem = "a brace of the 'if' shares its line with other code"}
 	}
-	if name, is_deferred := deferred_call_in(ctx, choice.statement, {choice.init, choice.condition}); is_deferred {
-		return {problem = fmt.aprintf("'%s' runs more code at the end of the 'if'", name)}
+	if problem := deferred_in_condition(source, choice); problem != "" {
+		return {problem = problem}
 	}
 	first, last := statement_start(code, around.following[0]), around.following[len(around.following) - 1]
 	if !starts_line(code, first) || line_start(code, first) == line_start(code, body.end) {
@@ -105,51 +115,57 @@ plan_wrap :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings, g
 		close_line = close_line,
 	}
 	parts.unit = indent_unit(code, parts.base, body)
-	parts.header = header_of(ctx, choice, body)
-	split_body(ctx, &parts, guard.jump)
+	parts.header = header_of(source, choice, body)
+	if .Into_Else in guard.forms {
+		parts.leading, parts.has_leading_code = code[body.from:body.to], true
+	} else {
+		split_body(&parts, guard.jump)
+	}
 
 	declared := init_names(choice.init)
 	later := mentioned_in(around.following)
 	for name in declared {
-		if use, is_used := later[name.name]; is_used && !is_declared_first(around.following, name.name, use) {
+		if declares(around.following, name.name) {
+			return {problem = fmt.aprintf("the '%s' declared after the 'if' would shadow the one the 'if' declares", name.name)}
+		}
+		if name.name in later {
 			return {problem = fmt.aprintf("the code after the 'if' uses another '%s' than the 'if' declares", name.name)}
 		}
 	}
 	moved := changes_of(around.following)
+	if around.is_in_when && len(moved.names) > 0 {
+		return {problem = fmt.aprintf("code after the 'when' would no longer see '%s'", moved.names[0].name)}
+	}
 	if problem := check_hoisting(around, choice, moved.names[:]); problem != "" {
 		return {problem = problem}
 	}
 
-	from := next_line(code, body.end)
+	from := after_blank_lines(code, next_line(code, body.end))
 	problem := ""
 	if .Common_End in guard.forms {
-		if problem = check_common_end(ctx, choice, around, guard.jump, last, parts, declared[:]); problem == "" {
-			return {edit = wrap_before(ctx, choice, &parts, from, last)}
+		if problem = check_common_end(source, choice, around, guard.jump, last, parts, declared[:]); problem == "" {
+			return {edit = wrap_before(choice, &parts, from, last)}
 		}
 	}
-	if .Falls_Off in guard.forms {
-		return {edit = wrap_all(ctx, choice, around, &parts, from, to)}
+	if guard.forms & {.Falls_Off, .Into_Else} != {} {
+		return {edit = wrap_all(choice, around, &parts, from, to)}
 	}
 	if .Returns_After in guard.forms {
-		return {edit = wrap_and_return(ctx, choice, around, &parts, guard, from, to, declared[:])}
+		return {edit = wrap_and_return(source, choice, around, &parts, guard, from, to, declared[:])}
 	}
 	return {problem = problem}
 }
 
 @(private = "file")
-split_body :: proc(ctx: ^request.Context, parts: ^Parts, jump: ^ast.Stmt) {
+split_body :: proc(parts: ^Parts, jump: ^ast.Stmt) {
 	code := parts.code
 	body := parts.body
 	parts.has_leading_code = len(body.statements) > 1
-	if body.is_inline {
-		parts.leading = strings.trim_right(code[body.from:jump.pos.offset], " \t;")
-		parts.jump_line = source_of(ctx, jump)
-		return
-	}
-	jump_start := line_start(code, jump.pos.offset)
-	if jump_start < body.from || !starts_line(code, jump.pos.offset) {
-		parts.leading = strings.trim_right(code[body.from:jump.pos.offset], " \t;")
-		parts.jump_line = source_of(ctx, jump)
+	start := statement_start(code, jump)
+	jump_start := line_start(code, start)
+	if body.is_inline || jump_start < body.from || !starts_line(code, start) {
+		parts.leading = strings.trim_right(code[body.from:start], " \t;")
+		parts.jump_line = text_of(code, jump)
 		return
 	}
 	parts.leading = code[body.from:max(body.from, end_of_line_before(code, jump_start))]
@@ -187,16 +203,6 @@ end_of_rest :: proc(code: string, around: Surroundings, last: ^ast.Stmt) -> (end
 }
 
 @(private = "file")
-is_declared_first :: proc(statements: []^ast.Stmt, name: string, first_use: int) -> bool {
-	for declared in changes_of(statements).names {
-		if declared.name == name {
-			return declared.offset == first_use
-		}
-	}
-	return false
-}
-
-@(private = "file")
 check_hoisting :: proc(around: Surroundings, choice: Choice, moved: []Declared) -> string {
 	elsewhere: Mentions
 	is_read := false
@@ -220,9 +226,9 @@ check_hoisting :: proc(around: Surroundings, choice: Choice, moved: []Declared) 
 }
 
 @(private = "file")
-check_common_end :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings, jump, last: ^ast.Stmt, parts: Parts, declared: []Declared) -> string {
+check_common_end :: proc(source: ^Source, choice: Choice, around: Surroundings, jump, last: ^ast.Stmt, parts: Parts, declared: []Declared) -> string {
 	rest := around.following[:len(around.following) - 1]
-	if !starts_line(parts.code, last.pos.offset) {
+	if !starts_line(parts.code, statement_start(parts.code, last)) {
 		return "the code after the 'if' shares its line with other code"
 	}
 	used: Mentions
@@ -247,16 +253,20 @@ check_common_end :: proc(ctx: ^request.Context, choice: Choice, around: Surround
 	if (inner.sets_context || body.sets_context) && reads_context(jump) {
 		return "the 'context' set before the last line would no longer reach it"
 	}
-	if reads_values(jump, around.procedure) && (inner.defers || body.defers || has_deferred_statement(ctx, around.block, rest) || has_deferred_statement(ctx, choice.statement, parts.body.statements)) {
-		return "a 'defer' would run before the result of the 'return' is computed"
+	if !reads_values(jump, around.procedure) {
+		return ""
 	}
-	return ""
+	REASON :: "a 'defer' would run before the result of the 'return' is computed"
+	if problem := deferred_in_statements(source, around.block, rest, inner.defers, REASON); problem != "" {
+		return problem
+	}
+	return deferred_in_statements(source, choice.statement, parts.body.statements, body.defers, REASON)
 }
 
 @(private = "file")
-wrap_before :: proc(ctx: ^request.Context, choice: Choice, parts: ^Parts, from: int, last: ^ast.Stmt) -> Edit {
+wrap_before :: proc(choice: Choice, parts: ^Parts, from: int, last: ^ast.Stmt) -> Edit {
 	code := parts.code
-	to := end_of_line_before(code, last.pos.offset)
+	to := end_of_line_before(code, statement_start(code, last))
 	for is_blank(code[line_start(code, to):to]) {
 		to = end_of_line_before(code, to)
 	}
@@ -271,13 +281,13 @@ wrap_before :: proc(ctx: ^request.Context, choice: Choice, parts: ^Parts, from: 
 }
 
 @(private = "file")
-wrap_all :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings, parts: ^Parts, from, to: int) -> Edit {
+wrap_all :: proc(choice: Choice, around: Surroundings, parts: ^Parts, from, to: int) -> Edit {
 	code := parts.code
 	body := parts.body
 	only := around.following[0]
 	only_start, only_end := statement_start(code, only), syntax.last_offset(only)
 	is_single := len(around.following) == 1 && line_start(code, from) == line_start(code, only_start) && to == only_end
-	if body.is_inline && is_single && !parts.has_leading_code && is_blank(parts.close_line) && strings.index_byte(code[only_start:only_end], '\n') < 0 {
+	if body.is_inline && is_single && !parts.has_leading_code && is_blank(parts.close_line) && strings.index_byte(code[only_start:only_end], '\n') < 0 && (!body.is_do || can_follow_do(only)) {
 		statement := code[only_start:only_end]
 		text := fmt.aprintf("%sdo %s", parts.header, statement) if body.is_do else fmt.aprintf("%s{{ %s }}", parts.header, statement)
 		return {choice.start, to, text}
@@ -291,15 +301,15 @@ wrap_all :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings, pa
 		write_else(&b, parts, leading)
 	}
 	strings.write_string(&b, parts.close_line)
-	return collapsed_else(ctx, choice, parts, {choice.start, to, strings.to_string(b)})
+	return collapsed_else(choice, parts, {choice.start, to, strings.to_string(b)})
 }
 
 @(private = "file")
-wrap_and_return :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings, parts: ^Parts, guard: Guard, from, to: int, declared: []Declared) -> Edit {
+wrap_and_return :: proc(source: ^Source, choice: Choice, around: Surroundings, parts: ^Parts, guard: Guard, from, to: int, declared: []Declared) -> Edit {
 	code := parts.code
 	inner := strings.concatenate({parts.base, parts.unit})
 	b := strings.builder_make()
-	has_else := needs_else(ctx, choice, around, parts, declared)
+	has_else := needs_else(source, choice, around, parts, declared)
 	write_wrapped(&b, parts, reindented(code, from, to, parts.base, inner), !has_else && !parts.has_leading_code)
 	if has_else {
 		write_else(&b, parts, code[parts.body.from:parts.body.to])
@@ -323,7 +333,7 @@ wrap_and_return :: proc(ctx: ^request.Context, choice: Choice, around: Surroundi
 }
 
 @(private = "file")
-needs_else :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings, parts: ^Parts, declared: []Declared) -> bool {
+needs_else :: proc(source: ^Source, choice: Choice, around: Surroundings, parts: ^Parts, declared: []Declared) -> bool {
 	body := changes_of(parts.body.statements)
 	if body.uses {
 		return true
@@ -337,7 +347,7 @@ needs_else :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings, 
 	leaving := make([dynamic]^ast.Stmt, 0, len(around.following) + 1)
 	append(&leaving, choice.statement)
 	append(&leaving, ..around.following)
-	return check_names(ctx, choice, around, body.names[:], {}, false, leaving[:]) != ""
+	return check_names(source, choice, around, body.names[:], {}, false, leaving[:]) != ""
 }
 
 @(private = "file")
@@ -348,7 +358,11 @@ write_wrapped :: proc(b: ^strings.Builder, parts: ^Parts, rest: string, keeps_he
 
 @(private = "file")
 write_else :: proc(b: ^strings.Builder, parts: ^Parts, content: string) {
-	strings.write_string(b, " else {")
+	if has_braces_on_their_own_lines(parts.code, parts.body) {
+		fmt.sbprintf(b, "%s%selse%s%s{{", parts.nl, parts.base, parts.nl, parts.base)
+	} else {
+		strings.write_string(b, " else {")
+	}
 	if !parts.body.is_inline {
 		strings.write_string(b, parts.body.head)
 	}
@@ -358,6 +372,15 @@ write_else :: proc(b: ^strings.Builder, parts: ^Parts, content: string) {
 		strings.write_string(b, parts.unit)
 	}
 	fmt.sbprintf(b, "%s%s%s}}", content, parts.nl, parts.base)
+}
+
+@(private = "file")
+can_follow_do :: proc(statement: ^ast.Stmt) -> bool {
+	#partial switch _ in statement.derived {
+	case ^ast.Expr_Stmt, ^ast.Assign_Stmt, ^ast.Return_Stmt, ^ast.Branch_Stmt:
+		return true
+	}
+	return false
 }
 
 @(private = "file")
@@ -391,7 +414,7 @@ write_comments_above :: proc(b: ^strings.Builder, parts: ^Parts) {
 }
 
 @(private = "file")
-collapsed_else :: proc(ctx: ^request.Context, choice: Choice, parts: ^Parts, edit: Edit) -> Edit {
+collapsed_else :: proc(choice: Choice, parts: ^Parts, edit: Edit) -> Edit {
 	at := len(choice.path) - 1
 	if at < 2 {
 		return edit

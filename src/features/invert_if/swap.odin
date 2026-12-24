@@ -1,66 +1,63 @@
 package invert_if
 
-import "../../request"
-import "core:fmt"
+import "../../syntax"
 import "core:odin/ast"
 import "core:strings"
 
 @(private)
-plan_swap :: proc(ctx: ^request.Context, choice: Choice) -> (plan: Plan) {
-	code := ctx.file.text
+plan_swap :: proc(source: ^Source, choice: Choice) -> (plan: Plan) {
+	code := source.file.text
 	body, is_read := body_of(code, choice.body)
 	if !is_read {
 		return {problem = "the 'if' is incomplete"}
 	}
-	header := header_of(ctx, choice, body)
-	body_text := code[body.start:body.end]
-	end := choice.statement.end.offset
-	has_nothing := len(body.statements) == 0 && !body.is_do && is_blank(code[body.start + 1:body.end - 1])
-	if choice.otherwise == nil && has_nothing {
-		return {edit = {choice.start, end, strings.concatenate({header, body_text})}}
+	keyword, is_found := keyword_in(code, body.end, choice.otherwise.pos.offset, .Else)
+	if !is_found {
+		return {problem = "the 'else' could not be read"}
 	}
-
 	nl := newline_of(code)
 	base := indentation(code, choice.start)
 	unit := indent_unit(code, base, body)
-	empty := strings.concatenate({"{", nl, base, "}"})
-	before, after, new_body := " ", " ", empty
-	if choice.otherwise != nil {
-		keyword, is_found := keyword_in(code, body.end, choice.otherwise.pos.offset, .Else)
-		if !is_found {
+	start: int
+	new_body: string
+	#partial switch _ in choice.otherwise.derived {
+	case ^ast.If_Stmt, ^ast.When_Stmt:
+		start = choice.otherwise.pos.offset
+		chain := reindented(code, start, syntax.last_offset(choice.otherwise), base, strings.concatenate({base, unit}))
+		new_body = strings.concatenate({"{", nl, base, unit, chain, nl, base, "}"})
+	case:
+		other, is_block := body_of(code, choice.otherwise)
+		if !is_block {
 			return {problem = "the 'else' could not be read"}
 		}
-		start: int
-		#partial switch _ in choice.otherwise.derived {
-		case ^ast.If_Stmt, ^ast.When_Stmt:
-			start = choice.otherwise.pos.offset
-			chain := reindented(code, start, choice.otherwise.end.offset, base, strings.concatenate({base, unit}))
-			new_body = fmt.aprintf("{{%s%s%s%s%s%s}}", nl, base, unit, chain, nl, base)
-		case:
-			other, is_block := body_of(code, choice.otherwise)
-			if !is_block {
-				return {problem = "the 'else' could not be read"}
-			}
-			start = other.start
-			new_body = code[other.start:other.end]
-		}
-		before = code[body.end:keyword]
-		after = code[keyword + len("else"):start]
+		start = other.start
+		new_body = code[other.start:other.end]
 	}
-	new_else, is_chain := as_else_if(ctx, choice, body, base, unit)
+	before := code[body.end:keyword]
+	after := code[keyword + len("else"):start]
+	new_else, is_chain := as_else_if(source, choice, body, base, unit)
 	if !is_chain {
-		new_else = body_text
+		new_else = code[body.start:body.end]
 	}
+	if is_blank(after) {
+		switch {
+		case is_chain || body.is_do:
+			after = " "
+		case has_braces_on_their_own_lines(code, body):
+			after = strings.concatenate({nl, base})
+		}
+	}
+	header := header_of(source, choice, body)
 	result := strings.concatenate({header, new_body, before, "else", after, new_else})
-	if new_else == empty {
+	if len(body.statements) == 0 && !body.is_do && is_blank(code[body.start + 1:body.end - 1]) {
 		comments := strings.trim_space(strings.concatenate({before, after}))
 		result = strings.concatenate({header, new_body}) if comments == "" else strings.concatenate({header, new_body, " ", comments})
 	}
-	return {edit = {choice.start, end, result}}
+	return {edit = {choice.start, syntax.last_offset(choice.statement), result}}
 }
 
 @(private = "file")
-as_else_if :: proc(ctx: ^request.Context, choice: Choice, body: Body, base, unit: string) -> (text: string, ok: bool) {
+as_else_if :: proc(source: ^Source, choice: Choice, body: Body, base, unit: string) -> (text: string, ok: bool) {
 	if body.is_do || body.is_inline || len(body.statements) != 1 {
 		return
 	}
@@ -77,9 +74,10 @@ as_else_if :: proc(ctx: ^request.Context, choice: Choice, body: Body, base, unit
 	case:
 		return
 	}
-	code := ctx.file.text
-	if only.state_flags != {} || !is_blank(code[body.start + 1:only.pos.offset]) || !is_blank(code[only.end.offset:body.end - 1]) {
+	code := source.file.text
+	end := syntax.last_offset(only)
+	if only.state_flags != {} || !is_blank(code[body.start + 1:only.pos.offset]) || !is_blank(code[end:body.end - 1]) {
 		return
 	}
-	return reindented(code, only.pos.offset, only.end.offset, strings.concatenate({base, unit}), base), true
+	return reindented(code, only.pos.offset, end, strings.concatenate({base, unit}), base), true
 }

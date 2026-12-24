@@ -81,17 +81,4 @@ count :: proc(ready: bool) -> (total: int) {
 	client := start_server(t, source)
 	defer stop_server(client)
 	expect_refused_refactoring(client, "Invert if", "'defer'", source)
-	expect_refactoring(client, "Invert if and swap the branches", `
- package game
- 
- count :: proc(ready: bool) -> (total: int) {
--	i<|>f ready {
-+	if !ready {
-+	} else {
- 		defer total += 1
- 		total = 2
- 	}
- 	return
- }
-`)
 }

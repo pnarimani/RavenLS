@@ -28,8 +28,9 @@ body_of :: proc(code: string, statement: ^ast.Stmt) -> (body: Body, ok: bool) {
 		if keyword < 0 {
 			return
 		}
-		body.start, body.end = keyword, block.end.offset
-		body.from, body.to = block.pos.offset, block.end.offset
+		end := syntax.last_offset(block.stmts[0])
+		body.start, body.end = keyword, end
+		body.from, body.to = block.pos.offset, end
 		body.is_do, body.is_inline, body.is_tidy = true, true, true
 		return body, true
 	}
@@ -64,6 +65,12 @@ statements_of :: proc(statements: []^ast.Stmt) -> []^ast.Stmt {
 }
 
 @(private)
+has_content :: proc(statement: ^ast.Stmt) -> bool {
+	block, is_block := statement.derived.(^ast.Block_Stmt)
+	return !is_block || len(statements_of(block.stmts)) > 0
+}
+
+@(private)
 line_start :: proc(code: string, offset: int) -> int {
 	return strings.last_index_byte(code[:offset], '\n') + 1
 }
@@ -75,6 +82,11 @@ statement_start :: proc(code: string, statement: ^ast.Node) -> int {
 	before := code[line:offset]
 	directive := strings.index_byte(before, '#')
 	return line + directive if directive >= 0 && is_blank(before[:directive]) else offset
+}
+
+@(private)
+text_of :: proc(code: string, statement: ^ast.Node) -> string {
+	return code[statement_start(code, statement):syntax.last_offset(statement)]
 }
 
 @(private)
@@ -103,6 +115,24 @@ next_line :: proc(code: string, offset: int) -> int {
 }
 
 @(private)
+after_blank_lines :: proc(code: string, offset: int) -> int {
+	found := offset
+	for found < len(code) && is_blank(code[found:line_end(code, found)]) {
+		found = next_line(code, found)
+	}
+	return found
+}
+
+@(private)
+without_blank_lines_at_the_end :: proc(code: string, from, to: int) -> int {
+	end := to
+	for end > from && line_start(code, end) > from && is_blank(code[line_start(code, end):end]) {
+		end = end_of_line_before(code, end)
+	}
+	return end
+}
+
+@(private)
 indentation :: proc(code: string, offset: int) -> string {
 	start := line_start(code, offset)
 	end := start
@@ -115,6 +145,11 @@ indentation :: proc(code: string, offset: int) -> string {
 @(private)
 starts_line :: proc(code: string, offset: int) -> bool {
 	return line_start(code, offset) + len(indentation(code, offset)) == offset
+}
+
+@(private)
+has_braces_on_their_own_lines :: proc(code: string, body: Body) -> bool {
+	return !body.is_inline && starts_line(code, body.start)
 }
 
 @(private)

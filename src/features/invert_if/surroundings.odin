@@ -1,7 +1,5 @@
 package invert_if
 
-import "../../request"
-import "../../syntax"
 import "core:odin/ast"
 
 @(private)
@@ -13,15 +11,18 @@ Tail :: enum {
 
 @(private)
 Surroundings :: struct {
-	block:      ^ast.Node,
-	statements: []^ast.Stmt,
-	following:  []^ast.Stmt,
-	scope:      []^ast.Stmt,
-	scope_at:   int,
-	is_else_if: bool,
-	tail:       Tail,
-	procedure:  ^ast.Proc_Lit,
-	loop_label: string,
+	block:        ^ast.Node,
+	statements:   []^ast.Stmt,
+	following:    []^ast.Stmt,
+	scope:        []^ast.Stmt,
+	scope_at:     int,
+	is_else_if:   bool,
+	is_in_when:   bool,
+	tail:         Tail,
+	loop_label:   string,
+	is_in_case:   bool,
+	switch_label: string,
+	procedure:    ^ast.Proc_Lit,
 }
 
 @(private)
@@ -65,8 +66,9 @@ surroundings_of :: proc(choice: Choice) -> (around: Surroundings) {
 	if !around.is_else_if {
 		around.block, around.statements = path[at - 1], statements
 		around.scope, around.scope_at = scope_of(path, at - 1, statements)
+		around.is_in_when = around.scope_at != at - 1
 	}
-	around.tail, around.loop_label = tail_of(path, at)
+	walk_to_the_end(&around, path, at)
 	return
 }
 
@@ -96,7 +98,7 @@ scope_of :: proc(path: []^ast.Node, block: int, statements: []^ast.Stmt) -> ([]^
 }
 
 @(private = "file")
-tail_of :: proc(path: []^ast.Node, start: int) -> (tail: Tail, label: string) {
+walk_to_the_end :: proc(around: ^Surroundings, path: []^ast.Node, start: int) {
 	for at := start; at > 0; at -= 1 {
 		current := path[at]
 		#partial switch parent in path[at - 1].derived {
@@ -110,11 +112,14 @@ tail_of :: proc(path: []^ast.Node, start: int) -> (tail: Tail, label: string) {
 			}
 			#partial switch owner in path[at - 2].derived {
 			case ^ast.Proc_Lit:
-				return .Procedure, ""
+				around.tail = .Procedure
+				return
 			case ^ast.For_Stmt:
-				return .Loop, label_of(owner.label)
+				around.tail, around.loop_label = .Loop, label_of(owner.label)
+				return
 			case ^ast.Range_Stmt:
-				return .Loop, label_of(owner.label)
+				around.tail, around.loop_label = .Loop, label_of(owner.label)
+				return
 			case ^ast.Unroll_Range_Stmt, ^ast.Defer_Stmt:
 				return
 			}
@@ -122,18 +127,32 @@ tail_of :: proc(path: []^ast.Node, start: int) -> (tail: Tail, label: string) {
 			if at != start && !is_last(parent.body, current) {
 				return
 			}
+			if !around.is_in_case && at >= 3 {
+				around.is_in_case = true
+				around.switch_label = switch_label_of(path[at - 3])
+			}
 		case ^ast.If_Stmt, ^ast.When_Stmt, ^ast.Switch_Stmt, ^ast.Type_Switch_Stmt:
 		case:
 			return
 		}
 	}
-	return
 }
 
 @(private = "file")
 is_last :: proc(statements: []^ast.Stmt, node: ^ast.Node) -> bool {
 	found := statements_of(statements)
 	return len(found) > 0 && cast(^ast.Node)found[len(found) - 1] == node
+}
+
+@(private = "file")
+switch_label_of :: proc(statement: ^ast.Node) -> string {
+	#partial switch node in statement.derived {
+	case ^ast.Switch_Stmt:
+		return label_of(node.label)
+	case ^ast.Type_Switch_Stmt:
+		return label_of(node.label)
+	}
+	return ""
 }
 
 @(private = "file")
@@ -167,6 +186,18 @@ is_jump :: proc(statement: ^ast.Stmt) -> bool {
 }
 
 @(private)
-source_of :: proc(ctx: ^request.Context, node: ^ast.Node) -> string {
-	return ctx.file.text[node.pos.offset:syntax.last_offset(node)]
+falls_off :: proc(jump: ^ast.Stmt, around: Surroundings) -> bool {
+	#partial switch node in jump.derived {
+	case ^ast.Branch_Stmt:
+		label := label_of(node.label)
+		#partial switch node.tok.kind {
+		case .Continue:
+			return around.tail == .Loop && (node.label == nil || label == around.loop_label)
+		case .Break:
+			return around.is_in_case && (node.label == nil || label == around.switch_label)
+		}
+	case ^ast.Return_Stmt:
+		return around.tail == .Procedure && len(node.results) == 0 && !has_results(around.procedure) && !is_diverging(around.procedure)
+	}
+	return false
 }

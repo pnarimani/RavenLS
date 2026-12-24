@@ -15,6 +15,9 @@ Point :: struct { x, y: int }
 Kind :: enum { A, B }
 Kinds :: bit_set[Kind]
 
+first :: proc() {}
+check :: proc() -> bool { return true }
+
 run :: proc(a, b: int, x, y: f32, s, t: Kinds, e: Kind, flag, other, third: bool, m: Maybe(bool), p: Point, u: any) -> bool {
 `
 
@@ -116,7 +119,7 @@ invert_if_swaps_the_branches :: proc(t: ^testing.T) {
 }
 
 @(test)
-invert_if_only_swaps_when_code_after_it_would_be_skipped :: proc(t: ^testing.T) {
+invert_if_offers_nothing_for_a_check_with_code_after_it :: proc(t: ^testing.T) {
 	code := `
 package game
 
@@ -128,18 +131,7 @@ greet :: proc(ready: bool) {
 }
 `
 	expect_no_code_action(t, SWAP, code)
-	expect_refactoring(t, title = INVERT, diff = `
- package game
-
- greet :: proc(ready: bool) {
--	i<|>f ready {
-+	if !ready {
-+	} else {
- 		start()
- 	}
- 	finish()
- }
-`)
+	expect_no_code_action(t, INVERT, code)
 }
 
 @(test)
@@ -159,17 +151,15 @@ invert_if_without_else_after_swapping_restores_the_text :: proc(t: ^testing.T) {
 }
 
 @(test)
-invert_if_offers_to_swap_instead_of_leaving_early :: proc(t: ^testing.T) {
-	expect_refactoring(t, title = SWAP, diff = `
- package game
+invert_if_offers_nothing_but_leaving_early_without_an_else :: proc(t: ^testing.T) {
+	expect_no_code_action(t, SWAP, `
+package game
 
- greet :: proc(ready: bool) {
--	i<|>f ready {
-+	if !ready {
-+	} else {
- 		start()
- 	}
- }
+greet :: proc(ready: bool) {
+	i<|>f ready {
+		start()
+	}
+}
 `)
 }
 
@@ -260,7 +250,6 @@ invert_if_leaves_a_loop_through_a_switch_with_continue :: proc(t: ^testing.T) {
 +				continue
 +			}
 +			handle(event)
-+			break
  		}
  	}
  }
@@ -739,7 +728,7 @@ invert_if_refuses_what_an_early_exit_would_change :: proc(t: ^testing.T) {
 		{"the constant 'K'", "K :: 1\nrun :: proc(ready: bool) {\n\tuse(K)\n\ti<|>f ready {\n\t\treturn\n\t}\n\tK :: 2\n\tuse(K)\n}\n"},
 	}
 	for refusal in refusals {
-		expect_refused_refactoring(t, INVERT, refusal[0], strings.concatenate({"package game\n\nPoint :: struct { x: int }\n", refusal[1]}, context.temp_allocator))
+		expect_refused_refactoring(t, INVERT, refusal[0], strings.concatenate({"package game\n\nPoint :: struct { x: int }\nfirst :: proc() {}\nsecond :: proc() {}\nuse :: proc(x: int) {}\n", refusal[1]}, context.temp_allocator))
 	}
 }
 
@@ -847,25 +836,21 @@ invert_if_copies_a_plain_return_for_named_results :: proc(t: ^testing.T) {
 }
 
 @(test)
-invert_if_only_swaps_where_a_case_would_be_left_differently :: proc(t: ^testing.T) {
-	expect_refactoring(t, title = INVERT, diff = `
- package game
+invert_if_leaves_a_case_by_reaching_its_end :: proc(t: ^testing.T) {
+	expect_no_code_action(t, INVERT, `
+package game
 
- run :: proc(x: int, ready: bool) {
- 	switch x {
- 	case 1:
--		i<|>f ready {
--			return
--		}
-+		if !ready {
-+		} else {
-+			return
-+		}
- 		work()
- 		fallthrough
- 	case:
- 	}
- }
+run :: proc(x: int, ready: bool) {
+	switch x {
+	case 1:
+		i<|>f ready {
+			return
+		}
+		work()
+		fallthrough
+	case:
+	}
+}
 `)
 	expect_refactoring(t, title = INVERT, diff = `
  package game
@@ -875,36 +860,23 @@ invert_if_only_swaps_where_a_case_would_be_left_differently :: proc(t: ^testing.
  	case 1:
 -		i<|>f ready {
 -			break
--		}
 +		if !ready {
-+		} else {
-+			break
-+		}
- 		work()
++			work()
+ 		}
+-		work()
  	}
  }
 `)
 }
 
 @(test)
-invert_if_with_nothing_in_it_only_negates :: proc(t: ^testing.T) {
-	expect_refactoring(t, title = INVERT, diff = `
- package game
-
- run :: proc(ready: bool) {
--	i<|>f ready {
--	}
-+	if !ready {
-+	}
- 	work()
- }
-`)
+invert_if_drops_an_empty_body_when_it_swaps :: proc(t: ^testing.T) {
 	expect_refactoring(t, title = INVERT, diff = `
  package game
 
  run :: proc(ready: bool) {
 -	i<|>f ready {} else { work() }
-+	if !ready { work() } else {}
++	if !ready { work() }
  	work()
  }
 `)
@@ -934,6 +906,7 @@ invert_if_does_not_move_a_context_past_a_returned_value :: proc(t: ^testing.T) {
 package game
 
 make_number :: proc() -> int { return context.user_index }
+work :: proc() {}
 
 count :: proc(ready: bool) -> int {
 	i<|>f ready {
@@ -1040,6 +1013,8 @@ invert_if_copies_and_tells_apart_bare_jumps :: proc(t: ^testing.T) {
 	expect_refactoring(t, title = INVERT, diff = `
  package game
 
+ use :: proc(x: int) {}
+
  run :: proc(items: []int) {
  	for item in items {
 -		i<|>f item > 0 {
@@ -1056,6 +1031,8 @@ invert_if_copies_and_tells_apart_bare_jumps :: proc(t: ^testing.T) {
 `)
 	expect_refactoring(t, title = INVERT, diff = `
  package game
+
+ use :: proc(x: int) {}
 
  run :: proc(items: []int) {
  	for item in items {
@@ -1074,6 +1051,8 @@ invert_if_copies_and_tells_apart_bare_jumps :: proc(t: ^testing.T) {
 `)
 	expect_refactoring(t, title = INVERT, diff = `
  package game
+
+ use :: proc(x: int) {}
 
  run :: proc(items: []int) {
  	for item in items {
@@ -1232,5 +1211,1252 @@ invert_if_trades_places_of_two_jumps :: proc(t: ^testing.T) {
 -	return true
 +	return false
  }
+`)
+}
+
+@(test)
+invert_if_sees_or_break_leave_a_switch :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ g :: proc(i: int) -> (int, bool) { return i, i > 1 }
+
+ run :: proc(c: bool, v: int) {
+ 	for i in 0 ..< 3 {
+-		i<|>f c {
+-			switch v {
+-			case 1:
+-				x := g(i) or_break
+-				use(x)
+-				return
+-			case:
+-				return
+-			}
++		if !c {
++			break
+ 		}
++		switch v {
++		case 1:
++			x := g(i) or_break
++			use(x)
++			return
++		case:
++			return
++		}
+ 		break
+ 	}
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ g :: proc(i: int) -> (int, bool) { return i, i > 1 }
+
+ run :: proc(c: bool, v: int) {
+ 	for i in 0 ..< 3 {
+-		i<|>f c {
+-			break
++		if !c {
++			switch v {
++			case 1:
++				x := g(i) or_break
++				use(x)
++				return
++			case:
++				return
++			}
++		} else {
++			break
+ 		}
+-		switch v {
+-		case 1:
+-			x := g(i) or_break
+-			use(x)
+-			return
+-		case:
+-			return
+-		}
+ 	}
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ Value :: union { int, f32 }
+
+ g :: proc(i: int) -> (int, bool) { return i, i > 1 }
+
+ run :: proc(c: bool, v: Value) {
+ 	for {
+-		i<|>f c {
+-			switch w in v {
+-			case int:
+-				use(g(w) or_break)
+-				return
+-			case:
+-				return
+-			}
++		if !c {
++			break
+ 		}
++		switch w in v {
++		case int:
++			use(g(w) or_break)
++			return
++		case:
++			return
++		}
+ 		break
+ 	}
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ run :: proc(c, d: bool, v: int) {
+ 	for {
+-		i<|>f c {
+-			switch v {
+-			case 1:
+-				if d {
+-					break
+-				}
+-				return
+-			case:
+-				return
+-			}
++		if !c {
++			break
+ 		}
++		switch v {
++		case 1:
++			if d {
++				break
++			}
++			return
++		case:
++			return
++		}
+ 		break
+ 	}
+ }
+`)
+}
+
+@(test)
+invert_if_knows_that_a_labelled_if_can_be_left :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ run :: proc(c, a: bool) -> int {
+-	i<|>f c {
+-		check: if a {
+-			break check
+-		} else {
+-			return 1
+-		}
++	if !c {
++		return 2
++	}
++	check: if a {
++		break check
++	} else {
++		return 1
+ 	}
+ 	return 2
+ }
+`)
+}
+
+@(test)
+invert_if_sees_deferred_calls_behind_aliases_and_groups :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INVERT, "'alias' runs more code", `
+package game
+
+finish :: proc(n: int) {}
+@(deferred_in = finish)
+scope :: proc(n: int) -> bool { return true }
+plain :: proc(s: string) -> bool { return true }
+alias :: scope
+group :: proc{scope, plain}
+
+run :: proc() {
+	i<|>f alias(1) {
+		first()
+		second()
+	}
+}
+`)
+	expect_refused_refactoring(t, INVERT, "'group' runs more code", `
+package game
+
+finish :: proc(n: int) {}
+@(deferred_in = finish)
+scope :: proc(n: int) -> bool { return true }
+plain :: proc(s: string) -> bool { return true }
+alias :: scope
+group :: proc{scope, plain}
+
+run :: proc() {
+	i<|>f group(1) {
+		first()
+		second()
+	}
+}
+`)
+	expect_refused_refactoring(t, INVERT, "'defer'", `
+package game
+
+finish :: proc(n: int) {}
+@(deferred_in = finish)
+scope :: proc(n: int) -> bool { return true }
+plain :: proc(s: string) -> bool { return true }
+alias :: scope
+group :: proc{scope, plain}
+
+run :: proc(c: bool) -> int {
+	x := 1
+	i<|>f c {
+		alias(1)
+		x = 2
+	}
+	return x
+}
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ finish :: proc(n: int) {}
+ @(deferred_in = finish)
+ scope :: proc(n: int) -> bool { return true }
+
+ run :: proc(c: bool) -> int {
+ 	x := 1
+-	i<|>f c {
+-		f := scope
+-		f(x)
+-	}
++	if !c {
++		return x
++	}
++	f := scope
++	f(x)
+ 	return x
+ }
+`)
+}
+
+@(test)
+invert_if_knows_the_calls_that_never_return :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ run :: proc(c: bool) -> int {
+-	i<|>f c {
+-		log()
+-		unreachable()
++	if !c {
++		return 3
+ 	}
+-	return 3
++	log()
++	unreachable()
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ import "base:intrinsics"
+
+ run :: proc(c: bool) -> int {
+-	i<|>f c {
+-		intrinsics.trap()
++	if !c {
++		return 3
+ 	}
+-	return 3
++	intrinsics.trap()
+ }
+`)
+	expect_no_code_action(t, INVERT, `
+package game
+
+stop :: proc() -> ! {
+	i<|>f c {
+		log()
+		log()
+	}
+}
+`)
+}
+
+@(test)
+invert_if_takes_an_unknown_name_as_unsafe :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INVERT, "cannot tell what 'guard' calls", `
+package game
+
+import "nowhere:nope"
+
+run :: proc(lock: ^int) {
+	i<|>f nope.guard(lock) {
+		first()
+		second()
+	}
+}
+`)
+	expect_refused_refactoring(t, INVERT, "cannot tell what 'mystery' calls", `
+package game
+
+run :: proc(c: bool) -> int {
+	i<|>f c {
+		mystery()
+	}
+	return 3
+}
+`)
+}
+
+@(test)
+invert_if_resolves_a_file_for_another_target :: proc(t: ^testing.T) {
+	lock := `
+=== game/lock_windows.odin
+package game
+
+Mutex :: struct {}
+unlock :: proc(m: ^Mutex) {}
+@(deferred_in = unlock)
+lock_one :: proc(m: ^Mutex) -> bool { return true }
+guard :: proc{lock_one}
+`
+	expect_refused_refactoring(t, INVERT, "'guard' runs more code", strings.concatenate({`
+=== game/game_windows.odin
+package game
+
+lock: Mutex
+
+first :: proc() {}
+second :: proc() {}
+
+update :: proc() {
+	i<|>f guard(&lock) {
+		first()
+		second()
+	}
+}
+`, lock}, context.temp_allocator))
+	expect_refactoring(t, title = INVERT, diff = `
+=== game/game_windows.odin
+ package game
+
+ import "core:os"
+
+ count :: proc(ready: bool) -> int {
+-	i<|>f ready {
+-		os.exit(1)
++	if !ready {
++		return 3
+ 	}
+-	return 3
++	os.exit(1)
+ }
+`)
+	expect_refused_refactoring(t, INVERT, "cannot tell what 'scope' calls", `
+=== game/game.odin
+package game
+
+first :: proc() {}
+finish :: proc(p: ^int) {}
+@(deferred_in = finish)
+scope :: proc(p: ^int) {}
+
+when ODIN_OS == .Windows {
+	inside :: proc() -> int {
+		n := 1
+		i<|>f n == 1 {
+			scope(&n)
+			first()
+		}
+		return n
+	}
+}
+`)
+}
+
+@(test)
+invert_if_offers_nothing_that_begins_with_an_empty_branch :: proc(t: ^testing.T) {
+	expect_no_code_action(t, INVERT, `
+package game
+
+run :: proc(name: string) {
+	total := 0
+	i<|>f name != "" {
+		total += len(name)
+	}
+	use(total)
+}
+`)
+	expect_no_code_action(t, INVERT, `
+package game
+
+run :: proc(ready: bool) {
+	i<|>f ready {
+	}
+	work()
+}
+`)
+	expect_no_code_action(t, INVERT, `
+package game
+
+run :: proc(ready: bool) {
+	i<|>f ready {
+		work()
+	} else {
+	}
+}
+`)
+	expect_no_code_action(t, INVERT, `
+package game
+
+run :: proc(ready: bool) {
+	i<|>f ready {
+		return
+	}
+}
+`)
+	expect_no_code_action(t, INVERT, `
+package game
+
+run :: proc(x: int, ready: bool) {
+	switch x {
+	case 1:
+		i<|>f ready {
+			work()
+		}
+		fallthrough
+	case:
+	}
+}
+`)
+	expect_no_code_action(t, SWAP, `
+package game
+
+run :: proc(name: string) {
+	total := 0
+	i<|>f name != "" {
+		total += len(name)
+	}
+	use(total)
+}
+`)
+	expect_no_code_action(t, SWAP, `
+package game
+
+run :: proc(ready: bool) {
+	i<|>f ready {
+	}
+	work()
+}
+`)
+	expect_no_code_action(t, SWAP, `
+package game
+
+run :: proc(ready: bool) {
+	i<|>f ready {
+		work()
+	} else {
+	}
+}
+`)
+	expect_no_code_action(t, SWAP, `
+package game
+
+run :: proc(ready: bool) {
+	i<|>f ready {
+		return
+	}
+}
+`)
+	expect_no_code_action(t, SWAP, `
+package game
+
+run :: proc(x: int, ready: bool) {
+	switch x {
+	case 1:
+		i<|>f ready {
+			work()
+		}
+		fallthrough
+	case:
+	}
+}
+`)
+}
+
+@(test)
+invert_if_moves_the_rest_into_the_other_branch_when_the_body_leaves :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ run :: proc(names: []string) {
+ 	total := 0
+ 	for name in names {
+-		i<|>f name == "" {
++		if name != "" {
++			total += 1
++		} else {
+ 			total += 100
+ 			break
+ 		}
+-		total += 1
+ 	}
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ run :: proc(c: bool) {
+-	i<|>f c {
++	if !c {
++		log()
++	} else {
+ 		panic("x")
+ 	}
+-	log()
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ run :: proc(c: bool, items: []int) {
+ 	outer: for {
+ 		for item in items {
+-			i<|>f c {
++			if !c {
++				use(item)
++			} else {
+ 				continue outer
+ 			}
+-			use(item)
+ 		}
+ 	}
+ }
+`)
+	expect_refused_refactoring(t, INVERT, "shadow", `
+package game
+
+run :: proc(m: map[string]int, k: string) -> int {
+	i<|>f v, ok := m[k]; ok {
+		return v
+	}
+	v := 5
+	use(v)
+	return v
+}
+`)
+	expect_refused_refactoring(t, INVERT, "shadow", `
+package game
+
+run :: proc(m: map[string]int, k: string) -> int {
+	i<|>f v, ok := m[k]; ok {
+		return v
+	}
+	for v in 0 ..< 3 {
+		use(v)
+	}
+	return 0
+}
+`)
+	expect_refused_refactoring(t, INVERT, "would no longer see", `
+package game
+
+run :: proc(ready: bool) {
+	when ODIN_DEBUG {
+		i<|>f ready {
+			return
+		}
+		y := 1
+		use(y)
+	}
+	use(y)
+}
+`)
+}
+
+@(test)
+invert_if_leaves_early_without_the_return_at_the_end :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ run :: proc(c: bool) {
+ 	start()
+-	i<|>f c {
+-		log()
+-		return
++	if !c {
++		return
+ 	}
++	log()
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ run :: proc(c: bool) {
+ 	for {
+-		i<|>f c {
+-			log()
+-			continue // again
++		if !c {
++			continue
+ 		}
++		log()
++		// again
+ 	}
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ run :: proc(c: bool) {
+ 	start()
+-	i<|>f c {
+-		log()
++	if !c {
++		return
+ 	}
++	log()
+ }
+`)
+}
+
+@(test)
+invert_if_counts_the_end_of_a_case_as_leaving_it :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ run :: proc(x: int, c: bool) {
+ 	switch x {
+ 	case 1:
+-		i<|>f c {
+-			break
++		if !c {
++			log()
+ 		}
+-		log()
+ 	}
+ 	done()
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ run :: proc(x: int, c: bool) {
+ 	switch x {
+ 	case 1:
+-		i<|>f !c {
+-			log()
++		if c {
++			break
+ 		}
++		log()
+ 	}
+ 	done()
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ Value :: union { int }
+
+ run :: proc(v: Value, c: bool) {
+ 	out: switch w in v {
+ 	case int:
+-		i<|>f c {
+-			break out
++		if !c {
++			use(w)
+ 		}
+-		use(w)
+ 	}
+ 	done()
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ run :: proc(x: int, c: bool) {
+ 	switch x {
+ 	case 1:
+-		i<|>f c {
+-			log()
+-			break
++		if !c {
++			break
+ 		}
++		log()
+ 	}
+ 	done()
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ run :: proc(x: int, c: bool) {
+ 	switch x {
+ 	case 1:
+ 		{
+-			i<|>f c {
+-				break
++			if !c {
++				first()
++			} else {
++				break
+ 			}
+-			first()
+ 		}
+ 		second()
+ 	}
+ }
+`)
+}
+
+@(test)
+invert_if_offers_to_swap_beside_leaving_early_where_there_is_an_else :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ run :: proc(c: bool) {
+-	i<|>f c {
+-		first()
+-		second()
+-	} else {
++	if !c {
+ 		return
+ 	}
++	first()
++	second()
+ }
+`)
+	expect_refactoring(t, title = SWAP, diff = `
+ package game
+
+ run :: proc(c: bool) {
+-	i<|>f c {
++	if !c {
++		return
++	} else {
+ 		first()
+ 		second()
+-	} else {
+-		return
+ 	}
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ count :: proc(c: bool) -> (n: int) {
+-	i<|>f c {
+-		n = 1
+-		return n
+-	} else {
+-		return 2
++	if !c {
++		return 2
+ 	}
++	n = 1
++	return n
+ }
+`)
+	expect_no_code_action(t, SWAP, `
+package game
+
+run :: proc(c: bool) {
+	i<|>f c {
+		first()
+	} else {
+		second()
+	}
+}
+`)
+	expect_refused_refactoring(t, INVERT, "'defer'", `
+package game
+
+run :: proc(c: bool) {
+	i<|>f c {
+		defer first()
+		second()
+	} else {
+		return
+	}
+	third()
+}
+`)
+}
+
+@(test)
+invert_if_moves_do_jumps :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ first :: proc() {}
+ second :: proc() {}
+
+ run :: proc(c: bool) {
+ 	for {
+-		i<|>f c do continue
+-		first()
+-		second()
++		if !c {
++			first()
++			second()
++		}
+ 	}
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ first :: proc() {}
+ second :: proc() {}
+
+ run :: proc(c: bool) {
+ 	for {
+-		i<|>f c do continue
+-		else do first()
++		if !c do first()
++		else do continue
+ 		second()
+ 	}
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ first :: proc() {}
+ second :: proc() {}
+
+ run :: proc(c: bool) {
+ 	for {
+-		i<|>f c do first()
+-		else do continue
++		if !c do continue
++		first()
+ 		second()
+ 	}
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ first :: proc() {}
+ second :: proc() {}
+
+ run :: proc(x: int, c: bool) {
+ 	switch x {
+ 	case 1:
+-		i<|>f c do break
+-		first()
++		if !c do first()
+ 	}
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ first :: proc() {}
+ second :: proc() {}
+
+ run :: proc(c: bool) {
+ 	for {
+-		i<|>f c do break
+-		continue
++		if !c do continue
++		break
+ 	}
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ first :: proc() {}
+ second :: proc() {}
+
+ run :: proc(c: bool) {
+-	i<|>f c do return // why
+-	first()
+-	second()
++	if !c {
++		first()
++		second()
++	} // why
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ first :: proc() {}
+ second :: proc() {}
+
+ run :: proc(c: bool) {
+ 	for {
+-		i<|>f c do continue
+-		x := 1
++		if !c {
++			x := 1
++		}
+ 	}
+ }
+`)
+	expect_no_code_action(t, SWAP, `
+package game
+
+run :: proc(a, b: bool) {
+	if a do if b {
+		i<|>f b do first()
+	}
+}
+`)
+}
+
+@(test)
+invert_if_leaves_no_blank_line_behind_the_new_brace :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ run :: proc(c: bool) {
+-	i<|>f c {
+-		return
+-	}
+-
+-	first()
+-
+-	second()
++	if !c {
++		first()
++
++		second()
++	}
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ run :: proc(c: bool) {
+ 	for {
+-		i<|>f c {
+-			done()
+-			continue
++		if !c {
++			first()
++		} else {
++			done()
+ 		}
+-
+-		first()
+ 	}
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ count :: proc(c: bool) -> int {
+-	i<|>f c {
+-		return 1
++	if !c {
++		first()
++		return 2
+ 	}
+-
+-	first()
+-	return 2
++	return 1
+ }
+`)
+}
+
+@(test)
+invert_if_keeps_braces_on_lines_of_their_own :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ run :: proc(a, b: bool)
+ {
+-	i<|>f a
++	if !a
+ 	{
+-		first()
++		if b
++		{
++			second()
++		}
+ 	}
+-	else if b
++	else
+ 	{
+-		second()
++		first()
+ 	}
+ }
+`)
+}
+
+@(test)
+invert_if_keeps_directives_in_front_of_what_they_mark :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ first :: proc() {}
+ yes :: #force_inline proc() -> bool { return true }
+
+ run :: proc() {
+-	i<|>f #force_inline yes() {
+-		first()
+-	}
++	if !#force_inline yes() {
++		return
++	}
++	first()
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ first :: proc() {}
+ yes :: proc() -> bool { return true }
+
+ run :: proc() {
+-	i<|>f !#force_no_inline yes() {
+-		first()
+-	}
++	if #force_no_inline yes() {
++		return
++	}
++	first()
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ first :: proc() {}
+ yes :: proc() -> bool { return true }
+
+ run :: proc(a: bool) {
+-	i<|>f a && #force_inline yes() {
+-		first()
+-	}
++	if !a || !#force_inline yes() {
++		return
++	}
++	first()
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ first :: proc() {}
+
+ run :: proc(c: bool, xs: []int) -> int {
+-	i<|>f c {
+-		first()
++	if !c {
++		#no_bounds_check return xs[1]
+ 	}
++	first()
+ 	#no_bounds_check return xs[1]
+ }
+`)
+}
+
+@(test)
+invert_if_compares_lengths_and_unsigned_numbers_with_zero_like_a_person :: proc(t: ^testing.T) {
+	conditions := [][2]string {
+		{"len(list) > 0", "len(list) == 0"},
+		{"len(list) == 0", "len(list) > 0"},
+		{"len(list) != 0", "len(list) == 0"},
+		{"len(list) <= 0", "len(list) > 0"},
+		{"0 < cap(list)", "0 == cap(list)"},
+		{"0 == cap(list)", "0 < cap(list)"},
+		{"n > 0", "n == 0"},
+		{"n == 0", "n > 0"},
+		{"i > 0", "i <= 0"},
+		{"i == 0", "i != 0"},
+		{"len(list) > 1", "len(list) <= 1"},
+	}
+	for condition in conditions {
+		before := strings.concatenate({"package game\n\nrun :: proc(list: [dynamic]int, n: uint, i: int) {\n\ti<|>f ", condition[0], " {\n\t\tfirst()\n\t}\n}\n"}, context.temp_allocator)
+		expected := strings.concatenate({"package game\n\nrun :: proc(list: [dynamic]int, n: uint, i: int) {\n\tif ", condition[1], " {\n\t\treturn\n\t}\n\tfirst()\n}\n"}, context.temp_allocator)
+		actual := testkit.code_after_refactoring(t, INVERT, before)
+		testing.expectf(t, actual == expected, "%q should become %q:\n%s", condition[0], condition[1], actual)
+	}
+}
+
+@(test)
+invert_if_does_not_flip_a_comparison_it_cannot_know :: proc(t: ^testing.T) {
+	declarations := []string {
+		"when ODIN_OS == .Windows { Real :: f32 } else { Real :: int }\nrun :: proc(a: Real) {\n\ti<|>f a < 1 {\n",
+		"when ODIN_OS == .Windows { Real :: f32 } else { Real :: int }\nrun :: proc(a: Real, n: int) {\n\ti<|>f a < 1 {\n",
+		"when ODIN_OS == .Windows { limit :: f32(1) } else { limit :: int(1) }\nrun :: proc() {\n\ti<|>f limit < 1 {\n",
+		"run :: proc(a: $T) {\n\ti<|>f a < 1 {\n",
+		"run :: proc() {\n\ti<|>f a < b {\n",
+	}
+	for declaration in declarations {
+		source := strings.concatenate({"package game\n\n", declaration, "\t\tfirst()\n\t}\n}\n"}, context.temp_allocator)
+		actual := testkit.code_after_refactoring(t, INVERT, source)
+		testing.expectf(t, strings.contains(actual, "if !(") && strings.contains(actual, " < "), "%q should keep its comparison:\n%s", declaration, actual)
+	}
+}
+
+@(test)
+invert_if_keeps_parentheses_that_braces_need :: proc(t: ^testing.T) {
+	conditions := [][2]string {
+		{"p == (Point{}) || flag", "p != (Point{}) && !flag"},
+		{"!(p == Point{})", "(p == Point{})"},
+		{"(flag && other) || third", "(!flag || !other) && !third"},
+		{"!(a && b) || c", "a && b && !c"},
+	}
+	for condition in conditions {
+		before := strings.concatenate({"package game\n\nPoint :: struct { x: int }\n\nrun :: proc(p: Point, flag, other, third, a, b, c: bool) {\n\ti<|>f ", condition[0], " {\n\t\tfirst()\n\t}\n}\n"}, context.temp_allocator)
+		expected := strings.concatenate({"package game\n\nPoint :: struct { x: int }\n\nrun :: proc(p: Point, flag, other, third, a, b, c: bool) {\n\tif ", condition[1], " {\n\t\treturn\n\t}\n\tfirst()\n}\n"}, context.temp_allocator)
+		actual := testkit.code_after_refactoring(t, INVERT, before)
+		testing.expectf(t, actual == expected, "%q should become %q:\n%s", condition[0], condition[1], actual)
+	}
+}
+
+@(test)
+invert_if_refuses_what_a_move_would_change :: proc(t: ^testing.T) {
+	refusals := [][2]string {
+		{"'using'", "run :: proc(ready: bool, p: ^Point) {\n\ti<|>f ready {\n\t\tusing q := p^\n\t\tuse(q)\n\t}\n}\n"},
+		{"'context'", "run :: proc(ready: bool) -> int {\n\ti<|>f ready {\n\t\tcontext.user_index = 1\n\t}\n\treturn make_number()\n}\n"},
+		{"'defer'", "run :: proc(ready: bool, total: int) -> int {\n\ti<|>f ready {\n\t\tdefer work()\n\t}\n\treturn -total\n}\n"},
+		{"may already name something", "run :: proc(using p: ^Point, ready: bool) {\n\ti<|>f ready {\n\t\tx := 1\n\t\tuse(x)\n\t}\n}\n"},
+		{"'v' is already declared", "Value :: union { int }\nrun :: proc(u: Value, ready: bool) {\n\tswitch v in u {\n\tcase int:\n\t\ti<|>f ready {\n\t\t\tv := 2\n\t\t\tuse(v)\n\t\t}\n\t}\n}\n"},
+		{"'y' is already declared", "run :: proc(y: int) {\n\ti<|>f y > 0 {\n\t\ty := 2\n\t\tuse(y)\n\t}\n}\n"},
+		{"directive", "run :: proc(ready: bool) {\n\t#no_bounds_check i<|>f ready {\n\t\treturn\n\t}\n\tfirst()\n}\n"},
+		{"shadow", "K :: 1\nrun :: proc(ready: bool) {\n\ti<|>f v := K; ready {\n\t\treturn\n\t}\n\tv := 2\n\tuse(v)\n}\n"},
+		{"the constant 'X'", "X :: 1\nrun :: proc(ready: bool) {\n\tuse(X)\n\ti<|>f ready {\n\t\treturn\n\t}\n\tX :: 2\n\tuse(X)\n}\n"},
+	}
+	for refusal in refusals {
+		expect_refused_refactoring(t, INVERT, refusal[0], strings.concatenate({"package game\n\nPoint :: struct { x: int }\nmake_number :: proc() -> int { return context.user_index }\nuse :: proc(x: int) {}\nwork :: proc() {}\nfirst :: proc() {}\n", refusal[1]}, context.temp_allocator))
+	}
+}
+
+@(test)
+invert_if_offers_no_exit_that_the_code_does_not_allow :: proc(t: ^testing.T) {
+	expect_no_code_action(t, INVERT, `
+package game
+
+run :: proc() {
+	#unroll for i in 0 ..< 2 {
+		i<|>f i > 0 {
+			log()
+		}
+	}
+}
+`)
+	expect_no_code_action(t, INVERT, `
+package game
+
+first :: proc() {}
+
+run :: proc(a, b: bool) {
+	if a do i<|>f b {
+		first()
+	}
+}
+`)
+	expect_no_code_action(t, INVERT, `
+package game
+
+run :: proc(ready: bool) {
+	i<|>f ready {
+		first(
+	}
+}
+`)
+}
+
+@(test)
+invert_if_keeps_a_block_around_what_a_swap_would_uncover :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ first :: proc() {}
+ second :: proc() {}
+
+ run :: proc(a, b: bool) {
+-	i<|>f a {
+-		name: if b {
+-			break name
+-		}
++	if !a {
++		second()
+ 	} else {
+-		second()
++		name: if b {
++			break name
++		}
+ 	}
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ first :: proc() {}
+ second :: proc() {}
+
+ run :: proc(a, b: bool) {
+-	i<|>f a {
+-		#no_bounds_check if b {
+-			first()
+-		}
++	if !a {
++		second()
+ 	} else {
+-		second()
++		#no_bounds_check if b {
++			first()
++		}
+ 	}
+ }
+`)
+}
+
+@(test)
+invert_if_stops_at_a_loop_label_that_is_not_its_own :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ run :: proc(c: bool, xs: []int) {
+ 	outer: for {
+ 		inner: for x in xs {
+-			i<|>f c {
+-				continue inner
++			if !c {
++				use(x)
+ 			}
+-			use(x)
+ 		}
+ 	}
+ }
+`)
+}
+
+@(test)
+invert_if_sends_no_refusal_to_an_editor_that_cannot_show_it :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	options := testkit.default_options()
+	options.lacks_disabled_actions = true
+	files, _ := testkit.parse_project("package game\n\nrun :: proc(ready: bool) {\n\tcheck: if ready {\n\t\tfirst()\n\t}\n}\n")
+	client := testkit.start_in_process_server(t, files, options)
+	defer testkit.disconnect(client)
+	expect_no_code_action(client, INVERT, `
+package game
+
+run :: proc(ready: bool) {
+	check: i<|>f ready {
+		first()
+	}
+}
 `)
 }
