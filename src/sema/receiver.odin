@@ -16,6 +16,7 @@ Receiver :: struct {
 	can_slice:   bool,
 	has_context: bool,
 	in_body:     bool,
+	needs_value: bool,
 	package_:    ^Package,
 	scope:       ^Scope,
 	path:        string,
@@ -120,6 +121,9 @@ try_receiver :: proc(c: ^Program, receiver: Receiver, symbol: ^Symbol, operand: 
 	type := type_of_symbol(c, symbol)
 	procedure := variant_of(type, Procedure)
 	if procedure == nil || len(procedure.parameters) == 0 || !receiver.has_context && procedure.convention == "odin" {
+		return
+	}
+	if receiver.needs_value && (procedure.is_diverging || len(procedure.results) == 0) {
 		return
 	}
 	first := procedure.parameters[0]

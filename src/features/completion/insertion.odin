@@ -100,9 +100,21 @@ snippet_with :: proc(names: []string) -> string {
 
 @(private)
 required_parameters :: proc(signature: string) -> (names: []string, has_parameters: bool) {
+	names, has_parameters, _ = read_parameters(signature)
+	return
+}
+
+@(private)
+after_parameters :: proc(signature: string) -> (after: string, is_whole: bool) {
+	_, _, end := read_parameters(signature)
+	return signature[end:], end > 0 && !strings.has_suffix(signature, "...")
+}
+
+@(private = "file")
+read_parameters :: proc(signature: string) -> (names: []string, has_parameters: bool, end: int) {
 	open := strings.index_byte(signature, '(')
 	if open < 0 {
-		return nil, true
+		return nil, true, 0
 	}
 	found := make([dynamic]string, context.temp_allocator)
 	untyped := 0
@@ -151,10 +163,11 @@ required_parameters :: proc(signature: string) -> (names: []string, has_paramete
 			}
 		}
 		if depth == 0 {
+			end = i + 1
 			break scan
 		}
 	}
-	return found[:] if untyped == 0 else nil, has_parameters
+	return found[:] if untyped == 0 else nil, has_parameters, end
 }
 
 @(private = "file")

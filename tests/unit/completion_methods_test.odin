@@ -663,15 +663,16 @@ bump :: proc(n: ^int) {}
 stamp :: proc($n: int) {}
 pair :: proc(v: ^[2]int) {}
 takes_text :: proc(s: cstring) {}
+head :: proc(v: ^[3]int) -> int { return v[0] }
 `
-	expect_offered(t, "y := 1\n\tz := 1 & y.<|>", {"plain"}, header = header)
+	expect_offered(t, "y := 1\n\tz := 1 & y.<|>", {"widen"}, {"plain"}, header = header)
 	expect_offered(t, "b: ^Bits\n\tb.low.<|>", {"plain"}, {"bump"}, header = header)
 	expect_offered(t, "i: int\n\ti.<|>", {"plain", "bump"}, {"stamp"}, header = header)
 	expect_offered(t, "SIZE.<|>", {"stamp"}, {"bump"}, header = header)
 	expect_offered(t, "v: [3]int\n\tv.x.<|>", {"bump"}, header = header)
 	expect_offered(t, "v: [3]int\n\tv.xy.<|>", {}, {"pair"}, header = header)
 	expect_offered(t, "#unroll for v in ([2]geometry.Vector{}) {\n\t\tv.<|>\n\t}", {"length"}, {"move"}, header = header)
-	expect_offered(t, "x := [3]int{1, 2, 3}.<|>", {"fill"}, {"total"}, header = header)
+	expect_offered(t, "x := [3]int{1, 2, 3}.<|>", {"head"}, {"total"}, header = header)
 	expect_offered(t, "\"abc\".<|>", {"shout", "takes_text"}, header = header)
 }
 
@@ -1062,4 +1063,26 @@ without_an_index_fields_are_still_offered :: proc(t: ^testing.T) {
 	client := testkit.start_in_process_server(t, files, options)
 	defer testkit.stop_server(client)
 	expect_completions(client, source, {"health"}, {"heal"})
+}
+
+@(test)
+a_method_without_a_result_is_only_offered_as_a_statement :: proc(t: ^testing.T) {
+	LOCALS :: "text: string; handle: geometry.Handle; values: [dynamic]int; "
+	for body in ([]string{"x := text.<|>", "x := 1\n\tx, y := 2, text.<|>", "return text.<|>", "if text.<|>", "geometry.shout(text.<|>)", "x = text.<|>", "x := 1 if text.<|>"}) {
+		expect_offered(t, testkit.join_source(LOCALS, body), {"shout"}, {"stringify", "drain", "swallow", "launch"})
+	}
+	expect_offered(t, testkit.join_source(LOCALS, "x := handle.<|>"), {}, {"release"})
+	expect_offered(t, testkit.join_source(LOCALS, "x := values.<|>"), {"total"}, {"push", "grow"})
+	for body in ([]string{"text.<|>", "defer text.<|>", "if true do text.<|>", "if true { text.<|> }", "switch 1 { case 1: text.<|> }", "x := 1\n\ttext.<|>\n\ty := 2"}) {
+		expect_offered(t, testkit.join_source(LOCALS, body), {"shout", "stringify"})
+	}
+	expect_offered(t, testkit.join_source(LOCALS, "handle.<|>"), {"release"})
+	expect_offered(t, testkit.join_source(LOCALS, "values.<|>"), {"push", "grow", "total"})
+}
+
+@(test)
+a_method_that_never_returns_gives_no_value :: proc(t: ^testing.T) {
+	HEADER :: "quit :: proc(text: string) -> ! { for {} }\nname :: proc(text: string, end := \")\") -> string { return text }\n"
+	expect_offered(t, "text: string; x := text.<|>", {"name"}, {"quit"}, header = HEADER)
+	expect_offered(t, "text: string; text.<|>", {"name", "quit"}, header = HEADER)
 }

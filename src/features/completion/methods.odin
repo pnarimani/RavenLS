@@ -95,6 +95,7 @@ offer_methods :: proc(c: ^Completer, expression: ^ast.Expr) {
 	if receiver.form == "" || !receiver.in_body {
 		return
 	}
+	receiver.needs_value = !starts_statement(c, receiver.start)
 	find_visible_names(c)
 	find_imports(c)
 	receiver.current = workspace.directory_of(c.ctx.file.path)
@@ -149,6 +150,23 @@ is_address_taken :: proc(c: ^Completer, start: int) -> bool {
 		}
 	}
 	return false
+}
+
+@(private = "file")
+starts_statement :: proc(c: ^Completer, start: int) -> bool {
+	#reverse for lexeme in c.lexemes {
+		if lexeme.start < start {
+			return lexeme.begins || lexeme.kind == .Defer || lexeme.kind == .Do || lexeme.kind == .Colon || lexeme.kind == .Ident
+		}
+	}
+	return true
+}
+
+@(private = "file")
+gives_nothing :: proc(signature: string) -> bool {
+	after, is_whole := after_parameters(signature)
+	after = strings.trim_space(after)
+	return is_whole && (!strings.has_prefix(after, "->") || strings.trim_space(after[2:]) == "!")
 }
 
 @(private = "file")
@@ -291,6 +309,9 @@ collect_matches :: proc(c: ^Completer, receiver: ^Receiver, form: string, method
 	for &match in index.procedures_accepting(c.ctx.view.index, query, &c.ctx.cancellation, context.temp_allocator) {
 		declared := Declared{match.path, match.name_start}
 		if declared in seen || !is_offerable(c, receiver, &match.declaration) || !can_adjust(receiver, match.adjustment) || fails_beyond_the_checker(receiver, &match) {
+			continue
+		}
+		if receiver.needs_value && match.kind == .Procedure && gives_nothing(match.signature) {
 			continue
 		}
 		if match.name != c.prefix && waits_for_its_name(receiver, &match) {
