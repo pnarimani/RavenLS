@@ -48,15 +48,23 @@ edits_after_line_break :: proc(code: string, tokens: []Token, offset: int, style
 	}
 
 	edits := make([dynamic]Edit)
-	indentation, is_known := indentation_for_new_line(window, line_start - window.start)
-	if !is_known {
-		return nil
-	}
+	below, below_start := window, line_start
 	if strings.trim_space(above) != "" {
 		edits_above, _ := edits_in_window(window, {above_start, line_start})
 		append(&edits, ..edits_above)
+		for edit in edits_above {
+			if edit.end <= line_start {
+				below_start += len(edit.new_text) - (edit.end - edit.start)
+			}
+		}
+		corrected := apply(code, edits_above)
+		below = window_around(corrected, scan(corrected), {above_start, below_start + len(line)}, style, known)
 	} else if kept_end := len(strings.trim_right(above, "\r")); kept_end > 0 {
 		append(&edits, Edit{above_start, above_start + kept_end, ""})
+	}
+	indentation, is_known := indentation_for_new_line(below, below_start - below.start)
+	if !is_known {
+		return nil
 	}
 	replace_gap(&edits, line_start, strings.trim_right(line, "\r"), indentation)
 	return edits[:]

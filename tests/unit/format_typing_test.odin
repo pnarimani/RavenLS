@@ -1,6 +1,7 @@
 package unit_tests
 
 import "../../src/format"
+import "core:strings"
 import "core:testing"
 
 @(test)
@@ -141,4 +142,43 @@ formatting_an_empty_last_line_adds_no_line_break :: proc(t: ^testing.T) {
 	testing.expect_value(t, format.apply(code, format.edits_in(code, {len(code), len(code)})), code)
 	unfinished := "package game\n\nA :: 1\n  "
 	testing.expect_value(t, format.apply(unfinished, format.edits_in(unfinished, {len(unfinished), len(unfinished)})), "package game\n\nA :: 1\n")
+}
+
+@(test)
+closing_words_are_placed_while_the_block_around_them_is_open :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	cases := []struct {before, after: string, typed: byte} {
+		{"if a {\n\t\tb()\n\t\t}", "if a {\n\t\tb()\n\t}", '}'},
+		{"x()\n\t\t{\n\t\tb()\n\t}", "x()\n\t{\n\t\tb()\n\t}", '}'},
+		{"switch a {\n\t\tcase:\n", "switch a {\n\tcase:\n\t\t", '\n'},
+		{"if a {\n\t\tb()\n\t\t} else {\n", "if a {\n\t\tb()\n\t} else {\n\t\t", '\n'},
+		{"switch a {\n\tcase 1:\n\t\tb()\n\t\tcase 2:\n", "switch a {\n\tcase 1:\n\t\tb()\n\tcase 2:\n\t\t", '\n'},
+	}
+	for c in cases {
+		code := strings.concatenate({"package a\n\nf :: proc() {\n\t", c.before})
+		expected := strings.concatenate({"package a\n\nf :: proc() {\n\t", c.after})
+		formatted := format.apply(code, format.edits_after_typing(code, c.typed, len(code)))
+		testing.expectf(t, formatted == expected, "%q became %q", code, formatted)
+	}
+}
+
+@(test)
+a_file_typed_without_an_indenting_editor_ends_up_formatted :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	finished := "package a\n\nf :: proc(a: int) -> int {\n\tif a > 1 {\n\t\tfoo(a)\n\t} else {\n\t\tbar()\n\t}\n\tswitch a {\n\tcase 1:\n\t\tx()\n\tcase:\n\t\ty()\n\t}\n\twhen ODIN_DEBUG {\n\t\tfoo(Point{\n\t\t\tx = 1,\n\t\t})\n\t}\n\treturn a\n}\n"
+	code := ""
+	for line, number in strings.split_lines(finished) {
+		if number > 0 {
+			code = strings.concatenate({code, "\n"})
+			code = format.apply(code, format.edits_after_typing(code, '\n', len(code)))
+		}
+		words := strings.trim_left(line, "\t")
+		for i in 0 ..< len(words) {
+			code = strings.concatenate({code, words[i:i + 1]})
+			if words[i] == '}' || words[i] == ';' {
+				code = format.apply(code, format.edits_after_typing(code, words[i], len(code)))
+			}
+		}
+	}
+	testing.expect_value(t, code, finished)
 }
