@@ -564,7 +564,8 @@ refactorings_see_a_write_through_the_pointer_of_a_using_statement :: proc(t: ^te
  Player :: struct { pos: int }
  World :: struct { player: Player }
 
- run :: proc(w: ^World, other: ^Player) {
+ run :: proc(pool: []World, other: ^Player) {
+ 	w := &pool[0]
  	using w.player
  	o<|>ld := other.pos
  	pos = 7
