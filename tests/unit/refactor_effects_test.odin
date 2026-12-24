@@ -504,3 +504,158 @@ refactorings_see_that_a_large_parameter_is_passed_by_reference :: proc(t: ^testi
  }
 `)
 }
+
+@(test)
+refactorings_see_that_writing_a_map_entry_writes_memory_that_is_shared :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, MAY_CHANGE, `
+ package game
+
+ run :: proc() {
+ 	m: map[string]int
+ 	shared := m
+ 	o<|>ld := shared["a"]
+ 	m["a"] = 5
+ 	_ = old
+ }
+`)
+}
+
+@(test)
+refactorings_see_that_a_loop_by_reference_writes_the_collection :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, MAY_CHANGE, `
+ package game
+
+ run :: proc() {
+ 	xs := [3]int{1, 2, 3}
+ 	o<|>ld := xs[0]
+ 	for &v in xs {
+ 		v = 0
+ 	}
+ 	_ = old
+ }
+`)
+}
+
+@(test)
+refactorings_see_that_or_return_writes_the_results_that_a_defer_reads :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, CHANGED, `
+ package game
+
+ Error :: enum { None, Failed }
+
+ fail :: proc() -> Error { return .Failed }
+
+ show :: proc(value: Error) {}
+
+ run :: proc() -> (err: Error) {
+ 	se<|>en := err
+ 	defer show(seen)
+ 	fail() or_return
+ 	return
+ }
+`)
+}
+
+@(test)
+refactorings_see_a_write_through_the_pointer_of_a_using_statement :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, MAY_CHANGE, `
+ package game
+
+ Player :: struct { pos: int }
+ World :: struct { player: Player }
+
+ run :: proc(w: ^World, other: ^Player) {
+ 	using w.player
+ 	o<|>ld := other.pos
+ 	pos = 7
+ 	_ = old
+ }
+`)
+}
+
+@(test)
+refactorings_keep_what_can_fail_behind_the_calls_before_it :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT, "'report' is called before it", `
+ package game
+
+ report :: proc() -> int { return 0 }
+ take :: proc(a, b: int) {}
+
+ run :: proc(xs: []int) {
+ 	take(report(), <sel|xs[2]|>)
+ }
+`)
+	expect_refused_refactoring(t, EXTRACT, "'report' is called before it", `
+ package game
+
+ report :: proc() -> int { return 0 }
+
+ run :: proc(xs: []int) {
+ 	a, b := report(), <sel|xs[2]|>
+ 	_, _ = a, b
+ }
+`)
+}
+
+@(test)
+refactorings_do_not_count_the_targets_after_the_one_that_is_computed :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+ count := 0
+ next :: proc() -> int { return 0 }
+
+ run :: proc(xs: []int) {
+-	xs[<sel|count + 1|>], xs[next()] = 1, 2
++	sum := count + 1
++	xs[sum], xs[next()] = 1, 2
+ }
+`)
+}
+
+@(test)
+extract_variable_offers_the_occurrences_that_follow_a_change :: proc(t: ^testing.T) {
+	expect_refactoring(t, "Extract variable, replace 2 occurrences", `
+ package game
+
+ run :: proc(n: int) {
+ 	x := n
+ 	a := x + 1
+ 	x = 5
+-	b := <sel|x + 1|>
+-	c := x + 1
++	sum := x + 1
++	b := sum
++	c := sum
+ 	_, _, _ = a, b, c
+ }
+`)
+}
+
+@(test)
+extract_variable_writes_the_wider_type_of_the_branches :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+ run :: proc(wide: bool) {
+-	x := <sel|1|> if wide else 2.5
++	value: f64 = 1
++	x := value if wide else 2.5
+ 	_ = x
+ }
+`)
+}
+
+@(test)
+inline_constant_keeps_the_type_beside_a_wider_literal :: proc(t: ^testing.T) {
+	expect_refactoring(t, "Inline constant", `
+ package game
+
+ run :: proc() {
+-	N<|>: int : 2
+-	x := min(N, 3.0)
++	x := min(int(2), 3.0)
+ 	_ = x
+ }
+`)
+}

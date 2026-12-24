@@ -133,11 +133,10 @@ unchanged_from :: proc(x: ^Extraction, anchor: refactor.Anchor, matches: []Occur
 	anchor_start, _ := syntax.extent_of(anchor.statement)
 	primary, _ := syntax.extent_of(x.path[x.at])
 	reached := make([dynamic]Occurrence)
-	for match in matches {
+	for match, i in matches {
 		if refactor.changes_before_use(x.found, x.effects, anchor_start - 1, match.path) != "" {
-			if match.start < primary {
-				clear(&reached)
-				continue
+			if match.start <= primary {
+				return matches[max(i, 1):]
 			}
 			break
 		}

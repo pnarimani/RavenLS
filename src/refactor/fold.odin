@@ -12,11 +12,8 @@ folds_when_constant :: proc(session: ^sema.Session, file: ^syntax.File, path: []
 		#partial switch parent in path[i - 1].derived {
 		case ^ast.Paren_Expr, ^ast.Field_Value:
 		case ^ast.Unary_Expr:
-			if parent.op.kind == .And {
-				return false
-			}
 			if parent.op.kind != .Not {
-				return true
+				return parent.op.kind != .And
 			}
 		case ^ast.Binary_Expr:
 			other := parent.right if parent.left == node else parent.left
