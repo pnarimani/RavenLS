@@ -259,6 +259,103 @@ inline_variable_does_not_move_a_loop_bound_into_the_loop :: proc(t: ^testing.T) 
 }
 
 @(test)
+extract_variable_keeps_a_constant_that_is_computed_with_others_a_constant :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_CONSTANT, `
+ package game
+
+ run :: proc() {
+-	half := <sel|5|> / 2.0
++	VALUE :: 5
++	half := VALUE / 2.0
+ 	_ = half
+ }
+`, name = "VALUE")
+	expect_refactoring(t, EXTRACT_CONSTANT, `
+ package game
+
+ run :: proc() {
+-	level: u8 = u8(<sel|300|> - 100)
++	VALUE :: 300
++	level: u8 = u8(VALUE - 100)
+ 	_ = level
+ }
+`, name = "VALUE")
+}
+
+@(test)
+extract_variable_keeps_a_constant_constant_where_its_type_would_not_fit :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_CONSTANT, `
+ package game
+
+ run :: proc(n: int) {
+-	scaled := n * <sel|2.0|>
++	VALUE :: 2.0
++	scaled := n * VALUE
+ 	_ = scaled
+ }
+`, name = "VALUE")
+}
+
+@(test)
+extract_variable_keeps_an_argument_that_the_compiler_wants_constant :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_CONSTANT, `
+ package game
+
+ first :: proc($N: int) -> int { return N }
+
+ run :: proc() {
+-	_ = first(<sel|3|>)
++	VALUE :: 3
++	_ = first(VALUE)
+ }
+`, name = "VALUE")
+	expect_refactoring(t, EXTRACT_CONSTANT, `
+ package game
+
+ run :: proc(v: [4]f32) {
+-	_ = swizzle(v, 0, <sel|2|>)
++	VALUE :: 2
++	_ = swizzle(v, 0, VALUE)
+ }
+`, name = "VALUE")
+}
+
+@(test)
+extract_variable_writes_the_type_of_the_other_side_of_array_arithmetic :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+ run :: proc(v: [3]f32) {
+ 	v := v
+-	v *= <sel|2|>
++	factor: f32 = 2
++	v *= factor
+ 	_ = v
+ }
+`, name = "factor")
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+ run :: proc(i: int) {
+ 	i := i
+-	i >>= <sel|1|>
++	shift: uint = 1
++	i >>= shift
+ }
+`, name = "shift")
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+ run :: proc() {
+-	x: u8 = <sel|size_of(int)|>
++	size: u8 = size_of(int)
++	x: u8 = size
+ 	_ = x
+ }
+`)
+}
+
+@(test)
 extract_variable_leaves_a_result_that_is_passed_on :: proc(t: ^testing.T) {
 	expect_refused_refactoring(t, EXTRACT, "several values", `
  package game

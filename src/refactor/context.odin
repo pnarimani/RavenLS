@@ -17,6 +17,11 @@ written_type :: proc(found: ^Scan, path: []^ast.Node) -> (type: ^sema.Type, writ
 	if given != nil && !fits_default(given, default_name) {
 		given = nil
 	}
+	if given == nil {
+		if wider := wider_default(found, path, default_name); wider != default_name {
+			return nil, wider, nil
+		}
+	}
 	if given != nil {
 		if default_name != "" && sema.text_of_type(found.session, given) == default_name {
 			return
@@ -33,6 +38,35 @@ written_type :: proc(found: ^Scan, path: []^ast.Node) -> (type: ^sema.Type, writ
 	return own, "", nil
 }
 
+fits_context :: proc(found: ^Scan, path: []^ast.Node) -> bool {
+	default_name, is_dependent := context_dependence(found, ast.unparen_expr(cast(^ast.Expr)path[len(path) - 1]))
+	if !is_dependent || default_name == "" || is_shift_amount(path) {
+		return true
+	}
+	given := context_type(found, path, len(path) - 1)
+	return given == nil || fits_default(given, default_name)
+}
+
+@(private = "file")
+wider_default :: proc(found: ^Scan, path: []^ast.Node, default_name: string) -> string {
+	for i := len(path) - 1; i > 0; i -= 1 {
+		other: ^ast.Expr
+		#partial switch parent in path[i - 1].derived {
+		case ^ast.Paren_Expr:
+			continue
+		case ^ast.Ternary_If_Expr:
+			other = parent.y if parent.x == path[i] else parent.x
+		case ^ast.Ternary_When_Expr:
+			other = parent.y if parent.x == path[i] else parent.x
+		}
+		if name, is_dependent := context_dependence(found, other); is_dependent && rank_of(name) > rank_of(default_name) {
+			return name
+		}
+		break
+	}
+	return default_name
+}
+
 @(private = "file")
 is_shift_amount :: proc(path: []^ast.Node) -> bool {
 	for i := len(path) - 1; i > 0; i -= 1 {
@@ -40,6 +74,8 @@ is_shift_amount :: proc(path: []^ast.Node) -> bool {
 		case ^ast.Paren_Expr:
 		case ^ast.Binary_Expr:
 			return (parent.op.kind == .Shl || parent.op.kind == .Shr) && parent.right == path[i]
+		case ^ast.Assign_Stmt:
+			return parent.op.kind == .Shl_Eq || parent.op.kind == .Shr_Eq
 		case:
 			return false
 		}
@@ -117,6 +153,12 @@ context_type :: proc(found: ^Scan, path: []^ast.Node, at: int) -> ^sema.Type {
 		return nil
 	case ^ast.Call_Expr:
 		return argument_context(found, parent, node)
+	case ^ast.Field_Value:
+		if at >= 2 && parent.value == node {
+			if call, is_call := path[at - 2].derived.(^ast.Call_Expr); is_call {
+				return argument_context(found, call, parent)
+			}
+		}
 	case ^ast.Value_Decl:
 		if parent.type == nil {
 			return nil
@@ -125,7 +167,11 @@ context_type :: proc(found: ^Scan, path: []^ast.Node, at: int) -> ^sema.Type {
 	case ^ast.Assign_Stmt:
 		for value, i in parent.rhs {
 			if value == node && i < len(parent.lhs) {
-				return typed(found, parent.lhs[i]) or_else nil
+				type := typed(found, parent.lhs[i]) or_else nil
+				if _, is_dependent := context_dependence(found, cast(^ast.Expr)node); is_dependent && parent.op.kind != .Eq {
+					return scalar_of(type)
+				}
+				return type
 			}
 		}
 		return nil
@@ -186,7 +232,30 @@ operand_context :: proc(found: ^Scan, path: []^ast.Node, binary: ^ast.Binary_Exp
 	case .Cmp_Eq, .Not_Eq, .Lt, .Gt, .Lt_Eq, .Gt_Eq, .Ellipsis, .Range_Half, .Range_Full:
 		return typed(found, other) or_else nil
 	}
-	return typed(found, other) or_else context_type(found, path, at - 1)
+	if type, is_typed := typed(found, other); is_typed {
+		if _, default_dependent := context_dependence(found, cast(^ast.Expr)node); default_dependent {
+			return scalar_of(type)
+		}
+		return type
+	}
+	return context_type(found, path, at - 1)
+}
+
+@(private = "file")
+scalar_of :: proc(type: ^sema.Type) -> ^sema.Type {
+	base := sema.base_type(type)
+	if base == nil {
+		return type
+	}
+	#partial switch variant in base.variant {
+	case sema.Array:
+		return variant.element
+	case sema.Enumerated_Array:
+		return variant.element
+	case sema.Matrix:
+		return variant.element
+	}
+	return type
 }
 
 @(private = "file")
@@ -230,7 +299,7 @@ argument_context :: proc(found: ^Scan, call: ^ast.Call_Expr, node: ^ast.Node) ->
 	if is_pure_call(found, call) {
 		for argument in call.args {
 			if argument != node {
-				if type, is_typed := typed(found, argument); is_typed {
+				if type, is_typed := typed(found, value_of_argument(argument)); is_typed {
 					return type
 				}
 			}

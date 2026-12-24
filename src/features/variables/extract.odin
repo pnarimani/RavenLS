@@ -141,7 +141,7 @@ analyze :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int) -> 
 	}
 	evaluation := refactor.evaluation_of(x.path, anchor, at)
 	constant := refactor.is_constant(x.found, x.value)
-	x.is_constant = constant && (anchor.is_file_level || evaluation.needs_constant || evaluation.is_case_value)
+	x.is_constant = constant && (anchor.is_file_level || evaluation.needs_constant || evaluation.is_case_value || stays_constant(&x))
 	if !x.is_constant && anchor.is_file_level {
 		return x, "only a constant can be declared outside of a procedure", true
 	}
@@ -170,7 +170,80 @@ analyze :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int) -> 
 		}
 	}
 	x.type, x.written_as, reason = refactor.written_type(x.found, x.path)
+	if x.is_constant {
+		if default_name, _ := refactor.context_dependence(x.found, x.value); default_name != "" {
+			x.type, x.written_as, reason = nil, "", nil
+		}
+	}
 	return
+}
+
+@(private = "file")
+stays_constant :: proc(x: ^Extraction) -> bool {
+	path := x.path[:x.at + 1]
+	return refactor.folds_when_constant(x.session, x.file, path) || !refactor.fits_context(x.found, path) || is_given_to_compiler(x, path)
+}
+
+@(private = "file")
+is_given_to_compiler :: proc(x: ^Extraction, path: []^ast.Node) -> bool {
+	at := len(path) - 1
+	for at > 0 {
+		#partial switch parent in path[at - 1].derived {
+		case ^ast.Paren_Expr, ^ast.Field_Value:
+			at -= 1
+			continue
+		case ^ast.Call_Expr:
+			return parent.expr != path[at] && takes_constant(x, parent, path[at])
+		}
+		break
+	}
+	return false
+}
+
+@(private = "file")
+takes_constant :: proc(x: ^Extraction, call: ^ast.Call_Expr, argument: ^ast.Node) -> bool {
+	callee := ast.unparen_expr(call.expr)
+	operand, ok := sema.operand_of_expression(x.session, x.file, callee)
+	if !ok || operand.mode == .Type {
+		return false
+	}
+	if operand.mode == .Builtin || operand.mode == .Group || operand.symbol != nil && operand.symbol.builtin == .Intrinsic {
+		return true
+	}
+	signature := sema.base_type(operand.type)
+	if signature == nil {
+		return false
+	}
+	procedure := signature.variant.(sema.Procedure) or_return
+	if procedure.node == nil || procedure.node.params == nil {
+		return false
+	}
+	index := 0
+	for given, i in call.args {
+		if cast(^ast.Node)given == argument {
+			index = i
+		}
+	}
+	named := ""
+	if pair, is_pair := argument.derived.(^ast.Field_Value); is_pair {
+		if ident, is_ident := pair.field.derived.(^ast.Ident); is_ident {
+			named = ident.name
+		}
+	}
+	position := 0
+	for field in procedure.node.params.list {
+		for name in field.names {
+			poly, is_poly := name.derived.(^ast.Poly_Type)
+			if named == "" && position == index {
+				return is_poly
+			}
+			if is_poly && named != "" && poly.type != nil && poly.type.name == named {
+				return true
+			}
+			position += 1
+		}
+	}
+	return false
 }
 
 @(private = "file")
