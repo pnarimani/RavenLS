@@ -42,18 +42,24 @@ claim :: proc(searches: ^Large_Searches) -> bool {
 
 @(private)
 give_turn_back :: proc(server: ^Server) {
-	workspace.limit_sources(&server.sources, workspace.DEFAULT_SOURCE_BUDGET)
-	next: ^Job
-	{
-		sync.guard(&server.large_searches.mutex)
-		server.large_searches.is_running = false
-		if len(server.large_searches.waiting) > 0 {
-			next = pop_front(&server.large_searches.waiting)
-		}
-	}
-	if next != nil {
+	if next := pass_turn_on(server); next != nil {
 		submit_job(next)
 	}
+}
+
+@(private = "file")
+pass_turn_on :: proc(server: ^Server) -> ^Job {
+	searches := &server.large_searches
+	sync.guard(&searches.mutex)
+	if len(searches.waiting) == 0 {
+		searches.is_running = false
+		workspace.limit_sources(&server.sources, workspace.DEFAULT_SOURCE_BUDGET)
+		return nil
+	}
+	workspace.limit_sources(&server.sources, SOURCES_DURING_A_SEARCH)
+	next := pop_front(&searches.waiting)
+	next.ctx.has_turn = true
+	return next
 }
 
 @(private)
