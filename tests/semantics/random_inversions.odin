@@ -303,8 +303,10 @@ write_statements :: proc(w: ^Writer, scope: ^Scope, count: int) {
 			line(w, scope, "when ODIN_OS != .Windows {{")
 			inner := inner_of(scope)
 			line(w, &inner, "fmt.println(%d)", id)
-			line(w, scope, "}} else {{")
-			line(w, &inner, "fmt.println(\"other %d\")", id)
+			if rand.int_max(2) == 0 {
+				line(w, scope, "}} else {{")
+				line(w, &inner, "fmt.println(\"other %d\")", id)
+			}
 			line(w, scope, "}}")
 		case 9:
 			line(w, scope, "n += %d // %d", rand.int_max(2), id)
