@@ -66,7 +66,7 @@ make_plan :: proc(search: ^usages.Search, subject: ^usages.Subject, new_name: st
 	if len(search.unresolved) > 0 {
 		place := search.unresolved[0]
 		file := usages.file_at(search, place.path)
-		refuse_unknown(&plan, file, place.offset)
+		refuse_unknown(&plan, file, place.offset, place.reason)
 		return
 	}
 	check_syntax(&plan)
@@ -75,8 +75,8 @@ make_plan :: proc(search: ^usages.Search, subject: ^usages.Subject, new_name: st
 }
 
 @(private = "file")
-refuse_unknown :: proc(plan: ^Plan, file: ^syntax.File, offset: int) {
-	refuse(plan, fmt.aprintf("it is unknown whether %q in %s is this one", plan.subject.name, place_of(plan.search, file, offset)))
+refuse_unknown :: proc(plan: ^Plan, file: ^syntax.File, offset: int, reason: string) {
+	refuse(plan, fmt.aprintf("it is unknown whether %q in %s is this one: %s", plan.subject.name, place_of(plan.search, file, offset), reason))
 }
 
 @(private = "file")
@@ -106,7 +106,7 @@ plan_edit :: proc(usage: ^usages.Usage, plan: ^Plan) {
 		return
 	}
 	if sema.is_in_doubt(usage.session, usage.file, usage.path) {
-		refuse_unknown(plan, usage.file, usage.start)
+		refuse_unknown(plan, usage.file, usage.start, usages.reason_for_doubt(usage.path))
 		return
 	}
 	if usage.role == .Declaration {

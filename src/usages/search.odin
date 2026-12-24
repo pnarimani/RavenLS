@@ -24,7 +24,7 @@ Search :: struct {
 	edited:      ^World,
 	pool:        ^arenas.Pool,
 	texts:       ^workspace.Sources,
-	unresolved:  [dynamic]sema.Target,
+	unresolved:  [dynamic]Unresolved,
 	worlds:      [dynamic]^World,
 	load:        Load,
 }
@@ -48,7 +48,7 @@ begin :: proc(search: ^Search, ctx: ^request.Context) {
 		is_complete = true,
 		near        = strings.clone(ctx.file.path) if ctx.file != nil else "",
 		worlds      = make([dynamic]^World),
-		unresolved  = make([dynamic]sema.Target),
+		unresolved  = make([dynamic]Unresolved),
 	}
 }
 
@@ -146,6 +146,8 @@ visit_file :: proc(search: ^Search, subject: ^Subject, word, path: string, words
 		return
 	}
 	session := session_for(search, file)
+	doubts: Doubts
+	defer settle_doubts(search, session, file, &doubts)
 	for found in sema.occurrences_at(session, file, places_to_check(subject, file, word), context.temp_allocator) {
 		occurrence, resolver := found, session
 		if occurrence.symbol == nil && !search.uses_one_target && is_conditional(occurrence.path) && session == search.resolver {
@@ -154,8 +156,8 @@ visit_file :: proc(search: ^Search, subject: ^Subject, word, path: string, words
 				resolver = session
 			}
 		}
-		if occurrence.symbol == nil && might_be(session, file, subject, &occurrence) {
-			append(&search.unresolved, sema.Target{strings.clone(path), occurrence.start})
+		if occurrence.symbol == nil && !search.uses_one_target {
+			note_unknown(&doubts, file, subject, &occurrence)
 		}
 		if is_subject(resolver, occurrence.symbol, subject) || is_subject(resolver, occurrence.written, subject) {
 			report(occurrence, file, resolver, visitor)
