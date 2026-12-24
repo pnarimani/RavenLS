@@ -248,6 +248,12 @@ async function checkSettingsProblem(feature: Feature): Promise<void> {
 }
 
 const serverChecks: Record<string, () => Promise<void>> = {
+	'an accepted method is written as a call': async () => {
+		for (const method of acceptedMethods) {
+			await accept(method);
+			await forgetEdits();
+		}
+	},
 	'odinls.json is created, changed, deleted and created again': async () => {
 		const path = join(project, 'odinls.json');
 		const before = readFileSync(path, 'utf8');
@@ -521,6 +527,50 @@ function isAlive(id: number): boolean {
 
 async function extension(): Promise<Extension> {
 	return vscode.extensions.getExtension<Extension>('odinls.odinls')!.activate();
+}
+
+const acceptedMethods = [
+	{ line: '\tname.to_u|', typed: 'pper', expect: '\tstrings.to_upper(name)', imported: 'import "core:strings"' },
+	{ line: '\tn.h|', typed: 'eal', expect: '\tgame.heal(n)' },
+	{ line: '\tname.repea|', typed: 't', expect: '\tstrings.repeat(name, count)', imported: 'import "core:strings"', hasPlaceholders: true },
+	{ line: '\tn.hea|()', typed: 'l', expect: '\tgame.heal(n)' },
+	{ line: '\t_ = name.conta|("x")', typed: 'ins', expect: '\t_ = strings.contains(name, "x")', imported: 'import "core:strings"', cursorBefore: '"x"' },
+];
+
+async function accept(method: (typeof acceptedMethods)[number]): Promise<void> {
+	const document = await open('main.odin');
+	await runningClient();
+	const editor = await vscode.window.showTextDocument(document);
+	const column = method.line.indexOf('|');
+	const lines = ['package main', '', 'import "game"', '', 'main :: proc() {', '\tname := "odin"', '\tn := 5', method.line.replace('|', ''), '\tgame.heal(n)', '\t_ = name', '}', ''];
+	const isReplaced = await editor.edit((builder) => builder.replace(new vscode.Range(0, 0, document.lineCount, 0), lines.join('\n')));
+	ensure(isReplaced, 'the editor refuses the edit');
+	const position = new vscode.Position(7, column);
+	editor.selection = new vscode.Selection(position, position);
+	const name = method.line.slice(method.line.indexOf('.') + 1, column) + method.typed;
+	const offered = async () => {
+		const list = await ask<vscode.CompletionList>('vscode.executeCompletionItemProvider', document.uri, position);
+		return list.items.map((item) => typeof item.label === 'string' ? item.label : item.label.label).join(' ');
+	};
+	await eventually(offered, name);
+	await ask('editor.action.triggerSuggest');
+	await pause(1000);
+	for (const text of method.typed) {
+		await vscode.commands.executeCommand('type', { text });
+		await pause(200);
+	}
+	await pause(500);
+	await vscode.commands.executeCommand('acceptSelectedSuggestion');
+	await eventually(() => document.getText(), `\n${method.expect}\n`);
+	if (method.imported !== undefined) {
+		await eventually(() => document.getText(), `\n${method.imported}\n`);
+	}
+	const cursor = editor.selection.active;
+	if (!method.hasPlaceholders) {
+		const column = method.cursorBefore === undefined ? method.expect.length : method.expect.indexOf(method.cursorBefore);
+		ensure(cursor.line === document.getText().split('\n').indexOf(method.expect) && cursor.character === column, `the cursor is left at ${cursor.line}:${cursor.character}`);
+	}
+	await vscode.commands.executeCommand('leaveSnippet');
 }
 
 async function runningClient(): Promise<Server> {

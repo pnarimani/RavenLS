@@ -1,6 +1,7 @@
 ODIN    ?= odin
 VET     := -vet -strict-style -vet-tabs -vet-style -disallow-do
-ONLY    ?=
+PART    ?=
+ONLY    ?= $(if $(PART),$(shell tests/part.sh integration $(PART)))
 TESTS   := $(VET) -debug -define:ODIN_TEST_FANCY=false $(if $(ONLY),-define:ODIN_TEST_NAMES=$(ONLY))
 
 LIBRARY_TESTS := integration_tests.formatting_the_libraries_changes_no_meaning_and_settles_at_once,integration_tests.every_style_keeps_the_meaning_of_the_libraries_and_settles_at_once,integration_tests.every_shape_of_a_library_file_survives_formatting,integration_tests.formatting_code_that_breaks_off_keeps_every_word,integration_tests.formatting_untidy_code_changes_no_meaning
@@ -14,7 +15,7 @@ endif
 comma := ,
 define check_test_names
 	@for name in $(subst $(comma), ,$(ONLY)); do \
-		grep -rqE "^$${name##*.} ::" tests/$(1) || { echo "tests/$(1) has no test called $$name"; exit 1; }; \
+		grep -rqE "^[[:space:]]*$${name##*.} ::" tests/$(1) || { echo "tests/$(1) has no test called $$name"; exit 1; }; \
 	done
 endef
 

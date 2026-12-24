@@ -75,6 +75,27 @@ a_file_for_another_target_adds_no_names :: proc(t: ^testing.T) {
 }
 
 @(test)
+the_variant_in_a_build_tag_is_compared_like_the_compiler_does_it :: proc(t: ^testing.T) {
+	names_of :: proc(t: ^testing.T, tag: string, expected: []string, loc := #caller_location) {
+		expect_names(t, strings.concatenate({"#+build ", tag, "\npackage game\n\nheal :: 1\n"}, context.temp_allocator), expected, "darwin_arm64", loc = loc)
+	}
+	names_of(t, "darwin:default", {"heal"})
+	names_of(t, "darwin:generic", {"heal"})
+	names_of(t, "!darwin:iphone", {"heal"})
+	names_of(t, "darwin:ios, darwin", {"heal"})
+	names_of(t, "darwin // not for windows", {"heal"})
+	names_of(t, "darwin:ios", {})
+	names_of(t, "!darwin:default", {})
+	names_of(t, "linux, darwin:iphone", {})
+	names_of(t, "linux,", {})
+}
+
+@(test)
+a_comment_is_not_a_build_tag :: proc(t: ^testing.T) {
+	expect_names(t, "//+build windows\npackage game\n\nheal :: 1\n", {"heal"})
+}
+
+@(test)
 constants_that_double_at_every_step_end_quickly :: proc(t: ^testing.T) {
 	expect_names(t, `
 package game

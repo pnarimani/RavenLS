@@ -1,7 +1,6 @@
 package sema
 
 import "../syntax"
-import "../workspace"
 import "core:odin/ast"
 import "core:odin/parser"
 import "core:strings"
@@ -53,7 +52,6 @@ Declarations :: struct {
 	methods:    [dynamic]Method_Declaration,
 	tags:       parser.File_Tags,
 	name:       string,
-	is_for_variant: bool,
 }
 
 @(private)
@@ -61,7 +59,6 @@ collect_declarations :: proc(declarations: ^Declarations, file: ^syntax.File, al
 	context.allocator = allocator
 	tree := syntax.tree(file)
 	declarations.name = tree.pkg_name
-	declarations.is_for_variant = is_for_variant(tree)
 	declarations.tags = parser.parse_file_tags(tree^)
 	declarations.by_name = make(map[string]int)
 	declarations.all = make([dynamic]Declaration)
@@ -81,43 +78,6 @@ collect_declarations :: proc(declarations: ^Declarations, file: ^syntax.File, al
 		collector.visibility = .File
 	}
 	collect_statements(&collector, tree.decls[:])
-}
-
-@(private = "file")
-is_for_variant :: proc(tree: ^ast.File) -> bool {
-	for tag in tree.tags {
-		if !strings.has_prefix(tag.text, "#+build ") {
-			continue
-		}
-		alternatives := tag.text[len("#+build "):]
-		others := 0
-		count := 0
-		for alternative in strings.split_iterator(&alternatives, ",") {
-			count += 1
-			others += int(names_variant(alternative))
-		}
-		if others == count {
-			return true
-		}
-	}
-	return false
-}
-
-@(private = "file")
-names_variant :: proc(alternative: string) -> bool {
-	rest := alternative
-	for system in strings.fields_iterator(&rest) {
-		colon := strings.index_byte(system, ':')
-		if colon > 0 && system[0] != '!' && system[colon + 1:] != "default" {
-			return true
-		}
-	}
-	return false
-}
-
-@(private)
-is_built_for :: proc(declarations: ^Declarations, target: workspace.Target) -> bool {
-	return !declarations.is_for_variant && parser.match_build_tags(declarations.tags, {os = target.os, arch = target.arch})
 }
 
 @(private)

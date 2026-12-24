@@ -4,7 +4,6 @@ import "../syntax"
 import "../text"
 import "../workspace"
 import "core:odin/ast"
-import "core:odin/parser"
 import "core:os"
 import "core:strings"
 
@@ -21,6 +20,7 @@ Draft :: struct {
 	place:        Place,
 	package_name: string,
 	is_active:    bool,
+	length:       u32,
 	filter:       []u64,
 	imports:      []u64,
 	declarations: [dynamic]Draft_Declaration,
@@ -76,6 +76,7 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 	}
 	collector.path = strings.clone(file.path)
 	collector.place = place
+	collector.length = u32(len(file.text))
 	collector.package_name = strings.clone(collector.tree.pkg_name)
 	collector.declarations = make([dynamic]Draft_Declaration, 0, len(collector.tree.decls))
 	collector.links = make([dynamic]Draft_Link)
@@ -84,7 +85,7 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 		collector.filter = filter_of_words(file.text)
 	}
 	tags := tags_of_file(file)
-	collector.is_active = is_file_for(file, tags, settings.target) || place.import_path == "base:intrinsics"
+	collector.is_active = is_file_for(file, settings.target) || place.import_path == "base:intrinsics"
 	if !collector.is_active {
 		return collector.draft
 	}
@@ -101,12 +102,12 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 }
 
 is_active :: proc(file: ^syntax.File, target: workspace.Target) -> bool {
-	return is_file_for(file, tags_of_file(file), target)
+	return is_file_for(file, target)
 }
 
 @(private = "file")
-is_file_for :: proc(file: ^syntax.File, tags: parser.File_Tags, target: workspace.Target) -> bool {
-	return workspace.is_package_file(os.base(file.path), target) && parser.match_build_tags(tags, {os = target.os, arch = target.arch})
+is_file_for :: proc(file: ^syntax.File, target: workspace.Target) -> bool {
+	return workspace.belongs_to_target(os.base(file.path), syntax.tree(file).tags[:], target)
 }
 
 @(private = "file")
@@ -206,7 +207,11 @@ collect_links :: proc(collector: ^Collector, value: ^ast.Expr) {
 	owner := len(collector.declarations) - 1
 	#partial switch node in value.derived {
 	case ^ast.Proc_Group:
-		for member in node.args {
+		for argument in node.args {
+			member := argument
+			if condition, is_binary := argument.derived.(^ast.Binary_Expr); is_binary && condition.op.kind == .Where {
+				member = condition.left
+			}
 			#partial switch named in member.derived {
 			case ^ast.Ident:
 				append(&collector.links, Draft_Link{owner = owner, key = key_of_name(collector.place.directory, named.name)})

@@ -13,22 +13,30 @@ concurrency:
 
 jobs:
   server:
-    name: ${{ matrix.suite }}
+    name: ${{ matrix.suite }}${{ matrix.part && format(' {0}', matrix.part) }}
     runs-on: ${{ matrix.system }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        suite: [unit, integration, e2e, libraries, semantics, asan-unit, asan-integration, asan-e2e]
+        suite: [unit, e2e, libraries, semantics, asan-unit, asan-e2e]
         system: [ubuntu-24.04]
         include:
+          - {suite: integration, part: 1/2, system: ubuntu-24.04}
+          - {suite: integration, part: 2/2, system: ubuntu-24.04}
+          - {suite: asan-integration, part: 1/4, system: ubuntu-24.04}
+          - {suite: asan-integration, part: 2/4, system: ubuntu-24.04}
+          - {suite: asan-integration, part: 3/4, system: ubuntu-24.04}
+          - {suite: asan-integration, part: 4/4, system: ubuntu-24.04}
           - {suite: tsan-unit, system: macos-15}
-          - {suite: tsan-integration, system: macos-15}
+          - {suite: tsan-integration, part: 1/3, system: macos-15}
+          - {suite: tsan-integration, part: 2/3, system: macos-15}
+          - {suite: tsan-integration, part: 3/3, system: macos-15}
           - {suite: tsan-e2e, system: macos-15}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/odin
-      - run: .github/run.sh make ${{ matrix.suite }}
+      - run: .github/run.sh make ${{ matrix.suite }} PART=${{ matrix.part }}
 
   neovim:
     runs-on: ubuntu-24.04

@@ -289,9 +289,9 @@ make_room_while_visiting :: proc(c: ^Program) {
 
 @(private = "file")
 make_room :: proc(c: ^Program) {
-	budget := c.session.cache.budget
+	budget := budget_of(c.session)
 	usage := measure_packages(c)
-	forget_surplus_programs(c.session.cache, c, usage.total)
+	forget_surplus_programs(c.session.cache, c, usage.total, budget)
 	if usage.total <= budget {
 		return
 	}
@@ -308,9 +308,9 @@ make_room :: proc(c: ^Program) {
 }
 
 @(private)
-forget_surplus_programs :: proc(cache: ^Cache, running: ^Program = nil, running_memory := 0) {
+forget_surplus_programs :: proc(cache: ^Cache, running: ^Program = nil, running_memory := 0, budget := 0) {
 	for {
-		surplus := take_surplus_program(cache, running, running_memory)
+		surplus := take_surplus_program(cache, running, running_memory, budget if budget > 0 else cache.budget)
 		if surplus == nil {
 			return
 		}
@@ -319,7 +319,7 @@ forget_surplus_programs :: proc(cache: ^Cache, running: ^Program = nil, running_
 }
 
 @(private = "file")
-take_surplus_program :: proc(cache: ^Cache, running: ^Program, running_memory: int) -> ^Program {
+take_surplus_program :: proc(cache: ^Cache, running: ^Program, running_memory, budget: int) -> ^Program {
 	sync.guard(&cache.mutex)
 	is_newest_needed := running == nil
 	if len(cache.idle) <= int(is_newest_needed) {
@@ -329,7 +329,7 @@ take_surplus_program :: proc(cache: ^Cache, running: ^Program, running_memory: i
 	for idle in cache.idle {
 		total += idle.idle_memory
 	}
-	is_full := len(cache.idle) > MAX_IDLE_PROGRAMS || total > cache.budget && memory_of_programs(cache, running) > cache.budget
+	is_full := len(cache.idle) > MAX_IDLE_PROGRAMS || total > budget && memory_of_programs(cache, running) > budget
 	return pop_front(&cache.idle) if is_full else nil
 }
 
@@ -539,7 +539,7 @@ load_package :: proc(c: ^Program, package_: ^Package) {
 		file.table = take_table(c.session.cache, file.file)
 		file.symbols = make([]^Symbol, len(file.table.all))
 		file.conditions = make([]Activity, len(file.table.conditions))
-		file.is_built = is_built_for(&file.table.declarations, c.settings.target)
+		file.is_built = workspace.belongs_to_target(os.base(file.file.path), syntax.tree(file.file).tags[:], c.settings.target)
 	}
 }
 

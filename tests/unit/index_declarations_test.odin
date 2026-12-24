@@ -97,6 +97,30 @@ package game
 }
 
 @(test)
+the_three_dots_that_document_builtins_hide_no_other_name :: proc(t: ^testing.T) {
+	expect_marked_names(t, `
+package game
+
+<def|gather|> :: proc(values: ...) -> int ---
+
+<def|smallest|> :: proc(values: ..int) -> int ---
+`)
+}
+
+@(test)
+three_dots_before_a_type_hide_no_other_name :: proc(t: ^testing.T) {
+	expect_marked_names(t, `
+package game
+
+<def|gather|> :: proc(values: ...int) {
+	first := 1
+}
+
+<def|smallest|> :: proc() {}
+`)
+}
+
+@(test)
 declarations_reach_from_their_name_to_the_end_of_their_value :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	source := "package game\n\nfirst, second :: 1, proc() {\n\treturn\n}\n"

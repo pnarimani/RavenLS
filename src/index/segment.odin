@@ -42,6 +42,7 @@ File :: struct {
 	pkg:         Package_Id,
 	first_entry: u32,
 	entry_count: u32,
+	length:      u32,
 
 	first_filter:  u32,
 	filter_length: u32,
@@ -131,6 +132,7 @@ create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
 			pkg           = package_row(&packages, &strings_seen, draft),
 			first_entry   = u32(entry),
 			entry_count   = u32(len(draft.declarations)),
+			length        = draft.length,
 			first_filter  = u32(len(filters)),
 			filter_length = u32(len(draft.filter)),
 			is_active     = draft.is_active,

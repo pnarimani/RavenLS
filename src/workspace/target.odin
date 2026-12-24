@@ -2,16 +2,20 @@ package workspace
 
 import "base:runtime"
 import "core:odin/parser"
+import "core:odin/tokenizer"
 import "core:strings"
 
 Target :: struct {
 	name: string,
 	os:   runtime.Odin_OS_Type,
 	arch: runtime.Odin_Arch_Type,
+	subtarget: runtime.Odin_Platform_Subtarget_Type,
 }
 
+SUBTARGET_FLAG :: "-subtarget:"
+
 host_target :: proc() -> Target {
-	return {ODIN_OS_STRING + "_" + ODIN_ARCH_STRING, ODIN_OS, ODIN_ARCH}
+	return {name = ODIN_OS_STRING + "_" + ODIN_ARCH_STRING, os = ODIN_OS, arch = ODIN_ARCH}
 }
 
 parse_target :: proc(name: string) -> (target: Target, ok: bool) {
@@ -21,7 +25,89 @@ parse_target :: proc(name: string) -> (target: Target, ok: bool) {
 	target.name = name
 	target.os, _ = parser.get_build_os_from_string(os_name)
 	target.arch = parser.get_build_arch_from_string(arch_name)
+	_, target.subtarget = parser.get_build_os_from_string(name)
 	return target, target.os != .Unknown && target.arch != .Unknown
+}
+
+subtarget_of :: proc(settings: ^Settings) -> runtime.Odin_Platform_Subtarget_Type {
+	if settings.target.subtarget != .Default {
+		return settings.target.subtarget
+	}
+	for flag in settings.check_flags {
+		if strings.has_prefix(flag, SUBTARGET_FLAG) {
+			_, subtarget := parser.get_build_os_from_string(flag[len(SUBTARGET_FLAG) - 1:])
+			return subtarget
+		}
+	}
+	return .Default
+}
+
+belongs_to_target :: proc(name: string, tags: []tokenizer.Token, target: Target) -> bool {
+	return is_package_file(name, target) && matches_build_tags(tags, target)
+}
+
+matches_build_tags :: proc(tags: []tokenizer.Token, target: Target) -> bool {
+	for tag in tags {
+		line, _, _ := strings.partition(tag.text, "//")
+		line = strings.trim_space(line)
+		if line == "#+ignore" {
+			return false
+		}
+		rest := strings.trim_prefix(line, "#+build")
+		if len(rest) < len(line) && rest != "" && (rest[0] == ' ' || rest[0] == '\t') && !matches_any_alternative(rest, target) {
+			return false
+		}
+	}
+	return true
+}
+
+@(private = "file")
+matches_any_alternative :: proc(alternatives: string, target: Target) -> bool {
+	rest := alternatives
+	for alternative in strings.split_iterator(&rest, ",") {
+		terms := alternative
+		is_matching := false
+		for term in strings.fields_iterator(&terms) {
+			is_matching = matches_term(term, target)
+			if !is_matching {
+				break
+			}
+		}
+		if is_matching {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+matches_term :: proc(term: string, target: Target) -> bool {
+	value := strings.trim_prefix(term, "!")
+	is_negated := len(value) < len(term)
+	if value == "ignore" {
+		return false
+	}
+	name, _, variant := strings.partition(value, ":")
+	if os, subtarget := parser.get_build_os_from_string(value); os != .Unknown {
+		return (os == target.os && is_variant(variant, subtarget, target.subtarget)) != is_negated
+	}
+	if arch := parser.get_build_arch_from_string(name); arch != .Unknown {
+		return (arch == target.arch) != is_negated
+	}
+	return true
+}
+
+@(private = "file")
+is_variant :: proc(written: string, named, actual: runtime.Odin_Platform_Subtarget_Type) -> bool {
+	switch {
+	case written == "" || strings.equal_fold(written, "generic"):
+		return true
+	case strings.equal_fold(written, "default"):
+		return actual == .Default
+	case strings.equal_fold(written, "ios"):
+		return actual == .iPhone || actual == .iPhoneSimulator
+	}
+	return named == actual
 }
 
 is_package_file :: proc(name: string, target: Target) -> bool {

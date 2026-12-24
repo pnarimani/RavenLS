@@ -28,6 +28,8 @@ Flag :: enum u16 {
 	Generic,
 	Distinct,
 	Renames,
+	Needs_Target_Feature,
+	Constrained,
 }
 
 Flags :: bit_set[Flag;u16]

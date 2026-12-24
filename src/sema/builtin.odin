@@ -691,16 +691,13 @@ elementary_type :: proc(type: ^Type) -> ^Type {
 	if base == nil {
 		return nil
 	}
-	if found, is_basic_type := base.variant.(Basic); is_basic_type {
-		if .Complex in found.families || .Quaternion in found.families {
-			return component_float(found.kind)
+	#partial switch variant in base.variant {
+	case Basic:
+		if .Complex in variant.families || .Quaternion in variant.families {
+			return component_float(variant.kind)
 		}
-		#partial switch found.kind {
-		case .String, .Cstring:
-			return basic(.U8)
-		case .String16, .Cstring16:
-			return basic(.U16)
-		}
+		return type
+	case Matrix, Multi_Pointer, Bit_Set, Soa:
 		return type
 	}
 	element := element_of(base)

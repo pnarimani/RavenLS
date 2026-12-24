@@ -267,7 +267,6 @@ write_imported_name :: proc(writer: ^Writer, node: ^ast.Selector_Expr) {
 	writer.is_unknown = true
 }
 
-@(private)
 write_named_type :: proc(form: ^strings.Builder, directory, name: string) {
 	strings.write_byte(form, '"')
 	strings.write_string(form, directory)

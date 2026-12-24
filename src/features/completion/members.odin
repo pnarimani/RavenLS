@@ -21,9 +21,10 @@ offer_members :: proc(c: ^Completer) {
 		offer_members_of_type(c, operand.type)
 	case .Value, .Variable, .Constant:
 		offer_members_of_value(c, operand.type)
+		offer_methods(c, receiver)
 	case .Invalid:
 		if ident, is_ident := receiver.derived.(^ast.Ident); is_ident && c.slot == .Member {
-			offer_names_of_missing_package(c, ident.name)
+			offer_names_of_missing_package(c, ident)
 		}
 	}
 }

@@ -8,6 +8,7 @@ import "../src/workspace"
 import "../tests/testkit"
 import "base:runtime"
 import "core:fmt"
+import "core:math/rand"
 import "core:os"
 import "core:strings"
 import "core:sync"
@@ -21,8 +22,12 @@ EDIT_TO_MEMBERS :: Benchmark{"edit to members", Latency{REQUEST_LIMIT, 500, proc
 EDIT_TO_NAMES :: Benchmark{"edit to names in scope", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, NAMES)}}}
 EDIT_TO_ONE_LETTER :: Benchmark{"edit to one letter with auto import", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, ONE_LETTER)}}}
 EDIT_TO_THREE_LETTERS :: Benchmark{"edit to three letters with auto import", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, THREE_LETTERS)}}}
+EDIT_TO_METHODS :: Benchmark{"edit to fake methods", Latency{REQUEST_LIMIT, 1_000, proc(recorder: ^Recorder) {complete_after_edit(recorder, METHODS)}}}
 EDIT_AMONG_MANY_PACKAGES :: Benchmark{"edit to auto import among 1,000 packages that import each other", Latency{REQUEST_LIMIT, 500, complete_among_many_packages}}
 COMPLETION_MEMORY :: Benchmark{"memory of a server that completes", Memory{300 << 20, complete_everything}}
+EDIT_TO_MIXED_METHODS :: Benchmark{"edit to fake methods with 0 to 3 letters on changing receivers", Latency{REQUEST_LIMIT, 1_000, proc(recorder: ^Recorder) {complete_after_edit(recorder, mixed_methods())}}}
+FIRST_METHODS :: Benchmark{"first fake methods of a server", Latency{REQUEST_LIMIT, 10, complete_methods_first}}
+METHODS_MEMORY :: Benchmark{"memory of a server that completes fake methods", Memory{250 << 20, complete_mixed_methods}}
 
 @(private = "file")
 REQUEST_LIMIT :: 10 * time.Millisecond
@@ -44,6 +49,81 @@ NAMES := []Typed{{"", `"label":"parse_file"`}, {"x := ", `"label":"file"`}, {"p.
 ONE_LETTER := []Typed{{"s", `"additionalTextEdits"`}, {"x := f", `"additionalTextEdits"`}, {"r", `"additionalTextEdits"`}}
 @(private = "file")
 THREE_LETTERS := []Typed{{"spl", `"additionalTextEdits"`}, {"x: Bui", `"additionalTextEdits"`}, {"rea", `"additionalTextEdits"`}}
+
+@(private = "file")
+METHODS := []Typed {
+	{"x: string; x.", `"label":"split"`},
+	{"x: int; x.", `"label":"clamp"`},
+	{"x: []u8; x.", `"label":"index_byte"`},
+	{"x: [dynamic]int; x.", `"label":"append"`},
+	{"x: f32; x.", `"label":"floor"`},
+	{"x: ^u8; x.", `"label":"free"`},
+	{"x: rawptr; x.", `"label":"free"`},
+	{"x: map[string]int; x.", `"label":"delete_key"`},
+	{"p.curr_tok.text.", `"label":"split"`},
+}
+
+@(private = "file")
+RECEIVERS := []string {
+	"x: string; x.", "x: int; x.", "x: f32; x.", "x: []u8; x.", "x: [dynamic]int; x.", "x: map[string]int; x.", "x: [3]f32; x.", "x: bool; x.",
+	"x: ^int; x.", "x: rawptr; x.", "x: rl.Texture2D; x.", "x: rl.KeyboardKey; x.", "x: ^os.File; x.", "x: os.Error; x.", "x: rune; x.", "p.curr_tok.", "p.",
+}
+
+@(private = "file")
+LETTER_COUNTS := []int{0, 1, 2, 2, 2, 3}
+
+@(private = "file")
+LETTERS := "abcdefghilmnoprstuvw"
+
+@(private = "file")
+mixed_methods :: proc() -> []Typed {
+	rand.reset(1)
+	situations := make([dynamic]Typed)
+	for receiver in RECEIVERS {
+		for count in LETTER_COUNTS {
+			letters := make([]u8, count)
+			for &letter in letters {
+				letter = LETTERS[rand.int_max(len(LETTERS))]
+			}
+			append(&situations, Typed{strings.concatenate({receiver, string(letters)}), `"items"`})
+		}
+	}
+	rand.shuffle(situations[:])
+	return situations[:]
+}
+
+@(private = "file")
+complete_methods_first :: proc(recorder: ^Recorder) {
+	situations := mixed_methods()
+	recorder.skipped = WARMUP_COUNT
+	for i := 0; next_sample(recorder); i += 1 {
+		editor := open_editor()
+		begin(recorder)
+		type_code(editor, situations[i].code)
+		complete(editor)
+		end(recorder)
+		recorder.is_failed ||= !strings.contains(editor.answer, situations[i].expected)
+		close_editor(editor)
+		free_all(context.temp_allocator)
+	}
+}
+
+@(private = "file")
+BEGINNINGS := []string{"gl", "sd", "im", "wg", "re", "cr", "ne", "as", "un", "fr", "ge", "se", "de", "ma", "pa", "co", "lo", "wr", "is", "to", "in", "op", "tr", "ha", "en", "dr", "st", "po", "al"}
+
+@(private = "file")
+complete_mixed_methods :: proc() {
+	recorder := Recorder {
+		samples = make([]time.Duration, 4_000),
+	}
+	rand.reset(2)
+	situations := make([]Typed, len(recorder.samples) + WARMUP_COUNT)
+	for &situation in situations {
+		situation = {strings.concatenate({rand.choice(RECEIVERS), rand.choice(BEGINNINGS)}), `"items"`}
+	}
+	complete_after_edit(&recorder, situations)
+	assert(!recorder.is_failed)
+}
 
 @(private = "file")
 Editor :: struct {
@@ -197,7 +277,7 @@ complete_everything :: proc() {
 		samples = make([]time.Duration, 100),
 	}
 	situations := make([dynamic]Typed)
-	for group in ([][]Typed{MEMBERS, NAMES, ONE_LETTER, THREE_LETTERS}) {
+	for group in ([][]Typed{MEMBERS, NAMES, ONE_LETTER, THREE_LETTERS, METHODS}) {
 		append(&situations, ..group)
 	}
 	complete_after_edit(&recorder, situations[:])

@@ -29,7 +29,7 @@ inactive_code :: proc(session: ^Session, file: ^syntax.File, allocator := contex
 	if in_program == nil || is_cancelled(c) || is_documentation(c, in_program.package_) {
 		return
 	}
-	if !is_built_for(&in_program.table.declarations, c.settings.target) {
+	if !in_program.is_built {
 		return whole_of(file, allocator), nil
 	}
 	if !has_conditions {

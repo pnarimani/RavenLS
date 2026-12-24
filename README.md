@@ -13,6 +13,7 @@ It is under construction: this list grows with every feature that lands.
 - Shows the types of variables that are declared without one and the names of parameters where an argument does not say it. Types are shown by the names your declarations write, such as `rl.Vector2`, and accepting one writes it into the code.
 - Greys out what your target does not compile: `when` branches that are not taken, and files left out by their name or `#+build` tags. A condition that depends on how you build, such as `ODIN_DEBUG` or a constant of yours made from it, is only greyed out if `check_flags` says so, and what cannot be decided is never greyed.
 - Keeps an index of every declaration in your workspace, `base`, `core`, `vendor`, `shared` and your own collections. More features that use it are being built.
+- After `x.`, also offers every procedure that takes `x` as its first argument, from any package. Accepting one writes `strings.to_upper(x)`, with `&`, `^` or `[:]` where the parameter needs it, and adds the import.
 - Reads `odinls.json` and tells you about mistakes in it.
 - Extracts an expression into a variable or constant and inlines variables and constants, as code actions. The changed code is resolved again before it is sent, and an action that would change what a name means is refused with the reason.
 - Offers to add a folder of your workspace as a collection, when an import names one that is not configured.
@@ -149,6 +150,7 @@ For `import gui "kit:ui"` or `foreign import lib "kit:lib/kit.a"` without a coll
 | --- | --- |
 | `make test` | Unit, integration and end-to-end tests |
 | `make unit ONLY=unit_tests.some_test` | One test. `integration` and `e2e` work the same way |
+| `make asan-integration PART=1/4` | A quarter of the integration tests, as GitHub runs them. `integration` and `tsan-integration` work the same way |
 | `make asan`, `make tsan` | The tests with the address and the thread sanitizer |
 | `make bench` | Benchmarks, which fail if one is slower or larger than its limit |
 | `make all` | All of the above |

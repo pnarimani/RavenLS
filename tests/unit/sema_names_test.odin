@@ -1,5 +1,6 @@
 package unit_tests
 
+import "core:strings"
 import "core:testing"
 
 @(test)
@@ -637,6 +638,25 @@ package game
 
 main :: proc() { a := <ref|screen|> }
 `)
+}
+
+@(test)
+the_default_variant_of_a_system_is_the_system :: proc(t: ^testing.T) {
+	for tag in ([]string{"darwin:default", "darwin:generic", "!darwin:iphone"}) {
+		expect_resolution(t, strings.concatenate({`
+=== odinls.json
+{"target": "darwin_arm64"}
+=== mac.odin
+#+build `, tag, `
+package game
+
+<def|screen|> :: 2
+=== main.odin
+package game
+
+main :: proc() { a := <ref|screen|> }
+`}, context.temp_allocator))
+	}
 }
 
 @(test)

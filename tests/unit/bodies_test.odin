@@ -169,3 +169,19 @@ parsing_a_body_never_frees_what_it_did_not_allocate :: proc(t: ^testing.T) {
 	testing.expect(t, len(body.derived.(^ast.Block_Stmt).stmts) > 0)
 	testing.expect_value(t, len(tracker.bad_free_array), 0)
 }
+
+@(test)
+a_small_file_does_not_keep_the_memory_of_a_large_one_before_it :: proc(t: ^testing.T) {
+	pool: arenas.Pool
+	arenas.init(&pool, syntax.ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+	line := "greeting :: proc() { hello() }\n"
+	large := syntax.create(&pool, "large.odin", 0, strings.concatenate({"package words\n", strings.repeat(line, 50_000, context.temp_allocator)}, context.temp_allocator))
+	syntax.release(large)
+	small := syntax.create(&pool, "small.odin", 0, "package words\ngreeting :: proc() { hello() }\n")
+	defer syntax.release(small)
+	syntax.skip_bodies(small)
+	syntax.tree(small)
+	kept := int(small.arena.curr_block.committed)
+	testing.expectf(t, kept <= 2 * syntax.memory_of(small), "a file of %d bytes keeps %d bytes", syntax.memory_of(small), kept)
+}

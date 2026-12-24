@@ -56,6 +56,26 @@ the_binary_adds_the_import_of_a_completed_name :: proc(t: ^testing.T) {
 }
 
 @(test)
+the_binary_turns_a_value_and_a_dot_into_a_call :: proc(t: ^testing.T) {
+	config := strings.concatenate({"\n=== other.odin\npackage game\n=== odinls.json\n", testkit.odin_root_config(testkit.fixture_root(context.temp_allocator)), "\n"}, context.temp_allocator)
+	client := start_server(t, config)
+	defer stop_server(client)
+	wait_until_offered(client, "\npackage game\n\nmain :: proc() {\n\tname := \"odin\"\n\tx := name.contai<|>\n}\n", "contains")
+	expect_completion_edit(client, "contains", `
+=== main.odin
+ package game
+ 
++import "core:strings"
++
+ main :: proc() {
+ 	name := "odin"
+-	x := name.contai<|>
++	x := strings.contains(name, )
+ }
+`)
+}
+
+@(test)
 the_binary_explains_a_completion :: proc(t: ^testing.T) {
 	client := start_server(t, "\npackage game\n")
 	defer stop_server(client)

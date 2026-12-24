@@ -1,8 +1,6 @@
 package index
 
-import "../workspace"
 import "core:slice"
-import "core:strings"
 
 Importers :: distinct map[u64]bool
 
@@ -41,38 +39,44 @@ is_importer :: proc(importers: Importers, directory: string) -> bool {
 	return hash_text(directory) in importers
 }
 
+imported_packages :: proc(snapshot: ^Snapshot, directories: []string, allocator := context.allocator) -> []Package {
+	reached := make(map[u64]bool, context.temp_allocator)
+	for directory in directories {
+		reached[hash_text(directory)] = true
+	}
+	for has_grown := true; has_grown; {
+		has_grown = false
+		for part in snapshot.parts {
+			segment := part.segment
+			for row in segment.imports {
+				if row.key not_in reached && !is_hidden(part, row.file) && segment.package_keys[segment.files[row.file].pkg] in reached {
+					reached[row.key] = true
+					has_grown = true
+				}
+			}
+		}
+	}
+	found := make([dynamic]Package, allocator)
+	for part in snapshot.parts {
+		segment := part.segment
+		for key, i in segment.package_keys {
+			if key in reached {
+				append(&found, package_of(segment, Package_Id(i)))
+			}
+		}
+	}
+	return found[:]
+}
+
 @(private)
 keys_of_imports :: proc(collector: ^Collector) -> []u64 {
 	keys := make([dynamic]u64, 0, len(collector.imported))
 	for &imported in collector.imported {
-		if !can_reach_workspace(collector.settings, imported.path) {
-			continue
-		}
 		if directory := resolved_directory(collector, &imported); directory != "" {
 			append(&keys, hash_text(directory))
 		}
 	}
 	return keys[:]
-}
-
-@(private = "file")
-can_reach_workspace :: proc(settings: ^workspace.Settings, path: string) -> bool {
-	colon := strings.index_byte(path, ':')
-	if colon < 0 {
-		return path != ""
-	}
-	for collection in settings.collections {
-		if collection.name != path[:colon] {
-			continue
-		}
-		for root in settings.roots {
-			if workspace.is_inside(collection.path, root) || workspace.is_inside(root, collection.path) {
-				return true
-			}
-		}
-		return false
-	}
-	return false
 }
 
 @(private)
