@@ -81,6 +81,19 @@ formatting_a_file_that_is_not_open_sees_its_procedure_bodies :: proc(t: ^testing
 }
 
 @(test)
+a_file_that_is_not_open_is_compared_with_its_whole_bodies :: proc(t: ^testing.T) {
+	code := "package game\n\nmain :: proc()\n{\n\tif ready\n\t{\n\t\ta();\n\t}\n}\n"
+	client := testkit.start_in_process_server(t, {{"main.odin", {text = code}}}, testkit.default_options(), is_open = false)
+	defer testkit.disconnect(client)
+	params := lsp.Document_Formatting_Params{text_document = {testkit.uri_in(client, "main.odin")}}
+	edits, answered := testkit.request_result(client, "textDocument/formatting", params, []lsp.Text_Edit)
+	testing.expect(t, answered)
+	formatted, applied := text.apply_edits(code, edits, client.encoding, context.temp_allocator)
+	testing.expect(t, applied)
+	testing.expect_value(t, formatted, "package game\n\nmain :: proc() {\n\tif ready {\n\t\ta()\n\t}\n}\n")
+}
+
+@(test)
 formatting_survives_a_file_that_starts_with_an_operator :: proc(t: ^testing.T) {
 	for code in ([]string{"/\n", "/", "*\n", "|\n", "<<\n", "%;", "\ufeff/\n", "// a comment\n/\n", ".\n", "->\n"}) {
 		expect_formatting_of_any_text(t, code)

@@ -190,3 +190,17 @@ a_line_break_behind_a_character_that_is_not_a_blank_keeps_it :: proc(t: ^testing
 	formatted := format.apply(code, format.edits_after_typing(code, '\n', len(code)))
 	testing.expectf(t, strings.contains(formatted, "\u00a0"), "%q", formatted)
 }
+
+@(test)
+a_semicolon_that_ends_a_comment_changes_nothing :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	code := "package game\n\nf :: proc() {\n\tx  :=  1 // one;"
+	testing.expect_value(t, format.apply(code, format.edits_after_typing(code, ';', len(code))), code)
+}
+
+@(test)
+typing_in_a_group_keeps_the_column_of_the_lines_above :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	code := "package game\n\nA       :: 1\nLONGEST :: 2\n\n// more of them\n\n// and another\n\nB       :: 3;"
+	testing.expect_value(t, format.apply(code, format.edits_after_typing(code, ';', len(code))), code)
+}

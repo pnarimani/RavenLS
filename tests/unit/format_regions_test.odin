@@ -188,3 +188,17 @@ formatting_leaves_a_list_that_misses_its_operator :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+no_comma_is_added_to_a_line_that_is_left_alone :: proc(t: ^testing.T) {
+	expect_no_formatting(t, `
+package game
+
+x := []int{
+	1,
+	// odinls: format off
+	2
+	// odinls: format on
+}
+`)
+}
