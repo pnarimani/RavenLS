@@ -509,3 +509,18 @@ inline_variable_wraps_what_must_not_stand_in_a_binary_expression :: proc(t: ^tes
  }
 `)
 }
+
+@(test)
+inline_variable_knows_that_offset_of_names_a_field :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE, `
+ package game
+ 
+ Entry :: struct { len: int, str: [1]u8 }
+ 
+ run :: proc() -> int {
+-	of<|>fset := offset_of(Entry, str)
+-	return int(offset) + 1
++	return int(offset_of(Entry, str)) + 1
+ }
+`)
+}

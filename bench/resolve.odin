@@ -169,9 +169,11 @@ begin_conversation :: proc(conversation: ^Conversation, features: []request.Feat
 	conversation.uri = strings.concatenate({"file://", testkit.path_in(project.directory, "main.odin")})
 	conversation.running = server.start({features, nil, 8, {&conversation.answers, receive}})
 	root := strings.concatenate({"file://", project.directory})
-	server.post(conversation.running, lsp.encode_request(i64(0), "initialize", struct {
-			rootUri: string,
-		}{root}))
+	initialize := lsp.Initialize_Params{root_uri = root}
+	initialize.capabilities.text_document.code_action.data_support = true
+	initialize.capabilities.text_document.code_action.disabled_support = true
+	initialize.capabilities.text_document.code_action.resolve_support.properties = {"edit"}
+	server.post(conversation.running, lsp.encode_request(i64(0), "initialize", initialize))
 	is_answered := wait_for_answer(conversation)
 	server.post(conversation.running, lsp.encode_notification("textDocument/didOpen", lsp.Did_Open_Params{{conversation.uri, "odin", 0, project.code}}))
 	return is_answered

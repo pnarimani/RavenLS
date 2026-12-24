@@ -131,6 +131,10 @@ is_member :: proc(name: ^Name) -> bool {
 		return true
 	case ^ast.Field_Value:
 		return parent.field == node && (name.role == .Field_Name || name.role == .Argument_Name)
+	case ^ast.Call_Expr:
+		if callee, is_ident := parent.expr.derived.(^ast.Ident); is_ident && callee.name == "offset_of" {
+			return len(parent.args) == 2 && parent.args[1] == node
+		}
 	}
 	return false
 }
