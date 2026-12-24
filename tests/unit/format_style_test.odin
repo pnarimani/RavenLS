@@ -57,6 +57,33 @@ indentation_with_spaces_is_an_option :: proc(t: ^testing.T) {
 }
 
 @(test)
+indentation_with_spaces_settles_after_one_run :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+=== main.odin
+ package game
+
+ main :: proc() {
+-	total := first +
+-			bee("x",   1)
+-	if ready {
+-		if alive {
+-			cow("y",   2)
+-		}
+-	}
++    total := first +
++            bee("x",   1)
++    if ready {
++        if alive {
++            cow("y",   2)
++        }
++    }
+ }
+=== odinls.json
+ {"format": {"indentation": "spaces"}}
+`)
+}
+
+@(test)
 formatting_attaches_braces_to_their_statement :: proc(t: ^testing.T) {
 	expect_formatting(t, `
  package game

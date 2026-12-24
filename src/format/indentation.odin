@@ -167,14 +167,23 @@ continue_line :: proc(state: ^State, owner: ^Line, old: string) -> Indentation {
 		return {owner.indentation.levels, strings.concatenate({owner.indentation.rest, rest})}
 	}
 	levels := owner.indentation.levels
-	if state.space_unit > 0 && len(rest) == state.space_unit {
-		return {levels + 1, ""}
+	if state.space_unit > 0 && keeps_its_bytes_as_levels(state, rest) {
+		units := split_indentation(state, rest)
+		return {levels + units.levels, units.rest}
 	}
 	for strings.has_prefix(rest, "\t") {
 		levels += 1
 		rest = rest[1:]
 	}
 	return {levels, rest}
+}
+
+@(private = "file")
+keeps_its_bytes_as_levels :: proc(state: ^State, rest: string) -> bool {
+	if state.style.indents_with_spaces && state.style.tab_width == state.space_unit {
+		return true
+	}
+	return len(rest) % state.space_unit == 0 && strings.trim_left(rest, " ") == ""
 }
 
 @(private)
