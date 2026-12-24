@@ -39,6 +39,17 @@ expect_no_diagnostics :: proc(client: ^Client, source: string, timeout := DIAGNO
 	check_diagnostics(client, files, timeout, loc, quiet = QUIET_TIME)
 }
 
+expect_diagnostics_throughout :: proc(client: ^Client, source: string, loc := #caller_location) {
+	context.allocator = client.allocator
+	files := parse_or_report(client.t, source, loc)
+	for receive_diagnostics(client, 4 * QUIET_TIME) {
+		if !diagnostics_match(client, files) {
+			break
+		}
+	}
+	check_diagnostics(client, files, 0, loc)
+}
+
 @(private = "file")
 check_diagnostics :: proc(client: ^Client, files: []Project_File, timeout: time.Duration, loc: runtime.Source_Code_Location, quiet := time.Duration(0)) {
 	started := time.tick_now()

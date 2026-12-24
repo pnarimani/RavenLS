@@ -60,6 +60,70 @@ main :: proc() {
 }
 
 @(test)
+greyed_code_does_not_blink_when_several_places_change_at_once :: proc(t: ^testing.T) {
+	client := start_server(t, `
+package main
+
+first := 1
+
+when ODIN_OS_STRING == "plan9" {
+	handle: u64
+}
+
+main :: proc() {
+	first = 2
+}
+`)
+	defer stop_server(client)
+	expect_diagnostics(client, `
+package main
+
+first := 1
+
+when ODIN_OS_STRING == "plan9" <hint: not compiled for|{
+	handle: u64
+}|>
+
+main :: proc() {
+	first = 2
+}
+`)
+	testkit.type_in_editor(client, ` package main
+ 
+-first := 1
++count := 1
+ 
+-when ODIN_OS_STRING == "plan9" {
+-	handle: u64
++when true {
++	when ODIN_OS_STRING == "plan9" {
++		handle: u64
++	}
+ }
+ 
+ main :: proc() {
+-	first = 2
++	count = 2
+ }
+`)
+	testkit.expect_diagnostics_throughout(client, `
+package main
+
+count := 1
+
+when true {
+	when ODIN_OS_STRING == "plan9" <hint: not compiled for|{
+		handle: u64
+	}|>
+}
+
+main :: proc() {
+	count = 2
+}
+`)
+}
+
+@(test)
 greying_can_be_switched_off :: proc(t: ^testing.T) {
 	client := start_server(t, `=== main.odin
 package main
