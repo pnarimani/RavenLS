@@ -106,7 +106,7 @@ line :: proc(w: ^Writer, scope: ^Scope, format: string, arguments: ..any) {
 @(private = "file")
 value :: proc(w: ^Writer, scope: ^Scope) -> string {
 	choices := make([dynamic]string)
-	append(&choices, "n", "a", "b", "c", "K", "L", "1", "2")
+	append(&choices, "n", "a", "b", "c", "K", "L", "1", "2", "context.user_index")
 	if w.result == 2 {
 		append(&choices, "r")
 	}
@@ -310,6 +310,8 @@ write_statements :: proc(w: ^Writer, scope: ^Scope, count: int) {
 			line(w, scope, "}}")
 		case 9:
 			line(w, scope, "n += %d // %d", rand.int_max(2), id)
+		case 10:
+			line(w, scope, "context.user_index = %d", id)
 		case:
 			write_if(w, scope)
 		}
