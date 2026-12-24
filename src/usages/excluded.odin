@@ -47,7 +47,7 @@ visit_excluded_files :: proc(search: ^Search, subject: ^Subject, visitor: Visito
 			}
 			if snapshot.find_open_file(search.view, file.path) == nil && mentions(search, file.path, word) && reaches_subject(&excluded, found.directory) {
 				visit_excluded_file(&excluded, file.path, word, visitor)
-				trim_worlds(search)
+				trim(search, file_at(search, file.path))
 			}
 		}
 	}

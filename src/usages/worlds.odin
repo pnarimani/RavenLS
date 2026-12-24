@@ -8,6 +8,8 @@ import "../snapshot"
 import "../syntax"
 import "../workspace"
 import "base:runtime"
+import "core:os"
+import "core:strings"
 
 @(private, rodata)
 OTHER_TARGETS := []string {
@@ -33,11 +35,13 @@ OTHER_TARGETS := []string {
 	"freestanding_riscv64",
 }
 
-WORLD_BUDGET :: 48 << 20
+WORLD_BUDGET :: 32 << 20
 
-HELD_BUDGET :: 48 << 20
+WORLD_TABLE_BUDGET :: 4 << 20
 
-KEPT_BUDGET :: 24 << 20
+HELD_BUDGET :: 32 << 20
+
+KEPT_BUDGET :: 16 << 20
 
 @(private)
 MAX_WORLDS :: 2
@@ -53,6 +57,7 @@ World :: struct {
 	files:    snapshot.Request_Files,
 	cache:    sema.Cache,
 	session:  sema.Session,
+	load:     Load,
 }
 
 @(private)
@@ -74,15 +79,15 @@ create_world :: proc(view: ^snapshot.View, target: workspace.Target, ctx: ^reque
 	world.settings.target = target
 	world.settings.reference_count = 1
 	arenas.init(&world.pool, workspace.LISTINGS_ARENA_LIMITS, runtime.heap_allocator())
-	open_paths := make([]string, len(view.open_files), context.temp_allocator)
-	for file, i in view.open_files {
+	open_paths := make([]string, len(ctx.view.open_files), context.temp_allocator)
+	for file, i in ctx.view.open_files {
 		open_paths[i] = file.path
 	}
 	world.view = view^
 	world.view.settings = &world.settings
 	world.view.listings = workspace.create_listings(&world.pool, target, open_paths)
 	world.files = snapshot.begin_files(&world.view, runtime.heap_allocator())
-	sema.init_cache(&world.cache, budget = WORLD_BUDGET, allocator = runtime.heap_allocator())
+	sema.init_cache(&world.cache, WORLD_TABLE_BUDGET, budget = WORLD_BUDGET, allocator = runtime.heap_allocator())
 	world.session = sema.begin(&world.files, &world.cache, &ctx.cancellation)
 	return world
 }
@@ -126,22 +131,56 @@ resolve_in_other_worlds :: proc(search: ^Search, file: ^syntax.File, occurrence:
 	return nil
 }
 
+@(private)
+Load :: struct {
+	directory: string,
+	limit:     int,
+	files:     int,
+	bytes:     int,
+	was_trimmed: bool,
+}
+
+FILES_BETWEEN_MEASURES :: 32
+
+BYTES_BETWEEN_MEASURES :: 256 << 10
+
 @(private = "file")
-trim_session :: proc(session: ^sema.Session) {
-	if sema.memory_held(session) > HELD_BUDGET {
+trim_session :: proc(session: ^sema.Session, load: ^Load, path: string, size: int) {
+	directory := os.dir(path)
+	is_same_package := directory == load.directory
+	if !is_same_package {
+		load.directory = strings.clone(directory)
+		load.limit = HELD_BUDGET
+	}
+	load.files += 1
+	load.bytes += size
+	is_first_after_trim := is_same_package && load.was_trimmed
+	if load.files < FILES_BETWEEN_MEASURES && load.bytes < BYTES_BETWEEN_MEASURES && !is_first_after_trim {
+		return
+	}
+	load.files, load.bytes, load.was_trimmed = 0, 0, false
+	held := sema.memory_held(session)
+	if is_first_after_trim {
+		load.limit = max(HELD_BUDGET, held + KEPT_BUDGET)
+	}
+	if held > load.limit {
 		sema.trim(session, KEPT_BUDGET)
+		load.was_trimmed = true
 	}
 }
 
-@(private)
-trim_worlds :: proc(search: ^Search) {
-	trim_session(search.resolver)
+trim :: proc(search: ^Search, file: ^syntax.File) {
+	if file == nil {
+		return
+	}
+	path, size := strings.clone(file.path, context.temp_allocator), len(file.text)
+	trim_session(search.resolver, &search.load, path, size)
 	for len(search.worlds) > MAX_WORLDS {
 		destroy_world(search.worlds[0])
 		ordered_remove(&search.worlds, 0)
 	}
 	for world in search.worlds {
-		trim_session(&world.session)
+		trim_session(&world.session, &world.load, path, size)
 	}
 }
 
@@ -151,8 +190,8 @@ Resolved :: struct {
 }
 
 occurrences_in :: proc(search: ^Search, file: ^syntax.File, session: ^sema.Session, word: string) -> []Resolved {
-	found := sema.occurrences_of(session, file, word)
-	resolved := make([]Resolved, len(found))
+	found := sema.occurrences_of(session, file, word, context.temp_allocator)
+	resolved := make([]Resolved, len(found), context.temp_allocator)
 	for occurrence, i in found {
 		resolved[i] = {occurrence, session}
 		if occurrence.symbol == nil && session == search.resolver && is_conditional(occurrence.path) {

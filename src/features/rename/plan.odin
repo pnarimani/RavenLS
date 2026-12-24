@@ -1,11 +1,13 @@
 package rename
 
+import "../../arenas"
 import "../../request"
 import "../../sema"
 import "../../syntax"
 import "../../usages"
 import "core:fmt"
 import "core:odin/ast"
+import "core:slice"
 import "core:strings"
 
 @(private)
@@ -20,9 +22,8 @@ Edit :: struct {
 
 @(private)
 File_Edits :: struct {
-	path:   string,
-	edits:  [dynamic]Edit,
-	starts: map[int]bool,
+	path:  string,
+	edits: [dynamic]Edit,
 }
 
 @(private)
@@ -161,25 +162,27 @@ add_edit :: proc(plan: ^Plan, file: ^syntax.File, edit: Edit) {
 		edits = new(File_Edits)
 		edits.path = strings.clone(file.path)
 		edits.edits = make([dynamic]Edit)
-		edits.starts = make(map[int]bool)
 		plan.by_path[edits.path] = edits
 		append(&plan.files, edits)
 	}
-	if !edits.starts[edit.start] {
-		edits.starts[edit.start] = true
-		append(&edits.edits, edit)
-	}
+	append(&edits.edits, edit)
 }
 
 @(private)
 is_planned :: proc(plan: ^Plan, path: string, start: int) -> bool {
 	edits := plan.by_path[path]
-	return edits != nil && edits.starts[start]
+	if edits == nil {
+		return false
+	}
+	_, is_found := slice.binary_search_by(edits.edits[:], start, proc(edit: Edit, start: int) -> slice.Ordering {
+		return slice.cmp(edit.start, start)
+	})
+	return is_found
 }
 
 @(private = "file")
 check_syntax :: proc(plan: ^Plan) {
-	paths := usages.paths_mentioning(plan.search, plan.subject, plan.subject.name)
+	paths := usages.candidates(plan.search, plan.subject, plan.subject.name)
 	for path in paths {
 		if request.is_cancelled(plan.search.ctx) {
 			return
@@ -195,7 +198,7 @@ check_syntax :: proc(plan: ^Plan) {
 			refuse(plan, fmt.aprintf("a syntax error in %s may hide usages: %s", place_of(plan.search, file, min(error.offset, len(file.text))), error.message))
 			return
 		}
-		usages.trim(plan.search)
+		usages.trim(plan.search, file)
 	}
 }
 
@@ -216,18 +219,35 @@ is_near_a_declaration :: proc(plan: ^Plan, file: ^syntax.File, offset: int) -> b
 }
 
 @(private)
-new_text_of :: proc(plan: ^Plan, path: string) -> string {
+create_edited_file :: proc(data: rawptr, pool: ^arenas.Pool, path: string) -> ^syntax.File {
+	plan := (^Plan)(data)
 	edits := plan.by_path[path]
-	file := usages.file_at(plan.search, path)
-	builder := strings.builder_make()
-	last := 0
+	if edits == nil {
+		return nil
+	}
+	source := usages.file_at(plan.search, path)
+	if source == nil {
+		return nil
+	}
+	size := len(source.text)
 	for edit in edits.edits {
-		strings.write_string(&builder, file.text[last:edit.start])
-		strings.write_string(&builder, edit.text)
+		size += len(edit.text) - (edit.end - edit.start)
+	}
+	file, code := syntax.begin_file(pool, path, size, source.uri)
+	length, last := 0, 0
+	for edit in edits.edits {
+		length += copy(code[length:], source.text[last:edit.start])
+		length += copy(code[length:], edit.text)
 		last = edit.end
 	}
-	strings.write_string(&builder, file.text[last:])
-	return strings.to_string(builder)
+	length += copy(code[length:], source.text[last:])
+	syntax.finish_file(file, length)
+	return file
+}
+
+@(private)
+is_edited :: proc(data: rawptr, path: string) -> bool {
+	return path in (^Plan)(data).by_path
 }
 
 @(private)

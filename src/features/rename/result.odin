@@ -1,8 +1,8 @@
 package rename
 
 import "../../sema"
-import "../../syntax"
 import "../../usages"
+import "base:runtime"
 import "core:fmt"
 import "core:slice"
 
@@ -18,12 +18,8 @@ check_result :: proc(plan: ^Plan) {
 	if plan.subject.is_package {
 		return
 	}
-	texts := make(map[string]string)
-	for file in plan.files {
-		texts[file.path] = new_text_of(plan, file.path)
-	}
 	edited: usages.Search
-	usages.begin_edited(&edited, plan.search.ctx, texts)
+	usages.begin_edited(&edited, plan.search.ctx, {is_edited, create_edited_file, plan})
 	defer usages.end(&edited)
 
 	result := Result {
@@ -41,7 +37,7 @@ check_result :: proc(plan: ^Plan) {
 	for edits in plan.files {
 		append(&paths, edits.path)
 	}
-	for path in usages.paths_mentioning(plan.search, plan.subject, plan.new_name) {
+	for path in usages.candidates(plan.search, plan.subject, plan.new_name) {
 		if !slice.contains(paths[:], path) {
 			append(&paths, path)
 		}
@@ -51,8 +47,8 @@ check_result :: proc(plan: ^Plan) {
 			return
 		}
 		check_file(&result, path)
-		usages.trim(plan.search)
-		usages.trim(&edited)
+		usages.trim(plan.search, usages.file_at(plan.search, path))
+		usages.trim(&edited, usages.file_at(&edited, path))
 	}
 }
 
@@ -70,12 +66,13 @@ is_same_subject :: proc(result: ^Result) -> bool {
 
 @(private = "file")
 check_file :: proc(result: ^Result, path: string) {
+	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 	plan := result.plan
 	old_file, new_file := usages.file_at(plan.search, path), usages.file_at(result.edited, path)
 	if old_file == nil || new_file == nil {
 		return
 	}
-	if edits := plan.by_path[path]; edits != nil && len(syntax.errors(new_file)) > len(usages.syntax_errors(plan.search, old_file)) {
+	if edits := plan.by_path[path]; edits != nil && len(usages.syntax_errors(result.edited, new_file)) > len(usages.syntax_errors(plan.search, old_file)) {
 		refuse(plan, fmt.aprintf("%s would have a syntax error", path))
 		return
 	}

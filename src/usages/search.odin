@@ -6,6 +6,7 @@ import "../request"
 import "../sema"
 import "../snapshot"
 import "../syntax"
+import "../workspace"
 import "base:runtime"
 import "core:odin/ast"
 import "core:os"
@@ -22,9 +23,10 @@ Search :: struct {
 	uses_one_target: bool,
 	edited:      ^World,
 	pool:        ^arenas.Pool,
-	texts:       [dynamic]^syntax.File,
+	texts:       ^workspace.Sources,
 	unresolved:  [dynamic]sema.Target,
 	worlds:      [dynamic]^World,
+	load:        Load,
 }
 
 Usage :: struct {
@@ -50,23 +52,30 @@ begin :: proc(search: ^Search, ctx: ^request.Context) {
 	}
 }
 
-begin_edited :: proc(search: ^Search, ctx: ^request.Context, texts: map[string]string) {
+EDITED_BUDGET :: 8 << 20
+
+Edited_Texts :: struct {
+	is_edited: proc(data: rawptr, path: string) -> bool,
+	create:    proc(data: rawptr, pool: ^arenas.Pool, path: string) -> ^syntax.File,
+	data:      rawptr,
+}
+
+begin_edited :: proc(search: ^Search, ctx: ^request.Context, texts: Edited_Texts) {
 	view := ctx.view^
 	open_files := make([dynamic]^syntax.File)
 	for file in ctx.view.open_files {
-		if file.path not_in texts {
+		if !texts.is_edited(texts.data, file.path) {
 			append(&open_files, file)
 		}
 	}
 	begin(search, ctx)
 	search.pool = new(arenas.Pool)
 	arenas.init(search.pool, syntax.ARENA_LIMITS, runtime.heap_allocator())
-	for path, text in texts {
-		file := syntax.create(search.pool, path, 0, text)
-		append(&search.texts, file)
-		append(&open_files, file)
-	}
+	search.texts = new(workspace.Sources)
+	workspace.init_sources(search.texts, search.pool, EDITED_BUDGET, runtime.heap_allocator())
+	search.texts.edits = {ctx.view.sources, texts.data, texts.create}
 	view.open_files = open_files[:]
+	view.sources = search.texts
 	search.edited = create_world(&view, ctx.view.settings.target, ctx)
 	search.view = &search.edited.view
 	search.files = &search.edited.files
@@ -85,8 +94,8 @@ end :: proc(search: ^Search) {
 	if search.edited != nil {
 		destroy_world(search.edited)
 	}
-	for file in search.texts {
-		syntax.release(file)
+	if search.texts != nil {
+		workspace.destroy_sources(search.texts)
 	}
 	if search.pool != nil {
 		arenas.destroy(search.pool)
@@ -123,7 +132,7 @@ visit_usages :: proc(search: ^Search, subject: ^Subject, visitor: Visitor) -> (c
 				return false
 			}
 			visit_file(search, subject, words[i], path, &words, visitor)
-			trim_worlds(search)
+			trim(search, file_at(search, path))
 		}
 	}
 	return visit_declarations_elsewhere(search, subject, visitor)
@@ -230,14 +239,6 @@ visit_declarations_elsewhere :: proc(search: ^Search, subject: ^Subject, visitor
 	return !request.is_cancelled(search.ctx)
 }
 
-paths_mentioning :: proc(search: ^Search, subject: ^Subject, word: string) -> []string {
-	return candidates(search, subject, word)
-}
-
-trim :: proc(search: ^Search) {
-	trim_worlds(search)
-}
-
 syntax_errors :: proc(search: ^Search, file: ^syntax.File) -> []syntax.Error {
 	if !file.skips_bodies {
 		return syntax.errors(file)
@@ -256,7 +257,6 @@ syntax_errors :: proc(search: ^Search, file: ^syntax.File) -> []syntax.Error {
 	return copied
 }
 
-@(private)
 candidates :: proc(search: ^Search, subject: ^Subject, word: string) -> []string {
 	paths := make([dynamic]string)
 	if subject.reach == .File {

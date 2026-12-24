@@ -60,7 +60,7 @@ visit_package :: proc(search: ^Search, subject: ^Subject, visitor: Visitor) -> (
 			}
 			visitor.each(&usage, visitor.data)
 		}
-		trim_worlds(search)
+		trim(search, file)
 	}
 	found, is_complete := snapshot.files_mentioning(search.view, longest_word(os.base(subject.directory)))
 	search.is_complete &&= is_complete
@@ -69,7 +69,7 @@ visit_package :: proc(search: ^Search, subject: ^Subject, visitor: Visitor) -> (
 			return false
 		}
 		visit_importing_file(search, subject, candidate.path, visitor)
-		trim_worlds(search)
+		trim(search, file_at(search, candidate.path))
 	}
 	return !request.is_cancelled(search.ctx)
 }

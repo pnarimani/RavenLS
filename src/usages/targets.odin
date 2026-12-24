@@ -138,7 +138,7 @@ visit_shared_files :: proc(search: ^Search, subject: ^Subject, target: workspace
 				report(occurrence, file, session, visitor)
 			}
 		}
-		trim_worlds(search)
+		trim(search, file)
 	}
 }
 
