@@ -6,9 +6,6 @@ import "../../syntax"
 import "../../threads"
 import "../../workspace"
 import "core:fmt"
-import "core:hash/xxhash"
-import "core:odin/ast"
-import "core:slice"
 import "core:strings"
 import "core:sync"
 import "core:time"
@@ -92,7 +89,7 @@ document_changed :: proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File
 	if refreshing.thread == nil {
 		return
 	}
-	declared := fingerprint_of_declarations(file)
+	declared := syntax.fingerprint_of(file, .Declarations)
 	previous, is_known := refreshing.declarations[file.path]
 	if !is_known {
 		refreshing.declarations[strings.clone(file.path, refreshing.host.allocator)] = declared
@@ -102,7 +99,7 @@ document_changed :: proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File
 		return
 	}
 	refreshing.declarations[file.path] = declared
-	if is_another_open(refreshing, service.current_view(owner), file.path) {
+	if is_another_open(service.current_view(owner), file.path) {
 		want_refresh(refreshing)
 	}
 }
@@ -117,53 +114,19 @@ file_changed :: proc(data: rawptr, owner: ^service.Owner, path: string) {
 	if key, _ := delete_key(&refreshing.declarations, path); key != "" {
 		delete(key, refreshing.host.allocator)
 	}
-	if is_another_open(refreshing, view, path) {
+	if is_another_open(view, path) {
 		want_refresh(refreshing)
 	}
 }
 
 @(private = "file")
-is_another_open :: proc(refreshing: ^Refreshing, view: ^snapshot.View, path: string) -> bool {
-	for other in refreshing.declarations {
-		if other != path && snapshot.find_open_file(view, other) != nil {
+is_another_open :: proc(view: ^snapshot.View, path: string) -> bool {
+	for other in view.open_files {
+		if other.path != path {
 			return true
 		}
 	}
 	return false
-}
-
-@(private = "file")
-fingerprint_of_declarations :: proc(file: ^syntax.File) -> u64 {
-	bodies := make([dynamic][2]int, context.temp_allocator)
-	visitor := ast.Visitor {
-		data = &bodies,
-		visit = proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
-			if node == nil {
-				return nil
-			}
-			if literal, is_literal := node.derived.(^ast.Proc_Lit); is_literal && literal.body != nil {
-				append((^[dynamic][2]int)(visitor.data), [2]int{literal.body.pos.offset, literal.body.end.offset})
-				return nil
-			}
-			return visitor
-		},
-	}
-	for declaration in syntax.tree(file).decls {
-		ast.walk(&visitor, declaration)
-	}
-	slice.sort_by(bodies[:], proc(a, b: [2]int) -> bool {
-		return a[0] < b[0]
-	})
-	state, _ := xxhash.XXH3_create_state(context.temp_allocator)
-	written := 0
-	for body in bodies {
-		if body[0] >= written && body[1] <= len(file.text) {
-			xxhash.XXH3_64_update(state, transmute([]u8)file.text[written:body[0]])
-			written = body[1]
-		}
-	}
-	xxhash.XXH3_64_update(state, transmute([]u8)file.text[written:])
-	return u64(xxhash.XXH3_64_digest(state))
 }
 
 @(private = "file")
