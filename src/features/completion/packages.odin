@@ -241,9 +241,17 @@ find_imports :: proc(c: ^Completer) {
 	c.importers = index.importers_of(c.ctx.view.index, own_directory, context.temp_allocator)
 	c.package_names = make(map[string]string, context.temp_allocator)
 	c.package_names[syntax.tree(c.ctx.file).pkg_name] = own_directory
+	reached := make([dynamic]string, context.temp_allocator)
+	append(&reached, own_directory)
 	for directory in c.imports.known {
 		if pkg, is_found := index.find_package(c.ctx.view.index, directory); is_found {
 			c.package_names[pkg.name] = directory
+		}
+		append(&reached, directory)
+	}
+	for pkg in index.imported_packages(c.ctx.view.index, reached[:], context.temp_allocator) {
+		if pkg.name != "" && pkg.name not_in c.package_names {
+			c.package_names[pkg.name] = pkg.directory
 		}
 	}
 	for visible in c.visible {
