@@ -127,8 +127,8 @@ find_inactive_code :: proc(host: ^service.Host, view: ^snapshot.View, path: stri
 	session := new(sema.Session, context.temp_allocator)
 	session^ = sema.begin(&files, &server.semantics, stop)
 	defer sema.end(session)
-	spans, unsettled := sema.inactive_code(session, file, context.temp_allocator)
-	return {file.id, service_spans(spans, allocator), service_spans(unsettled, allocator)}
+	spans, lingering := sema.inactive_code(session, file, context.temp_allocator)
+	return {file.id, service_spans(spans, allocator), service_spans(lingering, allocator)}
 }
 
 @(private = "file")

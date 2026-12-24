@@ -124,6 +124,81 @@ main :: proc() {
 }
 
 @(test)
+active_code_does_not_stay_greyed_under_a_syntax_error :: proc(t: ^testing.T) {
+	client := start_server(t, `
+package main
+
+main :: proc() {
+	when ODIN_OS_STRING == "plan9" {
+		a := 1
+	}
+	b := (1 + 2
+}
+`)
+	defer stop_server(client)
+	testkit.type_in_editor(client, ` package main
+ 
+ main :: proc() {
+ 	when ODIN_OS_STRING == "plan9" {
+ 		a := 1
+ 	}
+-	b := (1 + 2
++	b := (1 + 2)
+ }
+`)
+	expect_diagnostics(client, `
+package main
+
+main :: proc() {
+	when ODIN_OS_STRING == "plan9" <hint: not compiled for|{
+		a := 1
+	}|>
+	b := (1 + 2)
+}
+`)
+	testkit.type_in_editor(client, ` package main
+ 
+ main :: proc() {
+ 	when ODIN_OS_STRING == "plan9" {
+ 		a := 1
+ 	}
+-	b := (1 + 2)
++	b := (1 + 2
+ }
+`)
+	expect_diagnostics(client, `
+package main
+
+main :: proc() {
+	when ODIN_OS_STRING == "plan9" <hint: not compiled for|{
+		a := 1
+	}|>
+	b := (1 + 2
+<error: expected ')'|}|>
+`)
+	testkit.type_in_editor(client, ` package main
+ 
+ main :: proc() {
+-	when ODIN_OS_STRING == "plan9" {
++	when ODIN_OS_STRING != "plan9" {
+ 		a := 1
+ 	}
+ 	b := (1 + 2
+ }
+`)
+	expect_diagnostics(client, `
+package main
+
+main :: proc() {
+	when ODIN_OS_STRING != "plan9" {
+		a := 1
+	}
+	b := (1 + 2
+<error: expected ')'|}|>
+`)
+}
+
+@(test)
 greying_can_be_switched_off :: proc(t: ^testing.T) {
 	client := start_server(t, `=== main.odin
 package main

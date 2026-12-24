@@ -136,6 +136,7 @@ a_build_choice_behind_a_constant_decides_nothing :: proc(t: ^testing.T) {
 	expect_inactive(t, `=== main.odin
 package main
 
+import "base:intrinsics"
 import "lib"
 
 DEBUGGING :: ODIN_DEBUG
@@ -153,6 +154,13 @@ when ODIN_DEBUG {
 	CHOSEN :: 2
 }
 
+when ODIN_TEST {
+	Chosen :: distinct int
+} else {
+	Chosen :: distinct u8
+}
+TYPED: Chosen : 2
+
 main :: proc() {
 	LOCAL :: ODIN_DEBUG
 	when DEBUGGING { a() }
@@ -168,6 +176,8 @@ main :: proc() {
 	when len(Buffer{}) > 4 { a() }
 	when CHOSEN == 1 { a() }
 	when LOCAL { a() }
+	when TYPED == 1 { a() }
+	when intrinsics.has_target_feature("avx2") { a() } else { b() }
 	when #config(X, ODIN_DEBUG) { a() }
 	when ODIN_OPTIMIZATION_MODE == .None { a() } else { b() }
 	when ODIN_BUILD_MODE == .Dynamic { a() }
@@ -246,7 +256,7 @@ IS_WINDOWS :: ODIN_OS == .Windows
 }
 
 @(test)
-a_declaration_with_a_syntax_error_is_left_as_it_was :: proc(t: ^testing.T) {
+a_declaration_with_a_syntax_error_gets_no_new_greying :: proc(t: ^testing.T) {
 	expect_inactive(t, `
 package main
 
@@ -255,9 +265,9 @@ when false <off|{
 }|>
 
 broken :: proc() {
-	when false {
+	when false <lingering|{
 		x := 1
-	}
+	}|>
 	y := (
 }
 `)
@@ -265,13 +275,13 @@ broken :: proc() {
 package main
 
 unclosed :: proc() {
-	when ODIN_OS == .Windows {
+	when ODIN_OS == .Windows <lingering|{
 	windows()
-}
+}|>
 
 live :: proc() {
-	when ODIN_OS == .Windows {
-	} else {
+	when ODIN_OS == .Windows <lingering|{
+	}|> else {
 		windows()
 	}
 }
@@ -282,11 +292,24 @@ windows :: proc() {}
 package main
 
 main :: proc() {
-	when false {
+	when false <lingering|{
 		x := "abc
-	} else {
+	}|> else {
 		y := 1
 	}
+}
+`)
+	expect_inactive(t, `
+package main
+
+main :: proc() {
+	when true {
+		a := 1
+	}
+	when false && ( {
+		b := 1
+	}
+	x := (
 }
 `)
 }

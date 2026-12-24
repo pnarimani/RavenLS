@@ -35,7 +35,7 @@ Span :: struct {
 Inactive_Code :: struct {
 	file:      syntax.File_Id,
 	spans:     []Span,
-	unsettled: []Span,
+	lingering: []Span,
 }
 
 Host_Procedures :: struct {

@@ -141,7 +141,7 @@ grey_out :: proc(board: ^Board, path: string, inactive: service.Inactive_Code, m
 	}
 	greyed := begin_list(board)
 	for problem in entry.greyed.items {
-		if is_within(problem, inactive.unsettled) && !is_blank(entry.file.text, problem.start, problem.end) {
+		if is_within(problem, inactive.lingering) && !is_blank(entry.file.text, problem.start, problem.end) {
 			add_problem(&greyed, problem)
 		}
 	}
@@ -163,7 +163,7 @@ grey_out :: proc(board: ^Board, path: string, inactive: service.Inactive_Code, m
 @(private = "file")
 is_within :: proc(problem: Problem, spans: []service.Span) -> bool {
 	for span in spans {
-		if problem.start < span.end && problem.end > span.start {
+		if span.start <= problem.start && problem.end <= span.end {
 			return true
 		}
 	}

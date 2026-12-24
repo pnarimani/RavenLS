@@ -11,11 +11,12 @@ import "core:strings"
 Dead_Code :: struct {
 	in_program: ^Package_File,
 	text:       string,
+	errors:     []syntax.Error,
 	spans:      [dynamic]Span,
-	settled:    map[^Symbol]bool,
+	settled:    ^map[^Symbol]bool,
 }
 
-inactive_code :: proc(session: ^Session, file: ^syntax.File, allocator := context.allocator) -> (spans, unsettled: []Span) {
+inactive_code :: proc(session: ^Session, file: ^syntax.File, allocator := context.allocator) -> (spans, lingering: []Span) {
 	if os.is_absolute_path(file.path) && !workspace.is_package_file(os.base(file.path), session.files.view.settings.target) {
 		return whole_of(file, allocator), nil
 	}
@@ -35,31 +36,41 @@ inactive_code :: proc(session: ^Session, file: ^syntax.File, allocator := contex
 		return
 	}
 	c.owner = in_program.package_
-	unsettled = unreadable_parts(file, allocator)
-	dead := Dead_Code {
-		in_program = in_program,
-		text       = file.text,
-		spans      = make([dynamic]Span, context.temp_allocator),
-		settled    = make(map[^Symbol]bool, context.temp_allocator),
-	}
-	with_conditions := make([dynamic]^ast.Stmt, context.temp_allocator)
+	unsettled := unreadable_parts(file)
+	settled := make(map[^Symbol]bool, context.temp_allocator)
+	readable := make([dynamic]^ast.Stmt, context.temp_allocator)
+	unreadable := make([dynamic]^ast.Stmt, context.temp_allocator)
 	for declaration in syntax.tree(file).decls {
 		start, end := syntax.extent_of(declaration)
-		if !overlaps(unsettled, start, end) && strings.contains(file.text[start:clamp(end, start, len(file.text))], "when") {
-			append(&with_conditions, declaration)
+		if strings.contains(file.text[start:clamp(end, start, len(file.text))], "when") {
+			append(&unreadable if overlaps(unsettled, start, end) else &readable, declaration)
 		}
 	}
-	record_file_level(c, &dead, with_conditions[:])
-	visit := Visit{c = c, span = {0, len(file.text)}, innermost = in_program.scope, dead = &dead}
-	visit_declarations(&visit, in_program, with_conditions[:])
+	dead := dead_among(c, in_program, file, &settled, readable[:])
+	still_dead := dead_among(c, in_program, file, &settled, unreadable[:])
 	if c.is_aborted {
-		return nil, unsettled
+		return
 	}
-	return outermost_of(dead.spans[:], allocator), unsettled
+	return outermost_of(dead, allocator), outermost_of(still_dead, allocator)
 }
 
 @(private = "file")
-unreadable_parts :: proc(file: ^syntax.File, allocator := context.allocator) -> []Span {
+dead_among :: proc(c: ^Program, in_program: ^Package_File, file: ^syntax.File, settled: ^map[^Symbol]bool, declarations: []^ast.Stmt) -> []Span {
+	dead := Dead_Code {
+		in_program = in_program,
+		text       = file.text,
+		errors     = syntax.errors(file),
+		spans      = make([dynamic]Span, context.temp_allocator),
+		settled    = settled,
+	}
+	record_file_level(c, &dead, declarations)
+	visit := Visit{c = c, span = {0, len(dead.text)}, innermost = in_program.scope, dead = &dead}
+	visit_declarations(&visit, in_program, declarations)
+	return dead.spans[:]
+}
+
+@(private = "file")
+unreadable_parts :: proc(file: ^syntax.File) -> []Span {
 	errors := syntax.errors(file)
 	if len(errors) == 0 {
 		return nil
@@ -73,14 +84,14 @@ unreadable_parts :: proc(file: ^syntax.File, allocator := context.allocator) -> 
 	is_unreadable := make([]bool, len(starts), context.temp_allocator)
 	for error in errors {
 		if len(starts) == 0 || error.offset < starts[0] {
-			return whole_of(file, allocator)
+			return whole_of(file, context.temp_allocator)
 		}
 		last, _ := slice.binary_search(starts[:], error.offset)
 		for i in max(last - 1, 0) ..= min(last, len(starts) - 1) {
 			is_unreadable[i] |= starts[i] <= error.offset && (i + 1 >= len(starts) || error.offset <= starts[i + 1])
 		}
 	}
-	parts := make([dynamic]Span, allocator)
+	parts := make([dynamic]Span, context.temp_allocator)
 	for start, i in starts {
 		if is_unreadable[i] {
 			append(&parts, Span{start, starts[i + 1] if i + 1 < len(starts) else len(file.text)})
@@ -131,8 +142,13 @@ record_file_level :: proc(c: ^Program, dead: ^Dead_Code, statements: []^ast.Stmt
 
 @(private)
 record_dead :: proc(c: ^Program, dead: ^Dead_Code, scope: ^Scope, node: ^ast.When_Stmt) {
-	if node.cond == nil || node.body == nil {
+	if node.cond == nil || node.body == nil || node.body.end.offset <= node.body.pos.offset || node.body.end.offset > len(dead.text) {
 		return
+	}
+	for error in dead.errors {
+		if error.offset >= node.pos.offset && error.offset <= node.body.pos.offset {
+			return
+		}
 	}
 	value, is_decided := decided_condition(c, dead, scope, node.cond)
 	if !is_decided {

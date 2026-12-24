@@ -15,7 +15,7 @@ ROOT_PLACEHOLDER :: "@ROOT@"
 
 expect_inactive :: proc(t: ^testing.T, source: string, loc := #caller_location) {
 	context.allocator = context.temp_allocator
-	files := parse_or_report(t, source, loc, []string{"off"})
+	files := parse_or_report(t, source, loc, []string{"off", "lingering"})
 	if len(files) == 0 {
 		return
 	}
@@ -44,12 +44,19 @@ expect_inactive :: proc(t: ^testing.T, source: string, loc := #caller_location) 
 			report(t, loc, "%s cannot be read", file.path)
 			return
 		}
-		spans, _ := sema.inactive_code(&resolver.session, held)
+		spans, lingering := sema.inactive_code(&resolver.session, held)
 		file.source.cursor = nil
-		file.source.ranges = make([]Marked_Range, len(spans))
-		for span, i in spans {
-			file.source.ranges[i] = {label = "off", start = span.start, end = span.end}
+		ranges := make([dynamic]Marked_Range)
+		for span in spans {
+			append(&ranges, Marked_Range{label = "off", start = span.start, end = span.end})
 		}
+		for span in lingering {
+			append(&ranges, Marked_Range{label = "lingering", start = span.start, end = span.end})
+		}
+		slice.sort_by(ranges[:], proc(a, b: Marked_Range) -> bool {
+			return a.start < b.start
+		})
+		file.source.ranges = ranges[:]
 	}
 	expected_text, actual_text := render_project(files), render_project(actual)
 	if expected_text != actual_text {
