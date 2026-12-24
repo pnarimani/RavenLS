@@ -8,6 +8,16 @@ import "core:odin/ast"
 @(private)
 occurrences_of :: proc(x: ^Extraction) -> (found: []Occurrence, anchor: refactor.Anchor, reason: refactor.Reason) {
 	paths := refactor.equal_values(x.found, x.value)
+	if !x.is_constant {
+		kept := 0
+		for path in paths {
+			if !needs_constant(x, path) {
+				paths[kept] = path
+				kept += 1
+			}
+		}
+		paths = paths[:kept]
+	}
 	if len(paths) < 2 {
 		return
 	}
@@ -54,6 +64,26 @@ occurrences_of :: proc(x: ^Extraction) -> (found: []Occurrence, anchor: refactor
 }
 
 @(private = "file")
+is_case :: proc(path: []^ast.Node, at: int) -> bool {
+	if at >= len(path) {
+		return false
+	}
+	_, is_clause := path[at].derived.(^ast.Case_Clause)
+	return is_clause
+}
+
+@(private = "file")
+needs_constant :: proc(x: ^Extraction, path: []^ast.Node) -> bool {
+	at := len(path) - 1
+	anchor, _ := refactor.anchor_of(path, at)
+	evaluation := refactor.evaluation_of(path, anchor, at)
+	if evaluation.needs_constant || evaluation.is_case_value {
+		return true
+	}
+	return refactor.is_constant(x.found, path[at]) && refactor.folds_when_constant(x.session, x.file, path)
+}
+
+@(private = "file")
 anchor_for :: proc(x: ^Extraction, found: []Occurrence) -> (anchor: refactor.Anchor, reason: refactor.Reason) {
 	shared := len(found[0].path)
 	for occurrence in found[1:] {
@@ -64,7 +94,7 @@ anchor_for :: proc(x: ^Extraction, found: []Occurrence) -> (anchor: refactor.Anc
 		}
 	}
 	at := shared
-	for at > 0 && refactor.statements_of(found[0].path[at - 1]) == nil {
+	for at > 0 && (refactor.statements_of(found[0].path[at - 1]) == nil || is_case(found[0].path, at)) {
 		at -= 1
 	}
 	if at >= len(found[0].path) {

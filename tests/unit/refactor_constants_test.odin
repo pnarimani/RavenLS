@@ -356,6 +356,53 @@ extract_variable_writes_the_type_of_the_other_side_of_array_arithmetic :: proc(t
 }
 
 @(test)
+extract_all_takes_only_what_needs_the_same_type :: proc(t: ^testing.T) {
+	expect_no_code_action(t, EXTRACT + ", replace 2 occurrences", `
+ package game
+
+ run :: proc(n: f32, i: int) {
+ 	a := n * <|>2
+ 	b := i * 2
+ 	_, _ = a, b
+ }
+`)
+	expect_no_code_action(t, EXTRACT + ", replace 3 occurrences", `
+ package game
+
+ run :: proc(b: [4]u8, x: u8) {
+ 	a: u8 = <|>0
+ 	for i in 0 ..< 4 {
+ 		_ = b[0]
+ 	}
+ }
+`)
+}
+
+@(test)
+extract_all_puts_the_declaration_above_a_switch :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT + ", replace 2 occurrences", `
+ package game
+
+ use :: proc(value: int) {}
+
+ run :: proc(n, k: int) {
+-	switch n {
+-	case 0:
+-		use(<sel|k * 2|>)
+-	case 1:
+-		use(k * 2)
++	product := k * 2
++	switch n {
++	case 0:
++		use(product)
++	case 1:
++		use(product)
+ 	}
+ }
+`)
+}
+
+@(test)
 extract_variable_leaves_a_result_that_is_passed_on :: proc(t: ^testing.T) {
 	expect_refused_refactoring(t, EXTRACT, "several values", `
  package game

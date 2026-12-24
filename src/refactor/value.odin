@@ -368,13 +368,42 @@ equal_values :: proc(found: ^Scan, value: ^ast.Expr) -> [][]^ast.Node {
 		kind    = reflect.union_variant_typeid(value.derived),
 		code    = found.file.text[start:end],
 		names   = names_within(found, start, end),
-		type    = sema.text_of_type(found.session, sema.type_of_expression(found.session, found.file, value)),
+		type    = type_at_place(found, path_to(found, value)),
 		stack   = make([dynamic]^ast.Node),
 		matches = make([dynamic][]^ast.Node),
 	}
 	visitor := ast.Visitor{visit_equal, &search}
 	syntax.walk_with_bodies(&visitor, found.file, found.declaration, sema.bodies_in(found.session, found.file))
 	return search.matches[:]
+}
+
+@(private = "file")
+path_to :: proc(found: ^Scan, value: ^ast.Expr) -> []^ast.Node {
+	path := sema.path_in(found.session, found.file, value.pos.offset)
+	#reverse for node, i in path {
+		if node == cast(^ast.Node)value {
+			return path[:i + 1]
+		}
+	}
+	return path
+}
+
+@(private = "file")
+type_at_place :: proc(found: ^Scan, path: []^ast.Node) -> string {
+	type, written_as, reason := written_type(found, path)
+	switch {
+	case reason != nil:
+		return ""
+	case written_as != "":
+		return written_as
+	case type != nil:
+		return sema.text_of_type(found.session, type)
+	}
+	value := ast.unparen_expr(cast(^ast.Expr)path[len(path) - 1])
+	if default_name, is_dependent := context_dependence(found, value); is_dependent && default_name != "" {
+		return default_name
+	}
+	return sema.text_of_type(found.session, type_of_node(found, value))
 }
 
 @(private = "file")
@@ -394,7 +423,7 @@ visit_equal :: proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
 			}
 			pop(&path)
 		}
-		if is_value_place(path[:]) && use_of_value(search.found, path[:]) == nil {
+		if is_value_place(path[:]) && use_of_value(search.found, path[:]) == nil && type_at_place(search.found, path[:]) == search.type {
 			append(&search.matches, path[:])
 			pop(&search.stack)
 			return nil
@@ -417,14 +446,22 @@ is_equal :: proc(search: ^Equal_Search, node: ^ast.Expr) -> bool {
 	}
 	for &name, i in names {
 		other := &search.names[i]
-		if is_member(&name) {
-			continue
-		}
 		if name.has_target != other.has_target || name.target != other.target {
 			return false
 		}
+		if type_of_name(found, &name) != type_of_name(found, other) {
+			return false
+		}
 	}
-	return sema.text_of_type(found.session, sema.type_of_expression(found.session, found.file, node), context.temp_allocator) == search.type
+	return true
+}
+
+@(private = "file")
+type_of_name :: proc(found: ^Scan, name: ^Name) -> string {
+	if len(name.path) == 0 {
+		return ""
+	}
+	return sema.text_of_type(found.session, type_of_node(found, name.path[len(name.path) - 1]), context.temp_allocator)
 }
 
 @(private = "file")
