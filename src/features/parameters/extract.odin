@@ -49,9 +49,20 @@ occurrences_of :: proc(x: ^Extraction) -> (found: [][]^ast.Node, reason: refacto
 	return inside[:], nil
 }
 
-@(private)
-new_name_of :: proc(ctx: ^request.Context, x: ^Extraction) -> string {
-	return refactor.free_name(ctx, x.found, x.value.pos.offset, refactor.suggest_name(x.found, x.value))
+@(private = "file")
+new_name_of :: proc(r: ^Refactoring, x: ^Extraction) -> string {
+	scopes := make([dynamic]refactor.Scope)
+	append(&scopes, refactor.Scope{x.found, x.value.pos.offset})
+	for site in r.variants {
+		file := usages.file_at(r.search, site.path)
+		if file == nil || site.path == x.file.path && site.offset == x.procedure.name.pos.offset {
+			continue
+		}
+		if found, is_scanned := refactor.scan(usages.session_for(r.search, file), file, site.offset); is_scanned {
+			append(&scopes, refactor.Scope{found, site.offset})
+		}
+	}
+	return refactor.free_name_in(r.search.ctx, scopes[:], refactor.suggest_name(x.found, x.value))
 }
 
 @(private)
@@ -187,7 +198,7 @@ plan_extraction :: proc(r: ^Refactoring, start, end: int, variant: Variant) -> (
 		uses    = x.uses,
 		reads   = x.effects.reads_memory || x.effects.reads_anything || x.effects.can_panic,
 	}
-	addition.name = new_name_of(ctx, &x)
+	addition.name = new_name_of(r, &x)
 	if addition.name == "" {
 		refactor.refuse(r, "no free name was found")
 		return true

@@ -1040,3 +1040,60 @@ extract_parameter_passes_a_nil_default_on :: proc(t: ^testing.T) {
  }
 `, is_indexed = true)
 }
+
+@(test)
+extract_parameter_picks_a_name_that_is_free_in_every_variant :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, `
+ package game
+
+ when ODIN_OS != .Darwin {
+-	f :: proc(a: int) -> (r: int) {
+-		return <sel|a * 2|>
++	f :: proc(a: int, product2: int) -> (r: int) {
++		return product2
+ 	}
+ } else {
+-	f :: proc(a: int) -> (product: int) {
++	f :: proc(a: int, product2: int) -> (product: int) {
+ 		return a
+ 	}
+ }
+
+ run :: proc() {
+-	_ = f(1)
++	_ = f(1, 1 * 2)
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_picks_a_name_that_is_free_in_the_variant_of_another_file :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, `
+=== game/scale.odin
+ package game
+
+ run :: proc() {
+-	_ = f(1)
++	_ = f(1, 1 * 2)
+ }
+
+=== game/f_windows.odin
+ package game
+
+-f :: proc(a: int) -> int {
++f :: proc(a: int, product2: int) -> int {
+ 	product := a
+ 	return product
+ }
+
+=== game/f_other.odin
+ #+build !windows
+ package game
+
+-f :: proc(a: int) -> int {
+-	return <sel|a * 2|>
++f :: proc(a: int, product2: int) -> int {
++	return product2
+ }
+`, is_indexed = true)
+}
