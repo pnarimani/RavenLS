@@ -12,6 +12,7 @@ import "hover"
 import "imports"
 import "inlay_hints"
 import "links"
+import "parameters"
 import "paths"
 import "references"
 import "rename"
@@ -34,6 +35,7 @@ ALL := []request.Feature{
 	imports.FEATURE,
 	inlay_hints.FEATURE,
 	links.FEATURE,
+	parameters.FEATURE,
 	paths.FEATURE,
 	references.FEATURE,
 	rename.FEATURE,
