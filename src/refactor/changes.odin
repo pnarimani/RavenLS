@@ -179,7 +179,7 @@ visit_changes :: proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
 			note_aliases(found, tag.lhs, tag.rhs[0], value)
 		}
 	case ^ast.Call_Expr:
-		if !is_pure_call(found, value) {
+		if !is_pure_call(found.session, found.file, value) {
 			append(&found.changes, Change{at = value.close.offset, kind = .Call, name = syntax.source_of(found.file, value.expr)})
 		}
 	case ^ast.Selector_Call_Expr:

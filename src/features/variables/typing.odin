@@ -42,7 +42,17 @@ is_typed_by_place :: proc(typing: Typing, path: []^ast.Node) -> bool {
 		}
 		return is_typed_beside(typing, parent.y if parent.x == node else parent.x)
 	case ^ast.Call_Expr:
-		return is_typed_as_argument(typing, parent, path)
+		if parent.expr == node {
+			return true
+		}
+		operand, _ := sema.operand_of_expression(typing.session, typing.file, ast.unparen_expr(parent.expr))
+		if operand.mode == .Type {
+			converted := sema.type_of_expression(typing.session, typing.file, parent)
+			return type_text_of(typing, converted) == value.type || value.constant != nil && same_default
+		}
+		if operand.mode == .Builtin {
+			return is_typed_in_built_in(typing, parent, node)
+		}
 	case ^ast.Index_Expr:
 		if parent.index == node {
 			if key := refactor.key_type(sema.type_of_expression(typing.session, typing.file, parent.expr)); key != nil {
@@ -56,18 +66,15 @@ is_typed_by_place :: proc(typing: Typing, path: []^ast.Node) -> bool {
 			return same_default
 		}
 		return value.constant != nil
-	case ^ast.Switch_Stmt, ^ast.Range_Stmt:
+	}
+	place := refactor.place_type(typing.session, typing.file, path, typing.found.target)
+	if place.type == nil || !place.is_chosen && refactor.is_open_type(place.type) {
 		return same_default
 	}
-	start, end := node.pos.offset, node.end.offset
-	expected := sema.expected_between(typing.session, typing.file, start, end)
-	if expected == nil {
-		expected = sema.expected_type_at(typing.session, typing.file, start)
+	if place.is_chosen {
+		return same_default && type_text_of(typing, place.type) == value.type
 	}
-	if expected == nil || refactor.is_open_type(expected) {
-		return same_default
-	}
-	return type_text_of(typing, expected) == value.type
+	return is_of_value_type(typing, place.type)
 }
 
 @(private = "file")
@@ -76,60 +83,41 @@ type_text_of :: proc(typing: Typing, type: ^sema.Type) -> string {
 }
 
 @(private = "file")
-is_typed_as_argument :: proc(typing: Typing, call: ^ast.Call_Expr, path: []^ast.Node) -> bool {
-	value := typing.value
-	same_default := value.default_name == value.type
-	node := path[len(path) - 1]
-	if call.expr == node {
-		return true
-	}
-	callee := ast.unparen_expr(call.expr)
-	operand, _ := sema.operand_of_expression(typing.session, typing.file, callee)
-	if operand.mode == .Type {
-		converted := sema.type_of_expression(typing.session, typing.file, call)
-		return type_text_of(typing, converted) == value.type || value.constant != nil && same_default
-	}
-	if operand.mode == .Group {
-		return same_default
-	}
-	if operand.mode == .Builtin {
-		if !refactor.is_computed_from_arguments(typing.session, typing.file, call) {
-			return same_default
+is_of_value_type :: proc(typing: Typing, type: ^sema.Type) -> bool {
+	element := refactor.scalar_of(type)
+	if base := sema.base_type(type); base != nil {
+		if matrix_type, is_matrix := base.variant.(sema.Matrix); is_matrix {
+			element = matrix_type.element
 		}
-		is_alone := true
-		for argument in call.args {
-			other := refactor.value_of_argument(argument)
-			if cast(^ast.Node)argument == node || cast(^ast.Node)other == node {
-				continue
-			}
-			if !is_untyped_operand(typing, other) {
-				return type_text_of(typing, sema.type_of_expression(typing.session, typing.file, other)) == value.type
-			}
-			name, _ := dependence_of(typing, other)
-			is_alone &&= refactor.rank_of(name) <= refactor.rank_of(value.default_name)
-		}
-		return same_default && is_alone
 	}
-	expected := sema.expected_between(typing.session, typing.file, node.pos.offset, node.end.offset)
-	if expected == nil || refactor.is_open_type(expected) {
-		return same_default
-	}
-	return type_text_of(typing, expected) == value.type
+	return type_text_of(typing, type) == typing.value.type || type_text_of(typing, element) == typing.value.type
 }
 
 @(private = "file")
-dependence_of :: proc(typing: Typing, expression: ^ast.Expr) -> (default_name: string, is_dependent: bool) {
-	found := typing.found.found
-	if typing.file.path == found.file.path {
-		return refactor.context_dependence(found, expression)
+is_typed_in_built_in :: proc(typing: Typing, call: ^ast.Call_Expr, node: ^ast.Node) -> bool {
+	value := typing.value
+	same_default := value.default_name == value.type
+	if !refactor.is_computed_from_arguments(typing.session, typing.file, call) {
+		return same_default
 	}
-	operand := sema.operand_of_expression(typing.session, typing.file, expression) or_return
-	return "", operand.type == nil || sema.default_type(operand.type) != operand.type
+	is_alone := true
+	for argument in call.args {
+		other := refactor.value_of_argument(argument)
+		if cast(^ast.Node)argument == node || cast(^ast.Node)other == node {
+			continue
+		}
+		if !is_untyped_operand(typing, other) {
+			return type_text_of(typing, sema.type_of_expression(typing.session, typing.file, other)) == value.type
+		}
+		name, _ := refactor.dependence(typing.session, typing.file, other)
+		is_alone &&= refactor.rank_of(name) <= refactor.rank_of(value.default_name)
+	}
+	return same_default && is_alone
 }
 
 @(private = "file")
 is_untyped_operand :: proc(typing: Typing, expression: ^ast.Expr) -> bool {
-	_, is_dependent := dependence_of(typing, expression)
+	_, is_dependent := refactor.dependence(typing.session, typing.file, expression)
 	return is_dependent || is_the_same_value(typing, expression)
 }
 
@@ -147,24 +135,7 @@ is_the_same_value :: proc(typing: Typing, expression: ^ast.Expr) -> bool {
 is_typed_beside :: proc(typing: Typing, other: ^ast.Expr) -> bool {
 	value := typing.value
 	if !is_untyped_operand(typing, other) {
-		type := sema.type_of_expression(typing.session, typing.file, other)
-		if type_text_of(typing, type) == value.type {
-			return true
-		}
-		base := sema.base_type(type)
-		if base == nil {
-			return false
-		}
-		element: ^sema.Type
-		#partial switch variant in base.variant {
-		case sema.Array:
-			element = variant.element
-		case sema.Enumerated_Array:
-			element = variant.element
-		case sema.Matrix:
-			element = variant.element
-		}
-		return element != nil && type_text_of(typing, element) == value.type
+		return is_of_value_type(typing, sema.type_of_expression(typing.session, typing.file, other))
 	}
 	if value.default_name != value.type {
 		return false
@@ -172,7 +143,7 @@ is_typed_beside :: proc(typing: Typing, other: ^ast.Expr) -> bool {
 	if is_the_same_value(typing, other) {
 		return true
 	}
-	name, _ := dependence_of(typing, other)
+	name, _ := refactor.dependence(typing.session, typing.file, other)
 	return refactor.rank_of(name) <= refactor.rank_of(value.default_name)
 }
 
@@ -196,18 +167,8 @@ is_typed_by_operand :: proc(typing: Typing, binary: ^ast.Binary_Expr, path: []^a
 	case .Cmp_And, .Cmp_Or:
 		return same_default
 	case .In, .Not_In:
-		if is_left && !is_untyped_operand(typing, other) {
-			key := sema.type_of_expression(typing.session, typing.file, other)
-			if base := sema.base_type(key); base != nil {
-				#partial switch variant in base.variant {
-				case sema.Bit_Set:
-					return type_text_of(typing, variant.element) == value.type
-				case sema.Map:
-					return type_text_of(typing, variant.key) == value.type
-				}
-			}
-		}
-		return same_default
+		place := refactor.place_type(typing.session, typing.file, path, typing.found.target)
+		return type_text_of(typing, place.type) == value.type if is_left && place.type != nil else same_default
 	}
 	return is_typed_beside(typing, other)
 }

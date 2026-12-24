@@ -203,6 +203,10 @@ is_by_reference :: proc(names: []^ast.Expr) -> bool {
 }
 
 context_dependence :: proc(found: ^Scan, node: ^ast.Expr) -> (default_name: string, is_dependent: bool) {
+	return dependence(found.session, found.file, node)
+}
+
+dependence :: proc(session: ^sema.Session, file: ^syntax.File, node: ^ast.Expr) -> (default_name: string, is_dependent: bool) {
 	if node == nil {
 		return
 	}
@@ -224,36 +228,33 @@ context_dependence :: proc(found: ^Scan, node: ^ast.Expr) -> (default_name: stri
 			return "complex128", true
 		}
 	case ^ast.Ident:
-		return untyped_constant(found, value)
+		return untyped_constant(session, file, value)
 	case ^ast.Selector_Expr:
-		return untyped_constant(found, value.field)
+		return untyped_constant(session, file, value.field)
 	case ^ast.Call_Expr:
-		return built_in_constant(found, value)
+		return built_in_constant(session, file, value)
 	case ^ast.Implicit_Selector_Expr, ^ast.Auto_Cast:
 		return "", true
 	case ^ast.Comp_Lit:
 		return "", value.type == nil
 	case ^ast.Paren_Expr:
-		return context_dependence(found, value.expr)
+		return dependence(session, file, value.expr)
 	case ^ast.Unary_Expr:
 		if value.op.kind != .And {
-			return context_dependence(found, value.expr)
+			return dependence(session, file, value.expr)
 		}
 	case ^ast.Ternary_If_Expr:
-		return either_dependent(found, value.x, value.y)
+		return either_dependent(session, file, value.x, value.y)
 	case ^ast.Ternary_When_Expr:
-		return either_dependent(found, value.x, value.y)
+		return either_dependent(session, file, value.x, value.y)
 	case ^ast.Binary_Expr:
 		#partial switch value.op.kind {
 		case .Shl, .Shr:
-			return context_dependence(found, value.left)
+			return dependence(session, file, value.left)
 		case .Cmp_Eq, .Not_Eq, .Lt, .Gt, .Lt_Eq, .Gt_Eq, .In, .Not_In:
-			if _, is_untyped := both_dependent(found, value.left, value.right); is_untyped {
-				return "bool", true
-			}
-			return
+			return "bool", true
 		}
-		return both_dependent(found, value.left, value.right)
+		return both_dependent(session, file, value.left, value.right)
 	}
 	return
 }
@@ -264,33 +265,34 @@ is_integer_in_exponent_form :: proc(text: string) -> bool {
 }
 
 @(private = "file")
-either_dependent :: proc(found: ^Scan, left, right: ^ast.Expr) -> (default_name: string, is_dependent: bool) {
+either_dependent :: proc(session: ^sema.Session, file: ^syntax.File, left, right: ^ast.Expr) -> (default_name: string, is_dependent: bool) {
 	for branch in ([]^ast.Expr{left, right}) {
 		if ident, is_ident := ast.unparen_expr(branch).derived.(^ast.Ident); is_ident && ident.name == "nil" {
 			return "", true
 		}
 	}
-	return both_dependent(found, left, right)
+	return both_dependent(session, file, left, right)
 }
 
 @(private = "file")
-built_in_constant :: proc(found: ^Scan, call: ^ast.Call_Expr) -> (default_name: string, is_dependent: bool) {
-	if !is_constant(found, call) {
+built_in_constant :: proc(session: ^sema.Session, file: ^syntax.File, call: ^ast.Call_Expr) -> (default_name: string, is_dependent: bool) {
+	if whole, ok := sema.operand_of_expression(session, file, call); !ok || whole.mode != .Constant {
 		return
 	}
 	callee := ast.unparen_expr(call.expr)
 	if directive, is_directive := callee.derived.(^ast.Basic_Directive); is_directive {
 		if directive.name == "config" && len(call.args) == 2 {
-			return context_dependence(found, call.args[1])
+			return dependence(session, file, call.args[1])
 		}
 		return
 	}
 	ident := callee.derived.(^ast.Ident) or_return
-	name := name_at(found, ident.pos.offset)
-	if name == nil || name.written == nil || name.written.kind != .Builtin {
+	operand := sema.operand_of_expression(session, file, ident) or_return
+	builtin := operand.symbol
+	if builtin == nil || builtin.kind != .Builtin {
 		return
 	}
-	switch name.written.name {
+	switch builtin.name {
 	case "size_of", "align_of", "len", "cap":
 		return "int", true
 	case "min", "max", "abs", "clamp", "complex", "quaternion", "real", "imag", "jmag", "kmag", "conj":
@@ -298,12 +300,12 @@ built_in_constant :: proc(found: ^Scan, call: ^ast.Call_Expr) -> (default_name: 
 		return
 	}
 	for argument in call.args {
-		part := context_dependence(found, value_of_argument(argument)) or_return
+		part := dependence(session, file, value_of_argument(argument)) or_return
 		if default_name == "" || rank_of(part) > rank_of(default_name) {
 			default_name = part
 		}
 	}
-	switch name.written.name {
+	switch builtin.name {
 	case "complex":
 		return "complex128", true
 	case "quaternion":
@@ -331,9 +333,9 @@ rank_of :: proc(default_name: string) -> int {
 }
 
 @(private = "file")
-both_dependent :: proc(found: ^Scan, left, right: ^ast.Expr) -> (default_name: string, is_dependent: bool) {
-	first := context_dependence(found, left) or_return
-	second := context_dependence(found, right) or_return
+both_dependent :: proc(session: ^sema.Session, file: ^syntax.File, left, right: ^ast.Expr) -> (default_name: string, is_dependent: bool) {
+	first := dependence(session, file, left) or_return
+	second := dependence(session, file, right) or_return
 	if first == "" || rank_of(second) > rank_of(first) {
 		return second, true
 	}
@@ -341,12 +343,12 @@ both_dependent :: proc(found: ^Scan, left, right: ^ast.Expr) -> (default_name: s
 }
 
 @(private = "file")
-untyped_constant :: proc(found: ^Scan, ident: ^ast.Ident) -> (default_name: string, is_dependent: bool) {
-	name := name_at(found, ident.pos.offset)
-	if name == nil || name.written == nil || name.written.kind != .Constant {
+untyped_constant :: proc(session: ^sema.Session, file: ^syntax.File, ident: ^ast.Ident) -> (default_name: string, is_dependent: bool) {
+	operand := sema.operand_of_expression(session, file, ident) or_return
+	if operand.symbol == nil || operand.symbol.kind != .Constant {
 		return
 	}
-	type := sema.type_of(found.session, name.written)
+	type := sema.type_of(session, operand.symbol)
 	if type == nil {
 		return
 	}
@@ -354,7 +356,7 @@ untyped_constant :: proc(found: ^Scan, ident: ^ast.Ident) -> (default_name: stri
 	if basic == type {
 		return
 	}
-	return sema.text_of_type(found.session, basic), true
+	return sema.text_of_type(session, basic), true
 }
 
 is_open_type :: proc(type: ^sema.Type) -> bool {

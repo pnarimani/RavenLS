@@ -339,7 +339,7 @@ note_conversion :: proc(found: ^Scan, effects: ^Effects, conversion: ^ast.Node, 
 
 @(private = "file")
 note_call :: proc(found: ^Scan, effects: ^Effects, call: ^ast.Call_Expr) {
-	if !is_pure_call(found, call) {
+	if !is_pure_call(found.session, found.file, call) {
 		if effects.calls == "" {
 			effects.calls = syntax.source_of(found.file, call.expr)
 		}
@@ -434,28 +434,28 @@ is_run_later :: proc(found: ^Scan, call: ^ast.Call_Expr) -> bool {
 	return sema.runs_later(found.session, symbol)
 }
 
-is_pure_call :: proc(found: ^Scan, call: ^ast.Call_Expr) -> bool {
+is_pure_call :: proc(session: ^sema.Session, file: ^syntax.File, call: ^ast.Call_Expr) -> bool {
 	callee := ast.unparen_expr(call.expr)
 	#partial switch _ in callee.derived {
 	case ^ast.Basic_Directive, ^ast.Array_Type, ^ast.Dynamic_Array_Type, ^ast.Pointer_Type, ^ast.Multi_Pointer_Type, ^ast.Map_Type, ^ast.Proc_Type, ^ast.Distinct_Type, ^ast.Bit_Set_Type, ^ast.Matrix_Type, ^ast.Typeid_Type, ^ast.Struct_Type, ^ast.Union_Type, ^ast.Enum_Type:
 		return true
 	}
-	if operand, ok := sema.operand_of_expression(found.session, found.file, callee); ok && operand.mode == .Type {
+	if operand, ok := sema.operand_of_expression(session, file, callee); ok && operand.mode == .Type {
 		return true
 	}
 	ident := callee
 	if selector, is_selector := callee.derived.(^ast.Selector_Expr); is_selector {
 		ident = selector.field
 	}
-	name := name_at(found, ident.pos.offset)
-	if name == nil || name.written == nil {
+	operand, ok := sema.operand_of_expression(session, file, ident)
+	if !ok || operand.symbol == nil || sema.group_of_call(session, file, call) != nil {
 		return false
 	}
-	#partial switch name.written.kind {
+	#partial switch operand.symbol.kind {
 	case .Type:
 		return true
 	case .Builtin:
-		#partial switch name.written.builtin {
+		#partial switch operand.symbol.builtin {
 		case .None, .Unreachable, .Intrinsic:
 			return false
 		}

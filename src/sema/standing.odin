@@ -182,6 +182,24 @@ operand_of_expression :: proc(session: ^Session, file: ^syntax.File, expression:
 	return single_value(session.program, operand_of_finding(finding)), true
 }
 
+expected_of_expression :: proc(session: ^Session, file: ^syntax.File, expression: ^ast.Node) -> ^Type {
+	in_program := file_in_program(program_of(session), file)
+	if in_program == nil {
+		return nil
+	}
+	finding := in_program.package_.memo[expression]
+	return finding.expected if finding != nil else nil
+}
+
+group_of_call :: proc(session: ^Session, file: ^syntax.File, call: ^ast.Call_Expr) -> ^Symbol {
+	in_program := file_in_program(program_of(session), file)
+	if in_program == nil {
+		return nil
+	}
+	resolution, is_resolved := in_program.package_.calls[call]
+	return resolution.group if is_resolved else nil
+}
+
 holds_its_parts :: proc(type: ^Type) -> bool {
 	base := base_type(type)
 	if base == nil {
