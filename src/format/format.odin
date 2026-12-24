@@ -55,10 +55,14 @@ MAX_CAREFUL_PASSES :: 4
 
 @(private)
 safe_edits :: proc(code: string, style: Style, selection: Maybe(Range), known: Known) -> (edits: []Edit, ok: bool) {
-	words := significant_words(code, scan(code))
+	tokens := scan(code)
+	words := significant_words(code, tokens)
 	parts: [dynamic]Careful_Part
-	for _ in 0 ..< MAX_CAREFUL_PASSES {
-		edits = find_edits(code, scan(code), style, selection, known, parts[:])
+	for pass in 0 ..< MAX_CAREFUL_PASSES {
+		if pass > 0 {
+			tokens = scan(code)
+		}
+		edits = find_edits(code, tokens, style, selection, known, parts[:])
 		if _, is_safe := keep_if_words_stay(code, edits, words, known.tree); is_safe {
 			return edits, true
 		}
