@@ -553,6 +553,34 @@ extract_parameter_copies_a_unary_argument_that_stands_late_in_its_file :: proc(t
 }
 
 @(test)
+extract_parameter_keeps_a_sign_apart_from_the_operator_before_it :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "total", diff = `
+ package game
+
+-f :: proc(n: int) -> int { return <sel|1+n|> }
++f :: proc(n: int, total: int) -> int { return total }
+
+ run :: proc() {
+ 	x := 1
+-	_ = f(+x)
++	_ = f(+x, 1+(+x))
+ }
+`, is_indexed = true)
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "rest", diff = `
+ package game
+
+-f :: proc(n: int) -> int { return <sel|1-n|> }
++f :: proc(n: int, rest: int) -> int { return rest }
+
+ run :: proc() {
+ 	x := 1
+-	_ = f(-x*2)
++	_ = f(-x*2, 1-(-x*2))
+ }
+`, is_indexed = true)
+}
+
+@(test)
 extract_parameter_does_not_write_an_argument_twice_that_calls_the_procedure_itself :: proc(t: ^testing.T) {
 	expect_refused_refactoring(t, EXTRACT_PARAMETER, "an argument that would be written twice calls the procedure itself", `
  package game
