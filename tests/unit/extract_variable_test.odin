@@ -790,3 +790,18 @@ largest :: proc(value: $T) -> T where <sel|size_of(T) > 1|> {
 }
 `)
 }
+
+@(test)
+extract_constant_goes_before_an_unrolled_loop :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_CONSTANT, `
+ package game
+ 
+ run :: proc(values: ^[4]int) {
++	VALUE :: 0
+-	#unroll for i in <sel|0|> ..< 4 {
++	#unroll for i in VALUE ..< 4 {
+ 		values[i] = i
+ 	}
+ }
+`)
+}

@@ -233,6 +233,10 @@ indent_lines :: proc(plan: ^Plan, file: ^syntax.File, start, end: int) {
 before_tags :: proc(code: string, start: int) -> int {
 	first := start
 	for {
+		if first > 0 && code[first - 1] == '#' {
+			first -= 1
+			continue
+		}
 		end := first
 		for end > 0 && (code[end - 1] == ' ' || code[end - 1] == '\t' || code[end - 1] == '\r' || code[end - 1] == '\n') {
 			end -= 1
