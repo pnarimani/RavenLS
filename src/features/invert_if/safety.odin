@@ -304,6 +304,8 @@ never_continues :: proc(ctx: ^request.Context, statement: ^ast.Stmt) -> bool {
 		return node.label == nil && len(statements) > 0 && never_continues(ctx, statements[len(statements) - 1])
 	case ^ast.If_Stmt:
 		return node.label == nil && never_continues(ctx, node.body) && never_continues(ctx, node.else_stmt)
+	case ^ast.When_Stmt:
+		return never_continues(ctx, node.body) && never_continues(ctx, node.else_stmt)
 	case ^ast.Switch_Stmt:
 		return node.label == nil && no_case_continues(ctx, node.body)
 	case ^ast.Type_Switch_Stmt:

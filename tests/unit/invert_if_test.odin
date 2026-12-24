@@ -1119,3 +1119,51 @@ invert_if_looks_for_deferred_calls_inside_a_when_without_else :: proc(t: ^testin
  work :: proc() {}
 `)
 }
+
+@(test)
+invert_if_keeps_a_comment_of_the_brace_with_its_code :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ run :: proc(items: []int) {
+ 	for item in items {
+-		i<|>f item < 0 { // the odd ones
+-			report(item)
+-			continue
+-		}
+-		use(item)
++		if item >= 0 {
++			use(item)
++		} else { // the odd ones
++			report(item)
++		}
+ 	}
+ }
+`)
+}
+
+@(test)
+invert_if_does_not_repeat_a_return_after_a_when_that_always_returns :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ equal :: proc(ready: bool) -> bool {
+-	i<|>f ready {
+-		when ODIN_DEBUG {
+-			return true
+-		} else {
+-			return false
+-		}
+-	}
+-	return false
++	if !ready {
++		return false
++	}
++	when ODIN_DEBUG {
++		return true
++	} else {
++		return false
++	}
+ }
+`)
+}

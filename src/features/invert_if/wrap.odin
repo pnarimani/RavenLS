@@ -262,7 +262,7 @@ wrap_before :: proc(ctx: ^request.Context, choice: Choice, parts: ^Parts, from: 
 	}
 	b := strings.builder_make()
 	write_comments_above(&b, parts)
-	write_wrapped(&b, parts, reindented(code, from, to, parts.base, strings.concatenate({parts.base, parts.unit})))
+	write_wrapped(&b, parts, reindented(code, from, to, parts.base, strings.concatenate({parts.base, parts.unit})), !parts.has_leading_code)
 	if parts.has_leading_code {
 		write_else(&b, parts, parts.leading)
 	}
@@ -284,7 +284,7 @@ wrap_all :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings, pa
 	}
 	b := strings.builder_make()
 	write_comments_above(&b, parts)
-	write_wrapped(&b, parts, reindented(code, from, to, parts.base, strings.concatenate({parts.base, parts.unit})))
+	write_wrapped(&b, parts, reindented(code, from, to, parts.base, strings.concatenate({parts.base, parts.unit})), !parts.has_leading_code)
 	if parts.has_leading_code {
 		jump_comment := comment_of_jump(parts)
 		leading := parts.leading if jump_comment == "" else strings.concatenate({parts.leading, parts.nl, parts.base, parts.unit, jump_comment})
@@ -299,8 +299,9 @@ wrap_and_return :: proc(ctx: ^request.Context, choice: Choice, around: Surroundi
 	code := parts.code
 	inner := strings.concatenate({parts.base, parts.unit})
 	b := strings.builder_make()
-	write_wrapped(&b, parts, reindented(code, from, to, parts.base, inner))
-	if needs_else(ctx, choice, around, parts, declared) {
+	has_else := needs_else(ctx, choice, around, parts, declared)
+	write_wrapped(&b, parts, reindented(code, from, to, parts.base, inner), !has_else && !parts.has_leading_code)
+	if has_else {
 		write_else(&b, parts, code[parts.body.from:parts.body.to])
 		strings.write_string(&b, parts.close_line)
 	} else {
@@ -312,6 +313,9 @@ wrap_and_return :: proc(ctx: ^request.Context, choice: Choice, around: Surroundi
 			}
 			fmt.sbprintf(&b, "%s%s", parts.base, parts.jump_line)
 		} else {
+			if comment := strings.trim_space(parts.body.head); comment != "" && parts.has_leading_code {
+				fmt.sbprintf(&b, "%s%s%s", parts.base, comment, parts.nl)
+			}
 			strings.write_string(&b, reindented(code, parts.body.from, parts.body.to, inner, parts.base))
 		}
 	}
@@ -337,14 +341,17 @@ needs_else :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings, 
 }
 
 @(private = "file")
-write_wrapped :: proc(b: ^strings.Builder, parts: ^Parts, rest: string) {
-	head := "" if parts.body.is_inline else parts.body.head
+write_wrapped :: proc(b: ^strings.Builder, parts: ^Parts, rest: string, keeps_head: bool) {
+	head := parts.body.head if keeps_head && !parts.body.is_inline else ""
 	fmt.sbprintf(b, "%s{{%s%s%s%s%s}}", parts.header, head, parts.nl, rest, parts.nl, parts.base)
 }
 
 @(private = "file")
 write_else :: proc(b: ^strings.Builder, parts: ^Parts, content: string) {
 	strings.write_string(b, " else {")
+	if !parts.body.is_inline {
+		strings.write_string(b, parts.body.head)
+	}
 	strings.write_string(b, parts.nl)
 	if parts.body.is_inline || !starts_with_space(content) && !is_blank(content) {
 		strings.write_string(b, parts.base)
