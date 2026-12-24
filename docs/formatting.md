@@ -33,6 +33,7 @@ What the formatter leaves to you:
 - `a+b` or `a + b`, and the same for other arithmetic, ranges, slices and `=` in arguments, literals and enum values
 - `Point{1, 2}` or `Point {1, 2}`
 - blank lines between statements up to the limit
+- numbers that are aligned on the right, assignments whose operators start or end in one column, and blanks behind a bracket that line up with the bracket of the next line
 - the space before a comment at the end of a line
 - everything inside of comments, strings and assembly
 - a comment over several lines that starts at the margin
