@@ -35,6 +35,7 @@ What the formatter leaves to you:
 - blank lines between statements up to the limit
 - the space before a comment at the end of a line
 - everything inside of comments, strings and assembly
+- a comment over several lines that starts at the margin
 
 To leave code alone, put it between two comments. Without the second one, the rest of the file is left alone:
 
@@ -50,4 +51,4 @@ IDENTITY :: matrix[2, 2]f32{
 - Declarations with syntax errors stay as they are. The others in the file are formatted.
 - A selection is extended to whole lines. Selections and typed lines follow the indentation that the file already has, even if the project wants another one.
 - While typing, a line break and `;` format their line, and `}` its block. Only spaces and indentation change then.
-- Before the server answers, it compares the words and comments of both versions, and the trees wherever a semicolon, comma or line break changed. If anything differs, only spaces are changed, or nothing at all.
+- Before the server answers, it compares the words and comments of both versions, and the trees wherever a semicolon, comma or line break changed. If something differs, only spaces are changed in the declaration concerned. If that is not enough, the declaration stays as it is, and the others are formatted as usual.

@@ -94,6 +94,9 @@ indentation_of :: proc(state: ^State, index: int, old: string) -> Indentation {
 		next += 1
 	}
 	kind := state.tokens[index].kind
+	if kind == .Comment && old == "" && strings.index_byte(state.code[state.tokens[index].start:state.tokens[index].end], '\n') >= 0 {
+		return {}
+	}
 
 	if scope.kind == .File {
 		if starts_element(state, scope, next) {

@@ -353,3 +353,20 @@ a_last_comma_that_is_added_leaves_its_closing_bracket :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+a_comment_over_several_lines_at_the_margin_stays_there :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+ when ODIN_DEBUG {
+ /*
+ About the hook.
+ */
+-hook := 1
++	hook := 1
+-  // one line
++	// one line
+ }
+`)
+}
