@@ -1369,3 +1369,20 @@ rename_is_not_bothered_by_blank_constants_that_keep_a_name :: proc(t: ^testing.T
  sharpen :: proc() {}
 `)
 }
+
+@(test)
+rename_of_a_type_parameter_reaches_nested_procedures :: proc(t: ^testing.T) {
+	expect_rename(t, "Count", `
+ package game
+
+-repeat :: proc($T: typeid, $K: int) -> [K]T {
++repeat :: proc($T: typeid, $Count: int) -> [Count]T {
+-	inner :: proc(q: T, n := K) -> T { return q + T(n + <|>K) }
++	inner :: proc(q: T, n := Count) -> T { return q + T(n + Count) }
+-	list: [K]T
++	list: [Count]T
+ 	list[0] = inner(4)
+ 	return list
+ }
+`)
+}
