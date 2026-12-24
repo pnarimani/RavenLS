@@ -1186,3 +1186,34 @@ invert_if_keeps_the_return_with_a_defer_of_the_body :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+invert_if_keeps_the_return_after_a_deferred_call_that_follows :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ count :: proc(ready: bool, x: int) -> int {
+ 	switch x {
+ 	case 1:
+-		i<|>f ready {
+-			return total
+-		}
+-		guard()
+-		return total
++		if !ready {
++			guard()
++			return total
++		}
++		return total
+ 	}
+ 	return x
+ }
+
+ total: int
+
+ reset :: proc() { total = 0 }
+
+ @(deferred_none = reset)
+ guard :: proc() -> bool { return true }
+`)
+}

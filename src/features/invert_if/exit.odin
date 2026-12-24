@@ -188,19 +188,19 @@ check_exit :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings, 
 	if is_followed && moved.sets_context && reads_context(exit.copied) {
 		return "the 'context' the body sets would reach the 'return'"
 	}
-	if is_followed && reads_values(exit.copied, around.procedure) && (moved.defers || has_deferred_statement(ctx, choice, body.statements)) {
+	if is_followed && reads_values(exit.copied, around.procedure) && (moved.defers || has_deferred_statement(ctx, choice.statement, body.statements)) {
 		return "a 'defer' in the body would run after the result of the 'return' is computed"
 	}
 	return ""
 }
 
 @(private)
-has_deferred_statement :: proc(ctx: ^request.Context, choice: Choice, statements: []^ast.Stmt) -> bool {
+has_deferred_statement :: proc(ctx: ^request.Context, root: ^ast.Node, statements: []^ast.Stmt) -> bool {
 	nodes := make([dynamic]^ast.Node, 0, len(statements))
 	for statement in statements {
 		append(&nodes, statement)
 	}
-	_, is_deferred := deferred_call_in(ctx, choice.statement, nodes[:])
+	_, is_deferred := deferred_call_in(ctx, root, nodes[:])
 	return is_deferred
 }
 

@@ -247,7 +247,7 @@ check_common_end :: proc(ctx: ^request.Context, choice: Choice, around: Surround
 	if (inner.sets_context || body.sets_context) && reads_context(jump) {
 		return "the 'context' set before the last line would no longer reach it"
 	}
-	if reads_values(jump, around.procedure) && (inner.defers || body.defers || has_deferred_statement(ctx, choice, rest) || has_deferred_statement(ctx, choice, parts.body.statements)) {
+	if reads_values(jump, around.procedure) && (inner.defers || body.defers || has_deferred_statement(ctx, around.block, rest) || has_deferred_statement(ctx, choice.statement, parts.body.statements)) {
 		return "a 'defer' would run before the result of the 'return' is computed"
 	}
 	return ""
