@@ -191,6 +191,10 @@ expected_of_expression :: proc(session: ^Session, file: ^syntax.File, expression
 	return finding.expected if finding != nil else nil
 }
 
+odin_root :: proc(session: ^Session) -> string {
+	return program_of(session).settings.odin_root
+}
+
 result_type :: proc(session: ^Session, file: ^syntax.File, literal: ^ast.Proc_Lit, index: int) -> ^Type {
 	signature := base_type(type_of_expression(session, file, literal))
 	if signature == nil {

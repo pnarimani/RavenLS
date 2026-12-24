@@ -3,6 +3,7 @@ package refactor
 import "../sema"
 import "../syntax"
 import "core:odin/ast"
+import "core:slice"
 import "core:strings"
 
 value_of_argument :: proc(argument: ^ast.Expr) -> ^ast.Expr {
@@ -188,10 +189,7 @@ is_declared_in :: proc(session: ^sema.Session, file: ^syntax.File, callee: ^ast.
 	if !ok || operand.symbol == nil || operand.symbol.package_ == nil {
 		return false
 	}
-	for directory in directories {
-		if strings.has_suffix(operand.symbol.package_.directory, directory) {
-			return true
-		}
-	}
-	return false
+	root := strings.trim_suffix(sema.odin_root(session), "/")
+	directory := operand.symbol.package_.directory
+	return strings.has_prefix(directory, root) && slice.contains(directories, directory[len(root):])
 }

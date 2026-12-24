@@ -417,3 +417,22 @@ inline_constant_says_at_once_that_a_library_declares_it :: proc(t: ^testing.T) {
  }
 `, at_once = true)
 }
+
+@(test)
+refactorings_know_a_package_of_a_project_from_one_of_the_library :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT, "receives the code of its arguments", `
+=== core/log/log.odin
+package log
+
+check :: proc(value: int, code := #caller_expression(value)) {}
+
+=== main.odin
+package game
+
+import "core/log"
+
+run :: proc(n: int) {
+	log.check(<sel|n * 2|>)
+}
+`)
+}
