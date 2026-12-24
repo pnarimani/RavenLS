@@ -16,7 +16,7 @@ define check_test_names
 	done
 endef
 
-.PHONY: all debug release unit integration e2e test asan tsan bench semantics editors canned-server nvim-test vscode-test vsix clean
+.PHONY: all debug release unit integration e2e test asan tsan bench semantics editors canned-server nvim-test vscode-test vsix jetbrains-test jetbrains-zip clean
 
 all: debug test asan tsan bench
 
@@ -65,7 +65,7 @@ bench: | bin
 	$(ODIN) build bench $(VET) -o:speed -out:bin/bench
 	bin/bench $(ONLY)
 
-editors: nvim-test vscode-test vsix
+editors: nvim-test vscode-test vsix jetbrains-test jetbrains-zip
 
 canned-server: | bin
 	$(ODIN) build editors/tests/canned_server $(VET) -out:bin/canned-server
@@ -96,6 +96,12 @@ else
 vscode-test vsix:
 	@echo "SKIPPED: npm is not installed, so the VS Code extension was neither built nor tested"
 endif
+
+jetbrains-test: release canned-server
+	editors/jetbrains/make.sh test
+
+jetbrains-zip: | bin
+	editors/jetbrains/make.sh zip
 
 LIBRARIES = $(shell cd "$$($(ODIN) root)" && find base/sanitizer core vendor -name '*.odin' ! -path '*/tests/*' | sed 's|/[^/]*$$||;s|/|:|' | sort -u)
 PACKAGES ?= $(LIBRARIES)
