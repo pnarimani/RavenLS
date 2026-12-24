@@ -73,10 +73,6 @@ check_file :: proc(result: ^Result, path: string) {
 	if old_file == nil || new_file == nil {
 		return
 	}
-	if edits := plan.by_path[path]; edits != nil && len(usages.syntax_errors(result.edited, new_file)) > len(usages.syntax_errors(plan.search, old_file)) {
-		refuse(plan, fmt.aprintf("%s would have a syntax error", path))
-		return
-	}
 	old_session, new_session := usages.session_for(plan.search, old_file), usages.session_for(result.edited, new_file)
 	kept := usages.occurrences_in(plan.search, old_file, old_session, plan.new_name)
 	renamed := usages.occurrences_in(result.edited, new_file, new_session, plan.new_name)

@@ -1111,3 +1111,129 @@ main :: proc() { first = second }
 rename_adds_the_linker_name_with_the_line_ends_of_the_file :: proc(t: ^testing.T) {
 	expect_rename(t, "begin", "\n package game\r\n \r\n @(export)\r\n-sta<|>rt :: proc \"c\" () {}\r\n+@(link_name=\"start\")\r\n+begin :: proc \"c\" () {}\r\n")
 }
+
+@(test)
+rename_waits_for_the_index :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	for source in ([]string{"package game\n\nst<|>art :: proc() {}\n", "package game\n\nimport sh<|>apes \"shapes\"\n"}) {
+		client := connect(t, source, testkit.default_options())
+		defer testkit.disconnect(client)
+		files, _ := testkit.parse_project(source)
+		code := files[0].source
+		testkit.open_document(client, "main.odin", code.text)
+		params := lsp.Rename_Params{{testkit.uri_in(client, "main.odin")}, testkit.position_in(client, code.text, code.cursor.?), "begin"}
+		answer, _ := testkit.wait_for_answer(client, testkit.send_request(client, "textDocument/rename", params))
+		testing.expectf(t, strings.contains(answer.error, "the workspace is still being indexed"), "the rename is answered with %q", answer.error if answer.error != "" else answer.result)
+	}
+}
+
+@(test)
+rename_refuses_the_names_of_the_compilers_packages :: proc(t: ^testing.T) {
+	for name in ([]string{"runtime", "builtin", "intrinsics"}) {
+		expect_refused_rename(t, name, "is a name of the compiler's own packages", "package ga<|>me\n")
+	}
+}
+
+@(test)
+rename_of_a_procedure_by_the_name_of_its_method_is_refused :: proc(t: ^testing.T) {
+	expect_no_rename_here(t, "\"press\" is another name of \"button_press\", which can only be renamed where it is declared", `
+package game
+
+@(objc_class = "Button")
+Button :: struct {}
+
+@(objc_type = Button, objc_name = "press")
+button_press :: proc(self: ^Button) {}
+
+main :: proc() {
+	button: ^Button
+	button->pr<|>ess()
+}
+`)
+}
+
+@(test)
+rename_refuses_a_field_that_meets_another_through_the_alias_of_its_struct :: proc(t: ^testing.T) {
+	expect_refused_rename(t, "size", "\"size\" is already declared in main.odin:6", `
+package game
+
+Shape :: struct { ar<|>ea: int }
+Form :: Shape
+House :: struct {
+	size: int,
+	using form: Form,
+}
+`)
+}
+
+@(test)
+rename_refuses_when_a_body_that_is_not_open_has_a_syntax_error :: proc(t: ^testing.T) {
+	expect_refused_rename(t, "begin", "a syntax error in other.odin:4 may hide usages", `
+=== main.odin
+package game
+
+st<|>art :: proc() {}
+=== other.odin
+package game
+
+other :: proc() {
+	start(]
+}
+`)
+}
+
+@(test)
+rename_refuses_when_a_name_without_a_meaning_could_be_this_one :: proc(t: ^testing.T) {
+	expect_refused_rename(t, "Red", "it is unknown whether \"Blue\" in main.odin:5 is this one", `
+package game
+
+Color :: enum { Bl<|>ue }
+
+color := missing(.Blue)
+`)
+	expect_refused_rename(t, "begin", "it is unknown whether \"start\" in main.odin:7 is this one", `
+package game
+
+st<|>art :: proc() {}
+
+main :: proc() {
+	using missing
+	start()
+}
+`)
+	expect_refused_rename(t, "begin", "it is unknown whether \"start\" in main.odin:7 is this one", `
+=== main.odin
+package main
+
+import "game"
+
+main :: proc() {
+	game.start()
+	missing.start()
+}
+=== game/game.odin
+package game
+
+st<|>art :: proc() {}
+`)
+}
+
+@(test)
+rename_changes_files_of_an_excluded_folder_that_are_open :: proc(t: ^testing.T) {
+	expect_rename(t, "size", `
+=== odinls.json
+ {"exclude": ["build"]}
+=== shapes/shapes.odin
+ package shapes
+
+-area :: proc() {}
++size :: proc() {}
+=== build/report.odin
+ package report
+
+ import "../shapes"
+
+-report :: proc() { shapes.ar<|>ea() }
++report :: proc() { shapes.size() }
+`)
+}

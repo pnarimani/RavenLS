@@ -16,6 +16,8 @@ FIRST_USAGES_IN_CORE :: Benchmark{"first usages of that name in a copy of core",
 RENAME_IN_CORE :: Benchmark{"rename a type used across a copy of core", Latency{1 * time.Second, 5, rename_in_core}}
 USAGES_MEMORY :: Benchmark{"memory after usages and renames in core", Memory{300 << 20, search_and_rename_in_core}}
 
+RENAMES_MEMORY :: Benchmark{"memory of eight renames over 300 files", Memory{300 << 20, rename_in_many_files}}
+
 @(private = "file")
 MIN_USAGES_IN_CORE :: 2_000
 
@@ -176,5 +178,42 @@ search_and_rename_in_core :: proc() {
 		locations, _ := testkit.request_result(client, "textDocument/references", params, []lsp.Location)
 		assert(len(locations) >= MIN_USAGES_IN_CORE)
 		assert(rename_builder(client))
+	}
+}
+
+@(private = "file")
+MANY_FILES :: 300
+
+@(private = "file")
+PROCEDURES_PER_FILE :: 100
+
+rename_in_many_files :: proc() {
+	directory := testkit.create_directory(nil)
+	defer testkit.remove_directory(directory)
+	testkit.configure_odin_root(directory, ODIN_ROOT)
+	testkit.write_file(directory, "shared/shared.odin", "package shared\n\ncount := 1\n")
+	for i in 0 ..< MANY_FILES {
+		code := strings.builder_make()
+		fmt.sbprintf(&code, "package part_%d\n\nimport \"../shared\"\n", i)
+		for j in 0 ..< PROCEDURES_PER_FILE {
+			fmt.sbprintf(
+				&code,
+				"\nstep_%d :: proc(a: int, b: string) -> int {{\n\tx := a * 2\n\tfor c in b {{\n\t\tx += int(c)\n\t}}\n\treturn x + shared.count\n}}\n",
+				j,
+			)
+		}
+		testkit.write_file(directory, fmt.tprintf("part_%d/part.odin", i), strings.to_string(code))
+		delete(code.buf)
+	}
+	client := start_editor(directory)
+	defer testkit.disconnect(client)
+	spot := spot_in(client, "shared/shared.odin", "package shared\n\n")
+	requests: [8]i64
+	for &id, i in requests {
+		id = testkit.send_request(client, "textDocument/rename", lsp.Rename_Params{{testkit.uri_in(client, spot.path)}, position_of(client, spot), fmt.aprintf("total_%d", i)})
+	}
+	for id in requests {
+		answer, is_answered := testkit.wait_for_answer(client, id)
+		assert(is_answered && answer.error == "" && strings.count(answer.result, "part.odin") == MANY_FILES)
 	}
 }

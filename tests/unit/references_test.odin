@@ -740,3 +740,47 @@ package report
 import <ref|"game:shapes"|>
 `)
 }
+
+@(test)
+references_to_a_package_skip_another_folder_of_the_same_name :: proc(t: ^testing.T) {
+	expect_references(t, `
+=== first/tools/tools.odin
+package <ref|too<|>ls|>
+=== second/tools/tools.odin
+package tools
+=== main.odin
+package main
+
+import <ref|"first/tools"|>
+import other "second/tools"
+`)
+}
+
+@(test)
+references_begin_in_the_file_and_package_at_hand :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project(`
+=== zoo/zoo.odin
+package zoo
+
+ope<|>n :: proc() {}
+=== zoo/visit.odin
+package zoo
+
+visit :: proc() { open() }
+=== a/a.odin
+package a
+
+import "../zoo"
+
+main :: proc() { zoo.open() }
+`)
+	client := testkit.start_indexed_project(t, files)
+	defer testkit.disconnect(client)
+	code := testkit.code_at(client, "zoo/zoo.odin")
+	params := lsp.Reference_Params{text_document = {testkit.uri_in(client, "zoo/zoo.odin")}, position = testkit.position_in(client, code, strings.index(code, "open"))}
+	locations, _ := testkit.request_result(client, "textDocument/references", params, []lsp.Location)
+	if testing.expect_value(t, len(locations), 2) {
+		testing.expect_value(t, testkit.document_path(client, locations[0].uri), "zoo/visit.odin")
+	}
+}
