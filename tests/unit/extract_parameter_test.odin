@@ -451,3 +451,75 @@ extract_parameter_goes_behind_a_typeid :: proc(t: ^testing.T) {
  }
 `, is_indexed = true)
 }
+
+@(test)
+extract_parameter_does_not_read_a_default_of_another_file_after_a_call :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT_PARAMETER, "'bump' may change what 'G' reads", `
+=== game/a.odin
+ package game
+
+ G: int
+
+ open :: proc(width := G, other := 0) -> int {
+ 	return <sel|width * 2|> + other
+ }
+=== game/b.odin
+ package game
+
+ bump :: proc() -> int {
+ 	G += 1
+ 	return G
+ }
+
+ run :: proc() {
+ 	_ = open(other = bump())
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_does_not_read_a_default_of_this_file_after_a_call :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT_PARAMETER, "'bump' may change what 'G' reads", `
+ package game
+
+ G: int
+
+ open :: proc(width := G, other := 0) -> int {
+ 	return <sel|width * 2|> + other
+ }
+
+ bump :: proc() -> int {
+ 	G += 1
+ 	return G
+ }
+
+ run :: proc() {
+ 	_ = open(other = bump())
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_writes_the_default_of_another_parameter_for_a_call_that_leaves_it_out :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "doubled", diff = `
+=== game/a.odin
+ package game
+
+ LIMIT :: 4
+
+-open :: proc(other: int, width := LIMIT) -> int {
+-	return <sel|width * 2|> + other
++open :: proc(other: int, doubled: int, width := LIMIT) -> int {
++	return doubled + other
+ }
+=== game/b.odin
+ package game
+
+ bump :: proc() -> int { return 1 }
+
+ run :: proc() {
+-	_ = open(bump())
++	_ = open(bump(), LIMIT * 2)
+ }
+`, is_indexed = true)
+}

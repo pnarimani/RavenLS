@@ -386,7 +386,8 @@ write_value :: proc(r: ^Refactoring, written: ^refactor.Text, work: ^File_Work, 
 			}
 			replacement = argument.value
 		}
-		if replacement == nil {
+		is_default := replacement == nil
+		if is_default {
 			replacement = r.signature[use.index].field.default_value
 			from_file = declaring
 		}
@@ -394,25 +395,32 @@ write_value :: proc(r: ^Refactoring, written: ^refactor.Text, work: ^File_Work, 
 			refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("the argument of '%s' is unknown", parameter.name))
 			return
 		}
-		if from_file == work.file {
+		reads_memory := false
+		if is_default {
+			if is_directive_value(replacement) {
+				refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("the default of '%s' means something else outside of the call", parameter.name))
+				return
+			}
+			operand, is_known := sema.operand_between(source, declaring, replacement.pos.offset, replacement.end.offset)
+			reads_memory = !is_known || operand.mode != .Constant
+		} else {
 			effects := refactor.effects_of(found, replacement)
 			if effects.calls != "" || effects.leaves != "" || effects.creates {
 				passed := syntax.source_of(work.file, replacement)
 				refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("'%s' would be evaluated twice", passed))
 				return
 			}
-			reads ||= effects.reads_memory || effects.reads_anything || effects.can_panic
-			if effects.reads_memory {
-				for argument in arguments {
-					if other := refactor.effects_of(found, argument.value); other.calls != "" {
-						refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("'%s' may change what '%s' reads", other.calls, syntax.source_of(work.file, replacement)))
-						return
-					}
+			reads_memory = effects.reads_memory
+			reads ||= effects.reads_anything || effects.can_panic
+		}
+		if reads_memory {
+			reads = true
+			for argument in arguments {
+				if other := refactor.effects_of(found, argument.value); other.calls != "" {
+					refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("'%s' may change what '%s' reads", other.calls, syntax.source_of(from_file, replacement)))
+					return
 				}
 			}
-		} else if is_directive_value(replacement) {
-			refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("the default of '%s' means something else outside of the call", parameter.name))
-			return
 		}
 		prefix, suffix, problem := conversion(r, work, call, resolved, use.index, replacement, from_file)
 		if problem != "" {
