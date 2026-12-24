@@ -290,30 +290,21 @@ check_shapes :: proc(data: rawptr) {
 		report_problem(file, "a missing line break at the end changes the result")
 	}
 
-	untidy := with_other_gaps(code)
-	check_region_turned_off(file, code, untidy)
+	untidy := with_other_gaps(code, true)
+	check_region_turned_off(file, untidy)
 	check_broken_declaration(file, untidy)
 	check_missing_brace(file, untidy)
-	check_selections(file, code, untidy)
-	check_typing(file, code, untidy)
-}
-
-@(private = "file")
-difference_from_either :: proc(tidy, code, formatted: string) -> string {
-	problem := difference_between(code, formatted)
-	if problem == "the tree is different" && tree_of(code).error_count > 0 && tree_of(formatted) == tree_of(tidy) {
-		return ""
-	}
-	return problem
+	check_selections(file, untidy)
+	check_typing(file, untidy)
 }
 
 @(private = "file")
 BYTE_ORDER_MARK :: "\ufeff"
 
 @(private = "file")
-check_formatted_and_settled :: proc(file: ^Library_File, tidy, code, what: string) -> (formatted: string) {
+check_formatted_and_settled :: proc(file: ^Library_File, code, what: string) -> (formatted: string) {
 	formatted = formatted_like_the_server(file, code)
-	if problem := difference_from_either(tidy, code, formatted); problem != "" {
+	if problem := difference_between(code, formatted); problem != "" {
 		report_problem(file, "%s: %s", what, problem)
 	} else if again, _ := format_like_the_server(file, formatted); len(again) > 0 {
 		report_problem(file, "%s: formatting twice changes line %d again", what, strings.count(formatted[:again[0].start], "\n") + 1)
@@ -353,14 +344,13 @@ with_region_turned_off :: proc(code: string, first_line, last_line: int) -> (mar
 }
 
 @(private = "file")
-check_region_turned_off :: proc(file: ^Library_File, tidy, code: string) {
+check_region_turned_off :: proc(file: ^Library_File, code: string) {
 	lines := len(free_line_starts(code))
 	if lines < 8 {
 		return
 	}
-	marked_tidy, _ := with_region_turned_off(tidy, lines / 3, lines * 2 / 3)
 	marked, region := with_region_turned_off(code, lines / 3, lines * 2 / 3)
-	formatted := check_formatted_and_settled(file, marked_tidy, marked, "a region that is turned off")
+	formatted := check_formatted_and_settled(file, marked, "a region that is turned off")
 	if !strings.contains(formatted, region) {
 		report_problem(file, "a region that is turned off was changed")
 	}
@@ -415,7 +405,7 @@ check_missing_brace :: proc(file: ^Library_File, code: string) {
 }
 
 @(private = "file")
-check_selections :: proc(file: ^Library_File, tidy, code: string) {
+check_selections :: proc(file: ^Library_File, code: string) {
 	starts := free_line_starts(code)
 	if len(starts) < 8 {
 		return
@@ -430,7 +420,7 @@ check_selections :: proc(file: ^Library_File, tidy, code: string) {
 		formatted := format.apply(code, edits)
 		if !ok {
 			report_problem(file, "the formatter refused its own result for a selection")
-		} else if problem := difference_from_either(tidy, code, formatted); problem != "" {
+		} else if problem := difference_between(code, formatted); problem != "" {
 			report_problem(file, "a selection: %s", problem)
 		}
 		for edit in edits {
@@ -442,7 +432,7 @@ check_selections :: proc(file: ^Library_File, tidy, code: string) {
 }
 
 @(private = "file")
-check_typing :: proc(file: ^Library_File, tidy, code: string) {
+check_typing :: proc(file: ^Library_File, code: string) {
 	starts := free_line_starts(code)
 	if len(starts) < 8 {
 		return
@@ -450,13 +440,13 @@ check_typing :: proc(file: ^Library_File, tidy, code: string) {
 	for part in 1 ..= 5 {
 		offset := starts[len(starts) * part / 7]
 		typed := format.edits_after_typing(code, '\n', offset)
-		if problem := difference_from_either(tidy, code, format.apply(code, typed)); problem != "" {
+		if problem := difference_between(code, format.apply(code, typed)); problem != "" {
 			report_problem(file, "after a line break: %s", problem)
 		}
 		brace := strings.index_byte(code[offset:], '}')
 		if brace >= 0 {
 			typed = format.edits_after_typing(code, '}', offset + brace + 1)
-			if problem := difference_from_either(tidy, code, format.apply(code, typed)); problem != "" {
+			if problem := difference_between(code, format.apply(code, typed)); problem != "" {
 				report_problem(file, "after a closing brace: %s", problem)
 			}
 		}
@@ -510,7 +500,7 @@ check_untidy_file :: proc(data: rawptr) {
 }
 
 @(private = "file")
-with_other_gaps :: proc(code: string) -> string {
+with_other_gaps :: proc(code: string, keeps_indentation := false) -> string {
 	blanks := "\t   "
 	result := strings.builder_make(0, len(code) * 2)
 	state: tokenizer.Tokenizer
@@ -524,11 +514,13 @@ with_other_gaps :: proc(code: string) -> string {
 			continue
 		}
 		gap := code[end:start]
-		if last_break := strings.last_index_byte(gap, '\n'); last_break >= 0 {
+		last_break := strings.last_index_byte(gap, '\n')
+		if last_break >= 0 {
 			strings.write_string(&result, gap[:last_break + 1])
 			gap = gap[last_break + 1:]
 		}
-		if strings.trim(gap, " \t") != "" {
+		is_kept_indentation := keeps_indentation && last_break >= 0
+		if is_kept_indentation || strings.trim(gap, " \t") != "" {
 			strings.write_string(&result, gap)
 		} else if gap != "" {
 			random = random * 1_664_525 + 1_013_904_223
