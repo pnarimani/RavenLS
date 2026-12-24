@@ -39,7 +39,10 @@ occurrences_of :: proc(x: ^Extraction) -> (found: []Occurrence, anchor: refactor
 	}
 	found = matches
 	for {
-		anchor = anchor_for(x, found) or_return
+		anchor, reason = anchor_for(x, found)
+		if reason != nil {
+			return nil, {}, reason
+		}
 		reached := unchanged_from(x, anchor, found)
 		if len(reached) == len(found) {
 			break

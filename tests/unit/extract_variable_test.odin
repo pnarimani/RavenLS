@@ -757,3 +757,18 @@ extract_variable_works_for_files_of_other_targets :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+extract_variable_refuses_all_occurrences_without_a_common_place :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT + ", replace all occurrences", "'b' is not declared where all of them are", `
+package game
+
+run :: proc() {
+	if b := 3; b * 2 > 0 {
+		log(<sel|b * 2|>)
+	}
+}
+
+log :: proc(value: int) {}
+`)
+}
