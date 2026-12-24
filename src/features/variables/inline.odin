@@ -4,10 +4,12 @@ import "../../lsp"
 import "../../refactor"
 import "../../request"
 import "../../sema"
+import "../../snapshot"
 import "../../syntax"
 import "../../usages"
 import "core:fmt"
 import "core:odin/ast"
+import "core:os"
 import "core:strings"
 
 @(private)
@@ -247,7 +249,7 @@ visit_workspace :: proc(found: ^Inlining, value: ^Value_Info) -> bool {
 		refactor.refuse(plan, "it is unknown where it is used")
 	case !subject.is_in_workspace:
 		refactor.refuse(plan, "it is declared in a library")
-	case len(subject.declarations) > 1:
+	case len(subject.declarations) > 1 || !found.is_local && is_declared_again(found, &subject):
 		refactor.refuse(plan, "it has several declarations, for different targets or settings")
 	case subject.reach != .File && !request.take_turn(search.ctx):
 		return false
@@ -285,6 +287,25 @@ visit_workspace :: proc(found: ^Inlining, value: ^Value_Info) -> bool {
 	usages.visit_excluded(search, &subject, found, refuse_hidden)
 	usages.visit_collections_outside(search, &subject, found, refuse_hidden)
 	return plan.reason == ""
+}
+
+@(private = "file")
+is_declared_again :: proc(found: ^Inlining, subject: ^usages.Subject) -> bool {
+	times := sema.times_declared(found.file, subject.name)
+	if subject.reach == .File {
+		return times > 1
+	}
+	search := found.plan.search
+	files, _ := snapshot.files_mentioning(search.view, subject.name, context.temp_allocator)
+	for candidate in files {
+		if candidate.path == found.file.path || os.dir(candidate.path) != subject.directory {
+			continue
+		}
+		if file := usages.file_at(search, candidate.path); file != nil {
+			times += sema.times_declared(file, subject.name)
+		}
+	}
+	return times > 1
 }
 
 @(private = "file")

@@ -164,6 +164,30 @@ extract_variable_is_refused_behind_a_comment_after_do :: proc(t: ^testing.T) {
 }
 
 @(test)
+inline_constant_is_refused_when_each_target_declares_it :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE_CONSTANT, "several declarations", `
+=== main.odin
+package game
+
+use :: proc(value: int) {}
+
+run :: proc() {
+	use(LI<|>MIT)
+}
+=== limit_windows.odin
+#+build windows
+package game
+
+LIMIT :: 1
+=== limit_other.odin
+#+build linux, darwin
+package game
+
+LIMIT :: 2
+`, is_indexed = true)
+}
+
+@(test)
 inline_constant_is_refused_when_an_excluded_folder_uses_it :: proc(t: ^testing.T) {
 	expect_refused_refactoring(t, INLINE_CONSTANT, "would not be changed", `
 === odinls.json
@@ -243,4 +267,24 @@ extract_variable_leaves_what_a_loop_works_on_in_place :: proc(t: ^testing.T) {
  	}
  }
 `)
+}
+
+@(test)
+inline_constant_is_refused_when_a_when_of_the_package_declares_it_again :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE_CONSTANT, "several declarations", `
+=== main.odin
+package game
+
+when ODIN_OS == .Windows {
+	LIMIT :: 1
+} else {
+	LIMIT :: 2
+}
+
+use :: proc(value: int) {}
+
+run :: proc() {
+	use(LI<|>MIT)
+}
+`, is_indexed = true)
 }
