@@ -522,3 +522,75 @@ delete_parameter_refuses_calls_in_folders_that_the_project_excludes :: proc(t: ^
  }
 `, is_indexed = true)
 }
+
+@(test)
+delete_parameter_removes_one_that_alone_determines_a_generic_type :: proc(t: ^testing.T) {
+	expect_refactoring(t, DELETE_PARAMETER, `
+ package game
+
+-f :: proc(<|>x: $T, n: int) -> int {
++f :: proc(n: int) -> int {
+ 	return n
+ }
+
+ run :: proc() {
+-	_ = f(1.5, 2)
++	_ = f(2)
+ }
+`, is_indexed = true)
+}
+
+@(test)
+delete_parameter_refuses_when_a_group_would_choose_another_member :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, DELETE_PARAMETER, "a call would not mean the same", `
+ package game
+
+ one :: proc(a: f32, <|>b: int) {}
+
+ two :: proc(a: int) {}
+
+ pick :: proc{one, two}
+
+ run :: proc() {
+ 	pick(1, 2)
+ }
+`, is_indexed = true)
+}
+
+@(test)
+delete_parameter_refuses_procedures_that_something_else_calls :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, DELETE_PARAMETER, "has the attribute 'init'", `
+ package game
+
+ @(init)
+ f :: proc "contextless" (<|>a: int) {}
+`, is_indexed = true)
+	expect_refused_refactoring(t, DELETE_PARAMETER, "an attribute in main.odin:5 names 'f'", `
+ package game
+
+ f :: proc(<|>a: int) {}
+
+ @(deferred_in = f)
+ g :: proc(a: int) {}
+`, is_indexed = true)
+	expect_refused_refactoring(t, DELETE_PARAMETER, "used as a value", `
+ package game
+
+ f :: proc(<|>a: int) {}
+
+ Table :: struct {
+ 	run: proc(a: int),
+ }
+
+ table := Table{f}
+`, is_indexed = true)
+}
+
+@(test)
+delete_parameter_waits_for_the_index :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, DELETE_PARAMETER, "still being indexed", `
+ package game
+
+ f :: proc(<|>a: int) {}
+`)
+}
