@@ -39,6 +39,7 @@ package menu
 
 open :: proc() { ui.draw() }
 `)
+	expect_symbol_search(client, "ui.draw", {"function ui.draw"})
 	expect_command_fix(client, `Add collection "kit": "libs/kit"`, `
 === main.odin
  package game
