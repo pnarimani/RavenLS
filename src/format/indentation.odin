@@ -100,7 +100,7 @@ indentation_of :: proc(state: ^State, index: int, old: string) -> Indentation {
 			return {}
 		}
 	} else if scope.hangs {
-		return continue_expression(state, base, old)
+		return continue_line(state, base, old) if is_closing(kind) else continue_expression(state, base, old)
 	} else if is_closing(kind) {
 		return base.indentation
 	} else if starts_element(state, scope, next) {

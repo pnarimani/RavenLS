@@ -302,3 +302,54 @@ formatting_indents_lines_after_a_backslash :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+closing_brackets_of_lists_that_start_beside_their_bracket_stay :: proc(t: ^testing.T) {
+	expect_no_formatting(t, `
+package game
+
+main :: proc() {
+	spawn(first,
+		second,
+		third,
+	)
+	x := []int{1, 2,
+		3, 4,
+	}
+	w := Point{x = 1,
+		y = 2,
+	}
+}
+
+f :: proc(a: int,
+	b: int,
+) -> int {
+	return 1
+}
+
+g :: proc(a: int,
+          b: int,
+) -> int {
+	return 1
+}
+`)
+}
+
+@(test)
+a_last_comma_that_is_added_leaves_its_closing_bracket :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+ main :: proc() {
+ 	spawn(first,
+ 		second,
+-		third
++		third,
+ 	)
+ 	x := []int{1, 2,
+-		3, 4
++		3, 4,
+ 	}
+ }
+`)
+}
