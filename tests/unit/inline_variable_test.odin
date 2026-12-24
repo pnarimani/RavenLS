@@ -1,0 +1,452 @@
+package unit_tests
+
+import "core:testing"
+
+INLINE :: "Inline variable"
+INLINE_CONSTANT :: "Inline constant"
+
+@(test)
+inline_variable_replaces_every_usage_and_removes_the_declaration :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE, `
+ package game
+ 
+ draw :: proc(size: int) {}
+ 
+ run :: proc(width, height: int) {
+-	area := width * height
+-	draw(area)
+-	draw(ar<|>ea * 2)
++	draw(width * height)
++	draw(width * height * 2)
+ }
+`)
+}
+
+@(test)
+inline_variable_adds_parentheses_only_where_precedence_needs_them :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE, `
+ package game
+ 
+ Point :: struct { x: int }
+ 
+ run :: proc(a, b: int, p: ^Point) {
+-	s<|>um := a + b
+-	_ = sum * 2
+-	_ = 2 * sum
+-	_ = sum + 1
+-	_ = 1 + sum
+-	_ = -sum
+-	_ = sum == 3 && sum > 1
+-	_ = []int{sum}
++	_ = (a + b) * 2
++	_ = 2 * (a + b)
++	_ = a + b + 1
++	_ = 1 + (a + b)
++	_ = -(a + b)
++	_ = a + b == 3 && a + b > 1
++	_ = []int{a + b}
+ }
+`)
+	expect_refactoring(t, INLINE, `
+ package game
+ 
+ Point :: struct { x: int }
+ 
+ run :: proc() {
+-	o<|>rigin := Point{1}
+-	if origin.x > 0 {}
+-	if origin == {} {}
++	if (Point{1}).x > 0 {}
++	if (Point{1}) == {} {}
+ }
+`)
+	expect_refactoring(t, INLINE, `
+ package game
+ 
+ run :: proc(a: int) {
+-	n<|>egated := -a
+-	_ = -negated
+-	_ = a - negated
++	_ = -(-a)
++	_ = a - -a
+ }
+`)
+}
+
+@(test)
+inline_variable_keeps_the_type_of_the_declaration :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE, `
+ package game
+ 
+ set :: proc(level: u8) {}
+ wide :: proc(level: int) {}
+ 
+ run :: proc() {
+-	level<|>: u8 = 1
+-	set(level)
+-	copied := level
+-	widened := int(level)
++	set(1)
++	copied := u8(1)
++	widened := int(u8(1))
+ }
+`)
+	expect_refactoring(t, INLINE, `
+ package game
+ 
+ Color :: enum { Red, Green }
+ 
+ paint :: proc(color: Color) {}
+ 
+ run :: proc() {
+-	gr<|>een: Color = .Green
+-	paint(green)
+-	other := green
++	paint(.Green)
++	other := Color.Green
+ }
+`)
+	expect_refactoring(t, INLINE, `
+ package game
+ 
+ Point :: struct { x, y: int }
+ 
+ move :: proc(to: Point) {}
+ 
+ run :: proc() {
+-	po<|>int: Point = {1, 2}
+-	move(point)
+-	other := point
++	move({1, 2})
++	other := Point{1, 2}
+ }
+`)
+	expect_refactoring(t, INLINE, `
+ package game
+ 
+ Value :: union { int, f32 }
+ 
+ use :: proc(value: any) {}
+ 
+ run :: proc(count: int) {
+-	va<|>lue: Value = count
+-	use(value)
++	use(Value(count))
+ }
+`)
+}
+
+@(test)
+inline_variable_undoes_extract_variable :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE, `
+ package game
+ 
+ set :: proc(level: u8) {}
+ 
+ run :: proc() {
+-	va<|>lue: u8 = 3
+-	set(value)
++	set(3)
+ }
+`)
+}
+
+@(test)
+inline_variable_works_on_the_statement_of_an_if :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE, `
+ package game
+ 
+ run :: proc(items: []int) {
+-	if co<|>unt := len(items); count > 4 {}
++	if len(items) > 4 {}
+ }
+`)
+}
+
+@(test)
+inline_variable_removes_one_of_several_names :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE, `
+ package game
+ 
+ run :: proc() -> int {
+-	fir<|>st, second := 1, 2
+-	return first + second
++	second := 2
++	return 1 + second
+ }
+`)
+}
+
+@(test)
+inline_variable_moves_a_call_to_the_only_usage_right_after :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE, `
+ package game
+ 
+ next :: proc() -> int { return 1 }
+ use :: proc(value: int) {}
+ 
+ run :: proc() {
+-	val<|>ue := next()
+-	other := 2
+-	use(value)
++	other := 2
++	use(next())
+ }
+`)
+}
+
+@(test)
+inline_variable_refuses_to_change_how_often_something_happens :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, "'next' would be called 2 times", `
+package game
+
+next :: proc() -> int { return 1 }
+
+run :: proc() -> int {
+	val<|>ue := next()
+	return value + value
+}
+`)
+	expect_refused_refactoring(t, INLINE, "never used", `
+package game
+
+next :: proc() -> int { return 1 }
+
+run :: proc() {
+	val<|>ue := next()
+}
+`)
+	expect_refused_refactoring(t, INLINE, "only sometimes or more than once", `
+package game
+
+next :: proc() -> int { return 1 }
+
+run :: proc(want: bool) {
+	val<|>ue := next()
+	if want {
+		_ = value
+	}
+}
+`)
+	expect_refused_refactoring(t, INLINE, "code in between", `
+package game
+
+next :: proc() -> int { return 1 }
+log :: proc() {}
+
+run :: proc() {
+	val<|>ue := next()
+	log()
+	_ = value
+}
+`)
+}
+
+@(test)
+inline_variable_refuses_when_what_it_reads_changes :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, "'a' is changed in between", `
+package game
+
+run :: proc() {
+	a := 1
+	cop<|>y := a
+	a = 2
+	_ = copy
+}
+`)
+	expect_refused_refactoring(t, INLINE, "'a' is changed in between", `
+package game
+
+run :: proc() {
+	a := 1
+	cop<|>y := a
+	for i in 0 ..< 3 {
+		_ = copy
+		a += i
+	}
+}
+`)
+	expect_refused_refactoring(t, INLINE, "may change what is read", `
+package game
+
+counter: int
+
+bump :: proc() { counter += 1 }
+
+run :: proc() {
+	be<|>fore := counter
+	bump()
+	_ = before
+}
+`)
+}
+
+@(test)
+inline_variable_refuses_a_variable_that_is_written_or_addressed :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, "assigned again", `
+package game
+
+run :: proc() {
+	to<|>tal := 0
+	total += 1
+}
+`)
+	expect_refused_refactoring(t, INLINE, "address is taken", `
+package game
+
+set :: proc(value: ^int) {}
+
+run :: proc() {
+	to<|>tal := 0
+	set(&total)
+}
+`)
+}
+
+@(test)
+inline_variable_refuses_a_name_that_means_something_else_at_the_usage :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, "'width' means something else", `
+package game
+
+run :: proc(width: int) {
+	dou<|>bled := width * 2
+	{
+		width := 3
+		_ = doubled + width
+	}
+}
+`)
+}
+
+@(test)
+inline_variable_refuses_what_has_no_single_value :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, "no value", `
+package game
+
+run :: proc() {
+	to<|>tal: int
+}
+`)
+	expect_refused_refactoring(t, INLINE, "several values", `
+package game
+
+pair :: proc() -> (int, int) { return 1, 2 }
+
+run :: proc() {
+	fir<|>st, second := pair()
+}
+`)
+	expect_refused_refactoring(t, INLINE, "package, which other code can change", `
+package game
+
+limit := 3
+
+run :: proc() {
+	_ = lim<|>it
+}
+`)
+	expect_no_code_action(t, INLINE, `
+package game
+
+run :: proc(limit: int) {
+	_ = lim<|>it
+}
+`)
+}
+
+@(test)
+inline_variable_refuses_what_the_compiler_would_reject :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, "division by zero", `
+package game
+
+run :: proc(a: int) {
+	ze<|>ro := 0
+	_ = a / zero
+}
+`)
+	expect_refused_refactoring(t, INLINE, "out of range", `
+package game
+
+run :: proc(items: [3]int) {
+	at<|> := 5
+	_ = items[at]
+}
+`)
+	expect_refused_refactoring(t, INLINE, "does not fit", `
+package game
+
+run :: proc() {
+	lar<|>ge := 300
+	_ = u8(large)
+}
+`)
+	expect_refused_refactoring(t, INLINE, "does not fit", `
+package game
+
+run :: proc() {
+	val<|>ue: u8 = 200
+	_ = value + 100
+}
+`)
+}
+
+@(test)
+inline_constant_in_a_procedure :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE_CONSTANT, `
+ package game
+ 
+ run :: proc() {
+-	SI<|>ZE :: 2 + 2
+-	buffer: [SIZE * 2]u8
++	buffer: [(2 + 2) * 2]u8
+ }
+`)
+}
+
+@(test)
+inline_constant_of_a_package_in_every_file :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE_CONSTANT, `
+=== main.odin
+ package game
+ 
+-// How many there are.
+-CO<|>UNT :: 2 + 2
+-
+ run :: proc() {
+-	_ = COUNT * 2
++	_ = (2 + 2) * 2
+ }
+=== other.odin
+ package game
+ 
+ also :: proc() -> int {
+-	return COUNT
++	return 2 + 2
+ }
+`, is_indexed = true)
+}
+
+@(test)
+inline_constant_keeps_a_written_type_and_the_names_of_its_package :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE_CONSTANT, `
+=== main.odin
+ package game
+ 
+ import "shapes"
+ 
+ run :: proc() {
+-	_ = shapes.SI<|>DES
++	_ = u8(shapes.BASE + 1)
+ }
+=== shapes/shapes.odin
+ package shapes
+ 
+ BASE :: 3
+-SIDES: u8 : BASE + 1
+`, is_indexed = true)
+}
+
+@(test)
+inline_variable_keeps_crlf_and_the_rest_of_the_line :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE, "\n package game\r\n \r\n run :: proc(a: int) {\r\n-\tdou<|>bled := a * 2 // twice\r\n-\t/* größe */ _ = doubled\r\n+\t/* größe */ _ = a * 2\r\n }\r\n")
+}

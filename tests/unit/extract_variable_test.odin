@@ -1,0 +1,501 @@
+package unit_tests
+
+import "core:testing"
+
+EXTRACT :: "Extract variable"
+EXTRACT_CONSTANT :: "Extract constant"
+
+@(test)
+extract_variable_names_it_after_the_field_and_offers_to_rename_it :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, name = "hearts", diff = `
+ package game
+ 
+ Player :: struct { health: int }
+ 
+ draw :: proc(count: int) {}
+ 
+ run :: proc(player: Player) {
+-	draw(player.hea<|>lth)
++	hearts := player.health
++	draw(hearts)
+ }
+`)
+}
+
+@(test)
+extract_variable_takes_the_selected_expression :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ get_size :: proc(items: []int) -> int { return len(items) }
+ draw :: proc(count: int) {}
+ 
+ run :: proc(items: []int) {
+-	draw(<sel|get_size(items)|> * 2)
++	size := get_size(items)
++	draw(size * 2)
+ }
+`)
+}
+
+@(test)
+extract_variable_tolerates_blanks_around_the_selection :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ run :: proc(a, b: int) -> int {
+-	return (<sel| a + b |>) * 2
++	sum := a + b
++	return ( sum ) * 2
+ }
+`)
+}
+
+@(test)
+extract_variable_writes_the_type_that_the_context_gives_a_value :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ set :: proc(level: u8) {}
+ 
+ run :: proc() {
+-	set(<sel|3|>)
++	value: u8 = 3
++	set(value)
+ }
+`)
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ Color :: enum { Red, Green }
+ 
+ paint :: proc(color: Color) {}
+ 
+ run :: proc() {
+-	paint(<sel|.Green|>)
++	green: Color = .Green
++	paint(green)
+ }
+`)
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ Point :: struct { x, y: int }
+ 
+ move :: proc(to: Point) {}
+ 
+ run :: proc() {
+-	move(<sel|{1, 2}|>)
++	value: Point = {1, 2}
++	move(value)
+ }
+`)
+}
+
+@(test)
+extract_variable_leaves_the_type_out_where_the_default_is_meant :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ show :: proc(text: string) {}
+ 
+ run :: proc() {
+-	show(<sel|"hello"|>)
++	text := "hello"
++	show(text)
+ }
+`)
+}
+
+@(test)
+extract_variable_goes_before_an_if_and_adds_braces_where_needed :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ run :: proc(a, b: int) {
+-	if <sel|a + b|> > 3 {
++	sum := a + b
++	if sum > 3 {
+ 	}
+ }
+`)
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ run :: proc(a, b: int) -> int {
+ 	if a > 1 {
+ 		return 1
+-	} else if <sel|a + b|> > 3 {
+-		return 2
++	} else {
++		sum := a + b
++		if sum > 3 {
++			return 2
++		}
+ 	}
+ 	return 0
+ }
+`)
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ run :: proc(a, b: int) {
+ 	total := 0
+-	if a > 0 do total += <sel|a * b|>
++	if a > 0 {
++		product := a * b
++		total += product
++	}
+ }
+`)
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ log :: proc(value: int) {}
+ 
+ run :: proc(a, b: int) {
+-	defer log(<sel|a - b|>)
++	defer {
++		difference := a - b
++		log(difference)
++	}
+ }
+`)
+}
+
+@(test)
+extract_variable_goes_into_the_case :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ log :: proc(value: int) {}
+ 
+ run :: proc(a, b: int) {
+ 	switch a {
+-	case 1: log(<sel|a * b|>)
++	case 1:
++		product := a * b
++		log(product)
+ 	}
+ }
+`)
+}
+
+@(test)
+extract_variable_refuses_to_take_code_out_of_a_loop_header :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT, "a loop evaluates it again every time", `
+package game
+
+count :: proc() -> int { return 3 }
+
+run :: proc() {
+	for i := 0; i < <sel|count()|>; i += 1 {}
+}
+`)
+	expect_refused_refactoring(t, EXTRACT, "a loop evaluates it again every time", `
+package game
+
+count :: proc() -> int { return 3 }
+
+run :: proc() {
+	for _ in 0 ..< <sel|count()|> {}
+}
+`)
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ count :: proc() -> int { return 3 }
+ 
+ run :: proc() {
+-	for _ in <sel|count()|> ..< 10 {}
++	count2 := count()
++	for _ in count2 ..< 10 {}
+ }
+`)
+}
+
+@(test)
+extract_variable_does_not_evaluate_more_often_than_before :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT, "'valid' would always be called", `
+package game
+
+valid :: proc(value: int) -> bool { return value > 0 }
+
+run :: proc(a: int) -> bool {
+	return a > 0 && <sel|valid(a)|>
+}
+`)
+	expect_refused_refactoring(t, EXTRACT, "could fail when it is not needed", `
+package game
+
+Node :: struct { value: int }
+
+run :: proc(node: ^Node) -> int {
+	return node != nil ? <sel|node.value|> : 0
+}
+`)
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ run :: proc(a, b: int) -> bool {
+-	return a > 0 && <sel|b * 2 > a|>
++	condition := b * 2 > a
++	return a > 0 && condition
+ }
+`)
+}
+
+@(test)
+extract_variable_keeps_the_order_of_calls :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT, "'next' is called before it", `
+package game
+
+next :: proc() -> int { return 1 }
+double :: proc(value: int) -> int { return value * 2 }
+use :: proc(a, b: int) {}
+
+run :: proc() {
+	use(next(), <sel|double(2)|>)
+}
+`)
+	expect_refused_refactoring(t, EXTRACT, "'next' is called in between", `
+package game
+
+counter: int
+
+next :: proc() -> int { counter += 1; return counter }
+use :: proc(a, b: int) {}
+
+run :: proc() {
+	use(next(), <sel|counter * 2|>)
+}
+`)
+}
+
+@(test)
+extract_variable_refuses_what_is_not_one_value :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT, "several values", `
+package game
+
+pair :: proc() -> (int, int) { return 1, 2 }
+
+run :: proc() {
+	a, b := <sel|pair()|>
+}
+`)
+	expect_refused_refactoring(t, EXTRACT, "several values", `
+package game
+
+run :: proc(values: map[int]int) {
+	value, found := <sel|values[1]|>
+}
+`)
+}
+
+@(test)
+extract_variable_refuses_places :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT, "assigned to", `
+package game
+
+Point :: struct { at: [2]int }
+
+run :: proc(point: ^Point) {
+	<sel|point.at|>[0] = 1
+}
+`)
+	expect_refused_refactoring(t, EXTRACT, "address is taken", `
+package game
+
+Point :: struct { x: int }
+
+set :: proc(value: ^int) {}
+
+run :: proc(point: Point) {
+	point := point
+	set(&<sel|point.x|>)
+}
+`)
+}
+
+@(test)
+extract_variable_refuses_names_of_the_statement_itself :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT, "'count' is declared by the statement itself", `
+package game
+
+run :: proc(items: []int) {
+	if count := len(items); <sel|count * 2|> > 4 {}
+}
+`)
+}
+
+@(test)
+extract_variable_is_not_offered_where_there_is_no_value :: proc(t: ^testing.T) {
+	expect_no_code_action(t, EXTRACT, `
+package game
+
+run :: proc(value: int) {
+	other := val<|>ue
+}
+`)
+	expect_no_code_action(t, EXTRACT, `
+package game
+
+log :: proc() {}
+
+run :: proc() {
+	<sel|log()|>
+}
+`)
+	expect_no_code_action(t, EXTRACT, `
+package game
+
+Point :: struct { x: int }
+
+run :: proc() {
+	point: <sel|Point|>
+}
+`)
+	expect_no_code_action(t, EXTRACT, `
+package game
+
+log :: proc() {}
+
+run :: proc() {
+	other := <sel|log|>
+}
+`)
+}
+
+@(test)
+extract_variable_refuses_half_an_expression :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT, "only a part", `
+package game
+
+run :: proc(first, second: int) -> int {
+	return fir<sel|st + sec|>ond
+}
+`)
+}
+
+@(test)
+extract_variable_can_replace_every_occurrence :: proc(t: ^testing.T) {
+	expect_refactoring(t, "Extract variable, replace 3 occurrences", `
+ package game
+ 
+ Size :: struct { width, height: int }
+ 
+ log :: proc(value: int) {}
+ 
+ run :: proc(size: Size) {
+-	log(size.width * size.height)
++	product := size.width * size.height
++	log(product)
+ 	if size.width > 0 {
+-		log(<sel|size.width * size.height|>)
++		log(product)
+ 	}
+-	total := size.width * size.height
++	total := product
+ }
+`)
+}
+
+@(test)
+extract_variable_replaces_occurrences_only_until_the_value_changes :: proc(t: ^testing.T) {
+	expect_refactoring(t, "Extract variable, replace 2 occurrences", `
+ package game
+ 
+ run :: proc(a, b: int) {
+ 	a := a
+-	x := <sel|a * b|>
+-	y := a * b
++	product := a * b
++	x := product
++	y := product
+ 	a = 2
+ 	z := a * b
+ }
+`)
+}
+
+@(test)
+extract_variable_does_not_merge_calls :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, "Extract variable, replace all occurrences", "would be called once instead of 2 times", `
+package game
+
+next :: proc() -> int { return 1 }
+
+run :: proc() {
+	a := <sel|next()|>
+	b := next()
+}
+`)
+}
+
+@(test)
+extract_variable_takes_a_free_name :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ sum2 :: proc() {}
+ 
+ run :: proc(a, b: int) {
+ 	sum := 0
+-	sum = <sel|a + b|>
++	sum3 := a + b
++	sum = sum3
+ }
+`)
+}
+
+@(test)
+extract_constant_at_file_level_and_where_one_is_needed :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_CONSTANT, `
+ package game
+ 
++PRODUCT :: 16 * 1024
++
+ // How much may be read at once.
+-LIMIT :: <sel|16 * 1024|> + 1
++LIMIT :: PRODUCT + 1
+`)
+	expect_refactoring(t, EXTRACT_CONSTANT, `
+ package game
+ 
+ run :: proc() {
+-	buffer: [<sel|4 * 4|>]u8
++	PRODUCT :: 4 * 4
++	buffer: [PRODUCT]u8
+ }
+`)
+	expect_refactoring(t, EXTRACT_CONSTANT, `
+ package game
+ 
+ run :: proc(a: int) {
++	SUM :: 1 + 2
+ 	switch a {
+-	case <sel|1 + 2|>:
++	case SUM:
+ 	}
+ }
+`)
+}
+
+@(test)
+extract_variable_keeps_line_ends_and_places_after_wide_characters :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, "\n package game\r\n \r\n run :: proc(a, b: int) {\r\n-\t/* größe 𝄞 */ x := <sel|a * b|> + 1\r\n+\tproduct := a * b\r\n+\t/* größe 𝄞 */ x := product + 1\r\n }\r\n")
+}
+
+@(test)
+extract_variable_works_in_a_file_of_another_target :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ #+build windows
+ package game
+ 
+ run :: proc(a, b: int) -> int {
+-	return <sel|a * b|> + 1
++	product := a * b
++	return product + 1
+ }
+`)
+}

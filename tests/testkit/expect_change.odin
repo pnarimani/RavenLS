@@ -142,8 +142,8 @@ expect_no_code_action :: proc(target: Target, title: string, source: string, is_
 	}
 }
 
-expect_refactoring :: proc(target: Target, title: string, diff: string, name := "", is_open := true, loc := #caller_location) {
-	expect_code_action(target, lsp.REFACTOR, title, diff, name, loc, is_open)
+expect_refactoring :: proc(target: Target, title: string, diff: string, name := "", is_open := true, is_indexed := false, loc := #caller_location) {
+	expect_code_action(target, lsp.REFACTOR, title, diff, name, loc, is_open, is_indexed = is_indexed)
 }
 
 expect_refused_refactoring :: proc(target: Target, title: string, reason: string, source: string, loc := #caller_location) {
@@ -185,14 +185,20 @@ code_after_code_action :: proc(target: Target, kind, title, source: string, loc 
 }
 
 @(private = "file")
-expect_code_action :: proc(target: Target, kind, title, diff, name: string, loc: runtime.Source_Code_Location, is_open := true, solves := "") {
+expect_code_action :: proc(target: Target, kind, title, diff, name: string, loc: runtime.Source_Code_Location, is_open := true, solves := "", is_indexed := false) {
 	context.allocator = context.temp_allocator
 	t := tester_of(target)
 	change, is_valid := parse_change_or_report(t, diff, loc)
 	if !is_valid {
 		return
 	}
-	session, ok := begin_session(target, change.before, loc, is_open = is_open)
+	session: Session
+	ok: bool
+	if is_indexed {
+		session, ok = begin_indexed_session(target, change.before, loc)
+	} else {
+		session, ok = begin_session(target, change.before, loc, is_open = is_open)
+	}
 	defer end_session(session)
 	if !ok {
 		return

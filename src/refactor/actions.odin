@@ -7,6 +7,7 @@ import "../syntax"
 import "../text"
 import "core:encoding/json"
 import "core:slice"
+import "core:strings"
 
 RENAME_COMMAND :: "odinls.rename"
 
@@ -30,15 +31,19 @@ position_of_declared :: proc(plan: ^Plan, file: ^syntax.File, declared: Declared
 	if edits == nil {
 		return
 	}
+	added_lines := 0
 	for edit in edits.edits {
 		for declaring in edit.declares {
 			if declaring.declared != declared {
 				continue
 			}
-			code := new_text_of(plan, file)
-			offset := edit.moved + declaring.at
-			return text.range_at(code, text.line_starts(code), offset, offset, plan.search.ctx.client.encoding).start, true
+			start := text.position_at(file.text, file.lines, edit.start, plan.search.ctx.client.encoding)
+			before := edit.text[:declaring.at]
+			newline := strings.last_index_byte(before, '\n')
+			character := int(start.character) + len(before) if newline < 0 else len(before) - newline - 1
+			return {u32(int(start.line) + added_lines + strings.count(before, "\n")), u32(character)}, true
 		}
+		added_lines += strings.count(edit.text, "\n") - strings.count(file.text[edit.start:edit.end], "\n")
 	}
 	return
 }

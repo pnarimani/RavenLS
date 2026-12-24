@@ -15,6 +15,7 @@ import "rename"
 import "selection"
 import "signatures"
 import "using_actions"
+import "variables"
 import "workspace_symbols"
 
 ALL := []request.Feature{
@@ -32,5 +33,6 @@ ALL := []request.Feature{
 	selection.FEATURE,
 	signatures.FEATURE,
 	using_actions.FEATURE,
+	variables.FEATURE,
 	workspace_symbols.FEATURE,
 }

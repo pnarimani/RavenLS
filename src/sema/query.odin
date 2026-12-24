@@ -92,6 +92,20 @@ value_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) ->
 	return operand_of_finding(finding).value if is_found else nil
 }
 
+value_count_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> int {
+	finding, is_found := finding_between(session, file, start, end)
+	if !is_found {
+		return 1
+	}
+	if finding.mode == .No_Value {
+		return 0
+	}
+	if tuple, is_tuple := exact_variant(finding.type, Tuple); is_tuple && finding.mode == .Value {
+		return len(tuple.types)
+	}
+	return 1
+}
+
 expected_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> ^Type {
 	finding, is_found := finding_between(session, file, start, end)
 	return finding.expected if is_found else nil

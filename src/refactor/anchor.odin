@@ -80,6 +80,7 @@ Evaluation :: struct {
 	is_repeated:    bool,
 	is_conditional: bool,
 	needs_constant: bool,
+	is_case_value:  bool,
 }
 
 evaluation_of :: proc(path: []^ast.Node, anchor: Anchor, at: int) -> (evaluation: Evaluation) {
@@ -108,6 +109,7 @@ evaluation_of :: proc(path: []^ast.Node, anchor: Anchor, at: int) -> (evaluation
 			evaluation.needs_constant ||= parent.cond == child
 		case ^ast.Case_Clause:
 			evaluation.is_conditional = true
+			evaluation.is_case_value = true
 		case ^ast.Array_Type, ^ast.Fixed_Capacity_Dynamic_Array_Type, ^ast.Matrix_Type, ^ast.Bit_Set_Type, ^ast.Unroll_Range_Stmt, ^ast.Enum_Type, ^ast.Attribute, ^ast.Proc_Type, ^ast.Struct_Type, ^ast.Union_Type, ^ast.Bit_Field_Type:
 			evaluation.needs_constant = true
 		}
@@ -145,7 +147,7 @@ open_line :: proc(plan: ^Plan, file: ^syntax.File, anchor: Anchor) -> (line: Lin
 			line_start = len("\ufeff")
 		}
 		line.indent = indentation(code, line_start)
-		if strings.trim_left(code[line_start:start], " \t") == "" {
+		if first, last := trimmed(file, line_start, start); first == last {
 			line.text = begin_text(plan, file, line_start, line_start)
 			write(&line.text, line.indent)
 			line.after = line.newline
