@@ -3,6 +3,7 @@ package checking
 import "../../lsp"
 import "../../service"
 import "../../snapshot"
+import "../../threads"
 import "core:fmt"
 import "core:os"
 import "core:slice"
@@ -39,6 +40,7 @@ grey_open_files :: proc(checking: ^Checking, view: ^snapshot.View, directory := 
 @(private)
 run_greying :: proc(checking: ^Checking) {
 	context.allocator = checking.host.allocator
+	threads.set_urgency(.Requested)
 	for {
 		path, view := next_to_grey(checking) or_break
 		result := begin_result(checking)

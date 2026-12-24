@@ -22,8 +22,11 @@ SERVICE := service.Service {
 	stop             = stop,
 }
 
+@(private = "file")
 QUIET_TIME :: 400 * time.Millisecond
+@(private = "file")
 LONGEST_WAIT :: 3 * time.Second
+@(private = "file")
 SHORTEST_GAP :: time.Second
 
 @(private)
@@ -129,6 +132,7 @@ is_another_open :: proc(refreshing: ^Refreshing, view: ^snapshot.View, path: str
 	return false
 }
 
+@(private = "file")
 fingerprint_of_declarations :: proc(file: ^syntax.File) -> u64 {
 	bodies := make([dynamic][2]int, context.temp_allocator)
 	visitor := ast.Visitor {
