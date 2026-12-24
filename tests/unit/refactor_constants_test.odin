@@ -421,3 +421,48 @@ extract_variable_leaves_a_result_that_is_passed_on :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+inline_variable_leaves_a_name_that_each_target_declares :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, "for some targets", `
+ package game
+
+ use :: proc(value: int) {}
+
+ run :: proc() {
+ 	when ODIN_OS == .Windows {
+ 		m<|> := 1
+ 	} else {
+ 		m := 2
+ 	}
+ 	use(m)
+ }
+`)
+	expect_refused_refactoring(t, INLINE, "for some targets", `
+ package game
+
+ use :: proc(value: int) {}
+
+ run :: proc() {
+ 	when ODIN_OS == .Windows {
+ 		m := 1
+ 	} else {
+ 		m<|> := 2
+ 	}
+ 	use(m)
+ }
+`)
+	expect_refactoring(t, INLINE, `
+ package game
+
+ use :: proc(value: int) {}
+
+ run :: proc() {
+ 	when ODIN_OS != .Windows {
+-		m<|> := 2
+-		use(m)
++		use(2)
+ 	}
+ }
+`)
+}

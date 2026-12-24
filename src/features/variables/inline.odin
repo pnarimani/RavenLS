@@ -151,12 +151,40 @@ declaration_problem :: proc(found: ^Inlining) -> refactor.Reason {
 	if !found.is_local && declaration.is_mutable {
 		return "it is a variable of the package, which other code can change"
 	}
+	if is_declared_for_some_targets(found) {
+		return "it is declared for some targets or settings only, and used outside of them"
+	}
 	for error in usages.syntax_errors(found.plan.search, found.file) {
 		if found.found.start <= error.offset && error.offset <= found.found.end {
 			return "a syntax error here may hide usages"
 		}
 	}
 	return nil
+}
+
+@(private = "file")
+is_declared_for_some_targets :: proc(found: ^Inlining) -> bool {
+	at := len(found.path) - 2
+	if at >= 0 {
+		if _, is_block := found.path[at].derived.(^ast.Block_Stmt); is_block {
+			at -= 1
+		}
+	}
+	if !found.is_local || at < 0 {
+		return false
+	}
+	if _, is_when := found.path[at].derived.(^ast.When_Stmt); !is_when {
+		return false
+	}
+	start, _ := syntax.extent_of(found.path[at])
+	branch_start, branch_end := syntax.extent_of(found.path[at + 1])
+	for &name in found.found.names {
+		outside := name.start > start && (name.start < branch_start || name.start >= branch_end)
+		if outside && !refactor.is_member(&name) && found.file.text[name.start:name.end] == found.name {
+			return true
+		}
+	}
+	return false
 }
 
 @(private = "file")
