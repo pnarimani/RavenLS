@@ -259,3 +259,11 @@ a_column_never_pads_a_dense_operator :: proc(t: ^testing.T) {
 	testing.expect_value(t, format.apply(once, format.edits_of(once)), once)
 	testing.expect(t, strings.contains(once, "explicit_count=2}"))
 }
+
+@(test)
+a_hung_line_is_noticed_once_formatting_moved_the_bracket_above_it :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	code := "}\npush  ::\t proc(r:\t   ^Range, i:  u16) { if\t   }\nemit_range ::   proc(sb:   ){{}\n}ite_row\t   ::   proc(sb:   ^strings.Builder,\t   me\n                  enc:[4]lib.Operand_Encoding,opcode){(\"\")}"
+	once := format.apply(code, format.edits_of(code))
+	testing.expect_value(t, format.apply(once, format.edits_of(once)), once)
+}

@@ -122,7 +122,7 @@ measure :: proc(state: ^State, is_again: bool) {
 			state.lines[line].reached_token = 0
 			token.old_gap = placed if is_again && !token.is_locked else state.lines[line].number_offset
 			token.gap = 0
-			if !is_again {
+			if !is_again || !state.lines[line].is_aligned {
 				note_alignment(state, &state.lines[line])
 			}
 			column = old_start_of(state, state.lines[line]) + token.old_gap
