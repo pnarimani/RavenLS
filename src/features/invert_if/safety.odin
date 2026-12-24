@@ -251,6 +251,30 @@ declares :: proc(statements: []^ast.Stmt, name: string) -> bool {
 }
 
 @(private)
+ends_in_open_branch :: proc(statement: ^ast.Stmt) -> bool {
+	if statement == nil {
+		return false
+	}
+	#partial switch node in statement.derived {
+	case ^ast.If_Stmt:
+		return node.else_stmt == nil || ends_in_open_branch(node.else_stmt)
+	case ^ast.When_Stmt:
+		return node.else_stmt == nil || ends_in_open_branch(node.else_stmt)
+	case ^ast.Block_Stmt:
+		return node.uses_do && len(node.stmts) > 0 && ends_in_open_branch(node.stmts[len(node.stmts) - 1])
+	case ^ast.For_Stmt:
+		return ends_in_open_branch(node.body)
+	case ^ast.Range_Stmt:
+		return ends_in_open_branch(node.body)
+	case ^ast.Unroll_Range_Stmt:
+		return ends_in_open_branch(node.body)
+	case ^ast.Defer_Stmt:
+		return ends_in_open_branch(node.stmt)
+	}
+	return false
+}
+
+@(private)
 never_continues :: proc(source: ^Source, statement: ^ast.Stmt) -> bool {
 	if statement == nil {
 		return false

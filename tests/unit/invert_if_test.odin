@@ -2925,3 +2925,50 @@ invert_if_looks_again_where_a_shorter_way_reaches_further :: proc(t: ^testing.T)
 		}
 	}
 }
+
+@(test)
+invert_if_keeps_else_from_binding_to_an_if_that_moves_in_front_of_it :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ rest :: proc() {}
+ 
+ run :: proc(c, d: bool) {
+-	i<|>f c {
+-		work()
+-	}
+-	else do if d do rest()
++	if !c { if d do rest() }
++	else {
++		work()
++	}
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ rest :: proc() {}
+ 
+ run :: proc(c, d: bool) {
+-	i<|>f c do work()
+-	else do for d do if c do rest()
++	if !c { for d do if c do rest() }
++	else do work()
+ }
+`)
+	expect_refactoring(t, title = "Invert when", diff = `
+ package game
+ 
+ work :: proc() {}
+ rest :: proc() {}
+ 
+ run :: proc() {
+-	w<|>hen ODIN_DEBUG do work()
+-	else do when ODIN_TEST do rest()
++	when !ODIN_DEBUG { when ODIN_TEST do rest() }
++	else do work()
+ }
+`)
+}

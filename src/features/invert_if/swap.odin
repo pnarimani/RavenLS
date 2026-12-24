@@ -36,7 +36,7 @@ plan_swap :: proc(source: ^Source, choice: Choice) -> (plan: Plan) {
 		moved = other
 	}
 	before := code[body.end:keyword]
-	if moved.is_do && !separates_statements(before) {
+	if moved.is_do && (ends_in_open_branch(moved.statements[0]) || !separates_statements(before)) {
 		new_body = in_braces(code, moved)
 		before = " " if before == "" else before
 	}
