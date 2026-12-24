@@ -356,6 +356,26 @@ main :: proc() {
 }
 
 @(test)
+a_type_is_never_shown_as_a_built_in_type_that_it_is_not :: proc(t: ^testing.T) {
+	expect_hover(t, `
+=== main.odin
+package main
+
+import "c"
+
+main :: proc() {
+	wid<|>th := c.width()
+}
+=== c/c.odin
+package c
+
+int :: i32
+
+width :: proc() -> int { return 1 }
+`, "```odin\nwidth: i32 = c.width()\n```")
+}
+
+@(test)
 hover_knows_the_names_declared_below_a_field_being_typed :: proc(t: ^testing.T) {
 	expect_hover(t, `
 package game

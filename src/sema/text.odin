@@ -67,6 +67,12 @@ text_of_node :: proc(compound: ^Compound) -> string {
 	return file_of(compound.scope).text[node.pos.offset:node.end.offset]
 }
 
+@(private = "file")
+hides_builtin :: proc(c: ^Program, alias: ^Symbol) -> bool {
+	builtin, is_known := c.universe[alias.name]
+	return is_known && builtin != alias
+}
+
 @(private)
 write_type :: proc(c: ^Program, b: ^strings.Builder, type: ^Type, depth := 0) {
 	if type == nil {
@@ -82,7 +88,7 @@ write_type :: proc(c: ^Program, b: ^strings.Builder, type: ^Type, depth := 0) {
 		spell_alias(c, b, type.alias)
 		return
 	}
-	if type.alias != nil && c.shows_aliases {
+	if type.alias != nil && c.shows_aliases && !hides_builtin(c, type.alias) {
 		strings.write_string(b, type.alias.name)
 		return
 	}
