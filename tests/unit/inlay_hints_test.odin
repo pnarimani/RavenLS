@@ -265,9 +265,7 @@ step :: proc() {
 
 @(test)
 hints_can_be_switched_off_in_the_settings :: proc(t: ^testing.T) {
-	expect_hints(t, `=== odinls.json
-{"inlay_hint_types": false}
-=== main.odin
+	expect_hints(t, `=== main.odin
 package main
 
 move :: proc(distance: int, other: int) -> int {
@@ -277,10 +275,10 @@ move :: proc(distance: int, other: int) -> int {
 step :: proc() {
 	a := move(«distance:»1, «other:»2)
 }
+=== odinls.json
+{"inlay_hint_types": false}
 `)
-	expect_hints(t, `=== odinls.json
-{"inlay_hint_parameters": false}
-=== main.odin
+	expect_hints(t, `=== main.odin
 package main
 
 move :: proc(distance: int, other: int) -> int {
@@ -290,6 +288,8 @@ move :: proc(distance: int, other: int) -> int {
 step :: proc() {
 	a«: int» := move(1, 2)
 }
+=== odinls.json
+{"inlay_hint_parameters": false}
 `)
 }
 

@@ -8,6 +8,7 @@ import "core:time"
 
 TOKENS_OF_A_SCREEN :: Benchmark{"edit to semantic tokens of a screen", Latency{10 * time.Millisecond, 500, tokens_of_a_screen}}
 TOKENS_OF_A_FILE :: Benchmark{"edit to semantic tokens of 5,000 lines", Latency{20 * time.Millisecond, 500, tokens_of_a_file}}
+HINTS_OF_A_SCREEN :: Benchmark{"edit to inlay hints of a screen", Latency{10 * time.Millisecond, 500, hints_of_a_screen}}
 COMPLETE_WHILE_COLOURING :: Benchmark{"edit to completion while 5,000 lines are coloured", Latency{10 * time.Millisecond, 500, complete_while_colouring}}
 
 @(private = "file")
@@ -80,6 +81,23 @@ tokens_of_a_file :: proc(recorder: ^Recorder) {
 		begin(recorder)
 		edit(&screen, version)
 		ask_for(&screen, version, "textDocument/semanticTokens/full", lsp.Text_Document_Params{{screen.conversation.uri}})
+		wait_for_wanted(recorder, &screen, found)
+		end(recorder)
+		free_all(context.temp_allocator)
+	}
+}
+
+hints_of_a_screen :: proc(recorder: ^Recorder) {
+	screen: Screen
+	open_screen(recorder, &screen)
+	defer end_conversation(&screen.conversation)
+	screen.conversation.answers.wanted = `"label"`
+	screen.conversation.answers.shortest = 500
+	for version := 1; next_sample(recorder); version += 1 {
+		found := screen.conversation.answers.count
+		begin(recorder)
+		edit(&screen, version)
+		ask_for(&screen, version, "textDocument/inlayHint", lsp.Inlay_Hint_Params{{screen.conversation.uri}, screen.visible})
 		wait_for_wanted(recorder, &screen, found)
 		end(recorder)
 		free_all(context.temp_allocator)

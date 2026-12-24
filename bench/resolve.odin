@@ -19,6 +19,7 @@ SYMBOL_UNDER_CURSOR :: Benchmark{"resolve the symbol under the cursor", Latency{
 MEMBERS_OF_A_TYPE :: Benchmark{"list the members of a type", Latency{2 * time.Millisecond, 2_000, list_members}}
 FIRST_SYMBOL :: Benchmark{"resolve a symbol with nothing cached", Latency{15 * time.Millisecond, 50, resolve_from_nothing}}
 EVERY_NAME :: Benchmark{"resolve every name of 5,000 lines", Latency{60 * time.Millisecond, 100, resolve_every_name}}
+INACTIVE_CODE :: Benchmark{"find the inactive code of 5,000 lines", Latency{10 * time.Millisecond, 500, find_inactive_code}}
 DEFINITION_AFTER_EDIT :: Benchmark{"edit to definition through the server", Latency{10 * time.Millisecond, 500, edit_to_definition}}
 RESOLVE_BASE_AND_CORE :: Benchmark{"memory to resolve base and core in turn", Memory{RESOLVER_MEMORY, visit_base_and_core}}
 SEARCH_BASE_AND_CORE :: Benchmark{"memory of one request that reads base and core", Memory{RESOLVER_MEMORY, search_base_and_core}}
@@ -33,6 +34,26 @@ use_large_packages :: proc(camera: rl.Camera3D, event: sdl3.Event, file: ^os.Fil
 	key := event.key
 	socket: net.TCP_Socket
 	rl.DrawCube(camera.position, 1, 2, 3, rl.RED)
+}
+`
+
+CONDITIONAL_CODE :: `
+FAST :: #config(FAST, false)
+
+when ODIN_OS == .Windows {
+	windows_only :: proc() {}
+}
+
+conditional :: proc(amount: int) {
+	LIMIT :: 8
+	when FAST {
+		fast := amount
+	} else when size_of(int) == 8 {
+		wide := amount + LIMIT
+	}
+	when ODIN_ARCH == .arm64 {
+		arm := amount
+	}
 }
 `
 
@@ -141,6 +162,20 @@ resolve_every_name :: proc(recorder: ^Recorder) {
 		end(recorder)
 		recorder.is_failed ||= len(names) < 10_000
 		testkit.close_resolver(project.resolver)
+		free_all(context.temp_allocator)
+	}
+}
+
+find_inactive_code :: proc(recorder: ^Recorder) {
+	project := create_project(more_code = CONDITIONAL_CODE)
+	project.resolver = testkit.open_resolver(project.directory)
+	defer close_project(project)
+	for next_sample(recorder) {
+		begin(recorder)
+		restart(project.resolver)
+		spans := sema.inactive_code(&project.resolver.session, main_file(project), context.temp_allocator)
+		end(recorder)
+		recorder.is_failed ||= len(spans) < 2
 		free_all(context.temp_allocator)
 	}
 }
