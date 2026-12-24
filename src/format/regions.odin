@@ -25,6 +25,34 @@ lock_regions :: proc(state: ^State, selection: Maybe(Range), error_offsets: []in
 	}
 }
 
+@(private)
+Care :: enum u8 {
+	Words,
+	Whole,
+}
+
+@(private)
+Careful_Part :: struct {
+	range: Range,
+	care:  Care,
+}
+
+@(private)
+mark_careful_parts :: proc(state: ^State, parts: []Careful_Part) {
+	for part in parts {
+		first, _ := slice.binary_search_by(state.tokens, part.range.start, proc(token: Token, offset: int) -> slice.Ordering {
+			return slice.cmp(int(token.start), offset)
+		})
+		for &token in state.tokens[first:] {
+			if int(token.start) >= part.range.end {
+				break
+			}
+			token.keeps_words = true
+			token.is_locked ||= part.care == .Whole
+		}
+	}
+}
+
 @(private = "file")
 lock_marked_regions :: proc(state: ^State) {
 	is_off := false

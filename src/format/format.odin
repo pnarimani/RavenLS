@@ -51,15 +51,39 @@ edits_in :: proc(code: string, selection: Range, style := DEFAULT_STYLE, known :
 	return edits_in_window(window_around(code, scan(code), lines, style, known), lines)
 }
 
+MAX_CAREFUL_PASSES :: 4
+
 @(private)
 safe_edits :: proc(code: string, style: Style, selection: Maybe(Range), known: Known) -> (edits: []Edit, ok: bool) {
-	tokens := scan(code)
-	words := significant_words(code, tokens)
-	edits, ok = keep_if_words_stay(code, find_edits(code, tokens, style, selection, known), words, known.tree)
-	if !ok {
-		edits, ok = keep_if_words_stay(code, find_edits(code, scan(code), spaces_only(style), selection, known), words, known.tree)
+	words := significant_words(code, scan(code))
+	parts: [dynamic]Careful_Part
+	for _ in 0 ..< MAX_CAREFUL_PASSES {
+		edits = find_edits(code, scan(code), style, selection, known, parts[:])
+		if _, is_safe := keep_if_words_stay(code, edits, words, known.tree); is_safe {
+			return edits, true
+		}
+		if !take_more_care(&parts, refused_parts(code, edits, words)) {
+			break
+		}
 	}
-	return
+	return nil, false
+}
+
+@(private = "file")
+take_more_care :: proc(parts: ^[dynamic]Careful_Part, refused: []Range) -> bool {
+	for range in refused {
+		found := false
+		for &part in parts {
+			if part.range == range {
+				part.care = .Whole
+				found = true
+			}
+		}
+		if !found {
+			append(parts, Careful_Part{range, .Words})
+		}
+	}
+	return len(refused) > 0
 }
 
 @(private)
@@ -75,16 +99,16 @@ spaces_only :: proc(style: Style) -> Style {
 @(private = "file")
 edits_despite_errors :: proc(code: string, style: Style) -> (edits: []Edit, ok: bool) {
 	words := significant_words(code, scan(code))
-	reindented := apply(code, find_edits(code, scan(code), spaces_only(style), nil, {}))
+	reindented := apply(code, find_edits(code, scan(code), spaces_only(style), nil, {}, nil))
 	if !parses_without_errors(reindented) || !words_mean_the_same(code, reindented, words, nil) {
 		return nil, false
 	}
-	edits = find_edits(code, scan(code), style, nil, {})
+	edits = find_edits(code, scan(code), style, nil, {}, nil)
 	return edits, words_mean_the_same(reindented, apply(code, edits), significant_words(reindented, scan(reindented)), nil)
 }
 
 @(private = "file")
-find_edits :: proc(code: string, tokens: []Token, style: Style, selection: Maybe(Range), known: Known) -> []Edit {
+find_edits :: proc(code: string, tokens: []Token, style: Style, selection: Maybe(Range), known: Known, parts: []Careful_Part) -> []Edit {
 	state := State {
 		code   = code,
 		style  = style,
@@ -96,6 +120,7 @@ find_edits :: proc(code: string, tokens: []Token, style: Style, selection: Maybe
 	first_break := strings.index_byte(code, '\n')
 	state.has_carriage_returns = first_break > 0 && code[first_break - 1] == '\r'
 	lock_regions(&state, selection, known.error_offsets)
+	mark_careful_parts(&state, parts)
 	state.space_unit = known.space_unit.? or_else find_space_unit(state.code, state.tokens)
 	lay_out_within_width(&state)
 	return list_edits(&state)
@@ -113,7 +138,7 @@ lay_out :: proc(state: ^State) {
 			state.previous = {}
 			state.before_previous = {}
 		}
-		if !token.is_locked && (index == 0 || !state.tokens[index - 1].is_locked) {
+		if !token.is_locked && !token.keeps_words && (index == 0 || !state.tokens[index - 1].is_locked) {
 			change_optional_tokens(state, index)
 		}
 		if token.starts_line {

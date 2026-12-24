@@ -43,11 +43,14 @@ break_long_lines :: proc(state: ^State, scanned: []Token) -> (has_broken: bool) 
 @(private = "file")
 is_too_long :: proc(state: ^State, line: Line, tokens: []Token) -> bool {
 	first := tokens[0]
-	if first.is_locked || line.is_table_row && (first.kind == .Open_Brace || starts_number(first.kind)) {
+	if first.is_locked || first.keeps_words || line.is_table_row && (first.kind == .Open_Brace || starts_number(first.kind)) {
 		return false
 	}
 	width := line.indentation.levels * state.style.tab_width + len(line.indentation.rest)
 	for token, i in tokens {
+		if token.kind == .Do {
+			return false
+		}
 		if token.kind == .Comment && i == len(tokens) - 1 {
 			break
 		}

@@ -69,6 +69,51 @@ words_mean_the_same :: proc(old_code, new_code: string, old_words: []Word, old_t
 }
 
 @(private)
+refused_parts :: proc(code: string, edits: []Edit, words: []Word) -> []Range {
+	new_code := apply(code, edits)
+	refused := make([dynamic]Range)
+	applied, shift := 0, 0
+	moved :: proc(edits: []Edit, offset: int, applied, shift: ^int) -> int {
+		for applied^ < len(edits) && edits[applied^].end <= offset {
+			shift^ += len(edits[applied^].new_text) - (edits[applied^].end - edits[applied^].start)
+			applied^ += 1
+		}
+		return offset + shift^
+	}
+
+	from := Range{}
+	for start := 0; start < len(words); {
+		end, _ := next_declaration(words, words, start)
+		to := len(code) if end == len(words) else int(words[end].start)
+		new_to := len(new_code) if end == len(words) else moved(edits, to, &applied, &shift)
+		is_joined := end < len(words) && !starts_its_line(new_code, new_to)
+		if is_joined || !part_means_the_same(code[from.start:to], new_code[from.end:new_to], words[start:end]) {
+			append(&refused, Range{from.start, to})
+		}
+		from = {to, new_to}
+		start = end
+	}
+	return refused[:]
+}
+
+@(private = "file")
+starts_its_line :: proc(code: string, offset: int) -> bool {
+	before := strings.trim_right(code[:offset], " \t\r")
+	return before == "" || before[len(before) - 1] == '\n'
+}
+
+@(private = "file")
+part_means_the_same :: proc(old_part, new_part: string, words: []Word) -> bool {
+	for word in words {
+		if word.kind == .Package {
+			return means_the_same(old_part, new_part)
+		}
+	}
+	HEADER :: "package part\n"
+	return means_the_same(strings.concatenate({HEADER, old_part}), strings.concatenate({HEADER, new_part}))
+}
+
+@(private)
 Word :: struct {
 	kind:       tokenizer.Token_Kind,
 	form:       Form,

@@ -100,6 +100,8 @@ follow_token :: proc(state: ^State, index: int) {
 		push_header(scope, .Import if state.tokens[index + 1].kind == .Import else .Foreign, line)
 	case .For, .Switch, .Struct, .Union, .Enum, .Bit_Field, .Proc, .Asm:
 		push_header(scope, token.kind, line)
+	case .Do:
+		scope.header_count = 0
 	case .Case:
 		scope.is_in_case_label = true
 		scope.case_line = line
@@ -246,7 +248,7 @@ starts_block :: proc(state: ^State, scope: ^Scope) -> bool {
 	return false
 }
 
-@(private = "file")
+@(private)
 is_clause_header :: proc(kind: tokenizer.Token_Kind) -> bool {
 	#partial switch kind {
 	case .If, .When, .For, .Switch:

@@ -1,6 +1,7 @@
 package unit_tests
 
 import "../../src/format"
+import "core:strings"
 import "core:testing"
 
 @(private = "file")
@@ -175,4 +176,108 @@ an_attribute_on_its_own_line_leaves_long_lines_breakable :: proc(t: ^testing.T) 
 === odinls.json
  {"format": {"line_width": 30}}
 `)
+}
+
+@(test)
+a_comment_behind_a_file_tag_leaves_the_file_formattable :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ #+build darwin, linux // only unix
+ package game
+
+ main :: proc() {
+-    x:=1;
++	x := 1
+ }
+`)
+}
+
+@(test)
+semicolons_that_a_split_header_needs_stay :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+ main :: proc() {
+ 	if err := foo();
+ 	   err != nil {
+-		bar();
++		bar()
+ 	}
+ 	for i := 0;
+ 	    i < 3;
+ 	    i += 1 {
+-		bar();
++		bar()
+ 	}
+ 	switch kind := kind_of();
+ 	kind {
+ 	}
+-	for x in items do bar();
+-	if ready do bar();
++	for x in items do bar()
++	if ready do bar()
+ }
+
+-g :: proc()
+-{
+-	a := 1;
++g :: proc() {
++	a := 1
+ }
+`)
+}
+
+@(test)
+a_header_with_a_do_stays_on_its_line :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+=== main.odin
+ package game
+
+ main :: proc() {
+ 	for x in between(first, second) do handle(x)
+ 	if within(first, second) do handle(first)
+-	handle(first, second, third, fourth, fifth)
++	handle(
++		first,
++		second,
++		third,
++		fourth,
++		fifth,
++	)
+ }
+=== odinls.json
+ {"format": {"line_width": 30}}
+`)
+}
+
+@(test)
+only_the_declaration_that_is_refused_keeps_its_words :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+ main :: proc() {
+ 	x: proc()
+ 	{
+ 		a();
+ 	}
+-	y  :=  1;
++	y := 1;
+ }
+
+-g :: proc()
+-{
+-	a := 1;
++g :: proc() {
++	a := 1
+ }
+`)
+}
+
+@(test)
+no_comma_is_added_behind_a_semicolon :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	code := "package game\n\nmain :: proc() {\n\tspawn(first_argument, second_argument;;)\n}\n"
+	style := format.DEFAULT_STYLE
+	style.line_width = 30
+	formatted := format.apply(code, format.edits_of(code, style))
+	testing.expect(t, !strings.contains(formatted, ";;,"), formatted)
 }

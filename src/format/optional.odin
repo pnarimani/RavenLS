@@ -20,7 +20,7 @@ change_optional_tokens :: proc(state: ^State, index: int) {
 			token.is_removed = true
 		}
 	case .Close_Brace, .Close_Paren:
-		if (token.is_wrapped || !state.style.keeps_last_commas) && token.starts_line && takes_last_comma(scope) && !scope.is_at_start && !state.tokens[state.previous_index].is_locked {
+		if (token.is_wrapped || !state.style.keeps_last_commas) && token.starts_line && takes_last_comma(scope) && !scope.is_at_start && state.previous.kind != .Semicolon && !state.tokens[state.previous_index].is_locked {
 			state.tokens[state.previous_index].gets_comma = true
 		}
 	}
@@ -42,7 +42,7 @@ join_line :: proc(state: ^State, index: int) {
 @(private = "file")
 is_unneeded :: proc(state: ^State, index: int) -> bool {
 	scope := &state.scopes[len(state.scopes) - 1]
-	if state.tokens[index].starts_line || scope.is_at_start || !ends_statement_at_line_break(state.previous.kind) {
+	if state.tokens[index].starts_line || scope.is_at_start || is_clause_header(last_header(scope).kind) || !ends_statement_at_line_break(state.previous.kind) {
 		return false
 	}
 	next := next_code_token(state.tokens, index)

@@ -18,6 +18,7 @@ Token :: struct {
 	is_wrapped:      bool,
 	opens_list:      bool,
 	is_locked:       bool,
+	keeps_words:     bool,
 	starts_chunk:    bool,
 	role:            Role,
 	space:           Space,
@@ -43,10 +44,13 @@ scan :: proc(code: string, allocator := context.allocator) -> []Token {
 			continue
 		}
 		start := scanned.pos.offset
-		token := Token{kind = scanned.kind, start = i32(start), end = i32(start + len(scanned.text))}
-		if strings.has_suffix(scanned.text, "\r") {
-			token.end -= 1
+		text := scanned.text
+		if scanned.kind == .File_Tag {
+			text = strings.trim_right(text, " \t\r")
+		} else {
+			text = strings.trim_suffix(text, "\r")
 		}
+		token := Token{kind = scanned.kind, start = i32(start), end = i32(start + len(text))}
 		if scanned.kind == .EOF {
 			token.start = i32(len(code))
 			token.end = token.start
