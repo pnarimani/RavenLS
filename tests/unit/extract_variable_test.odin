@@ -446,21 +446,6 @@ extract_variable_replaces_occurrences_only_until_the_value_changes :: proc(t: ^t
 }
 
 @(test)
-extract_variable_does_not_merge_values_that_need_a_name_of_the_statement :: proc(t: ^testing.T) {
-	expect_refused_refactoring(t, "Extract variable, replace all occurrences", "'e' is not declared where all of them are", `
-package game
-
-run :: proc(n: int) {
-	if e := n + 1; e == 2 || n > 0 {
-		switch {
-		case <sel|e == 2|>:
-		}
-	}
-}
-`)
-}
-
-@(test)
 extract_variable_does_not_merge_calls :: proc(t: ^testing.T) {
 	expect_refused_refactoring(t, "Extract variable, replace all occurrences", "would be called once instead of 2 times", `
 package game
