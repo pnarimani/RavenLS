@@ -314,7 +314,7 @@ could_line_up :: proc(token: Token) -> bool {
 have_same_part :: proc(state: ^State, a, b: i32) -> bool {
 	left, right := state.tokens[a], state.tokens[b]
 	is_same_part := part_of(left.kind) == part_of(right.kind) || starts_declaring(state, a) && part_of(right.kind) == .Assignment || starts_declaring(state, b) && part_of(left.kind) == .Assignment
-	if left.is_anchor || right.is_anchor || !is_same_part || left.kind == .Close_Paren || left.kind == .Close_Bracket {
+	if left.is_anchor || right.is_anchor || left.is_removed || right.is_removed || !is_same_part || left.kind == .Close_Paren || left.kind == .Close_Bracket {
 		return false
 	}
 	is_first_colon := left.kind == .Colon && state.tokens[a - 1].kind != .Colon && state.tokens[b - 1].kind != .Colon
@@ -532,7 +532,7 @@ link_lines_above :: proc(state: ^State, members: ^[dynamic]Member, id: i32, star
 			if token.old_column > max(column.old_start, column.old_end) {
 				break
 			}
-			if !could_line_up(token^) || token.column != 0 || token.is_anchor || part_of(token.kind) != column.part {
+			if !could_line_up(token^) || token.column != 0 || token.is_anchor || token.is_removed || part_of(token.kind) != column.part {
 				continue
 			}
 			starts_there := column.side != .Right && token.old_column == column.old_start

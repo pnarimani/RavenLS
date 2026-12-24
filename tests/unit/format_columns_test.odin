@@ -350,3 +350,11 @@ a_declaration_written_apart_aligns_the_same_once_it_is_joined :: proc(t: ^testin
  }
 `)
 }
+
+@(test)
+nothing_lines_up_with_a_semicolon_that_goes_away :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	code := "package x\n\nf :: proc() {\n\ttest_thread(  )\n\ttest_sjlj()   ;\n}\n"
+	formatted := format.apply(code, format.edits_of(code))
+	testing.expect_value(t, formatted, "package x\n\nf :: proc() {\n\ttest_thread()\n\ttest_sjlj()\n}\n")
+}
