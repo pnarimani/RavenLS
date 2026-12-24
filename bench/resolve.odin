@@ -173,7 +173,7 @@ find_inactive_code :: proc(recorder: ^Recorder) {
 	for next_sample(recorder) {
 		begin(recorder)
 		restart(project.resolver)
-		spans := sema.inactive_code(&project.resolver.session, main_file(project), context.temp_allocator)
+		spans, _ := sema.inactive_code(&project.resolver.session, main_file(project), context.temp_allocator)
 		end(recorder)
 		recorder.is_failed ||= len(spans) < 2
 		free_all(context.temp_allocator)

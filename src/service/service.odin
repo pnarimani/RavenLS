@@ -33,8 +33,9 @@ Span :: struct {
 }
 
 Inactive_Code :: struct {
-	file:  syntax.File_Id,
-	spans: []Span,
+	file:      syntax.File_Id,
+	spans:     []Span,
+	unsettled: []Span,
 }
 
 Host_Procedures :: struct {

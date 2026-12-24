@@ -17,26 +17,27 @@ Dead_Code :: struct {
 	in_generic: bool,
 }
 
-inactive_code :: proc(session: ^Session, file: ^syntax.File, allocator := context.allocator) -> []Span {
+inactive_code :: proc(session: ^Session, file: ^syntax.File, allocator := context.allocator) -> (spans, unsettled: []Span) {
 	if os.is_absolute_path(file.path) && !workspace.is_package_file(os.base(file.path), session.files.view.settings.target) {
-		return whole_of(file, allocator)
+		return whole_of(file, allocator), nil
 	}
 	has_conditions := strings.contains(file.text, "when")
 	if !has_conditions && !strings.contains(file.text, "#+") {
-		return {}
+		return
 	}
 	c := program_of(session)
 	in_program := file_in_program(c, file)
 	if in_program == nil || is_cancelled(c) || is_documentation(c, in_program.package_) {
-		return {}
+		return
 	}
 	if !is_built_for(&in_program.table.declarations, c.settings.target) {
-		return whole_of(file, allocator)
+		return whole_of(file, allocator), nil
 	}
 	if !has_conditions {
-		return {}
+		return
 	}
 	c.owner = in_program.package_
+	unsettled = unreadable_parts(file, allocator)
 	dead := Dead_Code {
 		in_program = in_program,
 		text       = file.text,
@@ -47,7 +48,7 @@ inactive_code :: proc(session: ^Session, file: ^syntax.File, allocator := contex
 	with_conditions := make([dynamic]^ast.Stmt, context.temp_allocator)
 	for declaration in syntax.tree(file).decls {
 		start, end := syntax.extent_of(declaration)
-		if strings.contains(file.text[start:clamp(end, start, len(file.text))], "when") {
+		if !overlaps(unsettled, start, end) && strings.contains(file.text[start:clamp(end, start, len(file.text))], "when") {
 			append(&with_conditions, declaration)
 			find_generics(c, in_program, declaration, &dead.generics)
 		}
@@ -56,9 +57,50 @@ inactive_code :: proc(session: ^Session, file: ^syntax.File, allocator := contex
 	visit := Visit{c = c, span = {0, len(file.text)}, innermost = in_program.scope, dead = &dead}
 	visit_declarations(&visit, in_program, with_conditions[:])
 	if c.is_aborted {
-		return {}
+		return nil, unsettled
 	}
-	return outermost_of(dead.spans[:], allocator)
+	return outermost_of(dead.spans[:], allocator), unsettled
+}
+
+@(private = "file")
+unreadable_parts :: proc(file: ^syntax.File, allocator := context.allocator) -> []Span {
+	errors := syntax.errors(file)
+	if len(errors) == 0 {
+		return nil
+	}
+	starts := make([dynamic]int, context.temp_allocator)
+	for declaration in syntax.tree(file).decls {
+		start, _ := syntax.extent_of(declaration)
+		append(&starts, start)
+	}
+	slice.sort(starts[:])
+	is_unreadable := make([]bool, len(starts), context.temp_allocator)
+	for error in errors {
+		if len(starts) == 0 || error.offset < starts[0] {
+			return whole_of(file, allocator)
+		}
+		last, _ := slice.binary_search(starts[:], error.offset)
+		for i in max(last - 1, 0) ..= min(last, len(starts) - 1) {
+			is_unreadable[i] |= starts[i] <= error.offset && (i + 1 >= len(starts) || error.offset <= starts[i + 1])
+		}
+	}
+	parts := make([dynamic]Span, allocator)
+	for start, i in starts {
+		if is_unreadable[i] {
+			append(&parts, Span{start, starts[i + 1] if i + 1 < len(starts) else len(file.text)})
+		}
+	}
+	return parts[:]
+}
+
+@(private = "file")
+overlaps :: proc(spans: []Span, start, end: int) -> bool {
+	for span in spans {
+		if start < span.end && end > span.start {
+			return true
+		}
+	}
+	return false
 }
 
 @(private = "file")

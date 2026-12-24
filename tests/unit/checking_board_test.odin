@@ -125,13 +125,13 @@ compile_file :: proc(trial: ^Board_Trial, file: ^syntax.File, source: string, is
 @(private = "file")
 grey :: proc(trial: ^Board_Trial, source: string, path := "/game/main.odin", file_id := Maybe(syntax.File_Id){}) {
 	context.allocator = context.temp_allocator
-	marked, problem := testkit.parse_markers(source)
+	marked, problem := testkit.parse_markers(source, []string{"hint", "unread"})
 	testing.expect_value(trial.t, problem, "")
-	spans := make([]service.Span, len(marked.ranges))
-	for range, i in marked.ranges {
-		spans[i] = {range.start, range.end}
+	spans, unsettled := make([dynamic]service.Span), make([dynamic]service.Span)
+	for range in marked.ranges {
+		append(&unsettled if range.label == "unread" else &spans, service.Span{range.start, range.end})
 	}
-	checking.grey_out(&trial.board, path, {file_id.? or_else trial.current[path].id, spans}, "not compiled")
+	checking.grey_out(&trial.board, path, {file_id.? or_else trial.current[path].id, spans[:], unsettled[:]}, "not compiled")
 }
 
 @(test)
@@ -152,6 +152,25 @@ greyed_code_stays_greyed_while_typing_inside_it :: proc(t: ^testing.T) {
 	expect_published(&trial)
 	grey(&trial, "package game\nwhen false {\n\ta := 123\n}\n")
 	expect_published(&trial, "/game/main.odin version 2: package game\nwhen false {\n\ta := 123\n}\n")
+}
+
+@(test)
+greying_stays_where_the_code_cannot_be_read :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	type_version(&trial, 1, "package game\nwhen false {\n\ta := 1\n}\nwhen true {\n}\n")
+	expect_published(&trial)
+	grey(&trial, "package game\nwhen false <hint: not compiled|{\n\ta := 1\n}|>\nwhen true {\n}\n")
+	clear(&trial.published)
+	type_version(&trial, 2, "package game\nwhen false {\n\ta := 1\n}\nwhen true {\n  \n}\n")
+	clear(&trial.published)
+	grey(&trial, "package game\n<unread|when false {\n\ta := 1\n}\nwhen true {\n  \n}\n|>")
+	expect_published(&trial)
+	grey(&trial, "package game\n<unread|when false {\n\ta := 1\n}|>\nwhen true <hint: not compiled|{\n  \n}|>\n")
+	expect_published(&trial, "/game/main.odin version 2: package game\nwhen false <hint: not compiled|{\n\ta := 1\n}|>\nwhen true <hint: not compiled|{\n  \n}|>\n")
+	grey(&trial, "package game\nwhen false {\n\ta := 1\n}\nwhen true {<hint: not compiled|\n  \n|>}\n")
+	expect_published(&trial, "/game/main.odin version 2: package game\nwhen false {\n\ta := 1\n}\nwhen true {\n  \n}\n")
 }
 
 @(test)

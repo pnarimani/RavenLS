@@ -2,6 +2,7 @@ package testkit
 
 import "../../src/sema"
 import "../../src/snapshot"
+import "../../src/syntax"
 import "../../src/workspace"
 import "core:slice"
 import "core:strings"
@@ -32,6 +33,7 @@ expect_inactive :: proc(t: ^testing.T, source: string, loc := #caller_location) 
 	}
 	resolver := open_resolver(directory)
 	defer close_resolver(resolver)
+	open_in_editor(resolver, written)
 	actual := slice.clone(files)
 	for &file in actual {
 		if file.path == workspace.CONFIG_NAME {
@@ -42,7 +44,7 @@ expect_inactive :: proc(t: ^testing.T, source: string, loc := #caller_location) 
 			report(t, loc, "%s cannot be read", file.path)
 			return
 		}
-		spans := sema.inactive_code(&resolver.session, held)
+		spans, _ := sema.inactive_code(&resolver.session, held)
 		file.source.cursor = nil
 		file.source.ranges = make([]Marked_Range, len(spans))
 		for span, i in spans {
@@ -53,4 +55,22 @@ expect_inactive :: proc(t: ^testing.T, source: string, loc := #caller_location) 
 	if expected_text != actual_text {
 		report(t, loc, "other code is inactive.\n--- expected\n%s\n--- actual\n%s", expected_text, actual_text)
 	}
+}
+
+@(private = "file")
+open_in_editor :: proc(resolver: ^Resolver, files: []Project_File) {
+	end_resolving(resolver)
+	documents := make([dynamic]^syntax.File)
+	for file in files {
+		if strings.has_suffix(file.path, ".odin") {
+			append(&documents, syntax.create(&resolver.documents, path_in(resolver.directory, file.path), 1, file.source.text))
+		}
+	}
+	closed := resolver.view
+	resolver.view = snapshot.create({settings = closed.settings, listings = closed.listings, open_files = documents[:], sources = closed.sources}, context.allocator)
+	snapshot.release(closed)
+	for document in documents {
+		syntax.release(document)
+	}
+	begin_resolving(resolver)
 }

@@ -244,3 +244,49 @@ package lib
 IS_WINDOWS :: ODIN_OS == .Windows
 `)
 }
+
+@(test)
+a_declaration_with_a_syntax_error_is_left_as_it_was :: proc(t: ^testing.T) {
+	expect_inactive(t, `
+package main
+
+when false <off|{
+	a :: 1
+}|>
+
+broken :: proc() {
+	when false {
+		x := 1
+	}
+	y := (
+}
+`)
+	expect_inactive(t, `
+package main
+
+unclosed :: proc() {
+	when ODIN_OS == .Windows {
+	windows()
+}
+
+live :: proc() {
+	when ODIN_OS == .Windows {
+	} else {
+		windows()
+	}
+}
+
+windows :: proc() {}
+`)
+	expect_inactive(t, `
+package main
+
+main :: proc() {
+	when false {
+		x := "abc
+	} else {
+		y := 1
+	}
+}
+`)
+}

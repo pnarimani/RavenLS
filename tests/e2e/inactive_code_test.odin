@@ -87,3 +87,112 @@ main :: proc() {
 }
 `)
 }
+
+@(test)
+greying_follows_a_constant_typed_in_another_package :: proc(t: ^testing.T) {
+	client := start_server(t, `=== main.odin
+package main
+
+import "lib"
+
+when lib.FAST {
+	fast :: true
+}
+when ODIN_OS_STRING == "plan9" {
+	never :: true
+}
+=== lib/lib.odin
+package lib
+
+FAST :: false
+`)
+	defer stop_server(client)
+	expect_diagnostics(client, `=== main.odin
+package main
+
+import "lib"
+
+when lib.FAST <hint: not compiled for|{
+	fast :: true
+}|>
+when ODIN_OS_STRING == "plan9" <hint: not compiled for|{
+	never :: true
+}|>
+=== lib/lib.odin
+package lib
+
+FAST :: false
+`)
+	testkit.open_document(client, "lib/lib.odin", "package lib\n\nFAST :: false\n")
+	testkit.type_in_editor(client, `=== lib/lib.odin
+ package lib
+ 
+-FAST :: false
++FAST :: true
+`)
+	expect_diagnostics(client, `=== main.odin
+package main
+
+import "lib"
+
+when lib.FAST {
+	fast :: true
+}
+when ODIN_OS_STRING == "plan9" <hint: not compiled for|{
+	never :: true
+}|>
+=== lib/lib.odin
+package lib
+
+FAST :: true
+`)
+}
+
+@(test)
+greying_stays_while_a_brace_is_missing :: proc(t: ^testing.T) {
+	client := start_server(t, `
+package main
+
+main :: proc() {
+	when ODIN_OS_STRING == "plan9" {
+		plan9()
+	}
+}
+
+plan9 :: proc() {}
+`)
+	defer stop_server(client)
+	expect_diagnostics(client, `
+package main
+
+main :: proc() {
+	when ODIN_OS_STRING == "plan9" <hint: not compiled for|{
+		plan9()
+	}|>
+}
+
+plan9 :: proc() {}
+`)
+	testkit.type_in_editor(client, ` package main
+ 
+ main :: proc() {
++	when ODIN_OS_STRING != "plan9" {
+ 	when ODIN_OS_STRING == "plan9" {
+ 		plan9()
+ 	}
+ }
+ 
+ plan9 :: proc() {}
+`)
+	expect_diagnostics(client, `
+package main
+
+main :: proc() {
+	when ODIN_OS_STRING != "plan9" {
+	when ODIN_OS_STRING == "plan9" <hint: not compiled for|{
+		plan9()
+	}|>
+}
+plan9 :: proc() {}
+<error: expected '}'||>`)
+}

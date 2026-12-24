@@ -76,7 +76,8 @@ start :: proc(host: ^service.Host) -> rawptr {
 	checking.open_files = make(map[string]Open_File)
 	checking.events = make([dynamic]Event)
 	checking.request.paths = make(map[string]bool)
-	checking.greying.wanted = make(map[string]^snapshot.View)
+	checking.greying.wanted = make(map[string]Wanted)
+	checking.greying.constants = make(map[string]u64)
 	arenas.init(&checking.results, PROBLEM_ARENA_LIMITS)
 	checking.publisher = threads.start(checking, publish_events)
 	checking.runner = threads.start(checking, run_requests)
@@ -157,7 +158,11 @@ document_changed :: proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File
 	delete_key(&checking.open_files, file.path)
 	checking.open_files[file.path] = {syntax.retain(file), is_edit || previous.is_edited}
 	if !was_open || previous.file.version != file.version {
-		grey_open_files(checking, service.current_view(owner), os.dir(file.path))
+		if was_open {
+			grey_typed_file(checking, service.current_view(owner), file.path)
+		} else {
+			grey_open_files(checking, service.current_view(owner))
+		}
 		request_check(checking, service.current_view(owner), file.path, is_edit)
 	}
 	if was_open {
@@ -275,7 +280,7 @@ interrupt :: proc(checking: ^Checking) {
 	cancel_process(&checking.slot)
 }
 
-@(private = "file")
+@(private)
 is_odin_code :: proc(path: string) -> bool {
 	return strings.has_suffix(path, ".odin") || !os.is_absolute_path(path)
 }

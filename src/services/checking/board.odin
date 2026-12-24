@@ -140,14 +140,39 @@ grey_out :: proc(board: ^Board, path: string, inactive: service.Inactive_Code, m
 		return
 	}
 	greyed := begin_list(board)
-	for span in inactive.spans {
-		add_problem(&greyed, {start = span.start, end = span.end, severity = .Hint, message = message, tags = {.Unnecessary}})
+	for problem in entry.greyed.items {
+		if is_within(problem, inactive.unsettled) && !is_blank(entry.file.text, problem.start, problem.end) {
+			add_problem(&greyed, problem)
+		}
 	}
+	for span in inactive.spans {
+		if !is_blank(entry.file.text, span.start, span.end) {
+			add_problem(&greyed, {start = span.start, end = span.end, severity = .Hint, message = message, tags = {.Unnecessary}})
+		}
+	}
+	slice.sort_by(greyed.items[:], proc(a, b: Problem) -> bool {
+		return a.start < b.start
+	})
 	is_unchanged := same_problems(greyed.items[:], entry.greyed.items[:])
 	replace_list(board, &entry.greyed, greyed)
 	if !is_unchanged {
 		publish_entry(board, entry)
 	}
+}
+
+@(private = "file")
+is_within :: proc(problem: Problem, spans: []service.Span) -> bool {
+	for span in spans {
+		if problem.start < span.end && problem.end > span.start {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+is_blank :: proc(code: string, start, end: int) -> bool {
+	return strings.trim_space(code[clamp(start, 0, len(code)):clamp(end, 0, len(code))]) == ""
 }
 
 remove_file :: proc(board: ^Board, path: string) {
