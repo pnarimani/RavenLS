@@ -508,6 +508,7 @@ fill_fields_is_not_offered_in_a_broken_literal :: proc(t: ^testing.T) {
 		"run :: proc() {\n\tp := Point{x = 1<|>\n}",
 		"run :: proc() {\n\tp := Point{<|>\n\t_ = p\n}",
 		"run :: proc() {\n\tp := Point{x = 1,<|>\n}\n\nother :: proc() {}",
+		"run :: proc(b: bool) {\n\tswitch b {\n\tcase true:\n\t\tp := Point{<|>\n\t}\n}",
 	}) {
 		expect_no_code_action(t, FILL, strings.concatenate({HEADER, code, "\n"}, context.temp_allocator))
 	}
@@ -624,5 +625,158 @@ fill_fields_works_in_a_file_for_another_platform :: proc(t: ^testing.T) {
  package game
  
  Handle :: struct { id: int }
+`)
+}
+
+@(test)
+fill_fields_is_offered_inside_a_switch :: proc(t: ^testing.T) {
+	expect_refactoring(t, FILL, `
+ package game
+ 
+ Point :: struct { x, y: int }
+ 
+ run :: proc(ready: bool) {
+ 	switch ready {
+ 	case true:
+-		p := Point{x = 1<|>}
++		p := Point{x = 1, y = 0}
+ 	}
+ }
+`)
+	expect_refactoring(t, FILL, `
+ package game
+ 
+ Point :: struct { x, y: int }
+ Value :: union { int, f32 }
+ 
+ run :: proc(value: Value, ready: bool) -> Point {
+ 	switch v in value {
+ 	case int:
+ 		if ready {
+-			return {x = v<|>}
++			return {x = v, y = 0}
+ 		}
+ 	case f32:
+ 	}
+ 	return {}
+ }
+`)
+}
+
+@(test)
+fill_fields_leaves_out_any_where_the_value_must_be_constant :: proc(t: ^testing.T) {
+	HEADER :: " package game\n \n Holder :: struct { a: any, n: int }\n Outer :: struct { inner: Holder }\n \n"
+	for change in ([][2]string {
+		{"-global := Holder{<|>}", "+global := Holder{\n+\tn = 0,\n+}"},
+		{"-CONSTANT :: Holder{<|>}", "+CONSTANT :: Holder{\n+\tn = 0,\n+}"},
+		{"-global := Outer{inner = {<|>}}", "+global := Outer{inner = {\n+\tn = 0,\n+}}"},
+		{" when ODIN_DEBUG {\n-\tglobal := Holder{<|>}\n }", "+\tglobal := Holder{\n+\t\tn = 0,\n+\t}"},
+		{" run :: proc() {\n \t@(static)\n-\tkept := Holder{<|>}\n }", "+\tkept := Holder{\n+\t\tn = 0,\n+\t}"},
+		{" run :: proc() {\n \t@(thread_local)\n-\tkept := Holder{<|>}\n }", "+\tkept := Holder{\n+\t\tn = 0,\n+\t}"},
+		{" run :: proc() {\n-\tLOCAL :: Holder{<|>}\n }", "+\tLOCAL :: Holder{\n+\t\tn = 0,\n+\t}"},
+		{"-run :: proc(holder := Holder{<|>}) {}", "+run :: proc(holder := Holder{\n+\tn = 0,\n+}) {}"},
+		{" run :: proc() {\n \tholder: Holder\n-\tholder = {<|>}\n }", "+\tholder = {\n+\t\ta = nil,\n+\t\tn = 0,\n+\t}"},
+	}) {
+		lines := strings.split_lines(change[0], context.temp_allocator)
+		diff := strings.builder_make(context.temp_allocator)
+		strings.write_string(&diff, "\n")
+		strings.write_string(&diff, HEADER)
+		for line in lines {
+			strings.write_string(&diff, line)
+			strings.write_string(&diff, "\n")
+			if strings.has_prefix(line, "-") {
+				strings.write_string(&diff, change[1])
+				strings.write_string(&diff, "\n")
+			}
+		}
+		expect_refactoring(t, FILL, strings.to_string(diff))
+	}
+	expect_no_code_action(t, FILL, "package game\n\nHolder :: struct { a: any, n: int }\n\nglobal := Holder{n = 1<|>}\n")
+}
+
+@(test)
+fill_fields_writes_braces_for_an_enum_whose_zero_member_has_no_name :: proc(t: ^testing.T) {
+	expect_refactoring(t, FILL, `
+ package game
+ 
+ Kind :: enum { _, Round }
+ Shape :: struct { kind: Kind, size: int }
+ 
+-shape := Shape{size = 1<|>}
++shape := Shape{size = 1, kind = {}}
+`)
+}
+
+@(test)
+fill_fields_is_refused_where_a_new_name_would_mean_another_field :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, FILL, "would mean something else", `
+package game
+
+Deep :: struct { v: int }
+First :: struct { using deep: Deep }
+Second :: struct { v, w: int }
+Twice :: struct { using first: First, using second: Second }
+
+run :: proc() {
+	t := Twice{w = 1<|>}
+}
+`)
+}
+
+@(test)
+fill_fields_takes_a_literal_with_any_line_break_as_one_of_several_lines :: proc(t: ^testing.T) {
+	expect_refactoring(t, FILL, `
+ package game
+ 
+ Point :: struct { x, y: int }
+ Line :: struct { from, to: Point, width: int }
+ 
+ run :: proc() {
+ 	line := Line{from = {
+ 		x = 1,
+ 		y = 2,
+-	}<|>}
++	},
++		to = {},
++		width = 0}
+ }
+`)
+}
+
+@(test)
+fill_fields_takes_the_indentation_from_code_and_not_from_comments :: proc(t: ^testing.T) {
+	expect_refactoring(t, FILL, `
+ /*
+     A header.
+ */
+ package game
+ 
+ Point :: struct { x, y: int }
+ 
+-p := Point{<|>}
++p := Point{
++	x = 0,
++	y = 0,
++}
+ 
+ run :: proc() {
+ 	q := 1
+ }
+`)
+}
+
+@(test)
+fill_fields_is_offered_right_after_a_procedure_in_a_literal :: proc(t: ^testing.T) {
+	expect_refactoring(t, FILL, `
+ package game
+ 
+ Button :: struct { press: proc(), size: int }
+ 
+ run :: proc() {
+ 	button := Button{press = proc() {
+-	}<|>}
++	},
++		size = 0}
+ }
 `)
 }

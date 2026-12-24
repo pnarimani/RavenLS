@@ -3,13 +3,18 @@ package fill_fields
 import "../../sema"
 
 @(private)
+Hidden :: struct {
+	nil_, false_: bool,
+}
+
+@(private)
 Zero :: struct {
 	text:   string,
 	member: ^sema.Symbol,
 }
 
 @(private)
-zero_of :: proc(target: Target, field: ^sema.Symbol) -> Zero {
+zero_of :: proc(target: ^Target, field: ^sema.Symbol) -> Zero {
 	base := sema.base_type(sema.type_of(target.session, field))
 	if base == nil {
 		return {text = "{}"}
@@ -24,7 +29,7 @@ zero_of :: proc(target: Target, field: ^sema.Symbol) -> Zero {
 	case sema.Enum:
 		for value in variant.values {
 			sema.type_of(target.session, value)
-			if number, is_number := value.value.(i128); is_number && number == 0 {
+			if number, is_number := value.value.(i128); is_number && number == 0 && value.name != "_" {
 				return {text = ".", member = value}
 			}
 		}
@@ -33,7 +38,7 @@ zero_of :: proc(target: Target, field: ^sema.Symbol) -> Zero {
 }
 
 @(private = "file")
-zero_of_basic :: proc(target: Target, basic: sema.Basic) -> string {
+zero_of_basic :: proc(target: ^Target, basic: sema.Basic) -> string {
 	switch {
 	case .Boolean in basic.families:
 		return unless_hidden(target, "false")
@@ -48,11 +53,23 @@ zero_of_basic :: proc(target: Target, basic: sema.Basic) -> string {
 }
 
 @(private = "file")
-unless_hidden :: proc(target: Target, name: string) -> string {
+unless_hidden :: proc(target: ^Target, name: string) -> string {
+	hidden, is_known := target.hidden.?
+	if !is_known {
+		hidden = find_hidden(target)
+		target.hidden = hidden
+	}
+	is_hidden := hidden.nil_ if name == "nil" else hidden.false_
+	return "{}" if is_hidden else name
+}
+
+@(private = "file")
+find_hidden :: proc(target: ^Target) -> (hidden: Hidden) {
 	for visible in sema.visible_names(target.session, target.file, target.literal.open.offset, context.temp_allocator) {
-		if visible.symbol.name == name && visible.origin != .Universe {
-			return "{}"
+		if visible.origin != .Universe {
+			hidden.nil_ ||= visible.symbol.name == "nil"
+			hidden.false_ ||= visible.symbol.name == "false"
 		}
 	}
-	return name
+	return
 }

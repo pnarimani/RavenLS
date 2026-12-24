@@ -222,6 +222,10 @@ keeps_its_bytes_as_levels :: proc(state: ^State, rest: string) -> bool {
 	return len(rest) % state.space_unit == 0 && strings.trim_left(rest, " ") == ""
 }
 
+space_unit :: proc(code: string) -> int {
+	return find_space_unit(code, scan(code))
+}
+
 @(private)
 find_space_unit :: proc(code: string, tokens: []Token) -> int {
 	smallest_before_number := 0

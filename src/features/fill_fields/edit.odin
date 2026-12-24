@@ -1,5 +1,6 @@
 package fill_fields
 
+import "../../format"
 import "../../refactor"
 import "../../sema"
 import "../../syntax"
@@ -15,6 +16,7 @@ Layout :: enum {
 
 @(private)
 plan_fill :: proc(plan: ^refactor.Plan, target: Target) {
+	target := target
 	code := target.file.text
 	open, close := target.literal.open.offset, target.literal.close.offset
 	count := len(target.literal.elems)
@@ -49,15 +51,15 @@ plan_fill :: proc(plan: ^refactor.Plan, target: Target) {
 		case .One_Line, .Before_Closing_Brace:
 			separator := "," if !has_comma && (i > 0 || needs_comma) else ""
 			refactor.write(&text, separator, " " if layout == .One_Line else newline, indent)
-			write_field(&text, target, field)
+			write_field(&text, &target, field)
 			refactor.write(&text, "," if has_comma else "")
 		case .Opening_Lines:
 			refactor.write(&text, newline, indent)
-			write_field(&text, target, field)
+			write_field(&text, &target, field)
 			refactor.write(&text, ",")
 		case .Before_Closing_Line:
 			refactor.write(&text, indent)
-			write_field(&text, target, field)
+			write_field(&text, &target, field)
 			refactor.write(&text, ",", newline)
 		}
 	}
@@ -71,15 +73,8 @@ plan_fill :: proc(plan: ^refactor.Plan, target: Target) {
 layout_of :: proc(target: Target) -> Layout {
 	code := target.file.text
 	open, close := target.literal.open.offset, target.literal.close.offset
-	is_broken := false
-	gap := open
-	for element in target.literal.elems {
-		is_broken ||= strings.contains_rune(code[gap:syntax.first_offset(element)], '\n')
-		gap = syntax.last_offset(element)
-	}
-	is_broken ||= strings.contains_rune(code[gap:close], '\n')
 	switch {
-	case !is_broken:
+	case !strings.contains_rune(code[open:close], '\n'):
 		return .One_Line if len(target.literal.elems) > 0 else .Opening_Lines
 	case strings.trim_left(code[line_start(code, close):close], " \t") == "":
 		return .Before_Closing_Line
@@ -105,17 +100,8 @@ indent_unit :: proc(code, outer: string) -> string {
 	if strings.has_prefix(outer, "\t") {
 		return "\t"
 	}
-	rest := code
-	for line in strings.split_lines_iterator(&rest) {
-		if strings.has_prefix(line, "\t") {
-			break
-		}
-		spaces := len(line) - len(strings.trim_left(line, " "))
-		if spaces > 1 {
-			return line[:spaces]
-		}
-	}
-	return "\t"
+	spaces := format.space_unit(code)
+	return strings.repeat(" ", spaces) if spaces > 0 else "\t"
 }
 
 @(private = "file")
@@ -154,7 +140,7 @@ indentation_of :: proc(code: string, offset: int) -> string {
 }
 
 @(private = "file")
-write_field :: proc(text: ^refactor.Text, target: Target, field: ^sema.Symbol) {
+write_field :: proc(text: ^refactor.Text, target: ^Target, field: ^sema.Symbol) {
 	write_name(text, target, field)
 	zero := zero_of(target, field)
 	refactor.write(text, " = ", zero.text)
@@ -164,7 +150,7 @@ write_field :: proc(text: ^refactor.Text, target: Target, field: ^sema.Symbol) {
 }
 
 @(private = "file")
-write_name :: proc(text: ^refactor.Text, target: Target, symbol: ^sema.Symbol) {
+write_name :: proc(text: ^refactor.Text, target: ^Target, symbol: ^sema.Symbol) {
 	if declared, is_declared := sema.target_of(target.session, symbol); is_declared {
 		refactor.refer(text, symbol.name, declared)
 	} else {
