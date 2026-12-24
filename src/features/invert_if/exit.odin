@@ -230,6 +230,9 @@ plan_exit :: proc(source: ^Source, choice: Choice, around: Surroundings, exit: E
 		end = body.end
 	}
 	strings.write_string(&b, nl)
+	if exit.otherwise != nil && comments_in(body.head) != "" {
+		fmt.sbprintf(&b, "%s%s%s", outer, strings.trim_space(body.head), nl)
+	}
 	strings.write_string(&b, moved_body(code, body, exit.moved, strings.concatenate({base, unit}), outer, nl))
 	if around.is_else_if {
 		fmt.sbprintf(&b, "%s%s}}", nl, base)

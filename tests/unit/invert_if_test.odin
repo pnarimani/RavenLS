@@ -3321,3 +3321,23 @@ invert_if_takes_no_slashes_of_a_string_for_a_comment :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+invert_if_keeps_the_comment_beside_the_brace_of_a_body_that_moves_out :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ 
+ run :: proc(c: bool) {
+-	i<|>f c { // about c
+-		work()
+-	} else {
++	if !c {
+ 		return
+ 	}
++	// about c
++	work()
+ }
+`)
+}
