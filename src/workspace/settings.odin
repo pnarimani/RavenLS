@@ -42,7 +42,7 @@ Settings :: struct {
 	reference_count: int,
 }
 
-@(private = "file")
+@(private)
 Config_File :: struct {
 	odin_root:   string,
 	collections: map[string]string,
@@ -195,7 +195,7 @@ is_odin_root :: proc(path: string) -> bool {
 	return path != "" && os.is_directory(join(path, "core", context.temp_allocator)) && os.is_directory(join(path, "base", context.temp_allocator))
 }
 
-@(private = "file")
+@(private)
 parse_config :: proc(content: []byte, problems: ^[dynamic]string) -> (config: Config_File, ok: bool) {
 	error := json.unmarshal(content, &config, .JSON5, context.allocator, {.Disallow_Unknown_Fields})
 	#partial switch problem in error {
