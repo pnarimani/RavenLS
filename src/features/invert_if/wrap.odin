@@ -455,7 +455,7 @@ collapsed_else :: proc(choice: Choice, parts: ^Parts, edit: Edit) -> Edit {
 	}
 	block, is_block := choice.path[at - 1].derived.(^ast.Block_Stmt)
 	outer, is_if := choice.path[at - 2].derived.(^ast.If_Stmt)
-	if !is_block || !is_if || cast(^ast.Node)outer.else_stmt != choice.path[at - 1] {
+	if !is_block || !is_if || cast(^ast.Node)outer.else_stmt != choice.path[at - 1] || is_before_an_else(choice.path[:at - 1]) {
 		return edit
 	}
 	code := parts.code

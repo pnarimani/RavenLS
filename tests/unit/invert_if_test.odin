@@ -3531,3 +3531,26 @@ invert_if_keeps_a_block_comment_in_front_of_a_statement_it_moves :: proc(t: ^tes
  }
 `)
 }
+
+@(test)
+invert_if_collapses_no_else_block_in_front_of_another_else :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ 
+ run :: proc(c, d, e: bool) {
+ 	if d do if e {
+ 		work()
+ 	} else {
+-		i<|>f c {
+-			return
++		if !c {
++			work()
+ 		}
+-		work()
+ 	}
+ 	else do work()
+ }
+`)
+}
