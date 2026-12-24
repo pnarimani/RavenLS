@@ -72,7 +72,9 @@ code --install-extension bin/odinls.vsix
 The commands **odinls: Restart Server** and **odinls: Show Output** are in the command palette. The server only starts in folders that you trust.
 
 ## JetBrains IDEs
-The plugin works with versions 2026.1 and 2026.2 of the IDEs that have JetBrains' language server support. Build it with `make release` for the server and `make jetbrains-zip` for the plugin. The second works on macOS only and needs IntelliJ IDEA 2026.1, which also brings Java. `IDEA=<path>` names another installation. The first build downloads Gradle and the Kotlin compiler into `bin/`.
+The plugin works with versions 2026.1 and 2026.2 of the IDEs that have JetBrains' language server support. Build it with `make release` for the server and `make jetbrains-zip` for the plugin. The second works on macOS only and needs IntelliJ IDEA 2026.1, which also brings Java. `IDEA=<path>` names another installation.
+
+Neither `make jetbrains-zip` nor `make jetbrains-test` downloads anything unless you say so. The first time, run `DOWNLOAD=1 make jetbrains-zip`, which downloads Gradle, the Kotlin compiler and the libraries of the build into `bin/`. The tests also run JetBrains' plugin verifier, which needs more plugins from JetBrains, about 1.2 GB. `DOWNLOAD=1 make jetbrains-test` downloads them into `bin/jetbrains/build/verifier`. Without them, the tests run and the verifier is skipped.
 
 In the IDE, open **Settings > Plugins**, choose **Install Plugin from Disk** in the menu behind the gear, pick `bin/odinls-jetbrains.zip` and restart if asked.
 

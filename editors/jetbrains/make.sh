@@ -26,6 +26,11 @@ export JAVA_HOME="$idea/Contents/jbr/Contents/Home"
 [ -x "$JAVA_HOME/bin/javac" ] || skip "$idea has no Java compiler"
 export GRADLE_USER_HOME="$repository/bin/gradle"
 
+download=${DOWNLOAD:-}
+gradle=$(sed -n 's|.*/\(gradle-[^/]*\)\.zip$|\1|p' "$plugin/gradle/wrapper/gradle-wrapper.properties")
+[ "$download" = 1 ] || ls "$GRADLE_USER_HOME/wrapper/dists/$gradle"/*/*/bin/gradle >/dev/null 2>&1 ||
+	skip "Gradle and what it builds with are not in bin/gradle yet (DOWNLOAD=1 make jetbrains-$wanted downloads them)"
+
 clion=$(find_ide CLion 26)
 rider=$(find_ide Rider 26)
 for name in "CLion:$clion" "Rider:$rider"; do
@@ -33,16 +38,28 @@ for name in "CLion:$clion" "Rider:$rider"; do
 done
 
 cd "$plugin"
+unverified=
 case $wanted in
 test)
 	set -- testAll verifyPlugin
+	if [ "$download" != 1 ] && ! ls "$repository/bin/jetbrains/build/verifier/loaded-plugins"/*.zip >/dev/null 2>&1; then
+		set -- testAll
+		unverified="SKIPPED: the plugin verifier needs plugins from JetBrains, which are not in bin/jetbrains/build/verifier (DOWNLOAD=1 make jetbrains-test downloads them, about 1.2 GB)"
+	fi
 	;;
 zip)
 	set -- buildPlugin
 	;;
 esac
-sandbox-exec -f "$plugin/no-home-writes.sb" -D HOME="$home" -D REPOSITORY="$repository" \
-	./gradlew --quiet "$@" -Pkotlin.project.persistent.dir="$repository/bin/jetbrains/kotlin" -Pidea="$idea" -PtestIdes="${TEST_IDES:-$clion}" -PverifyIdes="$clion:$rider"
+[ "$download" = 1 ] || set -- --offline "$@"
+status=0
+sandbox-exec -f "$plugin/no-home-writes.sb" -D HOME="$home" -D REPOSITORY="$repository" -D DOWNLOAD="$download" \
+	./gradlew --quiet "$@" -Pkotlin.project.persistent.dir="$repository/bin/jetbrains/kotlin" -Pidea="$idea" -PtestIdes="${TEST_IDES:-$clion}" -PverifyIdes="$clion:$rider" || status=$?
+[ -z "$unverified" ] || echo "$unverified"
+if [ "$status" != 0 ]; then
+	[ "$download" = 1 ] || echo "Nothing is downloaded unless you say so. If something was not there, DOWNLOAD=1 make jetbrains-$wanted downloads it"
+	exit "$status"
+fi
 if [ "$wanted" = zip ]; then
 	cp "$repository/bin/jetbrains/build/distributions/odinls-0.1.0.zip" "$repository/bin/odinls-jetbrains.zip"
 	echo "bin/odinls-jetbrains.zip"
