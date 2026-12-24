@@ -208,8 +208,8 @@ list_edits :: proc(state: ^State) -> []Edit {
 
 @(private = "file")
 blanks_before_line_break :: proc(gap: string) -> int {
-	line := gap[:strings.index_byte(gap, '\n')]
-	return len(strings.trim_suffix(line, "\r"))
+	line := strings.trim_suffix(gap[:strings.index_byte(gap, '\n')], "\r")
+	return len(line) if strings.trim_left(line, " \t") == "" else 0
 }
 
 @(private = "file")

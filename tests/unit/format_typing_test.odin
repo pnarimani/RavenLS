@@ -204,3 +204,32 @@ typing_in_a_group_keeps_the_column_of_the_lines_above :: proc(t: ^testing.T) {
 	code := "package game\n\nA       :: 1\nLONGEST :: 2\n\n// more of them\n\n// and another\n\nB       :: 3;"
 	testing.expect_value(t, format.apply(code, format.edits_after_typing(code, ';', len(code))), code)
 }
+
+@(test)
+a_line_break_behind_a_backslash_keeps_it :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	for code in ([]string{
+		"package a\n\nf :: proc(a, b: int) -> int {\n\tx := a \\\n\t\n}\n",
+		"package a\n\nf :: proc(a, b: bool) {\n\tif a \\\n\t\n}\n",
+		"package a\n\nf :: proc(a, b: int) -> int {\n\tif a > b {\n\t\treturn a \\\n\t\t\n\t}\n\treturn b\n}\n",
+	}) {
+		offset := strings.index(code, "\\\n") + 2
+		formatted := format.apply(code, format.edits_after_typing(code, '\n', offset))
+		testing.expectf(t, strings.contains(formatted, " \\\n"), "%q", formatted)
+	}
+}
+
+@(test)
+formatting_a_selection_that_ends_behind_a_backslash_keeps_it :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	for code in ([]string{
+		"package a\n\nf :: proc(a, b: int) -> bool {\n\treturn (\n\t\ta == 1 &&\n\t\tb == 1 \\\n\t)\n}\n",
+		"package a\n\nf :: proc(a, b: int) -> int {\n\tx := a \\\n\t\t+ b\n\treturn x\n}\n",
+		"package a\n\ng :: proc(a: int) {}\n\nf :: proc() {\n\tg \\\n\t(1)\n}\n",
+	}) {
+		backslash := strings.index_byte(code, '\\')
+		selection := format.Range{strings.last_index_byte(code[:backslash], '\n') + 1, backslash - 1}
+		formatted := format.apply(code, format.edits_in(code, selection))
+		testing.expectf(t, strings.contains(formatted, " \\\n"), "%q", formatted)
+	}
+}
