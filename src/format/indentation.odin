@@ -57,7 +57,15 @@ split_indentation :: proc(state: ^State, old: string) -> (indentation: Indentati
 		indentation.levels += 1
 		indentation.rest = indentation.rest[len(unit):]
 	}
+	if state.space_unit == 0 && is_whole_levels_of_spaces(state.style, indentation.rest) {
+		return {indentation.levels + len(indentation.rest) / state.style.tab_width, ""}
+	}
 	return
+}
+
+@(private = "file")
+is_whole_levels_of_spaces :: proc(style: Style, rest: string) -> bool {
+	return len(rest) % style.tab_width == 0 && strings.trim_left(rest, " ") == ""
 }
 
 @(private = "file")

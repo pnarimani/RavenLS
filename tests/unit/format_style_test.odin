@@ -1,5 +1,6 @@
 package unit_tests
 
+import "../../src/format"
 import "core:testing"
 
 @(test)
@@ -81,6 +82,15 @@ indentation_with_spaces_settles_after_one_run :: proc(t: ^testing.T) {
 === odinls.json
  {"format": {"indentation": "spaces"}}
 `)
+}
+
+@(test)
+a_block_that_ends_outside_a_turned_off_region_settles_after_one_run :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	code := "package game\n\nmain :: proc() {\n    a := 1\n// odinls: format off\n    g :: proc() {\n        b :=  2\n// odinls: format on\n    }\n}\n"
+	once := format.apply(code, format.edits_of(code))
+	testing.expect_value(t, once, "package game\n\nmain :: proc() {\n\ta := 1\n// odinls: format off\n    g :: proc() {\n        b :=  2\n// odinls: format on\n\t}\n}\n")
+	testing.expect_value(t, format.apply(once, format.edits_of(once)), once)
 }
 
 @(test)
