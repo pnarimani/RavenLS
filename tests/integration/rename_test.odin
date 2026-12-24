@@ -30,7 +30,7 @@ renamed_packages_compile_and_can_be_renamed_back :: proc(t: ^testing.T) {
 		if !testing.expectf(t, os.is_directory(directory), "%s does not exist", directory) {
 			continue
 		}
-		report := semantics.rename_and_back(t, {directory}, recorded.stride, semantics.check_with_compiler)
+		report := semantics.rename_and_back(t, {directory}, recorded.stride)
 		for problem in report.problems {
 			testing.expectf(t, false, "%s: %s", recorded.package_name, problem)
 		}

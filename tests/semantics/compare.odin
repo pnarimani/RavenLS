@@ -81,7 +81,7 @@ agreement :: proc(counts: Counts, aspect: Aspect) -> f64 {
 }
 
 @(private)
-ask_compiler :: proc(directory, target: string) -> (answers: export.Semantics, problem: string) {
+ask_compiler :: proc(directory, target: string, error_text: ^string = nil) -> (answers: export.Semantics, problem: string) {
 	output, error := os.create_temp_file("", "odinls-semantics-*", {})
 	if error != nil {
 		return {}, "could not create a temporary file"
@@ -98,6 +98,9 @@ ask_compiler :: proc(directory, target: string) -> (answers: export.Semantics, p
 	_, _, errors, run_error := os.process_exec({command = command[:]}, context.allocator)
 	if run_error != nil {
 		return {}, "could not run the compiler"
+	}
+	if error_text != nil && strings.contains(string(errors), "Error") {
+		error_text^ = string(errors)[:min(len(errors), 600)]
 	}
 	content, read_error := os.read_entire_file(path, context.allocator)
 	if read_error != nil || len(content) == 0 {

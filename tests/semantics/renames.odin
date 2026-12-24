@@ -14,6 +14,7 @@ import "core:testing"
 
 Rename_Report :: struct {
 	names:        int,
+	checks:       int,
 	renamed:      int,
 	reverted:     int,
 	linked:       int,
@@ -36,7 +37,7 @@ start_for_renames :: proc(t: ^testing.T, directory: string) -> ^testkit.Client {
 	return testkit.start_server_in(t, directory, options)
 }
 
-@(private = "file")
+@(private)
 Step :: struct {
 	path:      string,
 	position:  lsp.Position,
@@ -44,9 +45,10 @@ Step :: struct {
 	new_name:  string,
 	before:    map[string]string,
 	is_linked: bool,
+	edits:     map[string][]lsp.Text_Edit,
 }
 
-rename_and_back :: proc(t: ^testing.T, packages: []string, stride: int, check: proc(directory: string) -> string) -> (report: Rename_Report) {
+rename_and_back :: proc(t: ^testing.T, packages: []string, stride: int) -> (report: Rename_Report) {
 	directory := testkit.create_directory(nil)
 	defer testkit.remove_directory(directory)
 	for source in packages {
@@ -67,6 +69,13 @@ rename_and_back :: proc(t: ^testing.T, packages: []string, stride: int, check: p
 		testkit.open_document(client, path, original[path])
 	}
 
+	works_before := make(map[string]bool)
+	for source in packages {
+		for target in TARGETS {
+			works_before[strings.concatenate({source, target})] = check_with_compiler(testkit.path_in(directory, os.base(source)), target) == ""
+		}
+	}
+
 	steps := make([dynamic]Step)
 	count := 0
 	for path in paths {
@@ -79,7 +88,7 @@ rename_and_back :: proc(t: ^testing.T, packages: []string, stride: int, check: p
 			position := declarations_in(client, path)[i]
 			report.names += 1
 			old_name := name_in_document(client, path, position)
-			step := Step{path, position, old_name, fmt.aprintf("renamed_%d", count), nil, false}
+			step := Step{path, position, old_name, fmt.aprintf("renamed_%d", count), nil, false, nil}
 			if apply_rename(client, &step, step.new_name, &report.refused) {
 				report.renamed += 1
 				append(&steps, step)
@@ -90,8 +99,14 @@ rename_and_back :: proc(t: ^testing.T, packages: []string, stride: int, check: p
 		testkit.save_document(client, path)
 	}
 	for source in packages {
-		if problem := check(testkit.path_in(directory, os.base(source))); problem != "" {
-			append(&report.problems, fmt.aprintf("%s does not compile after %d renames: %s", os.base(source), report.renamed, problem))
+		for target in TARGETS {
+			if !works_before[strings.concatenate({source, target})] {
+				continue
+			}
+			report.checks += 1
+			if problem := check_with_compiler(testkit.path_in(directory, os.base(source)), target); problem != "" {
+				append(&report.problems, fmt.aprintf("%s does not compile for %s after %d renames: %s", os.base(source), target, report.renamed, problem))
+			}
 		}
 	}
 	#reverse for &step in steps {
@@ -122,8 +137,12 @@ rename_and_back :: proc(t: ^testing.T, packages: []string, stride: int, check: p
 	return
 }
 
-check_with_compiler :: proc(directory: string) -> string {
-	_, _, errors, run_error := os.process_exec({command = {"odin", "check", directory, "-no-entry-point"}}, context.allocator)
+@(private, rodata)
+TARGETS := []string{"darwin_arm64", "linux_amd64", "windows_amd64", "js_wasm32"}
+
+@(private = "file")
+check_with_compiler :: proc(directory, target: string) -> string {
+	_, _, errors, run_error := os.process_exec({command = {"odin", "check", directory, "-no-entry-point", fmt.aprintf("-target:%s", target)}}, context.allocator)
 	if run_error != nil {
 		return "could not run the compiler"
 	}
@@ -131,7 +150,7 @@ check_with_compiler :: proc(directory: string) -> string {
 	return output[:min(len(output), 3000)] if strings.contains(output, "Error") else ""
 }
 
-@(private = "file")
+@(private)
 apply_rename :: proc(client: ^testkit.Client, step: ^Step, new_name: string, refused: ^map[string]int) -> bool {
 	params := lsp.Rename_Params{{testkit.uri_in(client, step.path)}, step.position, new_name}
 	answer, answered := testkit.wait_for_answer(client, testkit.send_request(client, "textDocument/rename", params), COMPARISON_TIMEOUT)
@@ -146,10 +165,12 @@ apply_rename :: proc(client: ^testkit.Client, step: ^Step, new_name: string, ref
 	edit: lsp.Workspace_Edit
 	lsp.decode(answer.result, &edit)
 	step.before = make(map[string]string)
+	step.edits = make(map[string][]lsp.Text_Edit)
 	step.is_linked ||= strings.contains(answer.result, "@(link_name=")
 	for uri, edits in edit.changes {
 		path := testkit.document_path(client, uri)
 		step.before[path] = testkit.code_at(client, path)
+		step.edits[path] = edits
 		code, _ := text.apply_edits(step.before[path], edits, client.encoding)
 		testkit.change_document(client, path, code)
 		if path == step.path {
@@ -178,7 +199,7 @@ moved_position :: proc(position: lsp.Position, edits: []lsp.Text_Edit, new_name:
 	return moved
 }
 
-@(private = "file")
+@(private)
 name_in_document :: proc(client: ^testkit.Client, path: string, position: lsp.Position) -> string {
 	code := testkit.code_at(client, path)
 	start := text.offset_at(code, text.line_starts(code, context.temp_allocator), position, client.encoding)
@@ -189,7 +210,7 @@ name_in_document :: proc(client: ^testkit.Client, path: string, position: lsp.Po
 	return strings.clone(code[start:end])
 }
 
-@(private = "file")
+@(private)
 declarations_in :: proc(client: ^testkit.Client, path: string) -> []lsp.Position {
 	positions, _ := testkit.request_result(client, LIST_METHOD, lsp.Text_Document_Params{{testkit.uri_in(client, path)}}, []lsp.Position)
 	return positions
@@ -206,7 +227,7 @@ list_declarations :: proc(ctx: ^request.Context, params: lsp.Text_Document_Param
 	return positions[:]
 }
 
-@(private = "file")
+@(private)
 copy_package :: proc(source, destination: string) {
 	os.make_directory_all(destination)
 	entries, _ := os.read_all_directory_by_path(source, context.allocator)
@@ -221,7 +242,7 @@ copy_package :: proc(source, destination: string) {
 	}
 }
 
-@(private = "file")
+@(private)
 collect_paths :: proc(directory, name: string, paths: ^[dynamic]string) {
 	entries, _ := os.read_all_directory_by_path(directory, context.allocator)
 	for entry in entries {
