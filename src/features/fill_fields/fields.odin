@@ -41,10 +41,11 @@ literal_to_fill :: proc(session: ^sema.Session, file: ^syntax.File, offset: int)
 
 @(private = "file")
 literal_at :: proc(file: ^syntax.File, offset: int) -> ^ast.Comp_Lit {
-	#reverse for node in syntax.path_at(file, offset) {
+	path := syntax.path_at(file, offset)
+	#reverse for node, i in path {
 		#partial switch found in node.derived {
 		case ^ast.Comp_Lit:
-			return found
+			return found if are_blocks_closed(file, path[:i]) else nil
 		case ^ast.Block_Stmt:
 			return nil
 		}
@@ -53,9 +54,25 @@ literal_at :: proc(file: ^syntax.File, offset: int) -> ^ast.Comp_Lit {
 }
 
 @(private = "file")
+are_blocks_closed :: proc(file: ^syntax.File, around: []^ast.Node) -> bool {
+	for node in around {
+		block, is_block := node.derived.(^ast.Block_Stmt)
+		if is_block && !block.uses_do && !is_closing_brace(file, block.close.offset) {
+			return false
+		}
+	}
+	return true
+}
+
+@(private = "file")
+is_closing_brace :: proc(file: ^syntax.File, offset: int) -> bool {
+	return offset < len(file.text) && file.text[offset] == '}'
+}
+
+@(private = "file")
 is_whole :: proc(file: ^syntax.File, literal: ^ast.Comp_Lit) -> bool {
 	open, close := literal.open.offset, literal.close.offset
-	if close <= open || close >= len(file.text) || file.text[close] != '}' {
+	if close <= open || !is_closing_brace(file, close) {
 		return false
 	}
 	for error in syntax.errors(file) {

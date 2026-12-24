@@ -1,6 +1,7 @@
 package unit_tests
 
 import "../testkit"
+import "core:strings"
 import "core:testing"
 
 FILL :: "Fill missing struct fields"
@@ -333,4 +334,214 @@ fill_fields_writes_the_line_endings_and_indentation_of_the_file :: proc(t: ^test
 	testing.expect_value(t, spaces, "package game\n\nPoint :: struct { x, y: int }\n\nrun :: proc() {\n    p := Point{\n        x = 0,\n        y = 0,\n    }\n}\n")
 	windows := testkit.code_after_refactoring(t, FILL, "package game\r\n\r\nPoint :: struct { x, y: int }\r\n\r\np := Point{\r\n\tx = 1<|>\r\n}\r\n")
 	testing.expect_value(t, windows, "package game\r\n\r\nPoint :: struct { x, y: int }\r\n\r\np := Point{\r\n\tx = 1,\r\n\ty = 0,\r\n}\r\n")
+}
+
+@(test)
+fill_fields_fills_a_using_field_as_a_whole :: proc(t: ^testing.T) {
+	expect_refactoring(t, FILL, `
+ package game
+ 
+ Position :: struct { x, y: int }
+ Entity :: struct { using position: Position, id: int }
+ Player :: struct { using entity: Entity, lives: int }
+ 
+ run :: proc() {
+-	p := Player{lives = 3<|>}
++	p := Player{lives = 3, entity = {}}
+ 	_ = p
+ }
+`)
+}
+
+@(test)
+fill_fields_fills_the_rest_of_a_using_field_that_is_partly_set :: proc(t: ^testing.T) {
+	expect_refactoring(t, FILL, `
+ package game
+ 
+ Position :: struct { x, y: int }
+ Entity :: struct { using position: Position, id: int }
+ Player :: struct { using entity: Entity, lives: int }
+ 
+ run :: proc() {
+-	p := Player{x = 1<|>}
++	p := Player{x = 1, y = 0, id = 0, lives = 0}
+ 	_ = p
+ }
+`)
+	expect_refactoring(t, FILL, `
+ package game
+ 
+ Position :: struct { x, y: int }
+ Entity :: struct { using position: Position, id: int }
+ 
+ run :: proc() {
+-	e := Entity{id = 1<|>}
++	e := Entity{id = 1, position = {}}
+ 	_ = e
+ }
+`)
+}
+
+@(test)
+fill_fields_leaves_a_using_field_that_it_cannot_split :: proc(t: ^testing.T) {
+	expect_refactoring(t, FILL, `
+ package game
+ 
+ Number :: struct #raw_union { whole: int, part: f32 }
+ Mixed :: struct { using axes: [3]f32, using number: Number, id: int }
+ 
+ run :: proc() {
+-	m := Mixed{x = 1, whole = 2<|>}
++	m := Mixed{x = 1, whole = 2, id = 0}
+ 	_ = m
+ }
+`)
+}
+
+@(test)
+fill_fields_works_on_every_kind_of_literal_with_fields :: proc(t: ^testing.T) {
+	expect_refactoring(t, FILL, `
+ package game
+ 
+ Point :: struct { x, y: int }
+ Line :: struct { from, to: Point }
+ 
+ run :: proc() {
+-	l := Line{from = Point{x = 1<|>}}
++	l := Line{from = Point{x = 1, y = 0}}
+ 	_ = l
+ }
+`)
+	expect_refactoring(t, FILL, `
+ package game
+ 
+ Point :: struct { x, y: int }
+ 
+ run :: proc() {
+-	points := []Point{{x = 1}, {<|>y = 2}}
++	points := []Point{{x = 1}, {y = 2, x = 0}}
+ 	_ = points
+ }
+`)
+	expect_refactoring(t, FILL, `
+ package game
+ 
+ Header :: bit_field u16 { length: int | 12, last: bool | 1 }
+ 
+ run :: proc() {
+-	h := Hea<|>der{}
++	h := Header{
++		length = 0,
++		last = false,
++	}
+ 	_ = h
+ }
+`)
+	expect_refactoring(t, FILL, `
+=== shapes/shapes.odin
+ package shapes
+ 
+ Kind :: enum { Round, Square }
+ Shape :: struct { kind: Kind, size: f32 }
+=== main.odin
+ package game
+ 
+ import "shapes"
+ 
+ run :: proc() {
+-	s := &shapes.Shape{<|>}
++	s := &shapes.Shape{
++		kind = .Round,
++		size = 0,
++	}
+ 	_ = s
+ }
+`)
+}
+
+@(test)
+fill_fields_is_offered_where_a_value_or_key_is_unknown :: proc(t: ^testing.T) {
+	expect_refactoring(t, FILL, `
+ package game
+ 
+ Point :: struct { x, y: int }
+ 
+ run :: proc() {
+-	p := Point{x = missing<|>, z = 2}
++	p := Point{x = missing, z = 2, y = 0}
+ }
+`)
+}
+
+@(test)
+fill_fields_is_not_offered_where_there_is_nothing_to_fill :: proc(t: ^testing.T) {
+	HEADER :: "package game\n\nPoint :: struct { x, y: int }\nNumber :: struct #raw_union { whole: int, part: f32 }\nEmpty :: struct {}\n\n"
+	for code in ([]string {
+		"p := Point{x = 1, y = 2<|>}",
+		"p := Point{1<|>}",
+		"p := Point{1, 2<|>}",
+		"p := Point{x = 1, 2<|>}",
+		"n := Number{<|>}",
+		"e := Empty{<|>}",
+		"a := [2]int{<|>}",
+		"m := map[string]int{<|>}",
+		"u := Unknown{<|>}",
+		"u := {<|>}",
+		"p: Point<|>",
+		"run :: proc() {\n\tp := Point{}\n\t_ = p<|>\n}",
+		"Holder :: struct { call: proc() }\nh := Holder{call = proc() {\n\t<|>\n}}",
+	}) {
+		expect_no_code_action(t, FILL, strings.concatenate({HEADER, code, "\n"}, context.temp_allocator))
+	}
+}
+
+@(test)
+fill_fields_is_not_offered_in_a_broken_literal :: proc(t: ^testing.T) {
+	HEADER :: "package game\n\nPoint :: struct { x, y: int }\n\n"
+	for code in ([]string {
+		"p := Point{<|>",
+		"p := Point{x = 1<|>",
+		"p := Point{x =<|>}",
+		"p := Point{x<|>}",
+		"p := Point{x = 1 y<|>}",
+		"run :: proc() {\n\tp := Point{x = 1<|>\n}",
+		"run :: proc() {\n\tp := Point{<|>\n\t_ = p\n}",
+		"run :: proc() {\n\tp := Point{x = 1,<|>\n}\n\nother :: proc() {}",
+	}) {
+		expect_no_code_action(t, FILL, strings.concatenate({HEADER, code, "\n"}, context.temp_allocator))
+	}
+}
+
+@(test)
+fill_fields_works_while_the_code_around_it_is_broken :: proc(t: ^testing.T) {
+	expect_refactoring(t, FILL, `
+ package game
+ 
+ Point :: struct { x, y: int }
+ 
+ run :: proc() {
+ 	if 
+-	p := Point{x = 1<|>}
++	p := Point{x = 1, y = 0}
+ 	other(
+ }
+`)
+}
+
+@(test)
+fill_fields_gives_the_edit_at_once_to_an_editor_that_cannot_ask_later :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	options := testkit.default_options()
+	options.eager_code_actions = true
+	files, _ := testkit.parse_project("package game\n\nPoint :: struct { x, y: int }\n\np := Point{x = 1}\n")
+	client := testkit.start_in_process_server(t, files, options)
+	defer testkit.disconnect(client)
+	expect_refactoring(client, FILL, `
+ package game
+ 
+ Point :: struct { x, y: int }
+ 
+-p := Point{x = 1<|>}
++p := Point{x = 1, y = 0}
+`)
 }
