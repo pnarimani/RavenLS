@@ -20,6 +20,9 @@ vim.api.nvim_create_autocmd('LspAttach', {
         end, { buffer = event.buf, desc = description })
       end
     end
+    if client:supports_method('textDocument/inlayHint') then
+      vim.lsp.inlay_hint.enable(true, { bufnr = event.buf })
+    end
     if client:supports_method('textDocument/completion') then
       vim.lsp.completion.enable(true, client.id, event.buf, { autotrigger = true })
     end

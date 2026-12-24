@@ -50,6 +50,8 @@ Checking :: struct {
 	results:           arenas.Pool,
 	publisher:         ^threads.Thread,
 	runner:            ^threads.Thread,
+	greyer:            ^threads.Thread,
+	greying:           Greying,
 }
 
 @(private)
@@ -74,9 +76,12 @@ start :: proc(host: ^service.Host) -> rawptr {
 	checking.open_files = make(map[string]Open_File)
 	checking.events = make([dynamic]Event)
 	checking.request.paths = make(map[string]bool)
+	checking.greying.wanted = make(map[string]Wanted)
+	checking.greying.constants = make(map[string]u64)
 	arenas.init(&checking.results, PROBLEM_ARENA_LIMITS)
 	checking.publisher = threads.start(checking, publish_events)
 	checking.runner = threads.start(checking, run_requests)
+	checking.greyer = threads.start(checking, run_greying)
 	return checking
 }
 
@@ -94,7 +99,9 @@ stop :: proc(data: rawptr) {
 		interrupt(checking)
 	}
 	sync.signal(&checking.request_arrived)
+	sync.signal(&checking.greying.arrived)
 	threads.destroy(checking.runner)
+	threads.destroy(checking.greyer)
 
 	{
 		sync.guard(&checking.mutex)
@@ -108,6 +115,7 @@ stop :: proc(data: rawptr) {
 	}
 	delete(checking.events)
 	destroy_request(checking.request)
+	destroy_greying(&checking.greying)
 	for _, shown in checking.open_files {
 		syntax.release(shown.file)
 	}
@@ -130,6 +138,7 @@ destroy_request :: proc(request: Request) {
 @(private)
 settings_changed :: proc(data: rawptr, owner: ^service.Owner, settings: ^workspace.Settings) {
 	checking := (^Checking)(data)
+	grey_open_files(checking, service.current_view(owner))
 	view := snapshot.retain(service.current_view(owner))
 	sync.guard(&checking.mutex)
 	checking.request.has_changed_settings = true
@@ -149,6 +158,11 @@ document_changed :: proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File
 	delete_key(&checking.open_files, file.path)
 	checking.open_files[file.path] = {syntax.retain(file), is_edit || previous.is_edited}
 	if !was_open || previous.file.version != file.version {
+		if was_open {
+			grey_typed_file(checking, service.current_view(owner), file.path)
+		} else {
+			grey_open_files(checking, service.current_view(owner))
+		}
 		request_check(checking, service.current_view(owner), file.path, is_edit)
 	}
 	if was_open {
@@ -159,6 +173,7 @@ document_changed :: proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File
 @(private)
 document_saved :: proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File) {
 	if is_odin_code(file.path) {
+		grey_open_files((^Checking)(data), service.current_view(owner))
 		request_check((^Checking)(data), service.current_view(owner), file.path, false)
 	}
 }
@@ -205,6 +220,7 @@ refresh_view :: proc(refresh: ^Refresh, owner: ^service.Owner) {
 		delete_key(&checking.open_files, shown.file.path)
 		post_event(checking, {kind = .Closed, file = syntax.retain(shown.file)})
 	}
+	grey_open_files(checking, view)
 	snapshot.retain(view)
 	sync.guard(&checking.mutex)
 	for shown in closed {
@@ -264,7 +280,7 @@ interrupt :: proc(checking: ^Checking) {
 	cancel_process(&checking.slot)
 }
 
-@(private = "file")
+@(private)
 is_odin_code :: proc(path: string) -> bool {
 	return strings.has_suffix(path, ".odin") || !os.is_absolute_path(path)
 }
@@ -278,6 +294,7 @@ Event_Kind :: enum {
 	Kept,
 	Forgotten,
 	Settled,
+	Greyed,
 }
 
 @(private)
@@ -288,6 +305,8 @@ Event :: struct {
 	result:        Result,
 	keeps_library: bool,
 	newest_seen:   syntax.File_Id,
+	inactive:      service.Inactive_Code,
+	message:       string,
 }
 
 @(private)
@@ -375,6 +394,8 @@ handle_event :: proc(board: ^Board, event: Event) {
 		forget_findings(board)
 	case .Settled:
 		settle(board, event.newest_seen)
+	case .Greyed:
+		grey_out(board, event.path, event.inactive, event.message)
 	}
 }
 

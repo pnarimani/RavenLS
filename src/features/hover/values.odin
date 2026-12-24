@@ -19,7 +19,7 @@ add_value :: proc(sheet: ^Sheet, subject: ^Subject) {
 	symbol := subject.symbol
 	type := sema.type_of(session, symbol)
 	if .Enum_Value in symbol.flags {
-		add_fact(sheet, "Value of `%s`: %s", sema.text_of_type(session, type), described_number(symbol.value, ""))
+		add_fact(sheet, "Value of `%s`: %s", sema.shown_text_of_type(session, type), described_number(symbol.value, ""))
 		return
 	}
 	if symbol.kind != .Constant || is_set(type) {

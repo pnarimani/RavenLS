@@ -448,7 +448,7 @@ a_file_for_another_target_keeps_its_syntax_errors :: proc(t: ^testing.T) {
 	expect_no_diagnostics(client, "package game\n")
 	testkit.open_document(client, OTHER, "package game\n\nx := )\n")
 	type_and_wait(client, "package game\n\nz := 1\n")
-	expect_diagnostics(client, "\n=== " + OTHER + "\npackage game\n\nx := <error|)|>\n")
+	expect_diagnostics(client, "\n=== " + OTHER + "\n<hint: not compiled for|package game\n\nx := <error|)|>|>\n")
 }
 
 @(test)

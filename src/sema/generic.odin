@@ -260,7 +260,10 @@ find_instance :: proc(c: ^Program, symbol: ^Symbol, arguments: []Type_Argument) 
 		}
 		for argument, i in arguments {
 			known := instance.arguments[i]
-			if known.name != argument.name || !values_equal(c, known.value, argument.value) || !are_identical(c, known.type, argument.type) {
+			if known.name != argument.name || !values_equal(c, known.value, argument.value) || !are_identical(c, known.type, argument.type) || !have_same_aliases(known.type, argument.type) {
+				continue search
+			}
+			if of_value, is_type := argument.value.(^Type); is_type && !have_same_aliases(known.value.(^Type), of_value) {
 				continue search
 			}
 		}

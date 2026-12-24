@@ -298,6 +298,63 @@ is_generic :: proc(type: ^Type, depth := 0) -> bool {
 }
 
 @(private)
+canonical_of :: proc(type: ^Type) -> ^Type {
+	return type.canonical if type.canonical != nil else type
+}
+
+@(private)
+aliased :: proc(c: ^Program, type: ^Type, alias: ^Symbol) -> ^Type {
+	if type == nil {
+		return nil
+	}
+	if named, is_named := type.variant.(Named); is_named && named.base == nil {
+		return type
+	}
+	copied := create_type(c, type.variant)
+	copied.canonical, copied.alias = canonical_of(type), alias
+	return copied
+}
+
+@(private)
+have_same_aliases :: proc(a, b: ^Type, depth := 0) -> bool {
+	if a == b || a == nil || b == nil || depth > MAX_TEXT_DEPTH {
+		return true
+	}
+	if a.alias != b.alias {
+		return false
+	}
+	next := depth + 1
+	#partial switch left in a.variant {
+	case Named:
+		right := b.variant.(Named) or_return
+		for argument, i in left.arguments {
+			if i < len(right.arguments) && !have_same_aliases(argument.type, right.arguments[i].type, next) {
+				return false
+			}
+		}
+	case Pointer:
+		right := b.variant.(Pointer) or_return
+		return have_same_aliases(left.element, right.element, next)
+	case Multi_Pointer:
+		right := b.variant.(Multi_Pointer) or_return
+		return have_same_aliases(left.element, right.element, next)
+	case Array:
+		right := b.variant.(Array) or_return
+		return have_same_aliases(left.element, right.element, next)
+	case Slice:
+		right := b.variant.(Slice) or_return
+		return have_same_aliases(left.element, right.element, next)
+	case Dynamic_Array:
+		right := b.variant.(Dynamic_Array) or_return
+		return have_same_aliases(left.element, right.element, next)
+	case Map:
+		right := b.variant.(Map) or_return
+		return have_same_aliases(left.key, right.key, next) && have_same_aliases(left.value, right.value, next)
+	}
+	return true
+}
+
+@(private)
 values_equal :: proc(c: ^Program, a, b: Value) -> bool {
 	switch left in a {
 	case bool:
@@ -328,6 +385,9 @@ are_identical :: proc(c: ^Program, a, b: ^Type, depth := 0) -> bool {
 	}
 	if a == nil || b == nil || depth > 32 {
 		return false
+	}
+	if a.canonical != nil || b.canonical != nil {
+		return are_identical(c, canonical_of(a), canonical_of(b), depth)
 	}
 	next := depth + 1
 	switch left in a.variant {

@@ -80,8 +80,7 @@ agreement :: proc(counts: Counts, aspect: Aspect) -> f64 {
 	return 100 * f64(counts.agreed[aspect]) / f64(max(counts.names - counts.unverified[aspect], 1))
 }
 
-@(private)
-ask_compiler :: proc(directory, target: string, error_text: ^string = nil) -> (answers: export.Semantics, problem: string) {
+ask_compiler :: proc(directory, target: string, error_text: ^string = nil, flags: []string = nil) -> (answers: export.Semantics, problem: string) {
 	output, error := os.create_temp_file("", "odinls-semantics-*", {})
 	if error != nil {
 		return {}, "could not create a temporary file"
@@ -95,6 +94,7 @@ ask_compiler :: proc(directory, target: string, error_text: ^string = nil) -> (a
 	if target != "" {
 		append(&command, fmt.aprintf("-target:%s", target))
 	}
+	append(&command, ..flags)
 	_, _, errors, run_error := os.process_exec({command = command[:]}, context.allocator)
 	if run_error != nil {
 		return {}, "could not run the compiler"

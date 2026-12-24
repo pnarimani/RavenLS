@@ -176,6 +176,20 @@ names_win_over_the_missing_code_behind_them :: proc(t: ^testing.T) {
 }
 
 @(test)
+comments_do_not_change_what_a_file_declares :: proc(t: ^testing.T) {
+	pool: arenas.Pool
+	arenas.init(&pool, syntax.ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+	plain := syntax.create(&pool, "plain.odin", 1, "package game\nLIMIT :: 1\nrun :: proc() {}\n")
+	defer syntax.release(plain)
+	commented := syntax.create(&pool, "commented.odin", 1, "package game\n// the limit\nLIMIT :: 1 /* one */\nrun :: proc() {}\n")
+	defer syntax.release(commented)
+	for of in syntax.Fingerprint_Of {
+		testing.expect_value(t, syntax.fingerprint_of(commented, of), syntax.fingerprint_of(plain, of))
+	}
+}
+
+@(test)
 a_file_stays_readable_until_its_last_holder_releases_it :: proc(t: ^testing.T) {
 	pool: arenas.Pool
 	arenas.init(&pool, syntax.ARENA_LIMITS)

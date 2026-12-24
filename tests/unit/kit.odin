@@ -9,9 +9,14 @@ expect_declaration :: testkit.expect_declaration
 expect_definition :: testkit.expect_definition
 expect_definition_in_library :: testkit.expect_definition_in_library
 expect_diagnostics :: testkit.expect_diagnostics
+expect_accepted_hints :: testkit.expect_accepted_hints
 expect_formatting :: testkit.expect_formatting
 expect_formatting_after_typing :: testkit.expect_formatting_after_typing
 expect_highlights :: testkit.expect_highlights
+expect_hint_detail :: testkit.expect_hint_detail
+expect_hint_target :: testkit.expect_hint_target
+expect_hints :: testkit.expect_hints
+expect_inactive :: testkit.expect_inactive
 expect_hover :: testkit.expect_hover
 expect_library_references :: testkit.expect_library_references
 expect_first_completions :: testkit.expect_first_completions
@@ -47,6 +52,12 @@ expect_selections :: testkit.expect_selections
 expect_source_action :: testkit.expect_source_action
 expect_symbol_search :: testkit.expect_symbol_search
 expect_symbols :: testkit.expect_symbols
+expect_announced_tokens :: testkit.expect_announced_tokens
+expect_no_refresh :: testkit.expect_no_refresh
+expect_range_tokens :: testkit.expect_range_tokens
+expect_token_delta :: testkit.expect_token_delta
+expect_refresh :: testkit.expect_refresh
+expect_tokens :: testkit.expect_tokens
 expect_type_definition :: testkit.expect_type_definition
 start_indexed_server :: testkit.start_indexed_server
 start_server :: testkit.start_server

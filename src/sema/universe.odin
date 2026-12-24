@@ -3,6 +3,7 @@ package sema
 import "base:runtime"
 import "core:fmt"
 import "core:odin/ast"
+import "core:slice"
 import "core:strings"
 
 Compiler_Constant :: enum u8 {
@@ -264,7 +265,15 @@ compiler_constant :: proc(c: ^Program, constant: Compiler_Constant) -> (^Type, V
 		return basic(.Untyped_Integer), nil
 	case .ODIN_MINIMUM_OS_VERSION:
 		return basic(.Untyped_Integer), i128(11_00_00 if target.os == .Darwin else 0)
-	case .ODIN_DEBUG, .ODIN_DEFAULT_TO_NIL_ALLOCATOR, .ODIN_DEFAULT_TO_PANIC_ALLOCATOR, .ODIN_DISABLE_ASSERT, .ODIN_FOREIGN_ERROR_PROCEDURES, .ODIN_NO_BOUNDS_CHECK, .ODIN_NO_CRT, .ODIN_NO_ENTRY_POINT, .ODIN_NO_RTTI, .ODIN_NO_TYPE_ASSERT, .ODIN_TEST:
+	case .ODIN_DEBUG:
+		return basic(.Untyped_Bool), has_check_flag(c, "-debug")
+	case .ODIN_DISABLE_ASSERT:
+		return basic(.Untyped_Bool), has_check_flag(c, "-disable-assert")
+	case .ODIN_NO_BOUNDS_CHECK:
+		return basic(.Untyped_Bool), has_check_flag(c, "-no-bounds-check")
+	case .ODIN_NO_TYPE_ASSERT:
+		return basic(.Untyped_Bool), has_check_flag(c, "-no-type-assert")
+	case .ODIN_DEFAULT_TO_NIL_ALLOCATOR, .ODIN_DEFAULT_TO_PANIC_ALLOCATOR, .ODIN_FOREIGN_ERROR_PROCEDURES, .ODIN_NO_CRT, .ODIN_NO_ENTRY_POINT, .ODIN_NO_RTTI, .ODIN_TEST:
 		return basic(.Untyped_Bool), false
 	case .ODIN_USE_SEPARATE_MODULES, .__ODIN_LLVM_F16_SUPPORTED:
 		return basic(.Untyped_Bool), true
@@ -272,6 +281,11 @@ compiler_constant :: proc(c: ^Program, constant: Compiler_Constant) -> (^Type, V
 		return basic(.Untyped_Bool), target.arch == .amd64 && !is_windows
 	}
 	return nil, nil
+}
+
+@(private)
+has_check_flag :: proc(c: ^Program, flag: string) -> bool {
+	return slice.contains(c.settings.check_flags, flag)
 }
 
 @(private = "file")

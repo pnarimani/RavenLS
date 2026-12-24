@@ -613,7 +613,7 @@ import_at :: proc(c: ^Program, file: ^Package_File, offset: int) -> ^Symbol {
 	return nil
 }
 
-@(private = "file")
+@(private)
 passes_receiver :: proc(package_: ^Package, call: ^ast.Call_Expr) -> bool {
 	selector, is_selector := node_as(call.expr, ^ast.Selector_Expr)
 	if !is_selector || selector.op.kind != .Arrow_Right {

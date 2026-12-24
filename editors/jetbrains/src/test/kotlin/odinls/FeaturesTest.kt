@@ -25,6 +25,7 @@ import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.platform.backend.documentation.impl.computeDocumentationBlocking
+import com.intellij.testFramework.fixtures.impl.CodeInsightTestFixtureImpl
 import java.nio.file.Files
 
 class FeaturesTest : ServerTestCase() {
@@ -79,7 +80,9 @@ class FeaturesTest : ServerTestCase() {
 		editor.caretModel.moveToOffset(offset + (row.type?.length ?: 0))
 		row.select?.let { editor.selectionModel.setSelection(offset, offset + it) }
 		when (row.check) {
-			"diagnostics" -> expect(row) { fixture.doHighlighting().mapNotNull { it.description }.joinToString("\n") }
+			"diagnostics", "inactive code" -> expect(row) { fixture.doHighlighting().mapNotNull { it.description }.joinToString("\n") }
+			"semantic tokens" -> expect(row) { coloursAt(offset) }
+			"inlay hints" -> expect(row) { inlays(editor) }
 			"definition" -> expect(row) {
 				FileEditorManager.getInstance(fixture.project).openFile(file, true)
 				fixture.openFileInEditor(file)
@@ -161,6 +164,17 @@ class FeaturesTest : ServerTestCase() {
 		} else {
 			expect(row) { "renaming ${wordAtCaret(editor)}" }
 		}
+	}
+
+	private fun coloursAt(offset: Int): String = fixture.doHighlighting()
+		.filter { offset >= it.startOffset && offset < it.endOffset }
+		.joinToString("\n") { (it.forcedTextAttributesKey ?: it.type.attributesKey).externalName.lowercase() }
+
+	private fun inlays(editor: Editor): String {
+		CodeInsightTestFixtureImpl.instantiateAndRun(fixture.file, editor, IntArray(0), true)
+		giveTime(500)
+		return editor.inlayModel.getInlineElementsInRange(0, editor.document.textLength)
+			.joinToString("\n") { it.renderer.toString().replace(Regex(" +"), " ") }
 	}
 
 	private fun usagesAt(offset: Int): String {

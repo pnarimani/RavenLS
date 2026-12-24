@@ -218,18 +218,18 @@ add_instance :: proc(sheet: ^Sheet, subject: ^Subject) {
 		if field, is_field := symbol.node.derived.(^ast.Field); is_field && field.type != nil {
 			written = syntax.source_of(symbol.file, field.type)
 		}
-		if text := sema.text_of_type(session, sema.type_of(session, symbol)); text != written {
+		if text := sema.shown_text_of_type(session, sema.type_of(session, symbol)); text != written {
 			add_fact(sheet, "Here: `%s`", text)
 		}
 		return
 	}
 	if field, is_field := symbol.node.derived.(^ast.Field); is_field {
 		if field.type == nil {
-			add_fact(sheet, "Type: `%s`", sema.text_of_type(session, sema.type_of(session, symbol)))
+			add_fact(sheet, "Type: `%s`", sema.shown_text_of_type(session, sema.type_of(session, symbol)))
 			return
 		}
 		if _, is_variadic := field.type.derived.(^ast.Ellipsis); is_variadic {
-			add_fact(sheet, "Here: `%s`", sema.text_of_type(session, sema.type_of(session, symbol)))
+			add_fact(sheet, "Here: `%s`", sema.shown_text_of_type(session, sema.type_of(session, symbol)))
 			return
 		}
 	}

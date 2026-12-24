@@ -9,55 +9,61 @@ import "core:sync"
 SOURCES_DURING_A_SEARCH :: 24 << 20
 
 @(private)
-Large_Searches :: struct {
+Line :: struct {
 	mutex:      sync.Mutex,
 	is_running: bool,
 	waiting:    [dynamic]^Job,
 }
 
 @(private)
-take_turn :: proc(data: rawptr) -> bool {
+take_turn :: proc(data: rawptr, turn: request.Turn) -> bool {
 	job := (^Job)(data)
 	server := job.server
-	if !job.is_large {
+	if turn == .Large_Search && !job.is_large {
 		job.is_large = true
 		return false
 	}
-	if !claim(&server.large_searches) {
+	if !claim(&server.turns[turn]) {
 		return false
 	}
-	workspace.limit_sources(&server.sources, SOURCES_DURING_A_SEARCH)
+	if turn == .Large_Search {
+		workspace.limit_sources(&server.sources, SOURCES_DURING_A_SEARCH)
+	}
 	return true
 }
 
 @(private = "file")
-claim :: proc(searches: ^Large_Searches) -> bool {
-	sync.guard(&searches.mutex)
-	if searches.is_running {
+claim :: proc(line: ^Line) -> bool {
+	sync.guard(&line.mutex)
+	if line.is_running {
 		return false
 	}
-	searches.is_running = true
+	line.is_running = true
 	return true
 }
 
 @(private)
-give_turn_back :: proc(server: ^Server) {
-	if next := pass_turn_on(server); next != nil {
+give_turn_back :: proc(server: ^Server, turn: request.Turn) {
+	if next := pass_turn_on(server, turn); next != nil {
 		submit_job(next)
 	}
 }
 
 @(private = "file")
-pass_turn_on :: proc(server: ^Server) -> ^Job {
-	searches := &server.large_searches
-	sync.guard(&searches.mutex)
-	if len(searches.waiting) == 0 {
-		searches.is_running = false
-		workspace.limit_sources(&server.sources, workspace.DEFAULT_SOURCE_BUDGET)
+pass_turn_on :: proc(server: ^Server, turn: request.Turn) -> ^Job {
+	line := &server.turns[turn]
+	sync.guard(&line.mutex)
+	if len(line.waiting) == 0 {
+		line.is_running = false
+		if turn == .Large_Search {
+			workspace.limit_sources(&server.sources, workspace.DEFAULT_SOURCE_BUDGET)
+		}
 		return nil
 	}
-	workspace.limit_sources(&server.sources, SOURCES_DURING_A_SEARCH)
-	next := pop_front(&searches.waiting)
+	if turn == .Large_Search {
+		workspace.limit_sources(&server.sources, SOURCES_DURING_A_SEARCH)
+	}
+	next := pop_front(&line.waiting)
 	next.ctx.has_turn = true
 	return next
 }
@@ -66,10 +72,10 @@ pass_turn_on :: proc(server: ^Server) -> ^Job {
 wait_for_turn :: proc(job: ^Job) {
 	request.pause(&job.ctx)
 	{
-		searches := &job.server.large_searches
-		sync.guard(&searches.mutex)
-		if searches.is_running && !cancellation.is_cancelled(&job.ctx.cancellation) {
-			append(&searches.waiting, job)
+		line := &job.server.turns[job.ctx.turn]
+		sync.guard(&line.mutex)
+		if line.is_running && !cancellation.is_cancelled(&job.ctx.cancellation) {
+			append(&line.waiting, job)
 			return
 		}
 	}
@@ -78,21 +84,24 @@ wait_for_turn :: proc(job: ^Job) {
 
 @(private)
 wake_cancelled :: proc(job: ^Job) {
-	{
-		searches := &job.server.large_searches
-		sync.guard(&searches.mutex)
-		position := -1
-		for candidate, i in searches.waiting {
-			if candidate == job {
-				position = i
-			}
-		}
-		if position < 0 {
+	for &line in job.server.turns {
+		if leave(&line, job) {
+			submit_job(job)
 			return
 		}
-		ordered_remove(&searches.waiting, position)
 	}
-	submit_job(job)
+}
+
+@(private = "file")
+leave :: proc(line: ^Line, job: ^Job) -> bool {
+	sync.guard(&line.mutex)
+	for candidate, i in line.waiting {
+		if candidate == job {
+			ordered_remove(&line.waiting, i)
+			return true
+		}
+	}
+	return false
 }
 
 @(private)

@@ -39,7 +39,9 @@ Features and services never import each other or `server`. A feature sees the wo
 - Slow requests take at most half of the workers, and slow requests and background work together always leave one worker for quick requests. Register references, rename, workspace symbols and the like with `speed = .Slow`.
 - Tasks must not start threads or wait for other tasks.
 - On macOS, the owner, the reader and workers with quick requests run at the user-interactive quality of service. Slow requests run one class lower, and background work at utility. Only the index asks for the class of slow requests: its build because search and auto import are empty until then, and its updates because completion needs the names that were just typed. A task that needs this passes the urgency when it is submitted. If it raised itself, it would first wait for a core at the low class. Waiting workers are always at the highest class so that they wake up quickly. Use `src/threads`, because macOS ignores these classes for threads made by `core:thread`.
-- The **checking** service has two threads of its own, so that indexing cannot delay errors: the publisher merges and sends diagnostics, and the runner starts the compiler.
+- The **checking** service has three threads of its own, so that indexing cannot delay errors: the publisher merges and sends diagnostics, the runner starts the compiler and the greyer finds inactive code. The greyer waits for a pause in typing. In a declaration with syntax errors it adds no greying, and keeps the old one only where the checker still finds the code dead. Ranges follow the text through every place an edit changed.
+- The **refresh** service asks the editor to fetch colours and hints again when a declaration in another file changed, after a quiet moment and at most once a second.
+- Colours and hints are asked for after every edit. Their handlers call `request.take_turn(ctx, .Decoration)` first, so that only one of them runs at a time and completion still finds a warm resolver.
 - A handler runs on one worker. Long loops should call `request.is_cancelled` and return early; the server discards the result.
 - An edit cancels running requests about that file with `ContentModified`. Register a method with `stale = .Answer` to opt out.
 
@@ -356,7 +358,8 @@ Callbacks run on the owner thread and must return quickly. The `owner` argument 
 The host works on any thread:
 - `service.submit(host, run, data, discard)` runs `run(data, stop)` in the background. Check `stop` with `cancellation.is_cancelled` in long loops. A last argument such as `.Requested` makes it more urgent than other background work.
 - `service.post_to_owner(host, run, data, discard)` runs `run(data, owner)` on the owner thread.
-- `service.notify(host, method, params)` sends a notification to the editor.
+- `service.notify(host, method, params)` sends a notification to the editor, and `service.request(host, id, method)` a request without parameters.
+- `service.inactive_code(host, view, path, stop)` returns what the target does not compile in a file. Services cannot resolve names, so the server does it for them.
 
 Exactly one of `run` and `discard` is called, and it has to free `data`. When the server stops, waiting work is discarded, `stop` is signalled, and posted calls that did not run are discarded.
 
@@ -375,6 +378,7 @@ TERM, HUP, INT and an editor that stops reading end the server in the same way. 
 | `overlay.odin`, `leftovers.odin`, `directory_*.odin` | Unsaved text as files that only the user can read, written only when it changed |
 | `report.odin`, `problem.odin` | The compiler's report as problems with exact ranges, and moving them along with edits |
 | `board.odin` | The problems of every file, and what the editor has been told |
+| `greying.odin` | Asks for the inactive code of open files on a thread of its own. It is published as hints with the tag `Unnecessary` |
 | `failure.odin` | What the user reads when the compiler cannot be used |
 
 ### From an edit to diagnostics

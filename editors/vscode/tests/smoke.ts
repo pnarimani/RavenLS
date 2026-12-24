@@ -102,6 +102,35 @@ const featureChecks: Record<string, (feature: Feature, place: Place) => Promise<
 		await until(() => messages() === '', 'the diagnostic stays after the text is correct again');
 	},
 
+	'inactive code': async (feature, place) => {
+		await featureChecks['diagnostics']!(feature, place);
+	},
+
+	'semantic tokens': async (feature, { document, position }) => {
+		await eventually(async () => {
+			const legend = await ask<vscode.SemanticTokensLegend>('vscode.provideDocumentSemanticTokensLegend', document.uri);
+			const tokens = await ask<vscode.SemanticTokens>('vscode.provideDocumentSemanticTokens', document.uri);
+			let line = 0;
+			let character = 0;
+			for (let at = 0; at < tokens.data.length; at += 5) {
+				line += tokens.data[at]!;
+				character = tokens.data[at] === 0 ? character + tokens.data[at + 1]! : tokens.data[at + 1]!;
+				if (line === position.line && character <= position.character && position.character < character + tokens.data[at + 2]!) {
+					return legend.tokenTypes[tokens.data[at + 3]!] ?? '';
+				}
+			}
+			return '';
+		}, feature.expect);
+	},
+
+	'inlay hints': async (feature, { document }) => {
+		await eventually(async () => {
+			const everything = new vscode.Range(new vscode.Position(0, 0), document.lineAt(document.lineCount - 1).range.end);
+			const hints = await ask<vscode.InlayHint[]>('vscode.executeInlayHintProvider', document.uri, everything);
+			return hints.map(({ label }) => typeof label === 'string' ? label : label.map((part) => part.value).join('')).join('\n');
+		}, feature.expect);
+	},
+
 	'definition': async (feature, { document, position }) => {
 		await eventually(async () => {
 			const found = await ask<(vscode.Location | vscode.LocationLink)[]>('vscode.executeDefinitionProvider', document.uri, position);
@@ -512,7 +541,7 @@ async function type(document: vscode.TextDocument, offset: number, text: string)
 	ensure(isTyped && document.getText().includes(text), 'the editor refuses the edit');
 }
 
-async function ask<Answer extends unknown[] | vscode.CompletionList>(command: string, ...parameters: unknown[]): Promise<Answer> {
+async function ask<Answer extends unknown[] | vscode.CompletionList | vscode.SemanticTokens | vscode.SemanticTokensLegend>(command: string, ...parameters: unknown[]): Promise<Answer> {
 	return vscode.commands.executeCommand<Answer>(command, ...parameters);
 }
 
