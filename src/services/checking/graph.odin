@@ -325,17 +325,19 @@ holds_saved_programs :: proc(graph: ^Graph, view: ^snapshot.View, node: ^Node) -
 	Search :: struct {
 		view:         ^snapshot.View,
 		package_name: string,
+		project:      string,
 		is_mixed:     bool,
 		entry_points: int,
 	}
 
 	search := Search {
-		view = view,
+		view    = view,
+		project = workspace.project_name_of(node.directory),
 	}
 	for file in node.files {
 		workspace.visit_in_bulk(&graph.reader, file.path, &search, proc(file: ^syntax.File, search: ^Search) {
 			target := search.view.settings.target
-			header := read_header(file.text, target, context.temp_allocator, workspace.project_name_of(workspace.directory_of(file.path)))
+			header := read_header(file.text, target, context.temp_allocator, search.project)
 			if !header.is_included || !workspace.is_package_file(os.base(file.path), target) {
 				return
 			}
