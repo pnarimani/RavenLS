@@ -71,6 +71,14 @@ class ServerTest : ServerTestCase() {
 		}
 	}
 
+	fun `test the output keeps a limited amount of text`() {
+		val output = fixture.project.service<OdinOutput>()
+		repeat(12) { output.print("x".repeat(1_000_000)) }
+		output.print("last")
+		assertTrue("${output.text.length}", output.text.length <= 4_000_000)
+		assertTrue(output.text.endsWith("x\nlast\n"))
+	}
+
 	fun `test nothing starts in an untrusted project until it is trusted`() {
 		withTrustCheck {
 			TrustedProjects.setProjectTrusted(fixture.project, false)

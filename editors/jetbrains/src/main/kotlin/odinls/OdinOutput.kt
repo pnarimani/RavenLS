@@ -26,6 +26,7 @@ import java.lang.reflect.Proxy
 @Service(Service.Level.PROJECT)
 class OdinOutput(private val project: Project) : Disposable {
 	private val lines = ArrayDeque<String>()
+	private var length = 0
 	private var listener: ((String) -> Unit)? = null
 
 	val text: String
@@ -33,9 +34,10 @@ class OdinOutput(private val project: Project) : Disposable {
 
 	@Synchronized
 	fun print(line: String) {
-		val whole = line.trimEnd('\r', '\n') + "\n"
+		val whole = line.trimEnd('\r', '\n').take(MOST_CHARACTERS - 1) + "\n"
 		lines += whole
-		if (lines.size > MOST_LINES) lines.removeFirst()
+		length += whole.length
+		while (length > MOST_CHARACTERS) length -= lines.removeFirst().length
 		listener?.invoke(whole)
 	}
 
@@ -97,7 +99,7 @@ class OdinOutput(private val project: Project) : Disposable {
 	}
 
 	private companion object {
-		const val MOST_LINES = 10_000
+		const val MOST_CHARACTERS = 4_000_000
 		val MESSAGES = setOf("showMessage", "logMessage")
 	}
 }
