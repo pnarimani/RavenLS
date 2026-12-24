@@ -15,6 +15,8 @@ MAIN :: "main.odin"
 HEAL :: "heal"
 SIGNATURE :: "heal :: proc(amount: int)"
 EXTRACTED :: "value"
+COLLECTION_IMPORT :: "import \"kit:"
+ADD_COLLECTION :: "odinls.addCollection"
 
 FEATURES := []request.Feature {
 	{
@@ -29,7 +31,8 @@ FEATURES := []request.Feature {
 			request.method("workspace/symbol", find_symbol),
 		},
 		completion = {complete = complete, trigger_characters = {"."}},
-		code_actions = {offer = extract_variable, kinds = {lsp.REFACTOR_EXTRACT}},
+		code_actions = {offer = offer_actions, kinds = {lsp.QUICK_FIX, lsp.REFACTOR_EXTRACT}},
+		commands = {request.method(ADD_COLLECTION, add_collection)},
 		advertise = proc(capabilities: ^lsp.Server_Capabilities, client: ^lsp.Client) {
 			capabilities.hover_provider = true
 			capabilities.definition_provider = true
@@ -174,6 +177,32 @@ complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> (list:
 		list.items[0] = {label = HEAL, kind = .Function, detail = SIGNATURE}
 	}
 	return
+}
+
+offer_actions :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> []lsp.Code_Action {
+	start := request.offset_at(ctx, params.range.start)
+	line := strings.last_index_byte(ctx.file.text[:start], '\n') + 1
+	if !strings.has_prefix(ctx.file.text[line:], COLLECTION_IMPORT) {
+		return extract_variable(ctx, params)
+	}
+	arguments := make([]json.Value, 1)
+	arguments[0] = json.Object{}
+	actions := make([]lsp.Code_Action, 1)
+	actions[0] = {
+		title   = `Add collection "kit": "libs/kit"`,
+		kind    = lsp.QUICK_FIX,
+		command = lsp.Command{"Add collection", ADD_COLLECTION, arguments},
+	}
+	return actions
+}
+
+add_collection :: proc(ctx: ^request.Context, _: struct {}) -> Maybe(bool) {
+	path, _ := os.join_path({ctx.view.settings.roots[0], "odinls.json"}, context.temp_allocator)
+	if os.write_entire_file(path, "{\"collections\": {\"kit\": \"libs/kit\"}}\n") != nil {
+		return false
+	}
+	request.report_change(ctx, path)
+	return true
 }
 
 extract_variable :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> []lsp.Code_Action {

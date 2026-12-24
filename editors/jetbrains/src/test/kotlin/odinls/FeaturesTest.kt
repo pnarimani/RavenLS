@@ -112,6 +112,7 @@ class FeaturesTest : ServerTestCase() {
 				expect(row) { allTexts() }
 			}
 			"code action" -> checkCodeAction(row, editor)
+			"collection" -> checkCollection(row)
 			else -> error("no check for ${row.check}")
 		}
 	}
@@ -130,6 +131,16 @@ class FeaturesTest : ServerTestCase() {
 			fixture.project.service<OdinOutput>().text
 		}
 		replace(before)
+	}
+
+	private fun checkCollection(row: Row) {
+		val config = folder.resolve("project/odinls.json")
+		val before = Files.readString(config)
+		eventually("the action ${row.title}") { fixture.filterAvailableIntentions(row.title!!).isNotEmpty() }
+		fixture.launchAction(fixture.findSingleIntention(row.title!!))
+		expect(row) { Files.readString(config) }
+		eventually("no error about the collection") { fixture.doHighlighting().none { "library collection" in it.description.orEmpty() } }
+		ApplicationManager.getApplication().runWriteAction { file(config).setBinaryContent(before.toByteArray()) }
 	}
 
 	private fun checkCodeAction(row: Row, editor: Editor) {

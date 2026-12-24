@@ -153,6 +153,35 @@ checks['code action'] = function(row)
   vim.ui.input = ask
 end
 
+checks['collection'] = function(row, buffer)
+  local path = project .. '/odinls.json'
+  local before = read(path)
+  local function messages()
+    return vim.iter(vim.diagnostic.get(buffer)):map(function(diagnostic)
+      return diagnostic.message
+    end):join('\n')
+  end
+  if not is_canned then
+    eventually(messages, 'Unknown library collection')
+  end
+  eventually(function()
+    vim.lsp.buf.code_action({
+      apply = true,
+      filter = function(action)
+        return action.title == row.title
+      end,
+    })
+    vim.wait(1000, function()
+      return read(path) ~= before
+    end, 10)
+    return read(path)
+  end, row.expect)
+  assert(vim.wait(patience_ms, function()
+    return messages() == ''
+  end, 50), 'the error stays after the collection is added: ' .. messages())
+  vim.fn.writefile(vim.split(before, '\n'), path, 'b')
+end
+
 local function check_settings_problem(row)
   local buffer = open('main.odin')
   attached_client(buffer)
