@@ -773,3 +773,24 @@ run :: proc() {
 log :: proc(value: int) {}
 `)
 }
+
+@(test)
+inline_constant_reaches_usages_in_branches_of_other_targets :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE_CONSTANT, `
+=== main.odin
+ package game
+ 
+-LI<|>MIT :: 4
+-
+ run :: proc() {
+ 	when ODIN_OS == .Windows {
+-		log(LIMIT)
++		log(4)
+ 	}
+-	log(LIMIT)
++	log(4)
+ }
+ 
+ log :: proc(value: int) {}
+`, is_indexed = true)
+}
