@@ -16,6 +16,8 @@ IF_ACTIONS_AFTER_EDIT :: Benchmark{"edit to the actions of an if", Latency{ANSWE
 IF_ACTIONS_UNDER_CURSOR :: Benchmark{"cursor move to the inversions of an if", Latency{OFFER_LIMIT, 500, if_actions_under_cursor}}
 IF_ACTIONS_IN_A_LONG_PROCEDURE :: Benchmark{"cursor move to the inversions of an if in a long procedure", Latency{OFFER_LIMIT, 500, if_actions_in_a_long_procedure}}
 
+IF_ACTIONS_ON_LIBRARY_TYPES :: Benchmark{"cursor move to the inversions of an if that compares library types", Latency{ANSWER_LIMIT, 500, if_actions_on_library_types}}
+
 @(private = "file")
 CODE_WITH_IF :: `
 invert_for_answers :: proc(camera: rl.Camera3D, table: vk.Device_VTable, count: int) {
@@ -47,10 +49,15 @@ if_actions_in_a_long_procedure :: proc(recorder: ^Recorder) {
 	ask_about_if(recorder, code, "if total > 2")
 }
 
+if_actions_on_library_types :: proc(recorder: ^Recorder) {
+	code := strings.concatenate({MORE_CODE, "compare_for_inversion :: proc(info: ^runtime.Type_Info, length: uintptr) {\n\tif info.size > 0 && length > uintptr(max(int) / info.size) {\n\t\tunknown_sizes()\n\t}\n}\n"})
+	ask_about_if(recorder, code, "if info.size", MORE_IMPORTS + "import \"base:runtime\"\n")
+}
+
 @(private = "file")
-ask_about_if :: proc(recorder: ^Recorder, more_code, place: string) {
+ask_about_if :: proc(recorder: ^Recorder, more_code, place: string, more_imports := MORE_IMPORTS) {
 	conversation: Conversation
-	recorder.is_failed ||= !begin_conversation(&conversation, []request.Feature{invert_if.FEATURE}, MORE_IMPORTS, more_code)
+	recorder.is_failed ||= !begin_conversation(&conversation, []request.Feature{invert_if.FEATURE}, more_imports, more_code)
 	defer end_conversation(&conversation)
 	code := conversation.project.code
 	cursor := position_of(code, strings.index(code, place) + 1)

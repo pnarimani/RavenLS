@@ -2884,3 +2884,16 @@ invert_if_lets_only_a_parameter_be_shadowed_by_itself :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+invert_if_looks_again_where_a_shorter_way_reaches_further :: proc(t: ^testing.T) {
+	CHAIN :: "package game\n\nwhen ODIN_OS == .Windows { get :: proc() -> f32 { return 0 } } else { get :: proc() -> int { return 0 } }\nrun :: proc() {\n\tv1 := get()\n\tv2 := v1\n\tv3 := v2\n\tv4 := v3\n\tv5 := v4\n\ti<|>f "
+	conditions := []string{"v5 + v3 < 1", "v3 + v5 < 1", "v5 + v5 + v3 < 1"}
+	for condition in conditions {
+		for _ in 0 ..< 8 {
+			source := strings.concatenate({CHAIN, condition, " {\n\t\tfirst()\n\t}\n}\n"}, context.temp_allocator)
+			actual := testkit.code_after_refactoring(t, INVERT, source)
+			testing.expectf(t, strings.contains(actual, "if !("), "%q should keep its comparison:\n%s", condition, actual)
+		}
+	}
+}

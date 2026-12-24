@@ -150,8 +150,9 @@ is_declared_differently_elsewhere :: proc(source: ^Source, expression: ^ast.Expr
 		}
 		current = named.base
 	}
+	explored := make(map[^sema.Symbol]int)
 	for _, symbol in symbols_of(source, expression) {
-		if is_uncertain(source, symbol, 0) {
+		if is_uncertain(source, &explored, symbol, 0) {
 			return true
 		}
 	}
@@ -159,10 +160,14 @@ is_declared_differently_elsewhere :: proc(source: ^Source, expression: ^ast.Expr
 }
 
 @(private = "file")
-is_uncertain :: proc(source: ^Source, symbol: ^sema.Symbol, depth: int) -> bool {
+is_uncertain :: proc(source: ^Source, explored: ^map[^sema.Symbol]int, symbol: ^sema.Symbol, depth: int) -> bool {
 	if symbol == nil || symbol.node == nil || depth > MAX_TYPE_DEPTH {
 		return false
 	}
+	if seen_at, is_seen := explored[symbol]; is_seen && seen_at <= depth {
+		return false
+	}
+	explored[symbol] = depth
 	if is_conditional(source, symbol) {
 		return true
 	}
@@ -198,7 +203,7 @@ is_uncertain :: proc(source: ^Source, symbol: ^sema.Symbol, depth: int) -> bool 
 			continue
 		}
 		for _, used in symbols_of(source, expression, symbol.file) {
-			if used != symbol && is_uncertain(source, used, depth + 1) {
+			if is_uncertain(source, explored, used, depth + 1) {
 				return true
 			}
 		}
