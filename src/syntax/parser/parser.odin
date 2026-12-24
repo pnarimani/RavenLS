@@ -573,7 +573,15 @@ is_half_typed_selector :: proc(p: ^Parser) -> bool {
 	line_start := strings.last_index_byte(p.tok.src[:p.prev_tok.pos.offset], '\n') + 1
 	line := p.tok.src[line_start:p.prev_tok.pos.offset]
 	indent := len(line) - len(strings.trim_left(line, " \t"))
-	return p.curr_tok.pos.column-1 <= indent
+	return p.curr_tok.pos.column-1 <= indent && !is_lone_name(p)
+}
+
+is_lone_name :: proc(p: ^Parser) -> bool {
+	if p.curr_tok.kind != .Ident {
+		return false
+	}
+	rest := strings.trim_left(p.tok.src[p.tok.offset:], " \t\r")
+	return rest == "" || strings.index_byte("\n)]},", rest[0]) >= 0 || strings.has_prefix(rest, "//")
 }
 
 is_unclosed_list_end :: proc(p: ^Parser, closing_kind: tokenizer.Token_Kind) -> bool {

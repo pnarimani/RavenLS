@@ -512,3 +512,23 @@ nodes_of_broken_code_stay_inside_the_text :: proc(t: ^testing.T) {
 		testing.expectf(t, len(check.strays) == 0, "%q: %v", code, check.strays[:])
 	}
 }
+
+@(test)
+a_name_that_is_no_statement_is_the_field_of_the_line_before :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	bodies := []string{
+		"x := player.\n\thealth\n",
+		"x := player.\nhealth // of the player\n",
+		"attack(player.\n\tposition)\n",
+		"attack(player.\n\tposition, 1)\n",
+		"x := []int{player.\n\thealth}\n",
+		"{\n\t\tx := Team{size = player./* a\n*/health}\n\t}\n",
+		"x := enemies[player.\n\ttarget]\n",
+	}
+	for body in bodies {
+		parsed: Parsed
+		parse_marked(t, &parsed, fmt.tprintf("package game\n\nmain :: proc() {{\n\t%s}}\n", body))
+		defer destroy_parsed(t, &parsed)
+		testing.expectf(t, len(syntax.errors(parsed.file)) == 0, "%q has errors: %v", body, syntax.errors(parsed.file))
+	}
+}
