@@ -233,3 +233,35 @@ formatting_a_selection_that_ends_behind_a_backslash_keeps_it :: proc(t: ^testing
 		testing.expectf(t, strings.contains(formatted, " \\\n"), "%q", formatted)
 	}
 }
+
+@(test)
+padding_typed_ahead_stays_while_the_block_is_typed :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	for code in ([]string{
+		"package game\n\nPlayer :: struct {\n\tname:   string,\n\t\n}\n",
+		"package game\n\nKind :: enum {\n\tFirst    = 1,\n\t\n}\n",
+		"package game\n\nWIDTH    :: 640\n",
+		"package game\n\nPlayer :: struct {\n\tid: int,    // unique\n\t\n",
+	}) {
+		offset := strings.last_index_byte(code, '\n') + 1
+		if blank := strings.index(code, "\t\n"); blank >= 0 {
+			offset = blank + 1
+		}
+		testing.expect_value(t, format.apply(code, format.edits_after_typing(code, '\n', offset)), code)
+	}
+}
+
+@(test)
+a_new_line_above_more_fields_removes_stray_blanks :: proc(t: ^testing.T) {
+	expect_formatting_after_typing(t, "\n", `
+ package game
+
+ Player :: struct {
+-	name:   string,
+-<|>
++	name: string,
++	
+ 	id: int,
+ }
+`)
+}

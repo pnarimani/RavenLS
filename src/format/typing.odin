@@ -51,6 +51,9 @@ edits_after_line_break :: proc(code: string, tokens: []Token, offset: int, style
 	below, below_start := window, line_start
 	if !is_blank_line(above) {
 		edits_above, _ := edits_in_window(window, {above_start, line_start})
+		if is_block_still_typed(code[line_end:]) {
+			edits_above = without_lost_padding(code, edits_above)
+		}
 		append(&edits, ..edits_above)
 		for edit in edits_above {
 			if edit.end <= line_start {
@@ -73,6 +76,34 @@ edits_after_line_break :: proc(code: string, tokens: []Token, offset: int, style
 @(private = "file")
 is_blank_line :: proc(line: string) -> bool {
 	return strings.trim_left(line, " \t\r") == ""
+}
+
+@(private = "file")
+is_block_still_typed :: proc(rest: string) -> bool {
+	next := strings.trim_left(rest, " \t\r\n")
+	return next == "" || next[0] == '}' || next[0] == ')' || next[0] == ']'
+}
+
+@(private = "file")
+without_lost_padding :: proc(code: string, edits: []Edit) -> []Edit {
+	kept := 0
+	for edit in edits {
+		if !is_lost_padding(code, edit) {
+			edits[kept] = edit
+			kept += 1
+		}
+	}
+	return edits[:kept]
+}
+
+@(private = "file")
+is_lost_padding :: proc(code: string, edit: Edit) -> bool {
+	removed := code[edit.start:edit.end]
+	if edit.new_text != "" || removed == "" || strings.trim_left(removed, " ") != "" || edit.start < 2 || code[edit.start - 1] != ' ' {
+		return false
+	}
+	next := code[edit.end:]
+	return code[edit.start - 2] == ':' || strings.has_prefix(next, "=") || strings.has_prefix(next, ":") || strings.has_prefix(next, "//") || strings.has_prefix(next, "/*")
 }
 
 @(private = "file")
