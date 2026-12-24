@@ -85,6 +85,9 @@ is_visible_at :: proc(visible_from, offset: int) -> bool {
 
 @(private)
 is_out_of_reach :: proc(symbol: ^Symbol) -> bool {
+	if .Polymorphic in symbol.flags {
+		return false
+	}
 	if symbol.kind != .Variable || symbol.node == nil {
 		return symbol.kind == .Parameter || symbol.kind == .Variable || symbol.kind == .Field || symbol.kind == .Label
 	}
