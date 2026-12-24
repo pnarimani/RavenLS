@@ -1,0 +1,94 @@
+package workspace
+
+import "core:os"
+import "core:strings"
+import "core:unicode"
+import "core:unicode/utf8"
+
+Config_Location :: struct {
+	path:      string,
+	directory: string,
+	content:   string,
+}
+
+is_built_in_collection :: proc(name: string) -> bool {
+	return name == "base" || name == "core" || name == "vendor"
+}
+
+is_collection_name :: proc(name: string) -> bool {
+	first, _ := utf8.decode_rune(name)
+	if first != '_' && !unicode.is_letter(first) || name == "_" || name == "system" || is_built_in_collection(name) {
+		return false
+	}
+	for character in name {
+		if unicode.is_control(character) || strings.contains_rune(`=:"\/`, character) {
+			return false
+		}
+	}
+	return strings.trim_space(name) == name
+}
+
+locate_config :: proc(roots: []string, file_path: string, allocator := context.allocator) -> (config: Config_Location, ok: bool) {
+	if content, directory, found := read_config(roots, allocator); found {
+		return {join(directory, CONFIG_NAME, allocator), directory, string(content)}, true
+	}
+	directory: string
+	for root in roots {
+		if is_inside(file_path, root) && len(root) > len(directory) {
+			directory = root
+		}
+	}
+	if directory == "" {
+		return
+	}
+	path := join(directory, CONFIG_NAME, allocator)
+	if _, error := os.lstat(path, context.temp_allocator); error == nil {
+		return
+	}
+	return {path, directory, EMPTY_CONFIG}, true
+}
+
+write_config :: proc(path, content: string) -> (problem: string) {
+	target := canonical_path(path, context.temp_allocator)
+	permissions := os.Permissions{.Read_User, .Write_User, .Read_Group, .Read_Other}
+	if info, error := os.stat(target, context.temp_allocator); error == nil {
+		if .Write_User not_in info.mode {
+			return "the file is read-only"
+		}
+		permissions = info.mode
+	}
+	temporary, error := os.create_temp_file(directory_of(target), "." + CONFIG_NAME + "-*")
+	if error != nil {
+		return os.error_string(error)
+	}
+	name := strings.clone(os.name(temporary), context.temp_allocator)
+	_, error = os.write_string(temporary, content)
+	if error == nil {
+		error = os.sync(temporary)
+	}
+	if close_error := os.close(temporary); error == nil {
+		error = close_error
+	}
+	if error == nil {
+		error = os.chmod(name, permissions)
+	}
+	if error == nil {
+		error = os.rename(name, target)
+	}
+	if error != nil {
+		_ = os.remove(name)
+		return os.error_string(error)
+	}
+	return ""
+}
+
+@(private)
+read_config :: proc(roots: []string, allocator := context.allocator) -> (content: []byte, directory: string, ok: bool) {
+	for root in roots {
+		data, error := os.read_entire_file(join(root, CONFIG_NAME, context.temp_allocator), allocator)
+		if error == nil {
+			return data, root, true
+		}
+	}
+	return
+}

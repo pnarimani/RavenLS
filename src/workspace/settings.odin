@@ -68,14 +68,9 @@ load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
 	problems := make([dynamic]string)
 	config: Config_File
 	config_directory: string
-	for root in settings.roots {
-		path := join(root, CONFIG_NAME)
-		content, error := os.read_entire_file(path, context.allocator)
-		if error == nil {
-			config, settings.is_readable = parse_config(content, &problems)
-			config_directory = root
-			break
-		}
+	if content, directory, found := read_config(settings.roots); found {
+		config, settings.is_readable = parse_config(content, &problems)
+		config_directory = directory
 	}
 
 	environment_root := os.get_env("ODIN_ROOT", context.temp_allocator)
