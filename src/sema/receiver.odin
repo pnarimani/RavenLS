@@ -10,6 +10,7 @@ Receiver :: struct {
 	operand:     Operand,
 	type:        ^Type,
 	form:        string,
+	shape:       string,
 	is_local:    bool,
 	can_address: bool,
 	can_slice:   bool,
@@ -55,14 +56,15 @@ receiver_between :: proc(session: ^Session, file: ^syntax.File, start, end: int)
 		receiver.path = file.path
 		expression := (^ast.Expr)(node)
 		receiver.can_address = can_address(place.file.package_, expression)
-		receiver.can_slice = receiver.can_address && !is_compound_literal(expression)
-		receiver.in_body, receiver.has_context = surroundings_of(c, file, place.path[:i], start)
+		receiver.can_slice = receiver.can_address && !is_compound_literal(expression) && !is_within_map_element(place.file.package_, expression)
+		receiver.in_body, receiver.has_context = surroundings_of(c, place.path[:i], start)
 		receiver.inlined = inlined_name(place.path[:i])
 		form := strings.builder_make(context.temp_allocator)
 		if !write_form(c, &form, receiver.type, &receiver.is_local, 0) {
 			return
 		}
 		receiver.form = strings.to_string(form)
+		receiver.shape = shape_of(c, receiver.type, receiver.form)
 		return receiver, !c.is_aborted
 	}
 	return
@@ -187,16 +189,61 @@ file_named :: proc(package_: ^Package, path: string) -> ^Package_File {
 }
 
 @(private = "file")
-surroundings_of :: proc(c: ^Program, file: ^syntax.File, path: []^ast.Node, offset: int) -> (in_body, has_context: bool) {
-	#reverse for node in path {
+surroundings_of :: proc(c: ^Program, path: []^ast.Node, offset: int) -> (in_body, has_context: bool) {
+	#reverse for node, i in path {
 		literal := node_as(node, ^ast.Proc_Lit) or_continue
 		if literal.body == nil || literal.body.pos.offset >= offset {
 			return
 		}
-		has_context = convention_of(c, literal.type, nil) == "odin" || strings.contains(file.text[literal.body.pos.offset:offset], "context =")
+		has_context = convention_of(c, literal.type, nil) == "odin" || is_given_context(path[i + 1:], offset)
 		return true, has_context
 	}
 	return
+}
+
+@(private = "file")
+is_given_context :: proc(scopes: []^ast.Node, offset: int) -> bool {
+	for node in scopes {
+		#partial switch scope in node.derived {
+		case ^ast.Block_Stmt:
+			if assigns_context(scope.stmts, offset) {
+				return true
+			}
+		case ^ast.Case_Clause:
+			if assigns_context(scope.body, offset) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+@(private = "file")
+assigns_context :: proc(statements: []^ast.Stmt, offset: int) -> bool {
+	for statement in statements {
+		if statement == nil || statement.pos.offset >= offset {
+			continue
+		}
+		#partial switch node in statement.derived {
+		case ^ast.Assign_Stmt:
+			for target in node.lhs {
+				if implicit, is_implicit := target.derived.(^ast.Implicit); is_implicit && implicit.tok.kind == .Context && node.end.offset <= offset {
+					return true
+				}
+			}
+		case ^ast.When_Stmt:
+			for body in ([]^ast.Stmt{node.body, node.else_stmt}) {
+				if block, is_block := node_as(body, ^ast.Block_Stmt); is_block {
+					if assigns_context(block.stmts, offset) {
+						return true
+					}
+				} else if body != nil && assigns_context({body}, offset) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 @(private = "file")
@@ -294,7 +341,7 @@ can_address_selector :: proc(package_: ^Package, node: ^ast.Selector_Expr) -> bo
 			return false
 		}
 	}
-	return can_address(package_, node.expr) && !is_map_element(package_, node.expr)
+	return can_address(package_, node.expr) && !is_within_map_element(package_, node.expr)
 }
 
 @(private = "file")
@@ -311,19 +358,56 @@ can_address_element :: proc(package_: ^Package, node: ^ast.Index_Expr) -> bool {
 	case Pointer, Multi_Pointer, Slice, Dynamic_Array, Map:
 		return true
 	case Array, Enumerated_Array, Fixed_Dynamic_Array, Matrix:
-		return can_address(package_, node.expr) && !is_map_element(package_, node.expr)
+		return can_address(package_, node.expr) && !is_within_map_element(package_, node.expr)
 	}
 	return false
 }
 
 @(private = "file")
-is_map_element :: proc(package_: ^Package, expression: ^ast.Expr) -> bool {
-	element, is_element := ast.unparen_expr(expression).derived.(^ast.Index_Expr)
-	if !is_element {
-		return false
+is_within_map_element :: proc(package_: ^Package, expression: ^ast.Expr) -> bool {
+	#partial switch node in ast.unparen_expr(expression).derived {
+	case ^ast.Selector_Expr:
+		outer := package_.memo[node.expr]
+		return outer != nil && !is(outer.type, Pointer) && is_within_map_element(package_, node.expr)
+	case ^ast.Index_Expr:
+		outer := package_.memo[node.expr]
+		if outer == nil {
+			return false
+		}
+		base := base_type(dereferenced(outer.type))
+		if base == nil {
+			return false
+		}
+		#partial switch variant in base.variant {
+		case Map:
+			return true
+		case Array, Enumerated_Array, Fixed_Dynamic_Array, Matrix:
+			return !is(outer.type, Pointer) && is_within_map_element(package_, node.expr)
+		}
 	}
-	outer := package_.memo[element.expr]
-	return outer != nil && is(dereferenced(outer.type), Map)
+	return false
+}
+
+@(private = "file")
+shape_of :: proc(c: ^Program, type: ^Type, form: string) -> string {
+	pointer, is_pointer := type.variant.(Pointer)
+	value := pointer.element if is_pointer else type
+	base := base_type(value)
+	if base == nil || base == value {
+		return form
+	}
+	#partial switch _ in base.variant {
+	case Basic, Array, Slice, Dynamic_Array, Fixed_Dynamic_Array, Map, Matrix:
+		shape := strings.builder_make(context.temp_allocator)
+		if is_pointer {
+			strings.write_byte(&shape, '^')
+		}
+		is_local: bool
+		if write_form(c, &shape, base, &is_local, 0) {
+			return strings.to_string(shape)
+		}
+	}
+	return form
 }
 
 @(private = "file")

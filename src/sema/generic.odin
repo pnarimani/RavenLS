@@ -1,6 +1,7 @@
 package sema
 
 import "core:odin/ast"
+import "core:strings"
 
 @(private)
 Bindings :: [dynamic]Type_Argument
@@ -308,11 +309,27 @@ are_clauses_met :: proc(c: ^Program, symbol: ^Symbol, scope: ^Scope, must_be_kno
 	for clause in literal.where_clauses {
 		operand := check_value(c, scope, clause)
 		is_met, is_constant := operand.value.(bool)
-		if is_constant && !is_met || !is_constant && must_be_known {
+		if is_constant && !is_met || !is_constant && (must_be_known || asks_more_than_the_type_has(c, scope, clause)) {
 			return false
 		}
 	}
 	return true
+}
+
+@(private = "file")
+asks_more_than_the_type_has :: proc(c: ^Program, scope: ^Scope, clause: ^ast.Expr) -> bool {
+	#partial switch node in ast.unparen_expr(clause).derived {
+	case ^ast.Binary_Expr:
+		return asks_more_than_the_type_has(c, scope, node.left) || asks_more_than_the_type_has(c, scope, node.right)
+	case ^ast.Call_Expr:
+		selector, is_selector := node.expr.derived.(^ast.Selector_Expr)
+		if !is_selector || selector.field == nil || len(node.args) != 1 || !strings.has_prefix(selector.field.name, "type_bit_set_") {
+			return false
+		}
+		operand := check_value(c, scope, node.args[0])
+		return operand.mode == .Type && operand.type != nil && !is(operand.type, Generic) && !is(operand.type, Bit_Set)
+	}
+	return false
 }
 
 @(private)
