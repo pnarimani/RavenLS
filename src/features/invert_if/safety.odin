@@ -8,6 +8,7 @@ Declared :: struct {
 	name:        string,
 	offset:      int,
 	is_constant: bool,
+	is_itself:   bool,
 }
 
 @(private)
@@ -34,9 +35,10 @@ collect_changes :: proc(statement: ^ast.Stmt, changes: ^Scope_Changes) {
 	#partial switch node in statement.derived {
 	case ^ast.Value_Decl:
 		changes.uses ||= node.is_using
-		for name in node.names {
+		for name, i in node.names {
 			if ident, is_ident := name.derived.(^ast.Ident); is_ident && ident.name != "_" {
-				append(&changes.names, Declared{ident.name, ident.pos.offset, !node.is_mutable})
+				is_itself := len(node.values) == len(node.names) && is_name(node.values[i], ident.name)
+				append(&changes.names, Declared{ident.name, ident.pos.offset, !node.is_mutable, is_itself})
 			}
 		}
 	case ^ast.Using_Stmt:
@@ -61,6 +63,12 @@ collect_changes :: proc(statement: ^ast.Stmt, changes: ^Scope_Changes) {
 			}
 		}
 	}
+}
+
+@(private = "file")
+is_name :: proc(expression: ^ast.Expr, name: string) -> bool {
+	ident, is_ident := ast.unparen_expr(expression).derived.(^ast.Ident)
+	return is_ident && ident.name == name
 }
 
 @(private = "file")

@@ -386,18 +386,17 @@ check_names :: proc(source: ^Source, choice: Choice, around: Surroundings, moved
 			}
 		}
 	}
+	parameters: []string
 	if at >= 2 && around.procedure != nil && cast(^ast.Node)around.procedure == choice.path[at - 2] {
 		for name in result_names(around.procedure) {
 			existing[name] = true
 		}
-		for name in parameter_names(around.procedure) {
-			existing[name] = true
-		}
+		parameters = parameter_names(around.procedure)
 	}
 	elsewhere: Mentions
 	is_read := false
 	for name in moved {
-		if name.name in existing {
+		if name.name in existing || !name.is_itself && slice.contains(parameters, name.name) {
 			return fmt.aprintf("'%s' is already declared where the body would move to", name.name)
 		}
 		if has_using && (!source.is_built || sema.name_in_the_way(source.session, source.file, choice.start, name.name) != nil) {

@@ -2816,3 +2816,25 @@ invert_if_leaves_no_code_behind_a_loop_jump_or_a_panic_that_moves :: proc(t: ^te
  }
 `)
 }
+
+@(test)
+invert_if_moves_a_parameter_that_shadows_itself :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ work :: proc(n: int) {}
+
+ run :: proc(ready: bool, n: int) {
+-	i<|>f ready {
+-		n := n
+-		n += 1
+-		work(n)
++	if !ready {
++		return
+ 	}
++	n := n
++	n += 1
++	work(n)
+ }
+`)
+}
