@@ -364,7 +364,7 @@ delete_from_call :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call, de
 		first = i if first < 0 else first
 		last = i
 	}
-	if first < 0 {
+	if first < 0 || is_received_as_text(r, work, call) {
 		return
 	}
 	for argument in arguments[first:last + 1] {

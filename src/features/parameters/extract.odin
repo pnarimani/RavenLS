@@ -302,7 +302,7 @@ extract_in_file :: proc(r: ^Refactoring, work: ^File_Work, addition: ^Addition) 
 			refuse_declaration(r, work, call.call.pos.offset, "the expression calls the procedure itself")
 			return
 		}
-		if is_ours && addition.variant != .Default {
+		if is_ours && addition.variant != .Default && !is_received_as_text(r, work, call) {
 			pass_value(r, work, call, addition, &scans)
 		}
 		if r.reason != "" {

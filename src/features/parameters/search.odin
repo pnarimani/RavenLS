@@ -459,6 +459,13 @@ call_of :: proc(stack: []^ast.Node) -> (at: int, ok: bool) {
 }
 
 @(private)
+is_received_as_text :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call) -> bool {
+	callee := refactor.receives_code(work.session, work.file, call.path) or_return
+	refuse_declaration(r, work, call.call.pos.offset, received_reason(callee))
+	return true
+}
+
+@(private)
 refuse_declaration :: proc(r: ^Refactoring, work: ^File_Work, offset: int, reason: string) {
 	refactor.refuse(r, fmt.aprintf("%s, in %s", reason, refactor.place_of(r.search, work.file, offset)))
 }

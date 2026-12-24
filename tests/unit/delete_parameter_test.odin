@@ -779,3 +779,20 @@ delete_parameter_leaves_no_statement_for_a_call_that_is_never_evaluated :: proc(
  }
 `, is_indexed = true)
 }
+
+@(test)
+delete_parameter_refuses_to_change_a_call_that_is_received_as_text :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, "Delete parameter", "'check' receives the code", `
+package game
+
+check :: proc(value: int, code := #caller_expression(value)) {}
+
+f :: proc(n: int, <|>unused: int) -> int {
+	return n
+}
+
+run :: proc() {
+	check(f(1, 2))
+}
+`, is_indexed = true)
+}

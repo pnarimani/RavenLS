@@ -224,6 +224,9 @@ path_to :: proc(root: ^ast.Expr, offset: int) -> []^ast.Node {
 @(private)
 place_problem :: proc(x: ^Extraction, path: []^ast.Node) -> refactor.Reason {
 	CONSTANT :: "only a constant can be used here"
+	if callee, is_received := refactor.receives_code(x.session, x.file, path); is_received {
+		return received_reason(callee)
+	}
 	for i := len(path) - 1; i > x.body_at; i -= 1 {
 		node := path[i]
 		#partial switch parent in path[i - 1].derived {
@@ -267,6 +270,11 @@ place_problem :: proc(x: ^Extraction, path: []^ast.Node) -> refactor.Reason {
 		}
 	}
 	return nil
+}
+
+@(private)
+received_reason :: proc(callee: string) -> string {
+	return fmt.aprintf("'%s' receives the code of its arguments as text", callee)
 }
 
 @(private = "file")

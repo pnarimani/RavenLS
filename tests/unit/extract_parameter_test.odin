@@ -813,3 +813,55 @@ extract_parameter_renames_the_new_name_for_an_editor_that_cannot_resolve :: proc
  }
 `)
 }
+
+@(test)
+extract_parameter_refuses_to_take_code_that_is_received_as_text :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT_PARAMETER, "'check' receives the code", `
+package game
+
+check :: proc(condition: bool, message := #caller_expression(condition)) {}
+
+f :: proc(x: int) {
+	check(<sel|x > 0|>)
+}
+
+run :: proc() {
+	f(1)
+}
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_takes_code_out_of_an_assertion :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "positive", diff = `
+ package game
+
+-f :: proc(x: int) {
+-	assert(<sel|x > 0|>)
++f :: proc(x: int, positive: bool) {
++	assert(positive)
+ }
+
+ run :: proc() {
+-	f(1)
++	f(1, 1 > 0)
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_refuses_to_change_a_call_that_is_received_as_text :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT_PARAMETER, "'check' receives the code", `
+package game
+
+check :: proc(value: int, code := #caller_expression(value)) {}
+
+f :: proc(n: int) -> int {
+	return n + <sel|10|>
+}
+
+run :: proc() {
+	check(f(1))
+}
+`, is_indexed = true)
+}
