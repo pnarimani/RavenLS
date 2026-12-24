@@ -3404,3 +3404,32 @@ invert_if_keeps_the_comment_of_a_return_written_on_one_line :: proc(t: ^testing.
  }
 `)
 }
+
+@(test)
+invert_if_minds_no_later_code_when_an_else_if_keeps_the_body_in_braces :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ use :: proc(v: int) {}
+ 
+ run :: proc(a, c: bool) {
+ 	total := 1
+ 	if a {
+ 		use(total)
+-	} else i<|>f c {
+-		total := 2
+-		defer use(total)
+-		context.user_index = total
+ 	} else {
+-		return
++		if !c {
++			return
++		}
++		total := 2
++		defer use(total)
++		context.user_index = total
+ 	}
+ 	use(total + context.user_index)
+ }
+`)
+}

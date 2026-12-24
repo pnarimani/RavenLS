@@ -348,8 +348,8 @@ check_exit :: proc(source: ^Source, choice: Choice, around: Surroundings, exit: 
 	is_followed := copies && !around.is_else_if
 	later := in_exit
 	if exit.otherwise != nil {
-		is_followed = len(around.following) > 0 || around.is_in_when
-		later = mentioned_in(around.following)
+		is_followed = !around.is_else_if && (len(around.following) > 0 || around.is_in_when)
+		later = nil if around.is_else_if else mentioned_in(around.following)
 		for name in moved.names {
 			if name.is_constant && name.name in in_exit {
 				return fmt.aprintf("the 'else' would see the constant '%s' of the body", name.name)
