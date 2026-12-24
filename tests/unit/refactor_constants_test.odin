@@ -600,3 +600,18 @@ inline_variable_does_not_write_what_the_place_does_anyway :: proc(t: ^testing.T)
  }
 `)
 }
+
+@(test)
+extract_variable_leaves_a_scalar_that_scales_a_matrix_a_constant :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_CONSTANT, `
+ package game
+
+ run :: proc(v: matrix[2, 2]f32) {
+ 	v := v
+-	v = v * <sel|2|>
++	FACTOR :: 2
++	v = v * FACTOR
+ 	_ = v
+ }
+`, name = "FACTOR")
+}

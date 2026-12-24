@@ -310,7 +310,7 @@ compares_memory :: proc(found: ^Scan, type: ^sema.Type, depth := 0) -> bool {
 		}
 		return false
 	case sema.Union:
-		for member in variant.variants {
+		for member in sema.variants_in(found.session, type) {
 			if compares_memory(found, member, depth + 1) {
 				return true
 			}

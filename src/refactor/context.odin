@@ -252,8 +252,6 @@ scalar_of :: proc(type: ^sema.Type) -> ^sema.Type {
 		return variant.element
 	case sema.Enumerated_Array:
 		return variant.element
-	case sema.Matrix:
-		return variant.element
 	}
 	return type
 }

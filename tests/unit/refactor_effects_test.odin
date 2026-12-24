@@ -419,3 +419,20 @@ refactorings_leave_code_that_means_its_own_place_where_it_is :: proc(t: ^testing
  }
 `)
 }
+
+@(test)
+refactorings_see_that_comparing_a_union_reads_the_strings_it_holds :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, MAY_CHANGE, `
+ package game
+
+ U :: union {int, string}
+
+ run :: proc() {
+ 	buffer := [2]u8{'a', 'b'}
+ 	u: U = string(buffer[:])
+ 	o<|>ld := u == U("ab")
+ 	buffer[0] = 'x'
+ 	_ = old
+ }
+`)
+}
