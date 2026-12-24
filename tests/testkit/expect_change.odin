@@ -6,6 +6,7 @@ import "../../src/text"
 import "base:runtime"
 import "core:encoding/json"
 import "core:strings"
+import "core:testing"
 
 RENAME_COMMAND :: "odinls.rename"
 
@@ -16,7 +17,7 @@ expect_rename :: proc(target: Target, to: string, diff: string, loc := #caller_l
 	if !is_valid {
 		return
 	}
-	session, ok := begin_session(target, change.before, loc)
+	session, ok := begin_indexed_session(target, change.before, loc)
 	defer end_session(session)
 	if !ok {
 		return
@@ -38,6 +39,78 @@ expect_rename :: proc(target: Target, to: string, diff: string, loc := #caller_l
 	result := make(map[string]string)
 	if apply_workspace_edit(&session, &result, edit.? or_else {}, loc) {
 		compare_with_change(&session, change, result, loc)
+	}
+}
+
+expect_refused_rename :: proc(target: Target, to: string, reason: string, source: string, loc := #caller_location) {
+	message := request_refusal(target, "textDocument/rename", to, source, loc)
+	expect_reason(tester_of(target), message, reason, loc)
+}
+
+expect_no_rename_here :: proc(target: Target, reason: string, source: string, loc := #caller_location) {
+	message := request_refusal(target, "textDocument/prepareRename", "", source, loc)
+	expect_reason(tester_of(target), message, reason, loc)
+}
+
+expect_prepared_rename :: proc(target: Target, name: string, source: string, loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	t := tester_of(target)
+	session, ok := begin_indexed_session(target, parse_or_report(t, source, loc), loc)
+	defer end_session(session)
+	if !ok {
+		return
+	}
+	code := session.main.source
+	if len(code.ranges) != 1 || code.ranges[0].label != "ref" {
+		report(t, loc, "mark the name that should be renamed with <ref|...|>")
+		return
+	}
+	params := lsp.Text_Document_Position_Params{{uri_in(session.client, session.main.path)}, position_in(session.client, code.text, code.cursor.? or_else 0)}
+	prepared, answered := request_result(session.client, "textDocument/prepareRename", params, Maybe(lsp.Prepared_Rename), loc)
+	if !answered {
+		return
+	}
+	expected := lsp.Prepared_Rename{{position_in(session.client, code.text, code.ranges[0].start), position_in(session.client, code.text, code.ranges[0].end)}, name}
+	if actual, is_prepared := prepared.?; !is_prepared || actual != expected {
+		report(t, loc, "expected %v, got %v", expected, prepared)
+	}
+}
+
+@(private = "file")
+request_refusal :: proc(target: Target, method, new_name, source: string, loc: runtime.Source_Code_Location) -> string {
+	context.allocator = context.temp_allocator
+	t := tester_of(target)
+	session, ok := begin_indexed_session(target, parse_or_report(t, source, loc), loc)
+	defer end_session(session)
+	if !ok {
+		return ""
+	}
+	cursor, has_cursor := session.main.source.cursor.?
+	if !has_cursor {
+		report(t, loc, "the test's code has no cursor <|>")
+		return ""
+	}
+	params := lsp.Rename_Params {
+		text_document = {uri_in(session.client, session.main.path)},
+		position      = position_in(session.client, session.main.source.text, cursor),
+		new_name      = new_name,
+	}
+	message, _ := wait_for_answer(session.client, send_request(session.client, method, params))
+	if message.error == "" {
+		report(t, loc, "%s should be refused, but is answered with %s", method, string(message.result))
+		return ""
+	}
+	failure: struct {
+		message: string,
+	}
+	lsp.decode(message.error, &failure)
+	return failure.message
+}
+
+@(private = "file")
+expect_reason :: proc(t: ^testing.T, message, reason: string, loc: runtime.Source_Code_Location) {
+	if message != "" && !strings.contains(message, reason) {
+		report(t, loc, "refused for another reason.\nexpected: %s\nactual: %s", reason, message)
 	}
 }
 

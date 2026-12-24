@@ -10,6 +10,7 @@ expect_definition_in_library :: testkit.expect_definition_in_library
 expect_diagnostics :: testkit.expect_diagnostics
 expect_highlights :: testkit.expect_highlights
 expect_hover :: testkit.expect_hover
+expect_library_references :: testkit.expect_library_references
 expect_first_completions :: testkit.expect_first_completions
 expect_completion_item :: testkit.expect_completion_item
 expect_completions_while_typing :: testkit.expect_completions_while_typing
@@ -29,8 +30,12 @@ expect_no_type_definition :: testkit.expect_no_type_definition
 expect_quick_fix :: testkit.expect_quick_fix
 expect_refactoring :: testkit.expect_refactoring
 expect_references :: testkit.expect_references
+expect_references_without_declaration :: testkit.expect_references_without_declaration
 expect_refused_refactoring :: testkit.expect_refused_refactoring
 expect_rename :: testkit.expect_rename
+expect_refused_rename :: testkit.expect_refused_rename
+expect_no_rename_here :: testkit.expect_no_rename_here
+expect_prepared_rename :: testkit.expect_prepared_rename
 expect_resolution :: testkit.expect_resolution
 expect_selections :: testkit.expect_selections
 expect_source_action :: testkit.expect_source_action

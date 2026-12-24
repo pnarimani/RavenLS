@@ -52,6 +52,7 @@ Server :: struct {
 	inbox:        Inbox,
 	output_mutex: sync.Mutex,
 	running:      Running_Requests,
+	large_searches: Large_Searches,
 	owner:        ^threads.Thread,
 	state:        State,
 }
@@ -75,6 +76,7 @@ start :: proc(options: Options, allocator := context.allocator) -> ^Server {
 	tasks.start(&server.workers, options.worker_count)
 	init_inbox(&server.inbox)
 	server.running.jobs = make([dynamic]^Job)
+	server.large_searches.waiting = make([dynamic]^Job)
 	init_state(server)
 	init_host(server)
 	server.owner = threads.start(server, own_state)
@@ -106,6 +108,7 @@ destroy :: proc(server: ^Server) {
 	}
 	destroy_inbox(&server.inbox)
 	delete(server.running.jobs)
+	delete(server.large_searches.waiting)
 	request.destroy_providers(server.providers)
 	delete(server.options.services)
 	arenas.destroy(&server.messages)

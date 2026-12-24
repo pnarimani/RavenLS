@@ -71,6 +71,23 @@ checks['definition'] = function(row, buffer)
   end, row.expect)
 end
 
+checks['references'] = function(row, buffer)
+  eventually(function()
+    local lines
+    vim.lsp.buf.references({ includeDeclaration = true }, {
+      on_list = function(found)
+        lines = vim.iter(found.items):map(function(item)
+          return describe_line(item.filename, item.lnum)
+        end):join('\n')
+      end,
+    })
+    vim.wait(1000, function()
+      return lines ~= nil
+    end, 10)
+    return lines
+  end, row.expect)
+end
+
 checks['hover'] = function(row, buffer)
   eventually(function()
     vim.lsp.buf.hover()

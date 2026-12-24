@@ -19,6 +19,7 @@ A package may import only the packages listed next to it, plus `base` and `core`
 | `src/sema` | The resolver: a session per request and a cache shared by all of them | `arenas`, `cancellation`, `index`, `snapshot`, `syntax`, `workspace` |
 | `src/documentation` | Declarations as their author wrote them, and doc comments as Markdown or plain text | `lsp`, `sema`, `syntax` |
 | `src/request` | What a handler sees: the context, method and provider registration | everything above, except `arenas`, `tasks` and `threads` |
+| `src/usages` | Every usage of a name, what the code does with it, and whether a new name fits | everything above, except `tasks` and `threads` |
 | `src/features/<name>` | One editor feature | everything above, except `arenas`, `tasks` and `threads` |
 | `src/features` | The table of all features | `request`, `features/<name>` |
 | `src/service` | The contract of a background service | `arenas`, `cancellation`, `index`, `lsp`, `snapshot`, `syntax`, `threads`, `workspace` |
@@ -255,6 +256,45 @@ Tables of the declarations in each file are shared by all programs.
 
 The resolver reads files with `snapshot.hold_file(session.files, path)`, never from `workspace.Sources`, so it sees the same versions as the handler.
 
+### Finding usages and changing names
+`src/usages` finds every usage of a name. Find usages and rename are thin layers over it, and refactorings should be too:
+
+```odin
+search: usages.Search
+usages.begin(&search, ctx)
+defer usages.end(&search)
+subject := usages.subject_at(&search, ctx.file, offset) or_return
+completed := usages.visit(&search, &subject, &data, proc(usage: ^usages.Usage, data: ^Data) {
+	...
+})
+```
+
+- A `Subject` is one name with all of its declarations: a name that several targets declare, in files or in the branches of a `when`, counts as one. `subject_at` with `.Declaration` sees through a group to the member that a call picks. `.Name` takes the name as it is written, which is what a rename wants. `subject_of` starts from a `sema.Symbol`.
+- A `Usage` has `file`, `start` and `end`, and the `path` of nodes from the declaration around it down to the name, enough to edit around it. It is only valid inside the callback: clone what you keep.
+- `role` tells what the code does: `Read`, `Write`, `Read_Write`, `Address`, `Place`, `Call`, `Type`, `Declaration`, `Qualifier`, `Import`, `Argument_Name`, `Field_Name`, `Group_Member`, `Attribute`, `Label` or `Package_Clause`. `Address` is a written `&`. `Place` needs the place of the value as well, without one: `x[:]`, `for &item in x` and `x.press->call()`. `is_partial` is set if only a part is touched, as in `point.x = 1`. What lies behind a pointer or slice is no part: there the name itself is only read. `call` and `argument` give the call that the usage belongs to and its position in it. The position is that in the source: named arguments and `->` calls do not count like parameters.
+- `symbol` is what the name means and `written` the name in the source. They differ at a call of a group. `usage.session` must be used for more questions, not `ctx.resolver`: the file may belong to another target.
+- The nearest files come first. `visit` returns `false` if the request was cancelled. `search.is_complete` is `false` while the index is incomplete, and `search.unresolved` lists places where nobody can tell whether the name is meant, such as `value.name` with a `$T` value. A change must be refused in both cases, a list of usages need not be.
+- `usages.visit_in_file` visits one file and `search.uses_one_target = true` skips the code of other targets: that is how highlights answer within milliseconds after an edit. A name inside a declaration is only looked for there, and where it could name an argument.
+- `visit` leaves out collections outside of the workspace. `usages.visit_collections_outside` finds the usages there: find usages lists them, and a change must be refused. The collections of the compiler are never searched, because they cannot import the workspace.
+- `visit` leaves out folders that `exclude` names. `usages.visit_excluded` finds the usages there and reads only packages that can reach the declaration. A change to a name that they use must be refused, because nobody would see the broken code. Rename does this.
+- `usages.session_for(&search, file)` resolves a file as a target sees it that builds the file. `usages.trim` releases files and answers once they take too much memory: call it between files, never while you hold a file or symbol. `usages.release_packages` releases everything that was resolved, before another version of the workspace is resolved.
+- A file that every target builds can still mean something else for each of them. `usages.targets_with_variants` lists the targets that could differ, and `usages.visit_for_target` finds the names as one of them sees them. Rename refuses if they disagree (`src/features/rename/targets.odin`).
+- Call `request.take_turn(ctx)` before a search that leaves the file, and return at once if it answers `false`. Only one large search runs at a time, so that all of them together stay below the memory limit. The server calls the handler again when it is its turn, without blocking a worker (`src/server/turns.odin`). The first `take_turn` of a request always answers `false`, even if no search is running, so send nothing before it: a partial result or progress would be sent twice. A search of one file needs no turn, and neither does the rename of a parameter if only a few small files mention the old or the new name.
+- A request that changes several files needs `stale = .Cancel_For_Any_Document`: its edits are wrong as soon as any open document changes.
+
+`sema.names_of_declaration` has roles as well, but answers another question: `Name_Role` tells whether a name is looked up in a scope at all, for every name of one declaration, even one without a meaning. `usages.Role` tells what the code does with the value behind one known name. Use the first to move or copy code into another scope, the second to change a name or value.
+
+The scopes follow the order of the compiler (`src/sema/type_nodes.odin`). A parameter is visible from the end of its own field on: to later types, defaults and results, and in the attributes of the procedure. `$T` is visible right after it is written, a field to later fields of the same struct. A constant in a block sees the variables of outer blocks, but not those of its own. A label is an ordinary name in the scope of its statement and unknown in nested procedures.
+
+Ask these before you introduce or change a name:
+- `sema.name_in_the_way(session, file, offset, name)` returns what a new local would collide with or hide at a place: names in the same scope whatever their order, and every outer name that is visible there. `nil` means that the name is free.
+- `sema.declaration_in_file` finds a name at the top level of a file, for the other targets too. `sema.member_named` finds a field or enum value, also behind `using`.
+- `sema.is_in_doubt(session, file, path)` tells whether a name could mean something else because of a `using` whose names are unknown.
+- `usages.packages_with_name` lists the packages of the same programs that already have a name. The compiler wants different ones.
+- `sema.link_of(symbol)` tells whether the linker knows the declaration by its name.
+
+These see names that are hidden by the new one. The other way round, a deeper scope may capture the new name. So check the result as rename does: `usages.begin_edited(&edited, ctx, texts)` starts a search in which files have other texts, although nothing was written. The texts are created one file at a time, when they are needed. Resolve what you changed there, and check that the older usages of the new name still mean the same (`src/features/rename/result.odin`).
+
 ## Adding a background service
 Create `src/services/<name>/<name>.odin` with a `SERVICE`, and add it to `ALL` in `src/services/services.odin`. All callbacks except `start` and `stop` are optional.
 
@@ -350,7 +390,7 @@ The user gets one message for each kind of failure until the settings change. Sy
 | `target` | The target to list files for and to check | The computer's own |
 | `defines` | Values for `#config` | The defaults in the code |
 | `check_flags` | Further flags for `odin check` | Nothing is vetted, and at most 1,000 errors are shown |
-| `exclude` | Folders in a workspace folder that are neither indexed nor searched for packages that import an edited one: a name anywhere, or a path from this file. Collections inside them are still indexed | Only hidden folders are skipped |
+| `exclude` | Folders in a workspace folder that are neither indexed nor searched for packages that import an edited one: a name anywhere, or a path from this file. Collections inside them are still indexed. Rename is refused if they use the name | Only hidden folders are skipped |
 
 The compiler is `odin` in the installation, or else the one on the `PATH`. These flags are ignored in `check_flags`, with a message, because they would change what is checked or break the report:
 `-help`, `-json-errors`, `-overlay`, `-no-entry-point`, `-file`, `-workspace`, `-target`, `-error-pos-style`, `-show-*`, `-export-*`, and `-collection` for `base`, `core` and `vendor`.
@@ -407,6 +447,17 @@ Run `make unit ONLY=unit_tests.some_test` for one test, `make test` for all thre
 - A name whose type the compiler does not export counts as not verified, neither as agreed nor as accepted.
 - The integration test compares the packages in `RECORDED`. It fails when there are more differences, more names that could not be verified, or more accepted differences of any one reason than recorded. When agreement improves, lower the numbers there.
 - `type_predicates_agree_with_the_compiler` asks both about every `intrinsics.type_is_*` for many kinds of types.
+
+`tests/semantics/usages.odin` compares the usages of every declaration of a package with the compiler, and `tests/semantics/renames.odin` renames many names in a copy, compiles it and renames them back. The integration tests run both for some packages. For others:
+
+```
+odin run tests/probes/compare_usages -o:speed -- core:strings vendor:raylib -stride:20 core:math/linalg
+odin run tests/probes/rename_names -o:speed -- 10 core:strings
+odin run tests/probes/rename_names -o:speed -- taken 25 core:text/regex
+```
+
+The number is the distance between renamed declarations: 1 renames all of them.
+With `taken` each name gets one that already exists nearby. The rename must be refused, or every name must mean the same as before to the compiler, for all targets that the package supports.
 
 ### Broken and changing code
 Two tests type into code the way an editor does. Their probes in `tests/probes` run longer:

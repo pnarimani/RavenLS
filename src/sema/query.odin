@@ -129,7 +129,7 @@ visible_names :: proc(session: ^Session, file: ^syntax.File, offset: int, alloca
 	for scope := place.v.innermost; scope != nil && scope.kind != .File; scope = scope.parent {
 		c.owner = scope.owner
 		#reverse for symbol in scope.symbols {
-			if symbol.kind != .Label && is_visible_at(symbol.visible_from, offset) && !(is_outside && is_out_of_reach(symbol)) {
+			if symbol.kind != .Label && symbol.kind != .Field && is_visible_at(symbol.visible_from, offset) && !(is_outside && is_out_of_reach(symbol)) {
 				collect_name(&names, symbol, .Local)
 			}
 		}
@@ -389,8 +389,13 @@ group_of_path :: proc(file: ^Package_File, path: []^ast.Node) -> ^Symbol {
 				return nil
 			}
 			callee = parent
+		case ^ast.Paren_Expr:
+			callee = parent
 		case ^ast.Call_Expr:
 			resolution, is_resolved := file.package_.calls[parent]
+			return resolution.group if is_resolved && parent.expr == callee else nil
+		case ^ast.Selector_Call_Expr:
+			resolution, is_resolved := file.package_.calls[parent.call]
 			return resolution.group if is_resolved && parent.expr == callee else nil
 		case:
 			return nil
@@ -494,7 +499,7 @@ visited_path :: proc(session: ^Session, file: ^syntax.File, offset: int) -> (c: 
 	return place.v.c, place.file, place.path, true
 }
 
-@(private = "file")
+@(private)
 visit_place :: proc(session: ^Session, file: ^syntax.File, offset: int) -> (place: Place, ok: bool) {
 	return visit_range(session, file, offset, offset)
 }

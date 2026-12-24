@@ -10,6 +10,8 @@ import "hover"
 import "imports"
 import "links"
 import "paths"
+import "references"
+import "rename"
 import "selection"
 import "signatures"
 import "using_actions"
@@ -25,6 +27,8 @@ ALL := []request.Feature{
 	imports.FEATURE,
 	links.FEATURE,
 	paths.FEATURE,
+	references.FEATURE,
+	rename.FEATURE,
 	selection.FEATURE,
 	signatures.FEATURE,
 	using_actions.FEATURE,

@@ -19,6 +19,36 @@ exposure_at :: proc(session: ^Session, file: ^syntax.File, offset: int, allocato
 	return exposure_of(c, scope_of_path(in_program, path), ident, allocator)
 }
 
+is_in_doubt :: proc(session: ^Session, file: ^syntax.File, path: []^ast.Node) -> bool {
+	c := program_of(session)
+	in_program := file_in_program(c, file)
+	ident := syntax.ident_of_path(path)
+	if in_program == nil || ident == nil || role_of(in_program, path) != .Use {
+		return false
+	}
+	is_outside := false
+	for scope := scope_of_path(in_program, path); scope != nil && scope.kind != .File; scope = scope.parent {
+		symbol, found_in := locate_in_scope(c, scope, ident.name, ident.pos.offset, is_outside)
+		if symbol != nil && found_in == nil {
+			return false
+		}
+		#reverse for &used in scope.usings {
+			if &used == found_in {
+				return false
+			}
+			if ident.pos.offset < used.visible_from {
+				continue
+			}
+			brought := Operand{mode = .Variable, type = type_of_symbol(c, used.symbol)} if used.symbol != nil else check_value(c, scope, used.expression)
+			if !brings_known_names(session, brought) {
+				return true
+			}
+		}
+		is_outside ||= scope.kind == .Signature
+	}
+	return false
+}
+
 brings_known_names :: proc(session: ^Session, brought: Operand) -> bool {
 	c := program_of(session)
 	#partial switch brought.mode {

@@ -51,7 +51,7 @@ visit_declarations :: proc(v: ^Visit, file: ^Package_File, statements: []^ast.St
 			}
 			make_room_while_visiting(v.c)
 			v.innermost = file.scope
-			visit_attributes(v, file.scope, node.attributes[:])
+			visit_attributes(v, scope_of_attributes(v.c, file.scope, node), node.attributes[:])
 			for name in node.names {
 				ident := ident_of(name) or_continue
 				if index := declaration_at(file, ident); index != NO_DECLARATION {
@@ -72,7 +72,7 @@ visit_declarations :: proc(v: ^Visit, file: ^Package_File, statements: []^ast.St
 			if touches(v, node) {
 				v.innermost = file.scope
 				visit_attributes(v, file.scope, node.attributes[:])
-				visit_expression(v, file.scope, node.foreign_library)
+				visit_expression(v, scope_of_library(v.c, file.scope, node), node.foreign_library)
 				visit_declarations(v, file, {node.body})
 			}
 		case ^ast.Foreign_Import_Decl:
@@ -121,6 +121,76 @@ visit_attributes :: proc(v: ^Visit, scope: ^Scope, attributes: []^ast.Attribute)
 			}
 		}
 	}
+}
+
+@(private = "file")
+scope_of_attributes :: proc(c: ^Program, scope: ^Scope, node: ^ast.Value_Decl) -> ^Scope {
+	if len(node.attributes) == 0 || len(node.values) == 0 {
+		return scope
+	}
+	literal, is_procedure := node_as(node.values[0], ^ast.Proc_Lit)
+	if !is_procedure || literal.type == nil {
+		return scope
+	}
+	resolve_declared(c, scope, node)
+	signature, is_known := known_scope(scope, literal.type)
+	return create_scope(c, .Attributes, signature, node) if is_known else scope
+}
+
+@(private = "file")
+resolve_declared :: proc(c: ^Program, scope: ^Scope, node: ^ast.Value_Decl) {
+	if scope.kind != .File {
+		for symbol in scope.symbols {
+			if symbol.node == node {
+				resolve_symbol(c, symbol)
+			}
+		}
+		return
+	}
+	for name in node.names {
+		ident := ident_of(name) or_continue
+		if index := declaration_at(scope.file, ident); index != NO_DECLARATION {
+			resolve_symbol(c, symbol_of_declaration(c, scope.file, index))
+		}
+	}
+}
+
+@(private = "file")
+scope_of_library :: proc(c: ^Program, scope: ^Scope, node: ^ast.Foreign_Block_Decl) -> ^Scope {
+	library := ident_of(node.foreign_library) or_else nil
+	if library == nil || node.body == nil {
+		return scope
+	}
+	for statement in statements_of(node.body) {
+		declaration := node_as(statement, ^ast.Value_Decl) or_continue
+		if len(declaration.values) == 0 {
+			continue
+		}
+		literal := node_as(declaration.values[0], ^ast.Proc_Lit) or_continue
+		if literal.type == nil || !names_parameter(literal.type.params, library.name) && !names_parameter(literal.type.results, library.name) {
+			continue
+		}
+		resolve_declared(c, scope, declaration)
+		if signature, is_known := known_scope(scope, literal.type); is_known {
+			return create_scope(c, .Attributes, signature, node)
+		}
+	}
+	return scope
+}
+
+@(private = "file")
+names_parameter :: proc(list: ^ast.Field_List, name: string) -> bool {
+	if list == nil {
+		return false
+	}
+	for field in list.list {
+		for expression in field.names {
+			if ident, is_ident := ident_of(expression); is_ident && ident.name == name {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 @(private = "file")
@@ -264,7 +334,7 @@ active_branch :: proc(c: ^Program, scope: ^Scope, node: ^ast.When_Stmt) -> ^ast.
 	return node.else_stmt
 }
 
-@(private = "file")
+@(private)
 statements_of :: proc(statement: ^ast.Stmt) -> []^ast.Stmt {
 	block, is_block := statement.derived.(^ast.Block_Stmt)
 	return block.stmts if is_block else nil
@@ -375,7 +445,7 @@ visit_statement :: proc(v: ^Visit, scope: ^Scope, statement: ^ast.Stmt) {
 		}
 	case ^ast.Foreign_Block_Decl:
 		visit_attributes(v, scope, node.attributes[:])
-		visit_expression(v, scope, node.foreign_library)
+		visit_expression(v, scope_of_library(v.c, scope, node), node.foreign_library)
 		if node.body != nil {
 			visit_statements(v, scope, statements_of(node.body))
 		}
@@ -576,7 +646,7 @@ visit_assignment :: proc(v: ^Visit, scope: ^Scope, node: ^ast.Assign_Stmt) {
 
 @(private = "file")
 visit_local :: proc(v: ^Visit, scope: ^Scope, node: ^ast.Value_Decl) {
-	visit_attributes(v, scope, node.attributes[:])
+	visit_attributes(v, scope_of_attributes(v.c, scope, node), node.attributes[:])
 	for name in node.names {
 		ident, is_ident := ident_of(name)
 		if !is_ident {
@@ -778,7 +848,8 @@ visit_type_node :: proc(v: ^Visit, outer: ^Scope, expression: ^ast.Expr) {
 	case ^ast.Struct_Type:
 		type, _ := check_type_node(c, scope, node)
 		if node.fields != nil && type != nil {
-			visit_fields(v, scope, node.fields, type.variant.(Struct).fields)
+			fields := type.variant.(Struct).fields
+			visit_fields(v, fields[0].scope if len(fields) > 0 else scope, node.fields, fields)
 		}
 		visit_expression(v, scope, node.align)
 		visit_expression(v, scope, node.min_field_align)
@@ -821,8 +892,8 @@ visit_type_node :: proc(v: ^Visit, outer: ^Scope, expression: ^ast.Expr) {
 			}
 			record(c, scope, field.ident, operand_of_symbol(c, field), nil)
 			source := field.node.derived.(^ast.Bit_Field_Field)
-			visit_expression(v, scope, source.type)
-			visit_expression(v, scope, source.bit_size)
+			visit_expression(v, field.scope, source.type)
+			visit_expression(v, field.scope, source.bit_size)
 		}
 	case ^ast.Proc_Type:
 		if procedure := variant_of(resolve_procedure_type(c, scope, node, nil), Procedure); procedure != nil {

@@ -29,6 +29,19 @@ Sources :: struct {
 	full_until: int,
 	clock:      int,
 	changes:    map[string]int,
+	edits:      Edits,
+}
+
+Edits :: struct {
+	beneath: ^Sources,
+	data:    rawptr,
+	create:  proc(data: rawptr, pool: ^arenas.Pool, path: string) -> ^syntax.File,
+}
+
+limit_sources :: proc(sources: ^Sources, budget: int) {
+	sync.guard(&sources.mutex)
+	sources.budget = budget
+	sources.full_until = 0
 }
 
 @(private)
@@ -88,6 +101,9 @@ forget_aliases :: proc(sources: ^Sources) {
 }
 
 load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
+	if sources.edits.beneath != nil {
+		return load_edited(sources, path)
+	}
 	stamp, exists := stamp_of(path)
 	if !exists {
 		forget_missing_source(sources, path)
@@ -120,17 +136,44 @@ load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
 		record_change(sources, path)
 	}
 	remove_source(sources, path)
+	keep_source(sources, file, stamp)
+	return syntax.retain(file)
+}
+
+@(private = "file")
+load_edited :: proc(sources: ^Sources, path: string) -> ^syntax.File {
+	{
+		sync.guard(&sources.mutex)
+		if file := find_current(sources, path, {}); file != nil {
+			return syntax.retain(file)
+		}
+	}
+	file := sources.edits.create(sources.edits.data, sources.pool, path)
+	if file == nil {
+		return load_source(sources.edits.beneath, path)
+	}
+	syntax.skip_bodies(file)
+	sync.guard(&sources.mutex)
+	keep_source(sources, file, {})
+	return syntax.retain(file)
+}
+
+@(private = "file")
+keep_source :: proc(sources: ^Sources, file: ^syntax.File, stamp: Stamp) {
 	sources.clock += 1
 	sources.files[file.path] = {file, stamp, 0, sources.clock}
 	measure_source(sources, &sources.files[file.path])
 	evict_least_used(sources, file)
-	return syntax.retain(file)
 }
 
 return_source :: proc(sources: ^Sources, file: ^syntax.File) {
 	sync.guard(&sources.mutex)
 	source := &sources.files[file.path]
 	is_known := source != nil && source.file == file
+	if !is_known && sources.edits.beneath != nil {
+		return_source(sources.edits.beneath, file)
+		return
+	}
 	if is_known {
 		measure_source(sources, source)
 	}
@@ -159,6 +202,9 @@ forget_missing_source :: proc(sources: ^Sources, path: string) {
 }
 
 changes_in :: proc(sources: ^Sources, directory: string) -> int {
+	if sources.edits.beneath != nil {
+		return changes_in(sources.edits.beneath, directory)
+	}
 	sync.guard(&sources.mutex)
 	return sources.changes[directory] + sources.renames
 }

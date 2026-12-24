@@ -105,13 +105,13 @@ const featureChecks: Record<string, (feature: Feature, place: Place) => Promise<
 	'definition': async (feature, { document, position }) => {
 		await eventually(async () => {
 			const found = await ask<(vscode.Location | vscode.LocationLink)[]>('vscode.executeDefinitionProvider', document.uri, position);
-			const lines = found.map(async (target) => {
-				const uri = 'uri' in target ? target.uri : target.targetUri;
-				const range = 'uri' in target ? target.range : target.targetSelectionRange ?? target.targetRange;
-				const line = (await vscode.workspace.openTextDocument(uri)).lineAt(range.start.line).text;
-				return `${relative(project, realpathSync(uri.fsPath)).replaceAll('\\', '/')}: ${line}`;
-			});
-			return (await Promise.all(lines)).join('\n');
+			return describeLines(found);
+		}, feature.expect);
+	},
+
+	'references': async (feature, { document, position }) => {
+		await eventually(async () => {
+			return describeLines(await ask<vscode.Location[]>('vscode.executeReferenceProvider', document.uri, position));
 		}, feature.expect);
 	},
 
@@ -171,6 +171,16 @@ const featureChecks: Record<string, (feature: Feature, place: Place) => Promise<
 		await vscode.commands.executeCommand('cancelRenameInput');
 	},
 };
+
+async function describeLines(places: (vscode.Location | vscode.LocationLink)[]): Promise<string> {
+	const lines = places.map(async (place) => {
+		const uri = 'uri' in place ? place.uri : place.targetUri;
+		const range = 'uri' in place ? place.range : place.targetSelectionRange ?? place.targetRange;
+		const line = (await vscode.workspace.openTextDocument(uri)).lineAt(range.start.line).text;
+		return `${relative(project, realpathSync(uri.fsPath)).replaceAll('\\', '/')}: ${line}`;
+	});
+	return (await Promise.all(lines)).join('\n');
+}
 
 async function checkSettingsProblem(feature: Feature): Promise<void> {
 	await open('main.odin');

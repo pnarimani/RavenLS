@@ -690,12 +690,6 @@ record_label :: proc(c: ^Program, scope: ^Scope, label: ^ast.Expr) {
 	if !is_ident {
 		return
 	}
-	for current := scope; current != nil && current.kind != .File; current = current.parent {
-		for symbol in current.symbols {
-			if symbol.kind == .Label && symbol.name == ident.name {
-				record(c, scope, ident, {mode = .Label, symbol = symbol}, nil)
-				return
-			}
-		}
-	}
+	symbol := find_name(c, scope, ident.name, ident.pos.offset)
+	record(c, scope, ident, operand_of_symbol(c, symbol), nil)
 }

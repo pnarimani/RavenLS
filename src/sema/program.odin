@@ -24,6 +24,9 @@ VISITS_BETWEEN_CHECKS :: 64
 RESOLVED_SHARE :: 5
 
 @(private)
+PACKAGE_OVERHEAD :: 32 << 10
+
+@(private)
 MAX_DEPTH :: 600
 
 MAX_STEPS :: 20_000_000
@@ -425,7 +428,7 @@ resolved_memory :: proc(package_: ^Package) -> int {
 	maps += runtime.map_total_allocation_size_from_value(package_.instances)
 	maps += runtime.map_total_allocation_size_from_value(package_.bodies)
 	maps += runtime.map_total_allocation_size_from_value(package_.methods)
-	return int(virtual.arena_total_used(package_.arena)) + int(maps)
+	return int(virtual.arena_total_used(package_.arena)) + int(maps) + PACKAGE_OVERHEAD
 }
 
 @(private = "file")
