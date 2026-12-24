@@ -431,3 +431,23 @@ extract_parameter_refuses_names_that_using_brings :: proc(t: ^testing.T) {
 extract_parameter_keeps_byte_order_marks_and_counts_columns_as_the_editor_does :: proc(t: ^testing.T) {
 	expect_refactoring(t, EXTRACT_PARAMETER, name = "größe", diff = "\n \ufeffpackage game\r\n \r\n-f :: proc(é: string) -> int {\r\n-\treturn len(\"äöü🙂\") + len(é) + <sel|3 * 4|>\r\n+f :: proc(é: string, größe: int) -> int {\r\n+\treturn len(\"äöü🙂\") + len(é) + größe\r\n }\r\n \r\n run :: proc() {\r\n-\t/* 🙂 */ _ = f(\"🙂\")\r\n+\t/* 🙂 */ _ = f(\"🙂\", 3 * 4)\r\n }\r\n", is_indexed = true)
 }
+
+@(test)
+extract_parameter_goes_behind_a_typeid :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "size", diff = `
+ package game
+
+-f :: proc(id: typeid) -> int {
+-	_ = id
+-	return <sel|4 * 2|>
++f :: proc(id: typeid, size: int) -> int {
++	_ = id
++	return size
+ }
+
+ run :: proc() {
+-	_ = f(int)
++	_ = f(int, 4 * 2)
+ }
+`, is_indexed = true)
+}

@@ -649,3 +649,28 @@ delete_parameter_refuses_a_variant_that_is_another_name_for_a_procedure :: proc(
  f :: g
 `, is_indexed = true)
 }
+
+@(test)
+delete_parameter_keeps_a_typeid_beside_it_whole :: proc(t: ^testing.T) {
+	expect_refactoring(t, DELETE_PARAMETER, `
+ package game
+
+-f :: proc(id: typeid, <|>flush := true) {
++f :: proc(id: typeid) {
+ 	_ = id
+ }
+`, is_indexed = true)
+	expect_refactoring(t, DELETE_PARAMETER, `
+ package game
+
+-f :: proc(<|>id: typeid, n: int) -> int {
++f :: proc(n: int) -> int {
+ 	return n
+ }
+
+ run :: proc() {
+-	_ = f(int, 1)
++	_ = f(1)
+ }
+`, is_indexed = true)
+}
