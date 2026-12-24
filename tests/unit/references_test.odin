@@ -754,6 +754,14 @@ package main
 
 import <ref|"first/tools"|>
 import other "second/tools"
+
+main :: proc() {
+	<ref|tools|>.run()
+	{
+		tools := 1
+		print(tools)
+	}
+}
 `)
 }
 

@@ -1115,7 +1115,7 @@ rename_adds_the_linker_name_with_the_line_ends_of_the_file :: proc(t: ^testing.T
 @(test)
 rename_waits_for_the_index :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
-	for source in ([]string{"package game\n\nst<|>art :: proc() {}\n", "package game\n\nimport sh<|>apes \"shapes\"\n"}) {
+	for source in ([]string{"package game\n\nst<|>art :: proc() {}\n", "package game\n\nPoint :: struct { le<|>ft: int }\n", "package game\n\nimport sh<|>apes \"shapes\"\n"}) {
 		client := connect(t, source, testkit.default_options())
 		defer testkit.disconnect(client)
 		files, _ := testkit.parse_project(source)
@@ -1216,6 +1216,16 @@ package game
 
 st<|>art :: proc() {}
 `)
+	expect_refused_rename(t, "begin", "it is unknown whether \"start\" in main.odin:3 is this one", `
+=== main.odin
+package game
+
+main :: proc() { start() }
+=== start_orca.odin
+package game
+
+st<|>art :: proc() {}
+`)
 }
 
 @(test)
@@ -1235,5 +1245,40 @@ rename_changes_files_of_an_excluded_folder_that_are_open :: proc(t: ^testing.T) 
 
 -report :: proc() { shapes.ar<|>ea() }
 +report :: proc() { shapes.size() }
+`)
+}
+
+@(test)
+rename_does_not_give_the_name_of_a_type_switch_to_a_name_in_its_cases :: proc(t: ^testing.T) {
+	SWITCH :: `
+package game
+
+main :: proc(value: union{int, string}) {
+	switch fi<|>rst in value {
+	case int:
+		second := first
+	case:
+		{
+			third := 1
+		}
+	}
+}
+`
+	expect_refused_rename(t, "second", "\"second\" is already declared in main.odin:6", SWITCH)
+	expect_rename(t, "third", `
+ package game
+
+ main :: proc(value: union{int, string}) {
+-	switch fi<|>rst in value {
++	switch third in value {
+ 	case int:
+-		second := first
++		second := third
+ 	case:
+ 		{
+ 			third := 1
+ 		}
+ 	}
+ }
 `)
 }

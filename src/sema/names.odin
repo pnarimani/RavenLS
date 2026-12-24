@@ -11,6 +11,11 @@ name_in_the_way :: proc(session: ^Session, file: ^syntax.File, offset: int, name
 	}
 	c := place.v.c
 	start := place.v.innermost
+	if statement := switch_that_declares(place.path); statement != nil {
+		if symbol := name_in_clauses(session, file, statement, offset, name); symbol != nil {
+			return symbol
+		}
+	}
 	for scope := start; scope != nil && scope.kind != .File; scope = scope.parent {
 		declared: ^Symbol
 		for symbol in scope.symbols {
@@ -39,6 +44,37 @@ name_in_the_way :: proc(session: ^Session, file: ^syntax.File, offset: int, name
 	}
 	c.owner = place.file.package_
 	return find_name(c, start, name, offset)
+}
+
+@(private = "file")
+switch_that_declares :: proc(path: []^ast.Node) -> ^ast.Type_Switch_Stmt {
+	if len(path) < 3 {
+		return nil
+	}
+	tag := path[len(path) - 2].derived.(^ast.Assign_Stmt) or_else nil
+	statement := path[len(path) - 3].derived.(^ast.Type_Switch_Stmt) or_else nil
+	is_declared := tag != nil && statement != nil && len(tag.lhs) > 0 && tag.lhs[0] == path[len(path) - 1]
+	return statement if is_declared else nil
+}
+
+@(private = "file")
+name_in_clauses :: proc(session: ^Session, file: ^syntax.File, statement: ^ast.Type_Switch_Stmt, offset: int, name: string) -> ^Symbol {
+	place := visit_range(session, file, offset, statement.end.offset) or_else {}
+	if place.file == nil || statement.body == nil {
+		return nil
+	}
+	for clause in statements_of(statement.body) {
+		scope := place.file.package_.scopes[clause]
+		if scope == nil {
+			continue
+		}
+		for symbol in scope.symbols {
+			if symbol.name == name {
+				return symbol
+			}
+		}
+	}
+	return nil
 }
 
 @(private = "file")

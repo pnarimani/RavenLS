@@ -334,7 +334,7 @@ active_branch :: proc(c: ^Program, scope: ^Scope, node: ^ast.When_Stmt) -> ^ast.
 	return node.else_stmt
 }
 
-@(private = "file")
+@(private)
 statements_of :: proc(statement: ^ast.Stmt) -> []^ast.Stmt {
 	block, is_block := statement.derived.(^ast.Block_Stmt)
 	return block.stmts if is_block else nil
