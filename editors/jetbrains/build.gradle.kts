@@ -2,6 +2,7 @@ import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.gradle.api.tasks.testing.logging.TestLogEvent
 import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+import org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
@@ -106,14 +107,19 @@ tasks {
 			into("schemas")
 		}
 	}
+	val temporary = layout.buildDirectory.dir("temporary").get().asFile
+	val home = layout.buildDirectory.dir("home").get().asFile
+	withType<VerifyPluginTask> {
+		systemProperty("plugin.verifier.home.dir", layout.buildDirectory.dir("verifier").get().asFile.path)
+		systemProperty("user.home", home.path)
+	}
 	withType<Test> {
 		val repository = file("../..")
-		val temporary = layout.buildDirectory.dir("temporary").get().asFile
-		val home = layout.buildDirectory.dir("home").get().asFile
 		doFirst {
 			temporary.mkdirs()
 			home.mkdirs()
 		}
+		environment("HOME", home.path)
 		systemProperty("java.io.tmpdir", temporary.path)
 		systemProperty("user.home", home.path)
 		systemProperty("java.util.prefs.PreferencesFactory", "odinls.MemoryPreferences")

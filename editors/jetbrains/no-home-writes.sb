@@ -1,0 +1,6 @@
+(version 1)
+(allow default)
+(deny file-write* (subpath (param "HOME")))
+(allow file-write* (subpath (param "REPOSITORY")))
+(deny user-preference-write)
+(deny mach-lookup (global-name "com.apple.cfprefsd.agent") (global-name "com.apple.cfprefsd.daemon"))

@@ -137,7 +137,7 @@ Relative paths start at the folder of `odinls.json`.
 | `make all` | All of the above |
 | `make editors` | Builds the extension and the plugin and tests the server in Neovim, VS Code and JetBrains IDEs |
 
-`make editors` skips an editor that is not installed and says so. It uses temporary settings and never touches yours. On macOS, VS Code runs without a window that takes the focus. The JetBrains tests run without any window in IntelliJ IDEA and CLion, and the plugin verifier checks Rider too. `TEST_IDES` names other IDEs to test in, as versions or paths separated by colons.
+`make editors` skips an editor that is not installed and says so. It uses temporary settings and never touches yours. The JetBrains build and tests run in a sandbox that cannot write to your home folder outside of the repository. On macOS, VS Code runs without a window that takes the focus. The JetBrains tests run without any window in IntelliJ IDEA and CLion, and the plugin verifier checks Rider too. `TEST_IDES` names other IDEs to test in, as versions or paths separated by colons.
 
 A feature is one line in [features.json](editors/tests/features.json), which all three run. While `landed` is `false`, only a small server with fixed answers is asked. Set it to `true` when the real server can answer.
 
