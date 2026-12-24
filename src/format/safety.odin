@@ -210,7 +210,29 @@ starts_statement :: proc(words: []Word, index: int) -> bool {
 	case .Else, .Where, .Open_Brace, .Close_Brace, .Close_Paren, .Close_Bracket:
 		return false
 	}
-	return words[index].form.line_breaks > 0 && (words[index - 1].form.ends_statement || words[index].form.follows_dropped)
+	return words[index].form.line_breaks > 0 && (words[index - 1].form.ends_statement || words[index].form.follows_dropped) && !follows_attribute(words, index)
+}
+
+@(private = "file")
+follows_attribute :: proc(words: []Word, index: int) -> bool {
+	before := index - 1
+	for before > 0 && (words[before].kind == .Comment || words[before].kind == .Semicolon) {
+		before -= 1
+	}
+	if words[before].kind == .Close_Paren {
+		depth := 0
+		for ; before > 0; before -= 1 {
+			if is_closing(words[before].kind) {
+				depth += 1
+			} else if is_opening(words[before].kind) {
+				depth -= 1
+				if depth == 0 {
+					break
+				}
+			}
+		}
+	}
+	return before > 0 && words[before - 1].kind == .At
 }
 
 @(private = "file")

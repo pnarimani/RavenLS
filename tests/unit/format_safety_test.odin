@@ -130,3 +130,49 @@ the_safety_check_accepts_files_without_declarations :: proc(t: ^testing.T) {
 	expect_same_meaning(t, "#+build linux\n/*\nAbout.\n*/\npackage game;\n", "#+build linux\n/*\nAbout.\n*/\npackage game\n")
 	expect_same_meaning(t, "/*\nAbout.\n*/\n\n\npackage game", "/*\nAbout.\n*/\npackage game\n")
 }
+
+@(test)
+an_attribute_on_its_own_line_leaves_the_file_formattable :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+ @(private)
+-f :: proc()
+-{
+-	a := 1;
++f :: proc() {
++	a := 1
+ }
+
+ @private
+ // about g
+-g :: proc()
+-{
+-	@(static)
+-	count := 0;
++g :: proc() {
++	@(static)
++	count := 0
+ 	@(rodata)
+-	table := [1]int{1};
++	table := [1]int{1}
+ }
+`)
+}
+
+@(test)
+an_attribute_on_its_own_line_leaves_long_lines_breakable :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+=== main.odin
+ package game
+
+ @(private)
+-spawn :: proc(name: string, health: int) {}
++spawn :: proc(
++	name: string,
++	health: int,
++) {}
+=== odinls.json
+ {"format": {"line_width": 30}}
+`)
+}
