@@ -161,6 +161,31 @@ reads_values :: proc(jump: ^ast.Stmt, procedure: ^ast.Proc_Lit) -> bool {
 }
 
 @(private)
+reads_context :: proc(jump: ^ast.Stmt) -> bool {
+	returned, is_return := jump.derived.(^ast.Return_Stmt)
+	if !is_return {
+		return false
+	}
+	for result in returned.results {
+		if !is_constant_value(result) && !is_plain_name(result) {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+is_plain_name :: proc(expression: ^ast.Expr) -> bool {
+	#partial switch node in expression.derived {
+	case ^ast.Ident:
+		return true
+	case ^ast.Selector_Expr:
+		return is_plain_name(node.expr)
+	}
+	return false
+}
+
+@(private)
 Calls :: struct {
 	ctx:   ^request.Context,
 	root:  ^ast.Node,

@@ -185,13 +185,11 @@ check_exit :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings, 
 	if problem := check_names(ctx, choice, around, moved.names[:], in_exit, is_followed); problem != "" {
 		return problem
 	}
-	if is_followed && reads_values(exit.copied, around.procedure) {
-		if moved.sets_context {
-			return "the 'context' the body sets would reach the 'return'"
-		}
-		if moved.defers || has_deferred_statement(ctx, choice, body.statements) {
-			return "a 'defer' in the body would run after the result of the 'return' is computed"
-		}
+	if is_followed && moved.sets_context && reads_context(exit.copied) {
+		return "the 'context' the body sets would reach the 'return'"
+	}
+	if is_followed && reads_values(exit.copied, around.procedure) && (moved.defers || has_deferred_statement(ctx, choice, body.statements)) {
+		return "a 'defer' in the body would run after the result of the 'return' is computed"
 	}
 	return ""
 }

@@ -244,13 +244,11 @@ check_common_end :: proc(ctx: ^request.Context, choice: Choice, around: Surround
 			return fmt.aprintf("the '%s' of the last line would be another one", name.name)
 		}
 	}
-	if reads_values(jump, around.procedure) {
-		if inner.sets_context {
-			return "the 'context' set after the 'if' would no longer reach the 'return'"
-		}
-		if inner.defers || has_deferred_statement(ctx, choice, rest) {
-			return "a 'defer' after the 'if' would run before the result of the 'return' is computed"
-		}
+	if inner.sets_context && reads_context(jump) {
+		return "the 'context' set after the 'if' would no longer reach the 'return'"
+	}
+	if reads_values(jump, around.procedure) && (inner.defers || has_deferred_statement(ctx, choice, rest)) {
+		return "a 'defer' after the 'if' would run before the result of the 'return' is computed"
 	}
 	return ""
 }
