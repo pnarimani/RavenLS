@@ -41,9 +41,6 @@ collect_tokens :: proc(ctx: ^request.Context, start, end: int) -> []Token {
 		visit = visit_node,
 	}
 	sema.walk_span(reading, &visitor)
-	if request.is_cancelled(ctx) {
-		return nil
-	}
 	add_punctuated(&collection)
 	slice.sort_by(collection.tokens[:], proc(a, b: Token) -> bool {
 		return a.start < b.start

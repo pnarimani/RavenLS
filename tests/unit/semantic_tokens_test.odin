@@ -1,5 +1,8 @@
 package unit_tests
 
+import "core:fmt"
+import "../../src/request"
+import "../../src/cancellation"
 import "core:testing"
 
 @(test)
@@ -57,11 +60,11 @@ generics_labels_and_named_arguments_have_tokens :: proc(t: ^testing.T) {
 package <namespace: declaration|main|>
 
 <function: declaration|pick|> :: proc(<parameter: declaration readonly|values|>: []$<type_parameter: declaration|T|>, <parameter: declaration readonly|index|> := 0) -> <type_parameter|T|> {
-	<label: declaration|search|>: for <variable: declaration|value|> in <parameter: readonly|values|> {
+	<label: declaration|search|>: for <variable: declaration readonly|value|> in <parameter: readonly|values|> {
 		if <parameter: readonly|index|> == 0 {
 			break <label|search|>
 		}
-		return <variable|value|>
+		return <variable: readonly|value|>
 	}
 	return <function|pick|>(<parameter: readonly|values|>, <parameter: readonly|index|> = 1)
 }
@@ -143,16 +146,21 @@ foreign <namespace|lib|> {
 foreign import <namespace: declaration|lib|> "system:c"
 
 <function: declaration|step|> :: proc(<parameter: declaration readonly|s|>: <type|Shape|>) -> (<parameter: declaration|total|>: <type: defaultLibrary|int|>) {
-	switch <variable: declaration|v|> in <parameter: readonly|s|> {
+	switch <variable: declaration readonly|v|> in <parameter: readonly|s|> {
 	case <type: defaultLibrary|int|>:
-		<variable: declaration|kept|> := <variable|v|>
+		<variable: declaration|kept|> := <variable: readonly|v|>
 	case <type: defaultLibrary|f32|>:
 	}
 	<variable: declaration|p|> := <struct|Pair|>{<property|a|> = 1, <property|b|> = 2}
-	for &<variable: declaration|item|>, <variable: declaration|i|> in <variable|p|>.<property|a|>..<<variable|p|>.<property|b|> {
+	for &<variable: declaration|item|>, <variable: declaration readonly|i|> in <variable|p|>.<property|a|>..<<variable|p|>.<property|b|> {
 	}
 	@(<decorator|static|>) <variable: declaration static|seen|>: <type: defaultLibrary|bool|>
 	_ = <variable: static|seen|>
+	switch &<variable: declaration|changed|> in <parameter: readonly|s|> {
+	case <type: defaultLibrary|int|>:
+		<variable|changed|> = 1
+	case <type: defaultLibrary|f32|>:
+	}
 	return
 }
 `)
@@ -240,5 +248,72 @@ LIMIT :: 3
 Shared :: struct {
 	size: int,
 }
+`)
+}
+
+@(test)
+value_parameters_of_generics_look_like_type_parameters :: proc(t: ^testing.T) {
+	expect_tokens(t, `
+package <namespace: declaration|main|>
+
+<struct: declaration|Grid|> :: struct($<type_parameter: declaration|N|>: <type: defaultLibrary|int|>) {
+	<property: declaration|cells|>: [<type_parameter|N|>]<type: defaultLibrary|int|>,
+}
+
+<function: declaration|count|> :: proc(<parameter: declaration readonly|list|>: [$<type_parameter: declaration|M|>]<type: defaultLibrary|int|>) {
+	_ = <type_parameter|M|>
+}
+`)
+}
+
+@(test)
+remembered_tokens_belong_to_one_file_and_the_oldest_are_forgotten :: proc(t: ^testing.T) {
+	results: request.Token_Results
+	request.init_token_results(&results)
+	defer request.destroy_token_results(&results)
+	context.allocator = context.temp_allocator
+	ctx := request.Context{results = &results}
+	first := request.remember_tokens(&ctx, "file:///first.odin", {1, 2, 3, 4, 5})
+	_, of_another := request.recall_tokens(&ctx, "file:///second.odin", first)
+	testing.expect(t, !of_another, "a result of another file was recalled")
+	data, known := request.recall_tokens(&ctx, "file:///first.odin", first)
+	testing.expect(t, known && len(data) == 5)
+	for i in 0 ..< 100 {
+		request.remember_tokens(&ctx, fmt.tprintf("file:///%d.odin", i), {1, 2, 3, 4, 5})
+	}
+	_, still_known := request.recall_tokens(&ctx, "file:///first.odin", first)
+	testing.expect(t, !still_known, "results are never forgotten")
+}
+
+@(test)
+a_cancelled_request_keeps_the_result_the_editor_has :: proc(t: ^testing.T) {
+	results: request.Token_Results
+	request.init_token_results(&results)
+	defer request.destroy_token_results(&results)
+	context.allocator = context.temp_allocator
+	ctx := request.Context{results = &results}
+	first := request.remember_tokens(&ctx, "file:///first.odin", {1, 2, 3, 4, 5})
+	cancellation.cancel(&ctx.cancellation)
+	testing.expect_value(t, request.remember_tokens(&ctx, "file:///first.odin", {1, 2, 3, 4, 5}), "")
+	_, known := request.recall_tokens(&ctx, "file:///first.odin", first)
+	testing.expect(t, known, "the cancelled request replaced the result")
+}
+
+@(test)
+a_delta_of_a_repeated_line_keeps_both_ends :: proc(t: ^testing.T) {
+	expect_token_delta(t, `
+package main
+
+step :: proc(x: int) {
+	_ = x
+	_ = x
+}
+`, ` package main
+ 
+ step :: proc(x: int) {
+ 	_ = x
++	_ = x
+ 	_ = x
+ }
 `)
 }

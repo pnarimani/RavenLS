@@ -3,6 +3,7 @@ package semantic_tokens
 import "../../request"
 import "../../sema"
 import "../../workspace"
+import "core:odin/ast"
 import "core:strings"
 
 @(private)
@@ -27,6 +28,8 @@ classify :: proc(classifier: ^Classifier, symbol: ^sema.Symbol) -> (kind: Kind, 
 	case .Constant:
 		if .Enum_Value in symbol.flags {
 			kind = .Enum_Member
+		} else if .Polymorphic in symbol.flags {
+			kind = .Type_Parameter
 		} else if symbol.node == nil && (symbol.name == "true" || symbol.name == "false") {
 			return
 		} else {
@@ -37,7 +40,7 @@ classify :: proc(classifier: ^Classifier, symbol: ^sema.Symbol) -> (kind: Kind, 
 		if is_static(symbol) {
 			modifiers += {.Static}
 		}
-		if _, is_fixed := sema.attribute_of(symbol, "rodata"); is_fixed {
+		if _, is_fixed := sema.attribute_of(symbol, "rodata"); is_fixed || is_bound_by_value(symbol) {
 			modifiers += {.Readonly}
 		}
 	case .Parameter:
@@ -78,6 +81,29 @@ library_modifiers :: proc(classifier: ^Classifier, symbol: ^sema.Symbol) -> Modi
 		}
 	}
 	return {}
+}
+
+@(private = "file")
+is_bound_by_value :: proc(symbol: ^sema.Symbol) -> bool {
+	if symbol.node == nil {
+		return false
+	}
+	#partial switch node in symbol.node.derived {
+	case ^ast.Range_Stmt:
+		return symbol.index < len(node.vals) && !is_address(node.vals[symbol.index])
+	case ^ast.Unroll_Range_Stmt:
+		return true
+	case ^ast.Type_Switch_Stmt:
+		tag, is_tag := node.tag.derived.(^ast.Assign_Stmt)
+		return is_tag && len(tag.lhs) > 0 && !is_address(tag.lhs[0])
+	}
+	return false
+}
+
+@(private = "file")
+is_address :: proc(expression: ^ast.Expr) -> bool {
+	unary, is_unary := expression.derived.(^ast.Unary_Expr)
+	return is_unary && unary.op.kind == .And
 }
 
 @(private = "file")

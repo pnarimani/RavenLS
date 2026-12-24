@@ -37,7 +37,7 @@ destroy_token_results :: proc(results: ^Token_Results) {
 
 remember_tokens :: proc(ctx: ^Context, uri: string, data: []u32) -> (result_id: string) {
 	results := ctx.results
-	if results == nil {
+	if results == nil || is_cancelled(ctx) {
 		return ""
 	}
 	sync.guard(&results.mutex)

@@ -48,12 +48,10 @@ edits_between :: proc(previous, current: []u32) -> []lsp.Semantic_Tokens_Edit {
 	for same_at_start < shorter && previous[same_at_start] == current[same_at_start] {
 		same_at_start += 1
 	}
-	same_at_start -= same_at_start % NUMBERS_PER_TOKEN
 	same_at_end := 0
 	for same_at_end < shorter - same_at_start && previous[len(previous) - same_at_end - 1] == current[len(current) - same_at_end - 1] {
 		same_at_end += 1
 	}
-	same_at_end -= same_at_end % NUMBERS_PER_TOKEN
 	deleted := len(previous) - same_at_start - same_at_end
 	inserted := current[same_at_start:len(current) - same_at_end]
 	if deleted == 0 && len(inserted) == 0 {
