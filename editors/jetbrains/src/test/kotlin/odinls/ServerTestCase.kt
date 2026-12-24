@@ -15,6 +15,7 @@ import com.intellij.testFramework.RunAll
 import com.intellij.testFramework.builders.EmptyModuleFixtureBuilder
 import com.intellij.testFramework.fixtures.CodeInsightTestFixture
 import com.intellij.testFramework.fixtures.IdeaTestFixtureFactory
+import com.intellij.testFramework.fixtures.impl.CodeInsightTestFixtureImpl
 import com.intellij.testFramework.fixtures.impl.TempDirTestFixtureImpl
 import com.intellij.testFramework.UsefulTestCase
 import com.intellij.util.ui.UIUtil
@@ -34,6 +35,7 @@ abstract class ServerTestCase : UsefulTestCase() {
 		builder.addModule(EmptyModuleFixtureBuilder::class.java)
 		fixture = factory.createCodeInsightFixture(builder.fixture, TempDirTestFixtureImpl())
 		fixture.setUp()
+		(fixture as CodeInsightTestFixtureImpl).canChangeDocumentDuringHighlighting(true)
 		for (name in listOf("project", "other")) {
 			PsiTestUtil.addContentRoot(fixture.module, file(Files.createDirectories(folder.resolve(name))))
 		}
