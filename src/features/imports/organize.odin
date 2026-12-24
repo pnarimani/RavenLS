@@ -38,7 +38,7 @@ organize :: proc(ctx: ^request.Context, imported: []syntax.Import) -> []lsp.Text
 		written := write_run(ctx, kept[first_kept:], !has_heading)
 		start := run[0].start
 		if written == "" {
-			append(&edits, ..remove(ctx, imported, run))
+			append(&edits, ..request.remove_imports(ctx, ctx.file, imported, run))
 		} else if written != ctx.file.text[start:end] {
 			append(&edits, lsp.Text_Edit{request.range_of(ctx, ctx.file, start, end), written})
 		}
@@ -51,7 +51,7 @@ comes_before :: proc(a, b: syntax.Import) -> bool {
 	if a.path != b.path {
 		return request.is_import_before(a.path, b.path)
 	}
-	return name_of(a) < name_of(b)
+	return request.import_name_of(a) < request.import_name_of(b)
 }
 
 @(private)
@@ -61,7 +61,7 @@ is_duplicate :: proc(ctx: ^request.Context, kept: []syntax.Import, candidate: sy
 		return false
 	}
 	for other in kept {
-		if other.path == candidate.path && name_of(other) == name_of(candidate) {
+		if other.path == candidate.path && request.import_name_of(other) == request.import_name_of(candidate) {
 			return true
 		}
 	}
