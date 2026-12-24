@@ -13,6 +13,7 @@ It is under construction: this list grows with every feature that lands.
 - Greys out what your target does not compile: `when` branches that are not taken, and files left out by their name or `#+build` tags. A condition that depends on how you build, such as `ODIN_DEBUG` or a constant of yours made from it, is only greyed out if `check_flags` says so, and what cannot be decided is never greyed.
 - Keeps an index of every declaration in your workspace, `base`, `core`, `vendor`, `shared` and your own collections. More features that use it are being built.
 - Reads `odinls.json` and tells you about mistakes in it.
+- Offers to add a folder of your workspace as a collection, when an import names one that is not configured.
 - Neovim: a configuration for the built-in client.
 - VS Code: colours, comments and brackets, and help while editing `odinls.json`.
 - JetBrains IDEs: a plugin with the same, for Rider, IntelliJ IDEA, CLion and others.
@@ -135,6 +136,8 @@ Put this file into the folder that you open in the editor. Every setting is opti
 | `grey_inactive_code` | Grey out `when` branches that are not taken and files that the target leaves out. On by default |
 
 Relative paths start at the folder of `odinls.json`.
+
+For `import gui "kit:ui"` or `foreign import lib "kit:lib/kit.a"` without a collection `kit`, the quick fixes on the import offer to add one, such as **Add collection "kit": "libs/kit"**. There is one for every folder of your workspace that is called `kit` and holds Odin code, or only for those that have `ui` in them, if any do, and at most the ten closest to the workspace folder. It writes `odinls.json`, creating it if needed, and keeps the rest of the file as it was. Save the file first if you have unsaved changes to it in your editor. Hidden and excluded folders are not offered. JetBrains IDEs offer it once the error is shown.
 
 ## Tests and benchmarks
 

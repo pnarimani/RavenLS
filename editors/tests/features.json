@@ -10,5 +10,6 @@
 	{"check": "inactive code", "landed": true, "file": "main.odin", "at": "game.heal(5)|", "type": "\n\twhen false {\n\t\tgame.heal(1)\n\t}", "expect": "not compiled for"},
 	{"check": "rename", "landed": true, "file": "main.odin", "at": "game.he|al(5)", "to": "restore", "expect": "restore :: proc(amount: int) {"},
 	{"check": "formatting", "landed": false, "file": "game/player.odin", "at": "health |+= amount", "type": "   ", "expect": "\thealth += amount\n"},
-	{"check": "code action", "landed": false, "file": "main.odin", "at": "game.heal(|5)", "select": 1, "title": "Extract variable", "expect": "renaming value"}
+	{"check": "code action", "landed": false, "file": "main.odin", "at": "game.heal(|5)", "select": 1, "title": "Extract variable", "expect": "renaming value"},
+	{"check": "collection", "landed": true, "file": "tools/tool.odin", "at": "\"kit:u|i\"", "title": "Add collection \"kit\": \"libs/kit\"", "expect": "\"collections\": {\"kit\": \"libs/kit\"}"}
 ]

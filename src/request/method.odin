@@ -26,7 +26,17 @@ Feature :: struct {
 	methods:      []Method,
 	completion:   Completion_Provider,
 	code_actions: Code_Action_Provider,
+	commands:     []Command,
 	advertise:    proc(capabilities: ^lsp.Server_Capabilities, client: ^lsp.Client),
+}
+
+Command :: struct {
+	name: string,
+	run:  proc(ctx: ^Context, id: lsp.Request_Id, params: string) -> (response: string),
+}
+
+command :: proc "contextless" (name: string, $handle: proc(ctx: ^Context, params: $P) -> $R) -> Command {
+	return {name, method(name, handle).run}
 }
 
 method :: proc "contextless" (

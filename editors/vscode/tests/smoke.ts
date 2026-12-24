@@ -176,6 +176,23 @@ const featureChecks: Record<string, (feature: Feature, place: Place) => Promise<
 		}, feature.expect);
 	},
 
+	'collection': async (feature, { document, position }) => {
+		const path = join(project, 'odinls.json');
+		const before = readFileSync(path, 'utf8');
+		const messages = () => vscode.languages.getDiagnostics(document.uri).map(({ message }) => message).join('\n');
+		await eventually(messages, 'Unknown library collection');
+		await eventually(async () => {
+			const actions = await ask<vscode.CodeAction[]>('vscode.executeCodeActionProvider', document.uri, new vscode.Range(position, position));
+			const command = actions.find(({ title }) => title === feature.title)?.command;
+			if (command !== undefined) {
+				await vscode.commands.executeCommand(command.command, ...command.arguments ?? []);
+			}
+			return readFileSync(path, 'utf8');
+		}, feature.expect);
+		await until(() => messages() === '', 'the error stays after the collection is added');
+		writeFileSync(path, before);
+	},
+
 	'code action': async (feature, { document, position, client }) => {
 		const range = new vscode.Range(position, document.positionAt(document.offsetAt(position) + (feature.select ?? 0)));
 		let renamed = '';
