@@ -60,6 +60,7 @@ make_plan :: proc(search: ^usages.Search, subject: ^usages.Subject, new_name: st
 		return
 	}
 	usages.visit_excluded(search, subject, &plan, refuse_excluded)
+	usages.visit_collections_outside(search, subject, &plan, refuse_outside)
 	if plan.reason != "" {
 		return
 	}
@@ -82,6 +83,11 @@ refuse_unknown :: proc(plan: ^Plan, file: ^syntax.File, offset: int, reason: str
 @(private = "file")
 refuse_excluded :: proc(usage: ^usages.Usage, plan: ^Plan) {
 	refuse(plan, fmt.aprintf("%q is used in %s, in a folder that the project excludes", plan.subject.name, place_of(plan.search, usage.file, usage.start)))
+}
+
+@(private = "file")
+refuse_outside :: proc(usage: ^usages.Usage, plan: ^Plan) {
+	refuse(plan, fmt.aprintf("%q is used in %s, in a collection outside of the workspace", plan.subject.name, place_of(plan.search, usage.file, usage.start)))
 }
 
 @(private = "file")
@@ -152,7 +158,8 @@ separator_before :: proc(text: string, offset: int) -> string {
 	if strings.trim_space(before) != "" {
 		return " "
 	}
-	return strings.concatenate({"\n", before})
+	line_end := "\r\n" if strings.has_suffix(text[:line_start], "\r\n") else "\n"
+	return strings.concatenate({line_end, before})
 }
 
 @(private = "file")

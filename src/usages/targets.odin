@@ -8,6 +8,7 @@ import "../syntax"
 import "../workspace"
 import "base:runtime"
 import "core:os"
+import "core:slice"
 
 is_named_through_a_type :: proc(subject: ^Subject) -> bool {
 	return subject.kind == .Field || .Enum_Value in subject.flags || subject.standing.relation == .Parameter
@@ -24,23 +25,13 @@ targets_with_variants :: proc(search: ^Search, subject: ^Subject) -> []workspace
 	for name in OTHER_TARGETS {
 		target := workspace.parse_target(name) or_continue
 		choice := choice_for(variants, target)
-		is_usual := depends_on_system && target.os != search.view.settings.target.os && is_among(USUAL_TARGETS, name)
+		is_usual := depends_on_system && target.os != search.view.settings.target.os && slice.contains(USUAL_TARGETS, name)
 		if is_usual || brings_another_file(choice, known[:]) {
 			append(&targets, target)
 			append(&known, choice)
 		}
 	}
 	return targets[:]
-}
-
-@(private = "file")
-is_among :: proc(names: []string, name: string) -> bool {
-	for candidate in names {
-		if candidate == name {
-			return true
-		}
-	}
-	return false
 }
 
 @(private = "file")

@@ -107,7 +107,7 @@ session_for :: proc(search: ^Search, file: ^syntax.File) -> ^sema.Session {
 	}
 	for name in OTHER_TARGETS {
 		target := workspace.parse_target(name) or_continue
-		if search.uses_one_target || index.is_active(file, target) {
+		if index.is_active(file, target) {
 			return &world_for(search, target).session
 		}
 	}

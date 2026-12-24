@@ -502,6 +502,11 @@ import "core:strings"
 
 builder: strings.Buil<|>der
 `)
+	expect_no_rename_here(t, "\"int\" is built into the language", `
+package game
+
+width: in<|>t
+`)
 	expect_no_rename_here(t, "built into the language", `
 package game
 
@@ -988,4 +993,121 @@ package main
 
 main :: proc() { halt(code = 1) }
 `)
+}
+
+@(test)
+rename_is_refused_when_a_collection_outside_the_workspace_uses_the_name :: proc(t: ^testing.T) {
+	expect_refused_rename(t, "size", "report/report.odin:5, in a collection outside of the workspace", `
+=== game/odinls.json
+{"collections": {"game": ".", "shared": "../shared"}}
+=== game/shapes/shapes.odin
+package shapes
+
+ar<|>ea :: proc() {}
+=== shared/report/report.odin
+package report
+
+import "game:shapes"
+
+report :: proc() { shapes.area() }
+`)
+}
+
+@(private = "file")
+TWO_PACKAGES :: `
+=== shapes/shapes.odin
+package sha<|>pes
+=== tools/tools.odin
+package tools
+
+import "deep"
+=== tools/deep/deep.odin
+package deep
+`
+
+@(test)
+rename_of_a_package_to_the_name_of_another_one_in_the_program :: proc(t: ^testing.T) {
+	expect_refused_rename(t, "deep", "the package in tools/deep is already named \"deep\", and a program needs different names", TWO_PACKAGES + `
+=== main.odin
+package main
+
+import "shapes"
+import "tools"
+`)
+	expect_refused_rename(t, "main", "is already named \"main\"", TWO_PACKAGES + `
+=== main.odin
+package main
+
+import "shapes"
+`)
+	expect_refused_rename(t, "fmt", "is already named \"fmt\"", TWO_PACKAGES + `
+=== main.odin
+package main
+
+import "core:fmt"
+import "shapes"
+`)
+	expect_rename(t, "tools", `
+=== shapes/shapes.odin
+-package sha<|>pes
++package tools
+=== tools/tools.odin
+ package tools
+=== main.odin
+ package main
+
+ import "shapes"
+=== other/other.odin
+ package other
+
+ import "../tools"
+`)
+}
+
+@(test)
+rename_is_refused_when_the_declaration_sets_a_part_of_its_linker_name :: proc(t: ^testing.T) {
+	expect_refused_rename(t, "begin", "has no place for a link_name", `
+package game
+
+@(export, link_prefix = "my_")
+sta<|>rt :: proc "c" () {}
+`)
+	expect_refused_rename(t, "write_text", "has no place for a link_name", `
+package game
+
+foreign import lib "lib.a"
+
+foreign lib {
+	@(link_suffix = "_text")
+	pu<|>ts :: proc(text: cstring) -> i32 ---
+}
+`)
+}
+
+@(test)
+rename_keeps_identical_struct_types_identical :: proc(t: ^testing.T) {
+	expect_refused_rename(t, "size", "the struct in main.odin:4 would no longer be the same type", `
+package game
+
+first: struct { ar<|>ea: int }
+second: struct { area: int }
+
+main :: proc() { first = second }
+`)
+	expect_rename(t, "size", `
+ package game
+
+-first: struct { ar<|>ea: int }
++first: struct { size: int }
+ second: struct { area, width: int }
+ Third :: struct { area: int }
+
+-main :: proc() { first.area = second.area }
++main :: proc() { first.size = second.area }
+`)
+}
+
+@(test)
+rename_adds_the_linker_name_with_the_line_ends_of_the_file :: proc(t: ^testing.T) {
+	expect_rename(t, "begin", "\n package game\r\n \r\n @(export)\r\n-sta<|>rt :: proc \"c\" () {}\r\n+@(link_name=\"start\")\r\n+begin :: proc \"c\" () {}\r\n")
 }

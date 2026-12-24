@@ -15,6 +15,7 @@ check_names :: proc(plan: ^Plan) {
 	subject := plan.subject
 	switch {
 	case subject.is_package:
+		check_program(plan)
 	case subject.kind == .Import || subject.kind == .Library || subject.standing.relation == .Itself:
 		check_package(plan)
 	case subject.kind == .Label:
@@ -22,6 +23,7 @@ check_names :: proc(plan: ^Plan) {
 		check_scopes(plan)
 	case subject.kind == .Field || .Enum_Value in subject.flags:
 		check_members(plan)
+		check_identical_structs(plan)
 	case:
 		check_scopes(plan)
 	}

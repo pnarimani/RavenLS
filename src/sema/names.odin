@@ -126,6 +126,11 @@ link_of :: proc(symbol: ^Symbol, allocator := context.allocator) -> (link: Link,
 	if _, is_named := attribute_value(declaration.attributes[:], "link_name"); is_named {
 		return .Named, ""
 	}
+	for part in ([]string{"link_prefix", "link_suffix"}) {
+		if _, is_set := attribute_value(declaration.attributes[:], part); is_set {
+			return .Unknown, ""
+		}
+	}
 	prefix, suffix: string
 	if symbol.foreign_block != nil {
 		is_known: bool
