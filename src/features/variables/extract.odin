@@ -358,7 +358,7 @@ is_name :: proc(node: ^ast.Expr) -> bool {
 
 @(private = "file")
 evaluation_problem :: proc(x: ^Extraction, evaluation: refactor.Evaluation) -> refactor.Reason {
-	if evaluation.repeated != nil {
+	if evaluation.is_repeated {
 		if reason := repeated_problem(x, evaluation); reason != nil {
 			return reason
 		}

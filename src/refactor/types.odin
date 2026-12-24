@@ -27,6 +27,7 @@ write_type :: proc(text: ^Text, session: ^sema.Session, file: ^syntax.File, type
 	return write_part(&writer, type)
 }
 
+@(private)
 write_name :: proc(text: ^Text, session: ^sema.Session, file: ^syntax.File, symbol: ^sema.Symbol, at: int) -> (reason: Reason) {
 	writer := Writer{text, session, file, at, 0}
 	return write_reference(&writer, symbol)

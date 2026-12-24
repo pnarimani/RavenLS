@@ -14,6 +14,7 @@ Selection :: struct {
 	reason:     string,
 }
 
+@(private)
 NO_EXPRESSION :: -1
 
 select :: proc(file: ^syntax.File, start, end: int) -> (selection: Selection) {

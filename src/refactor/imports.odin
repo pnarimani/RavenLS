@@ -8,12 +8,14 @@ import "../usages"
 import "../workspace"
 import "core:strings"
 
+@(private)
 File_Imports :: struct {
 	path:   string,
 	names:  request.Import_Names,
 	wanted: [dynamic]request.New_Import,
 }
 
+@(private)
 package_alias :: proc(plan: ^Plan, file: ^syntax.File, directory: string) -> (alias: string, reason: Reason) {
 	ctx := plan.search.ctx
 	imports := imports_of_file(plan, file)

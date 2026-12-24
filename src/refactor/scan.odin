@@ -102,6 +102,7 @@ collect_names :: proc(found: ^Scan) {
 	}
 }
 
+@(private)
 name_index :: proc(found: ^Scan, start: int) -> (index: int, ok: bool) {
 	return slice.binary_search_by(found.names, start, proc(name: Name, start: int) -> slice.Ordering {
 		return slice.cmp(name.start, start)

@@ -9,6 +9,7 @@ import "core:odin/ast"
 import "core:odin/tokenizer"
 import "core:slice"
 
+@(private)
 Placed_Copy :: struct {
 	copy: Copy,
 	path: string,

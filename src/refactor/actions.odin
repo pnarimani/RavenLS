@@ -9,6 +9,7 @@ import "core:encoding/json"
 import "core:slice"
 import "core:strings"
 
+@(private)
 RENAME_COMMAND :: "odinls.rename"
 
 rename_command :: proc(uri: string, position: lsp.Position) -> lsp.Command {
@@ -59,6 +60,7 @@ append_disabled :: proc(ctx: ^request.Context, actions: ^[dynamic]lsp.Code_Actio
 	}
 }
 
+@(private)
 Action_Data :: struct {
 	action:     string,
 	path:       string,

@@ -10,6 +10,7 @@ REFACTORINGS_ANYWHERE :: Benchmark{"refactorings at any place of 5,000 lines", L
 REFACTORINGS_AFTER_EDIT :: Benchmark{"edit to refactorings of a selection", Latency{ANSWER_LIMIT, 500, refactorings_after_edit}}
 REFACTORINGS_IN_A_LONG_PROCEDURE :: Benchmark{"edit to refactorings in a procedure of 600 lines", Latency{ANSWER_LIMIT, 200, refactorings_in_a_long_procedure}}
 REFACTORINGS_OF_REPEATED_CODE :: Benchmark{"edit to refactorings of code written 600 times", Latency{ANSWER_LIMIT, 200, refactorings_of_repeated_code}}
+REFACTORINGS_IN_A_TABLE :: Benchmark{"edit to refactorings in a table of 5,000 lines", Latency{ANSWER_LIMIT, 200, refactorings_in_a_table}}
 REFACTORINGS_OF_A_VALUE_USED_OFTEN :: Benchmark{"edit to refactorings of a value used 8,000 times", Latency{30 * time.Millisecond, 100, refactorings_of_a_value_used_often}}
 
 @(private = "file")
@@ -66,6 +67,12 @@ refactorings_of_repeated_code :: proc(recorder: ^Recorder) {
 	LINE :: "\tprint(total * 3 + len(\"line\"))\n"
 	code := strings.concatenate({MORE_CODE, "print_often :: proc(total: int) {\n", strings.repeat(LINE, 600), "}\nprint :: proc(value: int) {}\n"})
 	edit_and_refactor(recorder, code, "total * 3 + len(\"line\")", len("total * 3 + len(\"line\")"), "replace 600 occurrences")
+}
+
+@(private = "file")
+refactorings_in_a_table :: proc(recorder: ^Recorder) {
+	code := strings.concatenate({MORE_CODE, "Cell :: struct {x, y: int}\nCELLS := [?]Cell{\n", strings.repeat("\t{0, 1},\n", 5_000), "}\n"})
+	edit_and_refactor(recorder, code, "0, 1},\n}", 1, "replace 5000 occurrences")
 }
 
 @(private = "file")

@@ -7,18 +7,21 @@ import "core:odin/ast"
 import "core:slice"
 import "core:strings"
 
+@(private)
 Change_Kind :: enum u8 {
 	Variable,
 	Memory,
 	Call,
 }
 
+@(private)
 First_Change :: struct {
 	key:    Change_Key,
 	at:     int,
 	reason: string,
 }
 
+@(private)
 Change_Key :: struct {
 	reads:          rawptr,
 	count, from:    int,
@@ -26,6 +29,7 @@ Change_Key :: struct {
 	reads_anything: bool,
 }
 
+@(private)
 Change :: struct {
 	at:            int,
 	kind:          Change_Kind,
@@ -196,7 +200,7 @@ visit_changes :: proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
 				note_boxing(found, value_of_argument(argument))
 			}
 		}
-		if !is_pure_call(found.session, found.file, value) {
+		if !is_pure_call(found, value) {
 			append(&found.changes, Change{at = value.close.offset, kind = .Call, name = syntax.source_of(found.file, value.expr)})
 		}
 	case ^ast.Selector_Call_Expr:
@@ -335,6 +339,7 @@ note_address :: proc(found: ^Scan, target: ^ast.Expr, at: int) {
 	append(&found.changes, Change{at = at, kind = .Variable, target = taken, name = storage.holder.name})
 }
 
+@(private)
 own_variable :: proc(found: ^Scan, symbol: ^sema.Symbol) -> (target: sema.Target, is_own: bool) {
 	if symbol == nil || !is_assignable(symbol) {
 		return

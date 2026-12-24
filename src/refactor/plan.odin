@@ -13,6 +13,7 @@ import "core:strings"
 
 INCOMPLETE :: "the workspace is still being indexed, so usages may be missing. Try again in a moment"
 
+@(private)
 MOVES :: -1
 
 Reason :: Maybe(string)

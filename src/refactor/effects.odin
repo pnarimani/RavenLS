@@ -48,6 +48,7 @@ effects_of :: proc(found: ^Scan, node: ^ast.Node) -> (effects: Effects) {
 	return
 }
 
+@(private)
 address_effects :: proc(found: ^Scan, place: ^ast.Expr) -> (effects: Effects) {
 	effects.reads = make([dynamic]Read)
 	walk := Walk{found, &effects}
@@ -341,7 +342,7 @@ note_conversion :: proc(found: ^Scan, effects: ^Effects, conversion: ^ast.Node, 
 
 @(private = "file")
 note_call :: proc(found: ^Scan, effects: ^Effects, call: ^ast.Call_Expr) {
-	if !is_pure_call(found.session, found.file, call) {
+	if !is_pure_call(found, call) {
 		if effects.calls == "" {
 			effects.calls = syntax.source_of(found.file, call.expr)
 		}
@@ -436,7 +437,12 @@ is_run_later :: proc(found: ^Scan, call: ^ast.Call_Expr) -> bool {
 	return sema.runs_later(found.session, symbol)
 }
 
-is_pure_call :: proc(session: ^sema.Session, file: ^syntax.File, call: ^ast.Call_Expr) -> bool {
+is_pure_call :: proc(found: ^Scan, call: ^ast.Call_Expr) -> bool {
+	return is_pure(found.session, found.file, call)
+}
+
+@(private)
+is_pure :: proc(session: ^sema.Session, file: ^syntax.File, call: ^ast.Call_Expr) -> bool {
 	callee := ast.unparen_expr(call.expr)
 	#partial switch _ in callee.derived {
 	case ^ast.Basic_Directive, ^ast.Array_Type, ^ast.Dynamic_Array_Type, ^ast.Pointer_Type, ^ast.Multi_Pointer_Type, ^ast.Map_Type, ^ast.Proc_Type, ^ast.Distinct_Type, ^ast.Bit_Set_Type, ^ast.Matrix_Type, ^ast.Typeid_Type, ^ast.Struct_Type, ^ast.Union_Type, ^ast.Enum_Type:

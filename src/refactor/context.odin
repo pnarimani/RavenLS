@@ -215,7 +215,6 @@ is_shift_amount :: proc(path: []^ast.Node) -> bool {
 	return false
 }
 
-@(private = "file")
 fits_default :: proc(type: ^sema.Type, default_name: string) -> bool {
 	base := sema.base_type(type)
 	if base == nil {
@@ -498,7 +497,7 @@ argument_place :: proc(site: Site, call: ^ast.Call_Expr, at: int) -> Place {
 	if is_known && operand.mode == .Type {
 		return {type = type_of_part(site, call), is_converted = true}
 	}
-	if is_pure_call(site.session, site.file, call) {
+	if is_pure(site.session, site.file, call) {
 		for argument in call.args {
 			other := value_of_argument(argument)
 			if cast(^ast.Node)other != node {

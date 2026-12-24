@@ -140,7 +140,7 @@ moved_effects_problem :: proc(found: ^Inlining, value: ^Value_Info, usage: ^usag
 		}
 	}
 	evaluation := refactor.evaluation_of(usage.path, {kind = .Line, statement = statement, at = at}, len(usage.path) - 1)
-	if evaluation.is_conditional || evaluation.repeated != nil {
+	if evaluation.is_conditional || evaluation.is_repeated {
 		return "its value has effects, and it is used where it is evaluated only sometimes or more than once"
 	}
 	list := refactor.statements_of(found.path[at - 1])

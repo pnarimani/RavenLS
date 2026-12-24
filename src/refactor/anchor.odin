@@ -81,6 +81,7 @@ anchor_in :: proc(parent, node: ^ast.Node) -> (kind: Anchor_Kind, ok: bool) {
 }
 
 Evaluation :: struct {
+	is_repeated:    bool,
 	repeated:       ^ast.Node,
 	is_post:        bool,
 	is_conditional: bool,
@@ -95,6 +96,7 @@ evaluation_of :: proc(path: []^ast.Node, anchor: Anchor, at: int) -> (evaluation
 		#partial switch parent in path[i].derived {
 		case ^ast.For_Stmt:
 			if parent.cond == child || parent.post == child {
+				evaluation.is_repeated = true
 				evaluation.repeated = parent
 				evaluation.is_post = parent.post == child
 			}
@@ -102,6 +104,7 @@ evaluation_of :: proc(path: []^ast.Node, anchor: Anchor, at: int) -> (evaluation
 			if parent.expr == child && i + 2 <= at {
 				if bounds, is_range := child.derived.(^ast.Binary_Expr); is_range && is_range_operator(bounds.op.kind) {
 					if bounds.right == path[i + 2] {
+						evaluation.is_repeated = true
 						evaluation.repeated = parent
 					}
 				}
@@ -277,6 +280,7 @@ indent_lines :: proc(plan: ^Plan, file: ^syntax.File, start, end: int) {
 	}
 }
 
+@(private)
 before_tags :: proc(code: string, start: int) -> int {
 	first := start
 	for {

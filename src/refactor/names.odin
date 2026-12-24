@@ -237,6 +237,7 @@ is_name_free :: proc(found: ^Scan, at: int, name: string, declared: []index.Decl
 	return sema.name_in_the_way(found.session, found.file, at, name) == nil
 }
 
+@(private)
 is_identifier :: proc(name: string) -> bool {
 	if name == "" || name == "_" || name == "context" {
 		return false
