@@ -501,3 +501,33 @@ a_cursor_is_not_offered_what_nobody_would_expect :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+inline_variable_sees_a_builtin_type_that_is_hidden_at_the_usage :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, "'int' means something else", `
+ package game
+
+ use :: proc(value: any) {}
+
+ run :: proc() {
+ 	x<|>: int = 1
+ 	{
+ 		int :: distinct u8
+ 		use(x)
+ 	}
+ }
+`)
+	expect_refused_refactoring(t, INLINE, "'rawptr' means something else", `
+ package game
+
+ use :: proc(value: any) {}
+
+ run :: proc(p: ^int) {
+ 	x<|>: rawptr = p
+ 	{
+ 		rawptr :: distinct u8
+ 		use(x)
+ 	}
+ }
+`)
+}
