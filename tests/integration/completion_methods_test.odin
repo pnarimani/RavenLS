@@ -71,6 +71,20 @@ main :: proc() {
 }
 
 @(test)
+checked_procedures_of_distant_packages_wait_for_their_name :: proc(t: ^testing.T) {
+	for typed, i in ([]string{"", "assert_al"}) {
+		source := fmt.tprintf("package game\n\nmain :: proc() {{\n\tflag: bool\n\tflag.%s<|>\n}}\n", typed)
+		client := start_indexed_server(t, source, odin_root = ODIN_ROOT)
+		defer stop_server(client)
+		if i == 0 {
+			expect_completions(client, source, nil, {"assert_always"})
+		} else {
+			expect_completions(client, source, {"assert_always"})
+		}
+	}
+}
+
+@(test)
 accepted_methods_compile_in_real_code :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	total: Tally

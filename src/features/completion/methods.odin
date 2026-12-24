@@ -17,6 +17,9 @@ MAX_METHODS :: 100
 MAX_CHECKS :: 300
 
 @(private = "file")
+TYPED_TO_LOOK_FAR :: 2
+
+@(private = "file")
 AFTER_ALL_MEMBERS :: -8 * index.CLASS
 
 @(private = "file")
@@ -233,7 +236,12 @@ collect_matches :: proc(c: ^Completer, receiver: ^Receiver, form: string, method
 			adjustment  = match.adjustment,
 		}
 		method.is_known = is_sure_to_compile(receiver, &match, form)
-		method.score, method.order = rank_of(c, receiver, &match)
+		tier: Tier
+		method.score, method.order, tier = rank_of(c, receiver, &match)
+		if tier == .Other && !method.is_known && len(c.prefix) < TYPED_TO_LOOK_FAR {
+			c.is_incomplete = true
+			continue
+		}
 		append(methods, method)
 	}
 }
@@ -297,11 +305,12 @@ is_sure_to_compile :: proc(receiver: ^Receiver, match: ^index.Receiver_Match, fo
 }
 
 @(private = "file")
-rank_of :: proc(c: ^Completer, receiver: ^Receiver, match: ^index.Receiver_Match) -> (score, order: i32) {
+rank_of :: proc(c: ^Completer, receiver: ^Receiver, match: ^index.Receiver_Match) -> (score, order: i32, tier: Tier) {
 	pkg := &match.pkg
 	is_loose := match.fit == .Anything || match.fit == .Converted || strings.trim_left(match.accepts, "^") == index.ANYTHING
 	is_loose ||= match.adjustment == .Dereference && is_scalar(strings.trim_left(receiver.form, "^"))
-	tier, place := tier_of(c, receiver, &match.declaration)
+	place: i32
+	tier, place = tier_of(c, receiver, &match.declaration)
 	score = i32(tier) * TIER - place
 	position, is_popular := position_of(receiver, &match.declaration)
 	if !is_loose || is_popular && match.name == "free" {
