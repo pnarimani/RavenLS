@@ -149,6 +149,9 @@ analyze :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int) -> 
 		return x, "only a constant can be used here", true
 	}
 	x.effects = refactor.effects_of(x.found, x.value)
+	if x.effects.placed != "" {
+		return x, placed_reason(x.effects.placed), true
+	}
 	if unknown, is_unknown := unknown_name(x.found, x.value); is_unknown {
 		return x, fmt.aprintf("'%s' is unknown here", unknown), true
 	}
@@ -329,25 +332,7 @@ use_of_value :: proc(x: ^Extraction) -> refactor.Reason {
 @(private = "file")
 place_use :: proc(x: ^Extraction) -> refactor.Reason {
 	at := x.at
-	climbing: for at > 0 {
-		node := x.path[at]
-		#partial switch parent in x.path[at - 1].derived {
-		case ^ast.Paren_Expr:
-		case ^ast.Selector_Expr:
-			if parent.expr != node || refactor.is_indirect(refactor.type_of_node(x.found, node)) {
-				break climbing
-			}
-		case ^ast.Index_Expr:
-			if parent.expr != node || !holds_parts(x, node) {
-				break climbing
-			}
-		case ^ast.Matrix_Index_Expr:
-			if parent.expr != node {
-				break climbing
-			}
-		case:
-			break climbing
-		}
+	for at > 0 && sema.holding_of(x.session, x.file, x.path[at - 1], x.path[at]) != .Elsewhere {
 		at -= 1
 	}
 	if at == 0 {
@@ -437,12 +422,8 @@ evaluation_problem :: proc(x: ^Extraction, evaluation: refactor.Evaluation) -> r
 order_problem :: proc(x: ^Extraction) -> refactor.Reason {
 	anchor_start, _ := syntax.extent_of(x.anchor.statement)
 	start := x.value.pos.offset
-	if refactor.has_effects(x.effects) {
-		for i in x.anchor.at ..< x.at {
-			if reason := earlier_parts_problem(x.found, x.effects, x.path[i], x.path[i + 1]); reason != nil {
-				return reason
-			}
-		}
+	if reason := refactor.order_changes(x.found, x.effects, x.path, x.anchor.at); reason != nil {
+		return reason
 	}
 	if reason := refactor.changes_between(x.found, x.effects, anchor_start - 1, start); reason != "" {
 		return reason

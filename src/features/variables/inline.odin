@@ -168,6 +168,14 @@ is_private_to_file :: proc(found: ^Inlining) -> bool {
 @(private = "file")
 write_inlining :: proc(found: ^Inlining) {
 	value := value_info(found)
+	if value.effects.placed != "" {
+		refactor.refuse(found.plan, placed_reason(value.effects.placed))
+		return
+	}
+	if value.effects.runs_later != "" {
+		refactor.refuse(found.plan, runs_later_reason(value.effects.runs_later))
+		return
+	}
 	if unknown, is_unknown := unknown_name(found.found, found.value); is_unknown {
 		refactor.refusef(found.plan, "'%s' in its value is unknown", unknown)
 		return

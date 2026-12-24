@@ -260,7 +260,7 @@ run :: proc() {
 	use(next(), <sel|double(2)|>)
 }
 `)
-	expect_refused_refactoring(t, EXTRACT, "'next' is called in between", `
+	expect_refused_refactoring(t, EXTRACT, "'next' is called before it", `
 package game
 
 counter: int

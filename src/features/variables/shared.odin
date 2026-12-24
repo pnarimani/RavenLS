@@ -96,55 +96,7 @@ untyped_constant :: proc(session: ^sema.Session, found: ^refactor.Scan, ident: ^
 }
 
 @(private)
-earlier_parts_problem :: proc(found: ^refactor.Scan, effects: refactor.Effects, parent, child: ^ast.Node) -> refactor.Reason {
-	parts := make([dynamic]^ast.Node, context.temp_allocator)
-	#partial switch node in parent.derived {
-	case ^ast.Binary_Expr:
-		append(&parts, node.left)
-	case ^ast.Call_Expr:
-		for argument in node.args {
-			append(&parts, argument)
-		}
-	case ^ast.Comp_Lit:
-		for element in node.elems {
-			append(&parts, element)
-		}
-	case ^ast.Value_Decl:
-		for value in node.values {
-			append(&parts, value)
-		}
-	case ^ast.Assign_Stmt:
-		for value in node.rhs {
-			append(&parts, value)
-		}
-	case ^ast.Return_Stmt:
-		for result in node.results {
-			append(&parts, result)
-		}
-	case ^ast.If_Stmt:
-		append(&parts, node.init)
-	case ^ast.Switch_Stmt:
-		append(&parts, node.init)
-	case ^ast.Index_Expr:
-		append(&parts, node.expr)
-	}
-	for part in parts {
-		if part == nil || part.end.offset > child.pos.offset {
-			continue
-		}
-		earlier := refactor.effects_of(found, part)
-		if earlier.calls != "" {
-			return fmt.aprintf("'%s' is called before it, and would be called after", earlier.calls)
-		}
-		if earlier.reads_memory && effects.calls != "" {
-			return fmt.aprintf("'%s' may change what is read before it", effects.calls)
-		}
-	}
-	return nil
-}
-
-@(private)
-runs_later_reason :: proc(callee: string) -> refactor.Reason {
+runs_later_reason :: proc(callee: string) -> string {
 	return fmt.aprintf("'%s' runs something at the end of the block around it, so the call stays where it is", callee)
 }
 
@@ -156,4 +108,9 @@ unknown_name :: proc(found: ^refactor.Scan, node: ^ast.Node) -> (name: string, i
 		}
 	}
 	return
+}
+
+@(private)
+placed_reason :: proc(directive: string) -> string {
+	return fmt.aprintf("'%s' would mean another place after the change", directive)
 }

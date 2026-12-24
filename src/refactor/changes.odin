@@ -1,0 +1,260 @@
+package refactor
+
+import "../sema"
+import "../syntax"
+import "core:fmt"
+import "core:odin/ast"
+
+Change_Kind :: enum u8 {
+	Variable,
+	Memory,
+	Call,
+}
+
+Change :: struct {
+	at:     int,
+	kind:   Change_Kind,
+	target: sema.Target,
+	name:   string,
+}
+
+changes_between :: proc(found: ^Scan, effects: Effects, from, to: int) -> (reason: string) {
+	for change in found.changes {
+		if change.at <= from || change.at > to {
+			continue
+		}
+		if change.kind == .Variable {
+			for read in effects.reads {
+				if read.target == change.target {
+					return fmt.aprintf("'%s' is changed in between", read.name)
+				}
+			}
+			if effects.reads_anything {
+				return fmt.aprintf("'%s' is changed in between", change.name)
+			}
+			continue
+		}
+		if may_be_changed(found, effects) {
+			if change.kind == .Call {
+				return fmt.aprintf("'%s' is called in between and may change what is read", change.name)
+			}
+			return fmt.aprintf("the assignment to '%s' may change what is read", change.name)
+		}
+	}
+	return ""
+}
+
+changes_before_use :: proc(found: ^Scan, effects: Effects, from: int, path: []^ast.Node) -> (reason: string) {
+	use := path[len(path) - 1]
+	if reason = changes_between(found, effects, from, use.pos.offset); reason != "" {
+		return
+	}
+	for node, i in path[:len(path) - 1] {
+		child := path[i + 1]
+		if ternary, is_ternary := node.derived.(^ast.Ternary_If_Expr); is_ternary && child == cast(^ast.Node)ternary.x {
+			if reason = changes_between(found, effects, from, ternary.cond.end.offset); reason != "" {
+				return
+			}
+		}
+		start, end := syntax.extent_of(node)
+		if start <= from {
+			continue
+		}
+		#partial switch statement in node.derived {
+		case ^ast.For_Stmt:
+			if child != cast(^ast.Node)statement.init {
+				reason = changes_between(found, effects, start, end)
+			}
+		case ^ast.Range_Stmt:
+			if child != cast(^ast.Node)statement.expr || is_read_again(found, statement.expr, path[i + 1:]) {
+				reason = changes_between(found, effects, start, end)
+			}
+		case ^ast.Defer_Stmt:
+			if i > 0 {
+				_, scope_end := syntax.extent_of(path[i - 1])
+				reason = changes_between(found, effects, from, scope_end)
+			}
+		}
+		if reason != "" {
+			return
+		}
+	}
+	return ""
+}
+
+@(private = "file")
+is_read_again :: proc(found: ^Scan, subject: ^ast.Expr, path: []^ast.Node) -> bool {
+	if len(path) == 0 || path[0] != cast(^ast.Node)subject {
+		return false
+	}
+	if bounds, is_range := subject.derived.(^ast.Binary_Expr); is_range && is_range_operator(bounds.op.kind) {
+		return len(path) > 1 && path[1] == cast(^ast.Node)bounds.right
+	}
+	for i := len(path) - 1; i > 0; i -= 1 {
+		if sema.holding_of(found.session, found.file, path[i - 1], path[i]) == .Elsewhere {
+			return false
+		}
+	}
+	type := sema.base_type(type_of_node(found, subject))
+	if type == nil {
+		return true
+	}
+	#partial switch _ in type.variant {
+	case sema.Slice, sema.Basic:
+		return false
+	}
+	return true
+}
+
+@(private)
+collect_changes :: proc(found: ^Scan) {
+	found.changes = make([dynamic]Change)
+	found.escaped = make(map[int]bool)
+	found.aliases = make(map[int]bool)
+	visitor := ast.Visitor{visit_changes, found}
+	syntax.walk_with_bodies(&visitor, found.file, found.declaration, sema.bodies_in(found.session, found.file))
+}
+
+@(private = "file")
+visit_changes :: proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
+	if node == nil {
+		return nil
+	}
+	found := (^Scan)(visitor.data)
+	#partial switch value in node.derived {
+	case ^ast.Assign_Stmt:
+		if value.op.kind != .In {
+			for target in value.lhs {
+				note_write(found, target, syntax.last_offset(value))
+			}
+		}
+	case ^ast.Unary_Expr:
+		if value.op.kind == .And && value.expr != nil {
+			note_address(found, value.expr, value.end.offset)
+		}
+	case ^ast.Slice_Expr:
+		if type := type_of_node(found, value.expr); type != nil && sema.holds_its_parts(type) {
+			note_address(found, value.expr, value.end.offset)
+		}
+	case ^ast.Range_Stmt:
+		note_aliases(found, value.vals, value.expr, value)
+	case ^ast.Type_Switch_Stmt:
+		if tag, is_tag := value.tag.derived.(^ast.Assign_Stmt); is_tag && len(tag.rhs) > 0 {
+			note_aliases(found, tag.lhs, tag.rhs[0], value)
+		}
+	case ^ast.Call_Expr:
+		if !is_pure_call(found, value) {
+			append(&found.changes, Change{at = value.close.offset, kind = .Call, name = syntax.source_of(found.file, value.expr)})
+		}
+	case ^ast.Selector_Call_Expr:
+		if selector, is_selector := value.expr.derived.(^ast.Selector_Expr); is_selector && !is_indirect(type_of_node(found, selector.expr)) {
+			note_address(found, selector.expr, value.end.offset)
+		}
+		append(&found.changes, Change{at = value.end.offset, kind = .Call, name = syntax.source_of(found.file, value.expr)})
+	case ^ast.Proc_Lit:
+		note_result_writes(found, value)
+	}
+	return visitor
+}
+
+@(private = "file")
+Results :: struct {
+	found: ^Scan,
+	names: [dynamic]^ast.Ident,
+}
+
+@(private = "file")
+note_result_writes :: proc(found: ^Scan, literal: ^ast.Proc_Lit) {
+	if literal.type == nil || literal.type.results == nil || literal.body == nil {
+		return
+	}
+	results := Results{found, make([dynamic]^ast.Ident, context.temp_allocator)}
+	for field in literal.type.results.list {
+		for name in field.names {
+			if ident, is_ident := name.derived.(^ast.Ident); is_ident && ident.name != "_" && ident.pos.offset < ident.end.offset {
+				append(&results.names, ident)
+			}
+		}
+	}
+	if len(results.names) == 0 {
+		return
+	}
+	visitor := ast.Visitor{visit_exits, &results}
+	syntax.walk_with_bodies(&visitor, found.file, literal.body, sema.bodies_in(found.session, found.file))
+}
+
+@(private = "file")
+visit_exits :: proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
+	if node == nil {
+		return nil
+	}
+	results := (^Results)(visitor.data)
+	#partial switch value in node.derived {
+	case ^ast.Proc_Lit:
+		return nil
+	case ^ast.Return_Stmt:
+		if len(value.results) > 0 {
+			note_results(results, syntax.last_offset(value))
+		}
+	case ^ast.Or_Return_Expr:
+		note_results(results, value.end.offset)
+	}
+	return visitor
+}
+
+@(private = "file")
+note_results :: proc(results: ^Results, at: int) {
+	found := results.found
+	for name in results.names {
+		append(&found.changes, Change{at = at, kind = .Variable, target = {found.file.path, name.pos.offset}, name = name.name})
+	}
+}
+
+@(private = "file")
+note_aliases :: proc(found: ^Scan, names: []^ast.Expr, source: ^ast.Expr, statement: ^ast.Node) {
+	for name in names {
+		if name == nil {
+			continue
+		}
+		reference := name.derived.(^ast.Unary_Expr) or_continue
+		if reference.op.kind != .And || reference.expr == nil {
+			continue
+		}
+		found.aliases[reference.expr.pos.offset] = true
+		if source != nil {
+			note_address(found, source, syntax.last_offset(statement))
+		}
+	}
+}
+
+@(private = "file")
+note_write :: proc(found: ^Scan, target: ^ast.Expr, at: int) {
+	storage := sema.storage_of(found.session, found.file, target)
+	if changed, is_own := own_variable(found, storage.holder); is_own && !storage.is_through {
+		append(&found.changes, Change{at = at, kind = .Variable, target = changed, name = storage.holder.name})
+		if !storage.is_entry {
+			return
+		}
+	}
+	append(&found.changes, Change{at = at, kind = .Memory, name = syntax.source_of(found.file, target)})
+}
+
+@(private = "file")
+note_address :: proc(found: ^Scan, target: ^ast.Expr, at: int) {
+	storage := sema.storage_of(found.session, found.file, target)
+	taken, is_own := own_variable(found, storage.holder)
+	if !is_own || storage.is_through {
+		return
+	}
+	found.escaped[taken.offset] = true
+	append(&found.changes, Change{at = at, kind = .Variable, target = taken, name = storage.holder.name})
+}
+
+own_variable :: proc(found: ^Scan, symbol: ^sema.Symbol) -> (target: sema.Target, is_own: bool) {
+	if symbol == nil || !is_assignable(symbol) {
+		return
+	}
+	target = sema.target_of(found.session, symbol) or_return
+	is_own = target.path == found.file.path && found.start <= target.offset && target.offset < found.end && !found.aliases[target.offset]
+	return
+}

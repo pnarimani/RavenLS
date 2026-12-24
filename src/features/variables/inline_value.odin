@@ -69,9 +69,6 @@ value_info :: proc(found: ^Inlining) -> (info: Value_Info) {
 
 @(private)
 local_problem :: proc(found: ^Inlining, value: ^Value_Info, uses: []usages.Usage) -> refactor.Reason {
-	if value.effects.runs_later != "" {
-		return runs_later_reason(value.effects.runs_later)
-	}
 	for &usage in uses {
 		#partial switch usage.role {
 		case .Write, .Read_Write:
@@ -102,7 +99,7 @@ local_problem :: proc(found: ^Inlining, value: ^Value_Info, uses: []usages.Usage
 		return "its value can fail, and it is never used" if effects.can_panic else nil
 	}
 	for &usage in uses {
-		if reason := refactor.changes_before_use(found.found, effects, found.declaration.end.offset - 1, usage.path); reason != "" {
+		if reason := refactor.changes_before_use(found.found, effects, found.value.end.offset, usage.path); reason != "" {
 			return reason
 		}
 	}
@@ -116,7 +113,7 @@ moved_effects_problem :: proc(found: ^Inlining, value: ^Value_Info, usage: ^usag
 		return "its value has effects, which would happen at another time"
 	}
 	statement := usage.path[at]
-	for node in usage.path[at + 1:] {
+	for node in usage.path[at:] {
 		#partial switch _ in node.derived {
 		case ^ast.Block_Stmt, ^ast.Case_Clause, ^ast.Proc_Lit, ^ast.Defer_Stmt:
 			return "its value has effects, and it is used where it is evaluated only sometimes or more than once"
@@ -135,18 +132,16 @@ moved_effects_problem :: proc(found: ^Inlining, value: ^Value_Info, usage: ^usag
 		if is_between {
 			other := refactor.effects_of(found.found, between)
 			_, is_declaration := between.derived.(^ast.Value_Decl)
-			if !is_declaration || other.calls != "" || other.leaves != "" || other.reads_memory {
+			if !is_declaration || other.calls != "" || other.leaves != "" || refactor.may_be_changed(found.found, other) {
 				return "its value has effects, and there is code in between that may depend on when they happen"
 			}
 		}
 		is_between ||= cast(^ast.Node)between == found.path[at]
 	}
-	for i in at ..< len(usage.path) - 1 {
-		if reason := earlier_parts_problem(found.found, value.effects, usage.path[i], usage.path[i + 1]); reason != nil {
-			return reason
-		}
+	if reason := refactor.order_changes(found.found, value.effects, usage.path, at); reason != nil {
+		return reason
 	}
-	if reason := refactor.changes_between(found.found, value.effects, found.declaration.end.offset - 1, usage.start); reason != "" {
+	if reason := refactor.changes_between(found.found, value.effects, found.value.end.offset, usage.start); reason != "" {
 		return reason
 	}
 	return nil
