@@ -218,6 +218,52 @@ switch_cases_writes_the_variants_of_a_generic_union :: proc(t: ^testing.T) {
 }
 
 @(test)
+switch_cases_recognises_the_cases_of_every_kind_of_variant :: proc(t: ^testing.T) {
+	DECLARATIONS :: "package game\n\nBox :: struct($T: typeid) { item: T }\nId :: distinct int\nValue :: union { Box(int), Box(f32), ^int, [^]int, []Id, [2]int, [dynamic]int, map[Id]f32, proc(x: int) -> bool, bit_set[0..<8], matrix[2, 2]f32 }\n\nrun :: proc(value: Value) {\n\tswitch v in value {<|>\n\t"
+	HANDLED :: "case Box(int), Box(f32), ^int, [^]int, []Id, [2]int, [dynamic]int:\n\tcase map[Id]f32, proc(x: int) -> bool, bit_set[0..<8], matrix[2, 2]f32:\n\t}\n}\n"
+	expect_no_code_action(t, FILL_CASES, DECLARATIONS + HANDLED)
+	expect_refactoring(t, FILL_CASES, `
+ package game
+ 
+ Box :: struct($T: typeid) { item: T }
+ Value :: union { Box(int), Box(f32), int }
+ 
+ run :: proc(value: Value) {
+ 	switch v in value {<|>
+ 	case Box(f32):
++	case Box(int):
++	case int:
+ 	}
+ }
+`)
+}
+
+@(test)
+switch_cases_recognises_the_cases_of_an_imported_enum :: proc(t: ^testing.T) {
+	DIFF :: `
+=== main.odin
+ package game
+ 
+ import s "shapes"
+ 
+ run :: proc(kind: s.Kind) {
+ 	switch kind {<|>
+ 	case .Circle, s.Kind.Square:
+ 	case s.DEFAULT:
++	case .Line:
+ 	}
+ }
+=== shapes/shapes.odin
+ package shapes
+ 
+ Kind :: enum { Circle, Square, Point, Line }
+ DEFAULT :: Kind.Point
+`
+	expect_refactoring(t, FILL_CASES, DIFF)
+	expect_refactoring(t, FILL_CASES, DIFF, is_indexed = true)
+}
+
+@(test)
 switch_cases_places_new_cases_above_the_default :: proc(t: ^testing.T) {
 	expect_refactoring(t, FILL_CASES, `
  package game
