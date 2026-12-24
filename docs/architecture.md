@@ -206,6 +206,7 @@ Resolve requests name no document, so `ctx.file` is nil: put the path into `data
 - `match_score` puts the kind of match first: the same name, a name that begins with the letters, letters that begin words, scattered letters. Classes are `index.CLASS` apart, so keep a bonus far below that. Names that need an import rank one class lower.
 - A `Candidate` with a `start` replaces the code from there on, and `edits` change other places. Set `is_incomplete` on the `Completer` if more letters can bring new names. A feature of its own can call `completion.begin`, `offer` and `finish`.
 - Another source of members belongs into `offer_members`, next to `offer_members_of_value`, with a lower bonus than the fields.
+- `methods.odin` offers fake methods after a value and a dot. `sema.receiver_between` says what the value is: its type as the index writes it, whether it can be addressed and sliced, and whether a call may stand there. `index.procedures_accepting` and a table of compiler builtins give the candidates, which are ranked by package and by the names in `popular.odin`. `sema.takes_receiver` checks them from the top until there are 100 that the compiler accepts, at most 300 times. An exact match that needs no check is taken as it is. The word after the dot is replaced as for a field; what turns the value into the first argument are the other edits of the item.
 
 A method registered twice stops the server at startup, and so does registering one of these four shared methods directly.
 

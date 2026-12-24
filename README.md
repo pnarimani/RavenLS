@@ -9,6 +9,7 @@ It is under construction: this list grows with every feature that lands.
 - Shows syntax errors while you type, and the errors of the Odin compiler soon after, also for text that you have not saved.
 - Goes to the definition of a name, in your code and in every collection.
 - Keeps an index of every declaration in your workspace, `base`, `core`, `vendor`, `shared` and your own collections. More features that use it are being built.
+- After `x.`, also offers every procedure that takes `x` as its first argument, from any package. Accepting one writes `strings.to_upper(x)`, with `&`, `^` or `[:]` where the parameter needs it, and adds the import.
 - Reads `odinls.json` and tells you about mistakes in it.
 - Neovim: a configuration for the built-in client.
 - VS Code: colours, comments and brackets, and help while editing `odinls.json`.
