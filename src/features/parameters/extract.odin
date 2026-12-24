@@ -454,7 +454,7 @@ write_value :: proc(r: ^Refactoring, written: ^refactor.Text, work: ^File_Work, 
 		for path[len(path) - 1] != replaced {
 			pop(&path)
 		}
-		is_wrapped := prefix == "" && suffix == "" && refactor.needs_parentheses(declaring.text, path[:], replacement, from_file.text)
+		is_wrapped := prefix == "" && suffix == "" && refactor.needs_parentheses(declaring.text, path[:], replacement)
 		refactor.write(written, "(" if is_wrapped else prefix)
 		if from_file == work.file {
 			refactor.copy_code(written, work.file, start, end)
