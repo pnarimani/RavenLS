@@ -128,12 +128,12 @@ analyze :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int) -> 
 		return
 	}
 	if count > 1 {
-		return x, "the expression has several values", true
+		return x, "the expression has several values", !selection.is_cursor
+	}
+	if reason = refactor.use_of_value(x.found, x.path); reason != nil {
+		return x, reason, !selection.is_cursor
 	}
 	is_offered = true
-	if reason = refactor.use_of_value(x.found, x.path); reason != nil {
-		return
-	}
 	anchor, anchor_reason := refactor.anchor_of(x.path, at)
 	x.anchor = anchor
 	if anchor_reason != "" {
@@ -143,7 +143,7 @@ analyze :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int) -> 
 	constant := refactor.is_constant(x.found, x.value)
 	x.is_constant = constant && (anchor.is_file_level || evaluation.needs_constant || evaluation.is_case_value || stays_constant(&x))
 	if !x.is_constant && anchor.is_file_level {
-		return x, "only a constant can be declared outside of a procedure", true
+		return x, "only a constant can be declared outside of a procedure", !selection.is_cursor
 	}
 	if !x.is_constant && evaluation.needs_constant {
 		return x, "only a constant can be used here", true

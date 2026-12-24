@@ -87,7 +87,7 @@ inlining_at :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int)
 	session := usages.session_for(search, file)
 	occurrence := sema.occurrence_at(session, file, offset) or_return
 	symbol := occurrence.written
-	if symbol == nil || symbol.kind != .Variable && symbol.kind != .Constant {
+	if symbol == nil || symbol.file == nil || symbol.kind != .Variable && symbol.kind != .Constant {
 		return
 	}
 	if start != end && (offset != occurrence.start || last != occurrence.end) {

@@ -466,3 +466,38 @@ inline_variable_leaves_a_name_that_each_target_declares :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+a_cursor_is_not_offered_what_nobody_would_expect :: proc(t: ^testing.T) {
+	expect_no_code_action(t, EXTRACT, `
+ package game
+
+ run :: proc(xs: []int) {
+ 	x<|>s[0] = 1
+ }
+`)
+	expect_no_code_action(t, EXTRACT, `
+ package game
+
+ pair :: proc() -> (int, int) { return 1, 2 }
+
+ run :: proc() {
+ 	a, b := pa<|>ir()
+ 	_, _ = a, b
+ }
+`)
+	expect_no_code_action(t, EXTRACT, `
+ package game
+
+ next :: proc() -> int { return 1 }
+
+ LIMIT := nex<|>t()
+`)
+	expect_no_code_action(t, INLINE_CONSTANT, `
+ package game
+
+ run :: proc() {
+ 	_ = tr<|>ue
+ }
+`)
+}
