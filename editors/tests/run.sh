@@ -100,7 +100,7 @@ start_vscode() {
 			--stdout "$scratch/log" --stderr "$scratch/log" \
 			--args "$@"
 	else
-		"$program" --wait "$@" >"$scratch/log" 2>&1
+		ODINLS_LOGS="$scratch/home/code/logs" "$program" --wait "$@" >"$scratch/log" 2>&1
 	fi
 }
 
