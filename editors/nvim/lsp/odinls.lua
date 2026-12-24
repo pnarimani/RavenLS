@@ -30,9 +30,16 @@ local function choose_root(buffer, use_root)
   end
 end
 
+local function watching_capabilities()
+  if vim.fn.executable('inotifywait') == 1 then
+    return { workspace = { didChangeWatchedFiles = { dynamicRegistration = true } } }
+  end
+end
+
 return {
   cmd = { 'odinls' },
   filetypes = { 'odin' },
   root_dir = choose_root,
+  capabilities = watching_capabilities(),
   commands = { ['odinls.rename'] = start_rename },
 }

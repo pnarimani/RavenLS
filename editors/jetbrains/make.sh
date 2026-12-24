@@ -21,8 +21,9 @@ find_ide() {
 }
 
 idea=${IDEA:-$(find_ide "IntelliJ IDEA" 261.)}
-[ -n "$idea" ] || skip "IntelliJ IDEA 2026.1 was not found (IDEA=<path> names it)"
+[ -n "$idea" ] || skip "IntelliJ IDEA 2026.1 was not found (IDEA=<path> names it, CLION and RIDER the others)"
 export JAVA_HOME="$idea/Contents/jbr/Contents/Home"
+[ -d "$JAVA_HOME" ] || JAVA_HOME="$idea/jbr"
 [ -x "$JAVA_HOME/bin/javac" ] || skip "$idea has no Java compiler"
 export GRADLE_USER_HOME="$repository/bin/gradle"
 
@@ -31,8 +32,8 @@ gradle=$(sed -n 's|.*/\(gradle-[^/]*\)\.zip$|\1|p' "$plugin/gradle/wrapper/gradl
 [ "$download" = 1 ] || ls "$GRADLE_USER_HOME/wrapper/dists/$gradle"/*/*/bin/gradle >/dev/null 2>&1 ||
 	skip "Gradle and what it builds with are not in bin/gradle yet (DOWNLOAD=1 make jetbrains-$wanted downloads them)"
 
-clion=$(find_ide CLion 26)
-rider=$(find_ide Rider 26)
+clion=${CLION:-$(find_ide CLion 26)}
+rider=${RIDER:-$(find_ide Rider 26)}
 for name in "CLion:$clion" "Rider:$rider"; do
 	[ -n "${name#*:}" ] || echo "SKIPPED: ${name%%:*} was not found, so the plugin is not checked against it"
 done
@@ -53,8 +54,14 @@ zip)
 esac
 [ "$download" = 1 ] || set -- --offline "$@"
 status=0
-sandbox-exec -f "$plugin/no-home-writes.sb" -D HOME="$home" -D REPOSITORY="$repository" -D DOWNLOAD="$download" \
-	./gradlew --quiet "$@" -Pkotlin.project.persistent.dir="$repository/bin/jetbrains/kotlin" -Pidea="$idea" -PtestIdes="${TEST_IDES:-$clion}" -PverifyIdes="$clion:$rider" || status=$?
+guarded() {
+	if [ "$(uname)" = Darwin ]; then
+		sandbox-exec -f "$plugin/no-home-writes.sb" -D HOME="$home" -D REPOSITORY="$repository" -D DOWNLOAD="$download" "$@"
+	else
+		"$@"
+	fi
+}
+guarded ./gradlew --quiet "$@" -Pkotlin.project.persistent.dir="$repository/bin/jetbrains/kotlin" -Pidea="$idea" -PtestIdes="${TEST_IDES:-$clion}" -PverifyIdes="$clion:$rider" || status=$?
 [ -z "$unverified" ] || echo "$unverified"
 if [ "$status" != 0 ]; then
 	[ "$download" = 1 ] || echo "Nothing is downloaded unless you say so. If something was not there, DOWNLOAD=1 make jetbrains-$wanted downloads it"

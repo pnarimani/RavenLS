@@ -880,6 +880,8 @@ List :: struct { value: int, next: ^Node }
 @(test)
 rename_reaches_declarations_of_other_targets_with_another_visibility :: proc(t: ^testing.T) {
 	expect_rename(t, "stop", `
+=== odinls.json
+ {"target": "darwin_arm64"}
 === game/halt_darwin.odin
  package game
 
@@ -907,6 +909,8 @@ rename_reaches_declarations_of_other_targets_with_another_visibility :: proc(t: 
  }
 `)
 	expect_rename(t, "stop", `
+=== odinls.json
+ {"target": "darwin_arm64"}
 === game/halt_darwin.odin
  package game
 
@@ -928,6 +932,8 @@ rename_reaches_declarations_of_other_targets_with_another_visibility :: proc(t: 
  }
 `)
 	expect_rename(t, "stop", `
+=== odinls.json
+ {"target": "darwin_arm64"}
 === halt_darwin.odin
  package main
 
@@ -946,6 +952,8 @@ rename_reaches_declarations_of_other_targets_with_another_visibility :: proc(t: 
 @(test)
 rename_reaches_members_that_other_targets_declare_in_another_place :: proc(t: ^testing.T) {
 	expect_rename(t, "number", `
+=== odinls.json
+ {"target": "darwin_arm64"}
 === handle_darwin.odin
  package main
 
@@ -970,6 +978,8 @@ rename_reaches_members_that_other_targets_declare_in_another_place :: proc(t: ^t
 @(test)
 rename_refuses_a_name_that_is_another_one_for_other_targets :: proc(t: ^testing.T) {
 	expect_refused_rename(t, "number", `"val" in main.odin:5 is something else for linux_amd64`, `
+=== odinls.json
+{"target": "darwin_arm64"}
 === handle_darwin.odin
 package main
 
@@ -988,6 +998,8 @@ main :: proc() {
 }
 `)
 	expect_refused_rename(t, "number", `"val" in main.odin:5 is this one only for linux_amd64`, `
+=== odinls.json
+{"target": "darwin_arm64"}
 === handle_darwin.odin
 package main
 
@@ -1006,6 +1018,8 @@ main :: proc() {
 }
 `)
 	expect_refused_rename(t, "status", `"code" in main.odin:3 is something else for linux_amd64`, `
+=== odinls.json
+{"target": "darwin_arm64"}
 === halt_darwin.odin
 package main
 

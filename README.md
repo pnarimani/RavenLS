@@ -61,6 +61,7 @@ With [lazy.nvim](https://lazy.folke.io), the first line has no lasting effect, b
 - The line with `odinls.suggested` is optional. It turns on completion while you type and maps `gd` to go to definition, `gW` to find a symbol in the workspace and `<leader>f` to format. Each one appears once the server supports it. Copy what you like from [suggested.lua](editors/nvim/lua/odinls/suggested.lua) instead.
 - Neovim has more mappings of its own, such as `K` and `grn`. See `:help lsp-defaults`.
 - `:lsp restart odinls` restarts the server.
+- On Linux, install `inotify-tools`. Without it, Neovim does not tell odinls about files that other programs change, or about changes to `odinls.json`.
 - If nothing happens, run `:checkhealth vim.lsp`. It says so if the program was not found.
 
 ## VS Code

@@ -18,7 +18,7 @@ define check_test_names
 	done
 endef
 
-.PHONY: all debug release unit integration e2e test libraries asan tsan bench semantics editors canned-server nvim-test vscode-test vsix jetbrains-test jetbrains-zip clean
+.PHONY: all debug release unit integration e2e test libraries asan asan-probe asan-unit asan-integration asan-e2e tsan tsan-unit tsan-integration tsan-e2e bench semantics editors canned-server nvim-test vscode-test vsix jetbrains-test jetbrains-zip clean
 
 all: debug test asan tsan bench
 
@@ -49,19 +49,34 @@ e2e: release
 	$(ODIN) build tests/probes/echo_server $(VET) -o:speed -out:bin/echo-server
 	$(ODIN) test tests/e2e $(TESTS) -out:bin/e2e
 
-asan: $(ASAN_STUB) | bin
+asan: asan-unit asan-integration asan-e2e
+
+asan-probe: $(ASAN_STUB) | bin
 	$(ODIN) build tests/probes/stale_read $(VET) -debug -sanitize:address $(ASAN_LINK) -out:bin/stale-read
 	ASAN_OPTIONS=symbolize=0 bin/stale-read 2>&1 | grep -q "use-after-poison"
+
+asan-unit: asan-probe
 	$(ODIN) test tests/unit $(TESTS) -sanitize:address $(ASAN_LINK) -out:bin/unit-asan
+
+asan-integration: asan-probe
 	$(ODIN) test tests/integration $(TESTS) -sanitize:address $(ASAN_LINK) -out:bin/integration-asan
+
+asan-e2e: asan-probe
 	$(ODIN) build src $(VET) -debug -sanitize:address $(ASAN_LINK) -out:bin/odinls-asan
 	$(ODIN) build tests/probes/echo_server $(VET) -debug -sanitize:address $(ASAN_LINK) -out:bin/echo-server-asan
 	ODINLS_BINARY=bin/odinls-asan ECHO_SERVER_BINARY=bin/echo-server-asan $(ODIN) test tests/e2e $(TESTS) -out:bin/e2e-asan
 
-tsan: export TSAN_OPTIONS := suppressions=$(CURDIR)/tests/tsan_suppressions.txt$(addprefix :external_symbolizer_path=,$(SYMBOLIZER))
-tsan: | bin
+tsan: tsan-unit tsan-integration tsan-e2e
+
+tsan-unit tsan-integration tsan-e2e: export TSAN_OPTIONS := suppressions=$(CURDIR)/tests/tsan_suppressions.txt$(addprefix :external_symbolizer_path=,$(SYMBOLIZER))
+
+tsan-unit: | bin
 	ODIN_ROOT=$$($(ODIN) root) $(ODIN) test tests/unit $(TESTS) -sanitize:thread -out:bin/unit-tsan
+
+tsan-integration: | bin
 	ODIN_ROOT=$$($(ODIN) root) $(ODIN) test tests/integration $(TESTS) -sanitize:thread -out:bin/integration-tsan
+
+tsan-e2e: | bin
 	$(ODIN) build src $(VET) -debug -sanitize:thread -out:bin/odinls-tsan
 	$(ODIN) build tests/probes/echo_server $(VET) -debug -sanitize:thread -out:bin/echo-server-tsan
 	ODINLS_BINARY=bin/odinls-tsan ECHO_SERVER_BINARY=bin/echo-server-tsan $(ODIN) test tests/e2e $(TESTS) -out:bin/e2e-tsan
