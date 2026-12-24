@@ -40,6 +40,13 @@ Client_Capabilities :: struct {
 		} `json:"workspaceEdit"`,
 	},
 	text_document: struct {
+		code_action:         struct {
+			data_support:     bool `json:"dataSupport"`,
+			disabled_support: bool `json:"disabledSupport"`,
+			resolve_support:  struct {
+				properties: []string,
+			} `json:"resolveSupport"`,
+		} `json:"codeAction"`,
 		publish_diagnostics: struct {
 			related_information: bool `json:"relatedInformation"`,
 			tag_support:         struct {
