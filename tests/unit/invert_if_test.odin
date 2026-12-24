@@ -2631,3 +2631,35 @@ invert_if_knows_a_constant_behind_a_sign :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+invert_if_keeps_the_keyword_apart_from_its_condition :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ work :: proc() {}
+
+ run :: proc(a, b: int) {
+-	i<|>f(a < 1 && b < 2){
+-		work()
++	if a >= 1 || b >= 2 {
++		return
+ 	}
++	work()
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ work :: proc() {}
+
+ run :: proc(ready: bool) {
+-	i<|>f!ready {
+-		work()
++	if ready {
++		return
+ 	}
++	work()
+ }
+`)
+}

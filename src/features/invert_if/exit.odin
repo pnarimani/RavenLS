@@ -268,8 +268,17 @@ moved_body :: proc(code: string, body: Body, count: int, from, to, nl: string) -
 header_of :: proc(source: ^Source, choice: Choice, body: Body, without_init := false) -> string {
 	code := source.file.text
 	condition := choice.condition
-	before := choice.init.pos.offset if without_init else start_of(code, condition)
-	return strings.concatenate({code[choice.start:before], negated_condition(source, condition), code[condition.end.offset:body.start]})
+	before := code[choice.start:choice.init.pos.offset if without_init else start_of(code, condition)]
+	negated := negated_condition(source, condition)
+	after := code[condition.end.offset:body.start]
+	lead, trail: string
+	if strings.trim_right_space(before) == before && !strings.has_prefix(negated, "(") {
+		lead = " "
+	}
+	if after == "" && (lead != "" || !strings.has_suffix(negated, ")")) {
+		trail = " "
+	}
+	return strings.concatenate({before, lead, negated, trail, after})
 }
 
 @(private = "file")
