@@ -14,6 +14,8 @@
 		<fileIndentOptionsProvider implementation="odinls.OdinIndent" order="last"/>
 		<enterHandlerDelegate implementation="odinls.EnterBetweenBrackets"/>
 		<platform.lsp.serverSupportProvider implementation="odinls.OdinServerProvider"/>
+		<gotoDeclarationHandler implementation="odinls.LibraryDeclaration"/>
+		<platform.backend.documentation.targetProvider implementation="odinls.LibraryDocumentation"/>
 		<applicationService serviceImplementation="odinls.OdinSettings"/>
 		<applicationConfigurable parentId="language" id="odinls" displayName="Odin" instance="odinls.OdinConfigurable"/>
 		<notificationGroup id="odinls" displayType="BALLOON"/>
@@ -22,6 +24,9 @@
 	<extensions defaultExtensionNs="JavaScript">
 		<JsonSchema.ProviderFactory implementation="odinls.OdinSettingsSchema"/>
 	</extensions>
+	<projectListeners>
+		<listener class="odinls.LibrarySelected" topic="com.intellij.openapi.fileEditor.FileEditorManagerListener"/>
+	</projectListeners>
 	<applicationListeners>
 		<listener class="odinls.RestartServer$WhenTrusted" topic="com.intellij.ide.trustedProjects.TrustedProjectsListener"/>
 	</applicationListeners>
