@@ -1091,3 +1091,31 @@ invert_if_copies_and_tells_apart_bare_jumps :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+invert_if_looks_for_deferred_calls_inside_a_when_without_else :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ count :: proc(ready: bool) -> int {
+ 	total := 0
+-	i<|>f ready {
+-		when ODIN_DEBUG {
+-			work()
+-		}
+-		total = 1
+-	}
+-	return total
++	if !ready {
++		return total
++	}
++	when ODIN_DEBUG {
++		work()
++	}
++	total = 1
++	return total
+ }
+
+ work :: proc() {}
+`)
+}

@@ -216,8 +216,8 @@ check_names :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings,
 	}
 	has_using := neighbours.uses || has_using_parameter(around.procedure)
 	at := around.scope_at + 1
-	if clause, is_clause := choice.path[around.scope_at].derived.(^ast.Case_Clause); is_clause && at >= 3 {
-		if switched, is_typed := choice.path[at - 3].derived.(^ast.Type_Switch_Stmt); is_typed && clause != nil && switched.tag != nil {
+	if _, is_clause := choice.path[around.scope_at].derived.(^ast.Case_Clause); is_clause && at >= 3 {
+		if switched, is_typed := choice.path[at - 3].derived.(^ast.Type_Switch_Stmt); is_typed && switched.tag != nil {
 			if tag, is_tag := switched.tag.derived.(^ast.Assign_Stmt); is_tag {
 				for name in tag.lhs {
 					if ident, is_ident := name.derived.(^ast.Ident); is_ident {

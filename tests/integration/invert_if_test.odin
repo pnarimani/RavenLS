@@ -1,7 +1,10 @@
 package integration_tests
 
+import "../../src/lsp"
+import "../../src/text"
 import "../semantics"
 import "../testkit"
+import "core:math/rand"
 import "core:os"
 import "core:strings"
 import "core:testing"
@@ -71,4 +74,41 @@ printed_by :: proc(t: ^testing.T, code: string) -> string {
 	state, output, errors, _ := os.process_exec({command = {"odin", "run", directory, strings.concatenate({"-out:", program})}}, context.allocator)
 	testing.expectf(t, state.success, "the program does not run:\n%s\n%s", code, string(errors))
 	return string(output)
+}
+
+@(test)
+inversions_survive_broken_code :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	path := testkit.path_in(ODIN_ROOT, "core/encoding/json/unmarshal.odin")
+	original, _ := os.read_entire_file(path, context.allocator)
+	code := string(original)
+	client := start_indexed_server(t, "package start\n")
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "broken.odin", code)
+	scraps := []string{"", "{", "}", "if ", "else", "do ", "(", "\"", "/*", ":=", ";", "\n", "return", "when"}
+	rand.reset(u64(t.seed))
+	for _ in 0 ..< 60 {
+		start := rand.int_max(len(code) - 400)
+		broken := strings.concatenate({code[:start], rand.choice(scraps), code[start + rand.int_max(40):]})
+		broken = strings.to_valid_utf8(broken, "?")
+		testkit.change_document(client, "broken.odin", broken)
+		lines := text.line_starts(broken)
+		from := max(0, start - 600)
+		for found := 0; found < 8; found += 1 {
+			at := strings.index(broken[from:], "if ")
+			if at < 0 {
+				break
+			}
+			from += at + 1
+			params := lsp.Code_Action_Params {
+				text_document = {testkit.uri_in(client, "broken.odin")},
+				range         = text.range_at(broken, lines, from, from, client.encoding),
+			}
+			_, answered := testkit.request_result(client, "textDocument/codeAction", params, []lsp.Code_Action)
+			if !answered {
+				testing.expectf(t, false, "no answer at %d with seed %d", from, t.seed)
+				return
+			}
+		}
+	}
 }

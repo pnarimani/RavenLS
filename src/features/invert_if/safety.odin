@@ -205,7 +205,10 @@ collect_calls :: proc(calls: ^Calls, node: ^ast.Node) {
 				return nil
 			case ^ast.When_Stmt:
 				for branch in ([]^ast.Stmt{found.body, found.else_stmt}) {
-					if block, is_block := branch.derived.(^ast.Block_Stmt); branch != nil && is_block {
+					if branch == nil {
+						continue
+					}
+					if block, is_block := branch.derived.(^ast.Block_Stmt); is_block {
 						for statement in block.stmts {
 							ast.walk(visitor, statement)
 						}
