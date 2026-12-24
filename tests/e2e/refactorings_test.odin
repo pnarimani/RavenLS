@@ -52,6 +52,7 @@ a_variable_is_extracted_and_inlined_again :: proc(t: ^testing.T) {
 a_constant_is_inlined_from_unsaved_text :: proc(t: ^testing.T) {
 	client := start_server(t, SOURCE)
 	defer stop_server(client)
+	context.allocator = client.allocator
 	code := testkit.code_at(client, "main.odin")
 	position := testkit.position_in(client, code, len("package main\n\nimport \"game\"\n\n"))
 	params := lsp.Code_Action_Params {
