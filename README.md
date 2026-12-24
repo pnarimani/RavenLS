@@ -86,7 +86,7 @@ The settings are under **Settings > Languages & Frameworks > Odin**. They count 
 
 **Find Action** knows **odinls: Restart Server** and **odinls: Show Output**. The server only starts in projects that you trust. The IDE says so if the program is missing, too old or stops unexpectedly.
 
-A file belongs to the nearest folder above it with an `odinls.json`, or else the nearest Git repository, or else the project folder, and each of these has its own server. The IDE gives a language server the files of your project only. So nothing of odinls works in a library file outside of it, such as one that **Go to Declaration or Usages** opens. Files of an Odin folder that you add to the project as a content root, in IntelliJ IDEA under **File > Project Structure > Modules**, work and use the server of the project.
+A file belongs to the nearest folder above it with an `odinls.json`, or else the nearest Git repository, or else the project folder, and each of these has its own server. The IDE gives a language server the files of your project only. So nothing of odinls works in a library file outside of it, such as one that **Go to Declaration or Usages** opens. Files of an Odin folder that you add to the project as a content root, in IntelliJ IDEA under **File > Project Structure > Modules**, work. They use the server of the project folder. When an `odinls.json` or a Git repository gives your own files another root, such as a repository above the folder that you opened, that is a second server.
 
 Without the server you get colours, comments, brackets, indentation with tabs and, for `odinls.json`, completion and checks of its settings.
 
