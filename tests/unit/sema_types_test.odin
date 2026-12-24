@@ -401,6 +401,7 @@ compress_values_makes_an_array_for_one_type_and_a_struct_for_many :: proc(t: ^te
 package game
 
 Pair :: struct { first: int, second: string }
+My_Int :: distinct int
 
 main :: proc() {
 	numbers := compress_values(1, 2, 3)
@@ -409,6 +410,8 @@ main :: proc() {
 	<type: [2]string|names|>
 	typed := compress_values(i64(1), i64(2))
 	<type: [2]i64|typed|>
+	mine := compress_values(My_Int(1), My_Int(2))
+	<type: [2]My_Int|mine|>
 	mixed := compress_values(1, "a")
 	<type: struct {v0: int, v1: string}|mixed|>
 	<type: int|mixed.v0|>
