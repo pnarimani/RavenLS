@@ -7,7 +7,7 @@
 	{"check": "completion", "landed": true, "file": "main.odin", "at": "game.heal(5)|", "type": "\n\tname := \"odin\"\n\tname.to_upp", "expect": "to_upper"},
 	{"check": "references", "landed": true, "file": "game/player.odin", "at": "he|al ::", "expect": "main.odin: \tgame.heal(5)"},
 	{"check": "semantic tokens", "landed": true, "file": "main.odin", "at": "game.he|al(5)", "expect": "function"},
-	{"check": "inlay hints", "landed": true, "file": "main.odin", "at": "game.heal(5)|", "expect": "amount:"},
+	{"check": "inlay hints", "landed": true, "file": "main.odin", "at": "game.heal(5)|", "type": "\n\tspread :: proc(low, high: int) {}\n\tspread(1, 2)", "expect": "low"},
 	{"check": "inactive code", "landed": true, "file": "main.odin", "at": "game.heal(5)|", "type": "\n\twhen false {\n\t\tgame.heal(1)\n\t}", "expect": "not compiled for"},
 	{"check": "rename", "landed": true, "file": "main.odin", "at": "game.he|al(5)", "to": "restore", "expect": "restore :: proc(amount: int) {"},
 	{"check": "formatting", "landed": true, "file": "game/player.odin", "at": "health |+= amount", "type": "   ", "expect": "\thealth += amount\n"},
