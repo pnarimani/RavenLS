@@ -194,7 +194,7 @@ split_body :: proc(parts: ^Parts, jump: ^ast.Stmt) {
 	jump_start := line_start(code, start)
 	if body.is_inline || jump_start < body.from || !starts_line(code, start) {
 		parts.leading = strings.trim_right(code[body.from:start], " \t;")
-		parts.jump_line = text_of(code, jump)
+		parts.jump_line = strings.trim_right(code[start:body.to], " \t\r\n;")
 		return
 	}
 	parts.leading = code[body.from:max(body.from, end_of_line_before(code, jump_start))]
@@ -319,7 +319,7 @@ wrap_all :: proc(choice: Choice, around: Surroundings, parts: ^Parts, from, to: 
 	only := around.following[0]
 	only_start, only_end := statement_start(code, only), syntax.last_offset(only)
 	is_single := len(around.following) == 1 && line_start(code, from) == line_start(code, only_start) && to == only_end
-	if body.is_inline && is_single && !parts.has_leading_code && is_blank(parts.close_line) && strings.index_byte(code[only_start:only_end], '\n') < 0 && (!body.is_do || can_follow_do(only)) {
+	if body.is_inline && is_single && !parts.has_leading_code && is_blank(parts.close_line) && comment_of_jump(parts) == "" && strings.index_byte(code[only_start:only_end], '\n') < 0 && (!body.is_do || can_follow_do(only)) {
 		statement := code[only_start:only_end]
 		text := fmt.aprintf("%sdo %s", parts.header, statement) if body.is_do else fmt.aprintf("%s{{ %s }}", parts.header, statement)
 		return {choice.start, to, text}

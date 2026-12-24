@@ -3386,3 +3386,21 @@ invert_if_keeps_the_comment_of_a_return_both_paths_share :: proc(t: ^testing.T) 
  }
 `)
 }
+
+@(test)
+invert_if_keeps_the_comment_of_a_return_written_on_one_line :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ 
+ run :: proc(c: bool) {
+-	i<|>f c { return /* why */ }
+-	work()
++	/* why */
++	if !c {
++		work()
++	}
+ }
+`)
+}
