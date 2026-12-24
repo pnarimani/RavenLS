@@ -547,7 +547,8 @@ argument_place :: proc(site: Site, call: ^ast.Call_Expr, at: int) -> Place {
 				if fixed := sibling_type(site, procedure.node, call, field); fixed != nil {
 					return {type = fixed}
 				}
-				is_chosen := sema.group_of_call(site.session, site.file, call) != nil || is_open_parameter(field, name)
+				is_grouped := sema.group_of_call(site.session, site.file, call) != nil && !is_declared_in(site.session, site.file, call.expr, {"/base/runtime"})
+				is_chosen := is_grouped || is_open_parameter(field, name)
 				return {type = expected(site, node), is_chosen = is_chosen}
 			}
 		}

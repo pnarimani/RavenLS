@@ -352,3 +352,16 @@ extract_variable_writes_the_union_that_two_branches_are_variants_of :: proc(t: ^
  }
 `)
 }
+
+@(test)
+inline_variable_leaves_an_element_of_append_to_the_type_of_its_array :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE, `
+ package game
+
+ run :: proc(record: ^[dynamic]u8, names: ^[dynamic]string) {
+-	quo<|>te: u8 = '"'
+-	append(record, quote)
++	append(record, '"')
+ }
+`)
+}
