@@ -41,42 +41,70 @@ Lines_Above :: struct {
 	stack: [dynamic]i32,
 }
 
+MAX_SETTLING_PASSES :: 3
+
 @(private)
 line_up :: proc(state: ^State) {
-	measure(state)
+	measure(state, false)
+	above := make([dynamic]i32)
 	members := make([dynamic]Member)
 	state.columns = make([dynamic]Column)
+	for pass := 0; ; pass += 1 {
+		place_on_columns(state, &above, &members, pass > 0)
+		if pass == MAX_SETTLING_PASSES || !has_moved_words(state) {
+			return
+		}
+		measure(state, true)
+	}
+}
+
+@(private = "file")
+place_on_columns :: proc(state: ^State, above: ^[dynamic]i32, members: ^[dynamic]Member, is_again: bool) {
+	clear(above)
+	clear(members)
+	clear(&state.columns)
 	append(&state.columns, Column{})
-	above := Lines_Above{make([dynamic]i32)}
 	if state.style.alignment == .Never {
 		return
 	}
+	lines_above := Lines_Above{above^}
 	for &line, index in state.lines {
-		line.sibling = i32(sibling_above(state, &above, index))
+		line.sibling = i32(sibling_above(state, &lines_above, index))
 		if line.sibling < 0 && line.is_aligned && state.tokens[line.first_token].kind != .Comment {
 			line.sibling = line.base_line
 		}
 	}
+	above^ = lines_above.stack
 	if state.style.alignment == .Always {
-		align_groups(state, &members)
+		align_groups(state, members)
 	}
 	for &line, index in state.lines {
 		if line.sibling >= 0 {
-			link_lines(state, &members, int(line.sibling), index)
-		} else if index > 0 && continues_comment(state, index) {
+			link_lines(state, members, int(line.sibling), index)
+		} else if index > 0 && continues_comment(state, index, is_again) {
 			line.indentation = state.lines[index - 1].indentation
 			line.is_aligned = state.lines[index - 1].is_aligned
 			line.hangs_under = state.lines[index - 1].hangs_under
 			line.base_line = state.lines[index - 1].base_line
-			link(state, &members, line.first_token - 1, line.first_token, index - 1, index, .Left)
+			link(state, members, line.first_token - 1, line.first_token, index - 1, index, .Left)
 		}
 	}
-	link_distant_lines(state, &members)
+	link_distant_lines(state, members)
 	place_columns(state, members[:])
 }
 
 @(private = "file")
-measure :: proc(state: ^State) {
+has_moved_words :: proc(state: ^State) -> bool {
+	for token in state.tokens {
+		if token.gap != token.old_gap && !token.is_locked && !token.is_removed {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+measure :: proc(state: ^State, is_again: bool) {
 	is_ascii := true
 	for character in transmute([]byte)state.code {
 		is_ascii &&= character < utf8.RUNE_SELF
@@ -84,14 +112,26 @@ measure :: proc(state: ^State) {
 	column: i32
 	line := -1
 	for &token, index in state.tokens {
+		placed := token.gap
+		token.column = 0
+		token.is_anchor = false
 		if token.starts_line {
 			line += 1
-			token.old_gap = state.lines[line].number_offset
+			state.lines[line].has_wide_gap = false
+			state.lines[line].has_column = false
+			state.lines[line].reached_token = 0
+			token.old_gap = placed if is_again && !token.is_locked else state.lines[line].number_offset
 			token.gap = 0
-			note_alignment(state, &state.lines[line])
+			if !is_again {
+				note_alignment(state, &state.lines[line])
+			}
 			column = old_start_of(state, state.lines[line]) + token.old_gap
 		} else {
-			token.old_gap = 1 if token.line_breaks > 0 else expanded_width(state, state.code[state.tokens[index - 1].end:token.start], column)
+			if is_again {
+				token.old_gap = placed
+			} else {
+				token.old_gap = 1 if token.line_breaks > 0 else expanded_width(state, state.code[state.tokens[index - 1].end:token.start], column)
+			}
 			column += token.old_gap
 			switch token.space {
 			case .None:
@@ -162,14 +202,17 @@ depth_of :: proc(state: ^State, indentation: Indentation) -> int {
 }
 
 @(private = "file")
-continues_comment :: proc(state: ^State, index: int) -> bool {
+continues_comment :: proc(state: ^State, index: int, is_again: bool) -> bool {
 	line := state.lines[index]
 	token := &state.tokens[line.first_token]
 	above := state.tokens[line.first_token - 1]
 	if token.kind != .Comment || above.kind != .Comment || token.line_breaks > 1 || above.old_column == 0 {
 		return false
 	}
-	position := expanded_width(state, line.old_indentation, 0) - expanded_width(state, state.lines[index - 1].old_indentation, 0)
+	position := token.old_gap
+	if !is_again {
+		position = expanded_width(state, line.old_indentation, 0) - expanded_width(state, state.lines[index - 1].old_indentation, 0)
+	}
 	position += old_start_of(state, state.lines[index - 1])
 	if position != above.old_column {
 		return false
@@ -541,7 +584,7 @@ place_columns :: proc(state: ^State, members: []Member) {
 		}
 		for at := column.last_member; at >= 0; at = members[at].previous {
 			member := members[at]
-			if state.tokens[member.token].is_locked {
+			if state.tokens[member.token].is_locked || state.tokens[member.token - 1].role == .Dense_Operator {
 				continue
 			}
 			position := locked_position if locked_position >= 0 else furthest + smallest_gap

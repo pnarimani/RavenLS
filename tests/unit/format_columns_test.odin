@@ -1,5 +1,7 @@
 package unit_tests
 
+import "../../src/format"
+import "core:strings"
 import "core:testing"
 
 @(test)
@@ -239,4 +241,21 @@ formatting_keeps_numbers_aligned_in_code_indented_with_spaces :: proc(t: ^testin
 +	300,   4,
  }
 `)
+}
+
+@(test)
+accidental_columns_settle_after_one_run :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	code := "package game\n\nsend\t   :: proc(socket: int,  buf: []byte, to: int)\t   ->\t   (n: int, err: int)  {}\nstop  ::   proc(socket: int, manner: int) ->   (err: int) {}\nopen :: proc(family: int, protocol:\t   int) -> (socket:   int, err: int)\t   {}\n"
+	once := format.apply(code, format.edits_of(code))
+	testing.expect_value(t, format.apply(once, format.edits_of(once)), once)
+}
+
+@(test)
+a_column_never_pads_a_dense_operator :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	code := "package d\nS={{CMN,\t   {._REG,.W_EXTENDED,.NONE,.NONE,.NONE},   {.RN,.RM,.NONE,.NONE,.NONE},\t   E,  {sets_flags=true, }},\n{ .CMN,  {.XSP_REG,.X_EXTENDED,.NONE,.NONE,.NONE},   {.RN,.RM,.NONE,.NONE,.NONE},  0xAB20001F, 0xFFE0001F,   .BASE,  {sets_flags=true, is_64=true,  explicit_coun2}},\n{\t .CMN, {.WSP_REG,.IMM_12,.NONE,.NONE,.NONE},\t   {.RN,.IMM12,.NONE,.NONE,.NONE},  0x3100001F,  0xFF80001F,\t   .BASE,   {sets_flags=true, explicit_count=2}},\n{  .CMN, {.XSP_REG,.IMM_12,.NONE,.NONE,.NONE}, {.RN,.IMM12NONE,.NONE,.NONE},\txB100001F,   0xFF80001F,\t  .BASE,  {sets_flags=true,is_64=true,  explicit_coun2}}}"
+	once := format.apply(code, format.edits_of(code))
+	testing.expect_value(t, format.apply(once, format.edits_of(once)), once)
+	testing.expect(t, strings.contains(once, "explicit_count=2}"))
 }
