@@ -2838,3 +2838,49 @@ invert_if_moves_a_parameter_that_shadows_itself :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+invert_if_lets_only_a_parameter_be_shadowed_by_itself :: proc(t: ^testing.T) {
+	refused := []struct {
+		reason, code: string,
+	} {
+		{"'n' is already declared", "count :: proc(ready: bool) -> (n: int) {\n\ti<|>f ready {\n\t\tn := n\n\t\tuse(n)\n\t}\n\treturn\n}\n"},
+		{"'n' is already declared", "run :: proc(ready: bool, n: int) {\n\ti<|>f ready {\n\t\tn := n + 1\n\t\tuse(n)\n\t}\n}\n"},
+		{"'n' is already declared", "run :: proc(ready: bool, n: int) {\n\tn := n\n\tuse(n)\n\ti<|>f ready {\n\t\tn := n\n\t\tuse(n)\n\t}\n}\n"},
+		{"uses another 'n'", "run :: proc(ready: bool, n: int) -> int {\n\ti<|>f ready {\n\t\tn := n\n\t\tn += 1\n\t\tuse(n)\n\t}\n\treturn n\n}\n"},
+	}
+	for entry in refused {
+		expect_refused_refactoring(t, INVERT, entry.reason, strings.concatenate({"package game\n\nuse :: proc(v: int) {}\n\n", entry.code}))
+	}
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ use :: proc(v, w: int) {}
+ 
+ run :: proc(ready: bool, n: int) {
+-	i<|>f ready {
+-		a, n: int = 1, (n)
+-		use(a, n)
++	if !ready {
++		return
+ 	}
++	a, n: int = 1, (n)
++	use(a, n)
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ use :: proc(v: int) {}
+ 
+ run :: proc(n: int) {
+-	i<|>f n := n; n > 0 {
+-		use(n)
++	n := n
++	if n <= 0 {
++		return
+ 	}
++	use(n)
+ }
+`)
+}
