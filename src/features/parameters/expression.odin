@@ -17,6 +17,7 @@ Parameter_Use :: struct {
 
 @(private)
 Extraction :: struct {
+	search:      ^usages.Search,
 	file:        ^syntax.File,
 	session:     ^sema.Session,
 	found:       ^refactor.Scan,
@@ -42,7 +43,7 @@ analyze :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int) -> 
 		return
 	}
 	at := selection.expression
-	x.file, x.path = file, selection.path[:at + 1]
+	x.search, x.file, x.path = search, file, selection.path[:at + 1]
 	literal_at := -1
 	#reverse for node, i in x.path[:at] {
 		if _, is_procedure := node.derived.(^ast.Proc_Lit); is_procedure {
@@ -255,7 +256,7 @@ place_problem :: proc(x: ^Extraction, path: []^ast.Node) -> refactor.Reason {
 			if is_measured(x, parent) {
 				return "the value is not used here, only its type"
 			}
-			if takes_constants(x, parent) {
+			if takes_constants(x, parent) || is_passed_as_constant(x, parent, node) {
 				return CONSTANT
 			}
 		case ^ast.Array_Type, ^ast.Dynamic_Array_Type, ^ast.Matrix_Type, ^ast.Bit_Set_Type, ^ast.Struct_Type, ^ast.Union_Type, ^ast.Enum_Type, ^ast.Map_Type, ^ast.Proc_Type:
@@ -315,6 +316,29 @@ takes_constants :: proc(x: ^Extraction, call: ^ast.Call_Expr) -> bool {
 		return ident != nil && ident.name == "intrinsics"
 	}
 	return false
+}
+
+@(private = "file")
+is_passed_as_constant :: proc(x: ^Extraction, call: ^ast.Call_Expr, argument: ^ast.Node) -> bool {
+	at, is_passed := slice.linear_search(call.args, cast(^ast.Expr)argument)
+	if !is_passed || !x.is_constant {
+		return false
+	}
+	resolved := sema.call_at(x.session, x.file, call.open.offset + 1)
+	if len(resolved.candidates) == 0 {
+		return false
+	}
+	type := sema.base_type(resolved.candidates[0].type)
+	if type == nil {
+		return false
+	}
+	procedure := type.variant.(sema.Procedure) or_return
+	if at >= len(procedure.parameters) {
+		return false
+	}
+	target := sema.target_of(x.session, procedure.parameters[at]) or_return
+	declaring := usages.file_at(x.search, target.path)
+	return declaring != nil && target.offset > 0 && declaring.text[target.offset - 1] == '$'
 }
 
 @(private)

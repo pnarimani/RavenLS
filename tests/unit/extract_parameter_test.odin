@@ -256,3 +256,159 @@ extract_parameter_refuses_what_cannot_be_evaluated_before_the_call :: proc(t: ^t
  }
 `, is_indexed = true)
 }
+
+@(test)
+extract_parameter_changes_every_variant_for_the_targets :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "mode", diff = `
+=== game/io_linux.odin
+ package game
+
+-open :: proc(flags: int) -> int {
+-	return flags + <sel|1|>
++open :: proc(flags: int, mode: int) -> int {
++	return flags + mode
+ }
+=== game/io_windows.odin
+ package game
+
+-open :: proc(flags: int) -> int {
++open :: proc(flags: int, mode: int) -> int {
+ 	return flags
+ }
+=== game/io_darwin.odin
+ package game
+
+-open :: proc(flags: int) -> int {
++open :: proc(flags: int, mode: int) -> int {
+ 	return flags
+ }
+=== game/use.odin
+ package game
+
+ run :: proc() {
+-	_ = open(2)
++	_ = open(2, 1)
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_passes_the_arguments_of_generic_calls :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "last", diff = `
+ package game
+
+-f :: proc(values: []$T) -> T {
+-	return values[<sel|len(values) - 1|>]
++f :: proc(values: []$T, last: int) -> T {
++	return values[last]
+ }
+
+ run :: proc(items: []f32) {
+-	_ = f(items)
++	_ = f(items, len(items) - 1)
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_uses_the_default_of_an_omitted_argument :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "size", diff = `
+ package game
+
+ SIZE :: 4
+
+-f :: proc(n: int = SIZE) -> int {
+-	return <sel|n * 2|>
++f :: proc(size: int, n: int = SIZE) -> int {
++	return size
+ }
+
+ run :: proc() {
+-	_ = f()
+-	_ = f(n = 3)
++	_ = f(SIZE * 2)
++	_ = f(n = 3, size = 3 * 2)
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_refuses_arguments_that_cannot_be_evaluated_twice :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT_PARAMETER, "'next()' would be evaluated twice", `
+ package game
+
+ next :: proc() -> int {
+ 	return 1
+ }
+
+ f :: proc(a: int) -> int {
+ 	return a + <sel|a * 2|>
+ }
+
+ run :: proc() {
+ 	_ = f(next())
+ }
+`, is_indexed = true)
+	expect_refused_refactoring(t, EXTRACT_PARAMETER, "would be called after", `
+ package game
+
+ count: int
+
+ next :: proc() -> int {
+ 	count += 1
+ 	return count
+ }
+
+ f :: proc(a: int, rest: ..int) -> int {
+ 	return <sel|count|>
+ }
+
+ run :: proc() {
+ 	_ = f(1, next())
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_refuses_values_that_need_a_constant :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT_PARAMETER, "a constant can only be indexed with a constant", `
+ package game
+
+ TABLE :: [3]int{1, 2, 3}
+
+ f :: proc() -> int {
+ 	return TABLE[<sel|2|>]
+ }
+`, is_indexed = true)
+	expect_refused_refactoring(t, EXTRACT_PARAMETER, "cases of a switch", `
+ package game
+
+ f :: proc(a: int) -> int {
+ 	switch a {
+ 	case <sel|1|>:
+ 		return 1
+ 	}
+ 	return 0
+ }
+`, is_indexed = true)
+	expect_refused_refactoring(t, EXTRACT_PARAMETER, "computed differently", `
+ package game
+
+ f :: proc() -> f32 {
+ 	x: f32 = <sel|7|> / 2
+ 	return x
+ }
+`, is_indexed = true)
+	expect_refused_refactoring(t, EXTRACT_PARAMETER, "only a constant", `
+ package game
+
+ make_array :: proc($N: int) -> [N]int {
+ 	return {}
+ }
+
+ f :: proc() -> int {
+ 	a := make_array(<sel|3|>)
+ 	return len(a)
+ }
+`, is_indexed = true)
+}

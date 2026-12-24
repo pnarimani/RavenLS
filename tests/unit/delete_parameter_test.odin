@@ -326,3 +326,142 @@ delete_parameter_changes_calls_through_an_alias_and_a_group :: proc(t: ^testing.
  }
 `, is_indexed = true)
 }
+
+@(test)
+delete_parameter_changes_every_variant_for_the_targets :: proc(t: ^testing.T) {
+	expect_refactoring(t, DELETE_PARAMETER, `
+=== game/io_linux.odin
+ package game
+
+-open :: proc(<|>path: string, flags: int) -> int {
++open :: proc(flags: int) -> int {
+ 	return flags
+ }
+=== game/io_windows.odin
+ package game
+
+-open :: proc(path: string, flags: int) -> int {
++open :: proc(flags: int) -> int {
+ 	return flags
+ }
+=== game/io_darwin.odin
+ package game
+
+-open :: proc(path: string, flags: int) -> int {
++open :: proc(flags: int) -> int {
+ 	return flags
+ }
+=== game/use.odin
+ package game
+
+ run :: proc() {
+-	_ = open("a", 1)
++	_ = open(1)
+ }
+`, is_indexed = true)
+}
+
+@(test)
+delete_parameter_changes_every_branch_of_a_when :: proc(t: ^testing.T) {
+	expect_refactoring(t, DELETE_PARAMETER, `
+ package game
+
+ when ODIN_OS == .Windows {
+-	f :: proc(a: int, b: int) {}
++	f :: proc(a: int) {}
+ } else {
+-	f :: proc(a: int, <|>b: int) {}
++	f :: proc(a: int) {}
+ }
+
+ run :: proc() {
+-	f(1, 2)
++	f(1)
+ }
+`, is_indexed = true)
+}
+
+@(test)
+delete_parameter_deals_with_flags_comments_and_several_names :: proc(t: ^testing.T) {
+	expect_refactoring(t, DELETE_PARAMETER, `
+ package game
+
+ Box :: struct { x: int }
+
+-f :: proc(#by_ptr <|>box: Box, /* count */ n: int, using other: ^Box = nil) {}
++f :: proc(/* count */ n: int, using other: ^Box = nil) {}
+
+ run :: proc() {
+-	f(Box{}, 2)
++	f(2)
+ }
+`, is_indexed = true)
+	expect_refactoring(t, DELETE_PARAMETER, `
+ package game
+
+-f :: proc(a, b, <|>c: int) {}
++f :: proc(a, b: int) {}
+
+ run :: proc() {
+-	f(1, 2, 3)
+-	f(c = 3, b = 2, a = 1)
++	f(1, 2)
++	f(b = 2, a = 1)
+ }
+`, is_indexed = true)
+}
+
+@(test)
+delete_parameter_refuses_values_that_come_from_one_call :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, DELETE_PARAMETER, "one of the values of 'pair()'", `
+ package game
+
+ f :: proc(<|>a: int, b: int) {}
+
+ pair :: proc() -> (int, int) {
+ 	return 1, 2
+ }
+
+ run :: proc() {
+ 	f(pair())
+ }
+`, is_indexed = true)
+}
+
+@(test)
+delete_parameter_refuses_names_that_others_need :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, DELETE_PARAMETER, "'x' declares 'T', which is used", `
+ package game
+
+ f :: proc(<|>x: $T) -> (result: T) {
+ 	return
+ }
+`, is_indexed = true)
+	expect_refused_refactoring(t, DELETE_PARAMETER, "'using p' brings", `
+ package game
+
+ Box :: struct { size: int }
+
+ f :: proc(using <|>p: ^Box) -> int {
+ 	return size
+ }
+`, is_indexed = true)
+	expect_refused_refactoring(t, DELETE_PARAMETER, "syntax error", `
+=== game/a.odin
+ package game
+
+ f :: proc(<|>a: int) {}
+=== game/b.odin
+ package game
+
+ g :: proc() {
+ 	f(1)
+ 	x := 
+ }
+`, is_indexed = true)
+}
+
+@(test)
+delete_parameter_keeps_windows_line_endings :: proc(t: ^testing.T) {
+	expect_refactoring(t, DELETE_PARAMETER, "\n package game\r\n \r\n f :: proc(\r\n \ta: int,\r\n-\t<|>b: int,\r\n ) -> int {\r\n \treturn a\r\n }\r\n \r\n run :: proc() {\r\n-\t_ = f(1, 2)\r\n+\t_ = f(1)\r\n }\r\n", is_indexed = true)
+}

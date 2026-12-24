@@ -34,29 +34,29 @@ Refactoring_Report :: struct {
 	problems:    [dynamic]string,
 }
 
-@(private = "file")
+@(private)
 Name_Meaning :: struct {
 	start, target: int,
 	path:          string,
 }
 
-@(private = "file")
+@(private)
 EXPRESSIONS :: "test/listExpressions"
 
-@(private = "file")
+@(private)
 VALUES :: "test/listValues"
 
-@(private = "file")
+@(private)
 MEANINGS :: "test/listMeanings"
 
-@(private = "file")
+@(private)
 METHODS := []request.Method {
 	request.method(EXPRESSIONS, list_expressions, speed = .Slow),
 	request.method(VALUES, list_values, speed = .Slow),
 	request.method(MEANINGS, list_meanings, speed = .Slow),
 }
 
-@(private = "file")
+@(private)
 Run :: struct {
 	client:    ^testkit.Client,
 	directory: string,
@@ -69,7 +69,7 @@ Run :: struct {
 	is_closed: bool,
 }
 
-@(private = "file")
+@(private)
 Applied :: struct {
 	path:     string,
 	before:   map[string]string,
@@ -244,7 +244,7 @@ is_wanted :: proc(offered: string, titles: []string, is_all: bool) -> bool {
 	return false
 }
 
-@(private = "file")
+@(private)
 apply_action :: proc(run: ^Run, path: string, range: lsp.Range, kind: string, titles: []string, refused: ^map[string]int = nil, is_all := false) -> (step: Applied, ok: bool) {
 	refused := refused if refused != nil else &run.report.refused
 	if run.is_closed {
@@ -304,7 +304,7 @@ apply_action :: proc(run: ^Run, path: string, range: lsp.Range, kind: string, ti
 	return step, len(edit.changes) > 0
 }
 
-@(private = "file")
+@(private)
 position_of :: proc(argument: json.Value) -> (position: lsp.Position) {
 	encoded, _ := json.marshal(argument)
 	params: lsp.Text_Document_Position_Params
@@ -312,7 +312,7 @@ position_of :: proc(argument: json.Value) -> (position: lsp.Position) {
 	return params.position
 }
 
-@(private = "file")
+@(private)
 general :: proc(reason: string) -> string {
 	result := strings.builder_make()
 	is_quoted := false
@@ -336,7 +336,7 @@ general :: proc(reason: string) -> string {
 	return written
 }
 
-@(private = "file")
+@(private)
 compare_meanings :: proc(run: ^Run, path, before: string, edits: []lsp.Text_Edit, meant: []Name_Meaning, title: string) {
 	Span :: struct {
 		start, end, length: int,
@@ -381,7 +381,7 @@ compare_meanings :: proc(run: ^Run, path, before: string, edits: []lsp.Text_Edit
 	}
 }
 
-@(private = "file")
+@(private)
 first_difference :: proc(path, before, after: string) -> string {
 	first, second := before, after
 	line := 0
@@ -398,7 +398,7 @@ first_difference :: proc(path, before, after: string) -> string {
 	}
 }
 
-@(private = "file")
+@(private)
 check_results :: proc(run: ^Run, after: string) {
 	for path in run.paths {
 		if path in run.client.documents {
@@ -425,7 +425,7 @@ check_results :: proc(run: ^Run, after: string) {
 	}
 }
 
-@(private = "file")
+@(private)
 restore :: proc(run: ^Run) {
 	for path in run.paths {
 		ensure_open(run, path)
@@ -436,7 +436,7 @@ restore :: proc(run: ^Run) {
 	}
 }
 
-@(private = "file")
+@(private)
 run_program :: proc(directory: string) -> (output: string, ok: bool) {
 	main_file := testkit.path_in(directory, "main.odin")
 	if !os.exists(main_file) {
@@ -450,25 +450,25 @@ run_program :: proc(directory: string) -> (output: string, ok: bool) {
 	return string(written), true
 }
 
-@(private = "file")
+@(private)
 expressions_in :: proc(run: ^Run, path: string) -> []lsp.Range {
 	ranges, _ := testkit.request_result(run.client, EXPRESSIONS, lsp.Text_Document_Params{{testkit.uri_in(run.client, path)}}, []lsp.Range, timeout = COMPARISON_TIMEOUT)
 	return ranges
 }
 
-@(private = "file")
+@(private)
 values_in :: proc(run: ^Run, path: string) -> []lsp.Position {
 	positions, _ := testkit.request_result(run.client, VALUES, lsp.Text_Document_Params{{testkit.uri_in(run.client, path)}}, []lsp.Position, timeout = COMPARISON_TIMEOUT)
 	return positions
 }
 
-@(private = "file")
+@(private)
 meanings_in :: proc(run: ^Run, path: string) -> []Name_Meaning {
 	meanings, _ := testkit.request_result(run.client, MEANINGS, lsp.Text_Document_Params{{testkit.uri_in(run.client, path)}}, []Name_Meaning, timeout = COMPARISON_TIMEOUT)
 	return meanings
 }
 
-@(private = "file")
+@(private)
 Collected :: struct {
 	file:        ^syntax.File,
 	expressions: [dynamic]^ast.Node,
@@ -476,7 +476,7 @@ Collected :: struct {
 	depth:       int,
 }
 
-@(private = "file")
+@(private)
 collect :: proc(ctx: ^request.Context) -> ^Collected {
 	collected := new(Collected)
 	collected.file = ctx.file
@@ -513,7 +513,7 @@ collect :: proc(ctx: ^request.Context) -> ^Collected {
 	return collected
 }
 
-@(private = "file")
+@(private)
 list_expressions :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> []lsp.Range {
 	collected := collect(ctx)
 	ranges := make([dynamic]lsp.Range)
@@ -523,7 +523,7 @@ list_expressions :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params
 	return ranges[:]
 }
 
-@(private = "file")
+@(private)
 list_values :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> []lsp.Position {
 	collected := collect(ctx)
 	positions := make([dynamic]lsp.Position)
@@ -533,7 +533,7 @@ list_values :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> 
 	return positions[:]
 }
 
-@(private = "file")
+@(private)
 list_meanings :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> []Name_Meaning {
 	meanings := make([dynamic]Name_Meaning)
 	for name in sema.occurrences_at(&ctx.resolver, ctx.file, refactor.identifiers_in(ctx.file.text, 0, len(ctx.file.text))) {
