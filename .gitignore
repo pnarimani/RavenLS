@@ -2,3 +2,6 @@
 /.worktrees/
 .DS_Store
 *.dSYM/
+/editors/vscode/node_modules/
+/editors/vscode/dist/
+/editors/vscode/out/

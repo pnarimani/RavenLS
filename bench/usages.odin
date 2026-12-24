@@ -1,0 +1,219 @@
+package bench
+
+import "../src/lsp"
+import "../src/text"
+import "../src/workspace"
+import "../tests/testkit"
+import "core:fmt"
+import "core:os"
+import "core:strings"
+import "core:testing"
+import "core:time"
+
+USAGES_OF_A_LOCAL :: Benchmark{"usages of a local after an edit", Latency{10 * time.Millisecond, 300, find_usages_of_a_local}}
+USAGES_IN_CORE :: Benchmark{"usages of a widely used name in a copy of core", Latency{1 * time.Second, 5, find_usages_in_core}}
+FIRST_USAGES_IN_CORE :: Benchmark{"first usages of that name in a copy of core", Latency{100 * time.Millisecond, 5, find_first_usages_in_core}}
+RENAME_IN_CORE :: Benchmark{"rename a type used across a copy of core", Latency{1 * time.Second, 5, rename_in_core}}
+USAGES_MEMORY :: Benchmark{"memory after usages and renames in core", Memory{300 << 20, search_and_rename_in_core}}
+
+RENAMES_MEMORY :: Benchmark{"memory of eight renames over 300 files", Memory{300 << 20, rename_in_many_files}}
+
+@(private = "file")
+MIN_USAGES_IN_CORE :: 2_000
+
+@(private = "file")
+MIN_RENAMED_FILES :: 20
+
+@(private = "file")
+tester: testing.T
+
+@(private = "file")
+Spot :: struct {
+	path, code: string,
+	offset:     int,
+}
+
+@(private = "file")
+spot_in :: proc(client: ^testkit.Client, path, before: string) -> Spot {
+	code := testkit.code_at(client, path)
+	offset := strings.index(code, before)
+	fmt.assertf(offset >= 0, "%s contains no %q", path, before)
+	return {path, code, offset + len(before)}
+}
+
+@(private = "file")
+position_of :: proc(client: ^testkit.Client, spot: Spot) -> lsp.Position {
+	return text.range_at(spot.code, text.line_starts(spot.code, context.temp_allocator), spot.offset, spot.offset, client.encoding).start
+}
+
+@(private = "file")
+reference_params :: proc(client: ^testkit.Client, spot: Spot) -> lsp.Reference_Params {
+	params := lsp.Reference_Params {
+		text_document = {testkit.uri_in(client, spot.path)},
+		position      = position_of(client, spot),
+	}
+	params.ctx.include_declaration = true
+	return params
+}
+
+@(private = "file")
+start_editor :: proc(directory: string) -> ^testkit.Client {
+	return testkit.start_server_in(&tester, directory, testkit.default_options())
+}
+
+@(private = "file")
+copy_core :: proc() -> string {
+	directory := testkit.create_directory(nil)
+	copy_directory(testkit.path_in(ODIN_ROOT, "core"), testkit.path_in(directory, "core"))
+	testkit.write_file(directory, workspace.CONFIG_NAME, fmt.aprintf(`{{"odin_root": %q, "collections": {{"core": %q}}}}`, ODIN_ROOT, testkit.path_in(directory, "core")))
+	return directory
+}
+
+@(private = "file")
+copy_directory :: proc(source, destination: string) {
+	os.make_directory_all(destination)
+	entries, _ := os.read_all_directory_by_path(source, context.allocator)
+	for entry in entries {
+		copied := testkit.path_in(destination, entry.name)
+		if entry.type == .Directory {
+			copy_directory(entry.fullpath, copied)
+		} else if strings.has_suffix(entry.name, ".odin") {
+			content, _ := os.read_entire_file(entry.fullpath, context.allocator)
+			_ = os.write_entire_file(copied, content)
+			delete(content)
+		}
+	}
+}
+
+find_usages_of_a_local :: proc(recorder: ^Recorder) {
+	directory := testkit.create_directory(nil)
+	defer testkit.remove_directory(directory)
+	testkit.configure_odin_root(directory, ODIN_ROOT)
+	code := real_code()
+	testkit.write_file(directory, "parser.odin", code)
+	client := start_editor(directory)
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "parser.odin", code)
+	for i := 0; next_sample(recorder); i += 1 {
+		edited := strings.concatenate({code, fmt.tprintf("\ntyped_%d :: 1\n", i)}, context.temp_allocator)
+		testkit.change_document(client, "parser.odin", edited)
+		params := reference_params(client, spot_in(client, "parser.odin", "parse_file :: proc("))
+		begin(recorder)
+		locations, _ := testkit.request_result(client, "textDocument/references", params, []lsp.Location)
+		end(recorder)
+		recorder.is_failed ||= len(locations) < 10
+		free_all(context.temp_allocator)
+	}
+}
+
+@(private = "file")
+WIDELY_USED_PATH :: "core/strings/builder.odin"
+
+@(private = "file")
+WIDELY_USED_BEFORE :: "\nwrite_str"
+
+find_usages_in_core :: proc(recorder: ^Recorder) {
+	directory := copy_core()
+	defer testkit.remove_directory(directory)
+	client := start_editor(directory)
+	defer testkit.disconnect(client)
+	params := reference_params(client, spot_in(client, WIDELY_USED_PATH, WIDELY_USED_BEFORE))
+	recorder.skipped = WARMUP_COUNT
+	for next_sample(recorder) {
+		begin(recorder)
+		locations, _ := testkit.request_result(client, "textDocument/references", params, []lsp.Location)
+		end(recorder)
+		recorder.is_failed ||= len(locations) < MIN_USAGES_IN_CORE
+	}
+}
+
+find_first_usages_in_core :: proc(recorder: ^Recorder) {
+	directory := copy_core()
+	defer testkit.remove_directory(directory)
+	client := start_editor(directory)
+	defer testkit.disconnect(client)
+	params := reference_params(client, spot_in(client, WIDELY_USED_PATH, WIDELY_USED_BEFORE))
+	recorder.skipped = WARMUP_COUNT
+	for i := 0; next_sample(recorder); i += 1 {
+		params.partial_result_token = lsp.Request_Id(i64(i))
+		begin(recorder)
+		id := testkit.send_request(client, "textDocument/references", params)
+		_, has_first := testkit.wait_for_call(client, .Notification, lsp.PROGRESS)
+		end(recorder)
+		_, has_answer := testkit.wait_for_answer(client, id)
+		for {
+			_ = testkit.wait_for_call(client, .Notification, lsp.PROGRESS, time.Millisecond) or_break
+		}
+		recorder.is_failed ||= !has_first || !has_answer
+	}
+}
+
+@(private = "file")
+rename_builder :: proc(client: ^testkit.Client) -> bool {
+	spot := spot_in(client, "core/strings/builder.odin", "\nBuilder :: struct")
+	spot.offset -= len("Builder :: struct")
+	params := lsp.Rename_Params{{testkit.uri_in(client, spot.path)}, position_of(client, spot), "Text_Builder"}
+	edit, _ := testkit.request_result(client, "textDocument/rename", params, lsp.Workspace_Edit)
+	return len(edit.changes) >= MIN_RENAMED_FILES
+}
+
+rename_in_core :: proc(recorder: ^Recorder) {
+	directory := copy_core()
+	defer testkit.remove_directory(directory)
+	client := start_editor(directory)
+	defer testkit.disconnect(client)
+	recorder.skipped = WARMUP_COUNT
+	for next_sample(recorder) {
+		begin(recorder)
+		is_renamed := rename_builder(client)
+		end(recorder)
+		recorder.is_failed ||= !is_renamed
+	}
+}
+
+search_and_rename_in_core :: proc() {
+	client := start_editor(copy_core())
+	params := reference_params(client, spot_in(client, WIDELY_USED_PATH, WIDELY_USED_BEFORE))
+	for _ in 0 ..< 5 {
+		locations, _ := testkit.request_result(client, "textDocument/references", params, []lsp.Location)
+		assert(len(locations) >= MIN_USAGES_IN_CORE)
+		assert(rename_builder(client))
+	}
+}
+
+@(private = "file")
+MANY_FILES :: 300
+
+@(private = "file")
+PROCEDURES_PER_FILE :: 100
+
+rename_in_many_files :: proc() {
+	directory := testkit.create_directory(nil)
+	defer testkit.remove_directory(directory)
+	testkit.configure_odin_root(directory, ODIN_ROOT)
+	testkit.write_file(directory, "shared/shared.odin", "package shared\n\ncount := 1\n")
+	for i in 0 ..< MANY_FILES {
+		code := strings.builder_make()
+		fmt.sbprintf(&code, "package part_%d\n\nimport \"../shared\"\n", i)
+		for j in 0 ..< PROCEDURES_PER_FILE {
+			fmt.sbprintf(
+				&code,
+				"\nstep_%d :: proc(a: int, b: string) -> int {{\n\tx := a * 2\n\tfor c in b {{\n\t\tx += int(c)\n\t}}\n\treturn x + shared.count\n}}\n",
+				j,
+			)
+		}
+		testkit.write_file(directory, fmt.tprintf("part_%d/part.odin", i), strings.to_string(code))
+		delete(code.buf)
+	}
+	client := start_editor(directory)
+	defer testkit.disconnect(client)
+	spot := spot_in(client, "shared/shared.odin", "package shared\n\n")
+	requests: [8]i64
+	for &id, i in requests {
+		id = testkit.send_request(client, "textDocument/rename", lsp.Rename_Params{{testkit.uri_in(client, spot.path)}, position_of(client, spot), fmt.aprintf("total_%d", i)})
+	}
+	for id in requests {
+		answer, is_answered := testkit.wait_for_answer(client, id)
+		assert(is_answered && answer.error == "" && strings.count(answer.result, "part.odin") == MANY_FILES)
+	}
+}

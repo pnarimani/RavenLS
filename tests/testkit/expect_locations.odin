@@ -16,11 +16,27 @@ expect_no_definition :: proc(target: Target, source: string, loc := #caller_loca
 }
 
 expect_type_definition :: proc(target: Target, source: string, loc := #caller_location) {
-	expect_locations(target, source, "def", "textDocument/typeDefinition", "use expect_no_definition", loc)
+	expect_locations(target, source, "def", "textDocument/typeDefinition", "use expect_no_type_definition", loc)
+}
+
+expect_no_type_definition :: proc(target: Target, source: string, loc := #caller_location) {
+	expect_locations(target, source, "def", "textDocument/typeDefinition", "", loc)
+}
+
+expect_declaration :: proc(target: Target, source: string, loc := #caller_location) {
+	expect_locations(target, source, "def", "textDocument/declaration", "use expect_no_definition", loc)
 }
 
 expect_references :: proc(target: Target, source: string, loc := #caller_location) {
 	expect_locations(target, source, "ref", "textDocument/references", "use expect_no_references", loc)
+}
+
+expect_references_without_declaration :: proc(target: Target, source: string, loc := #caller_location) {
+	expect_locations(target, source, "ref", "textDocument/references", "use expect_no_references", loc, includes_declaration = false)
+}
+
+expect_library_references :: proc(target: Target, source, library_file, name: string, loc := #caller_location) {
+	expect_locations(target, source, "ref", "textDocument/references", "use expect_no_references", loc, library = {library_file, name})
 }
 
 expect_no_references :: proc(target: Target, source: string, loc := #caller_location) {
@@ -55,21 +71,35 @@ expect_definition_in_library :: proc(target: Target, source: string, file: strin
 }
 
 @(private = "file")
-expect_locations :: proc(target: Target, source, label, method, alternative: string, loc: runtime.Source_Code_Location) {
+Library_Name :: struct {
+	file, name: string,
+}
+
+@(private = "file")
+expect_locations :: proc(target: Target, source, label, method, alternative: string, loc: runtime.Source_Code_Location, includes_declaration := true, library := Library_Name{}) {
 	context.allocator = context.temp_allocator
 	t := tester_of(target)
 	files := parse_or_report(t, source, loc)
 	if !are_labels_meaningful(t, files, label, alternative, loc) {
 		return
 	}
-	session, ok := begin_session(target, files, loc)
+	session: Session
+	ok: bool
+	if label == "ref" {
+		session, ok = begin_indexed_session(target, files, loc)
+	} else {
+		session, ok = begin_session(target, files, loc)
+	}
 	defer end_session(session)
 	if !ok {
 		return
 	}
-	locations, answered := request_locations(&session, method, loc)
+	locations, answered := request_locations(&session, method, loc, includes_declaration)
 	if !answered {
 		return
+	}
+	if library.name != "" {
+		locations = without_library(&session, locations, library, loc)
 	}
 	actual := place_locations(&session, locations, label)
 	expected_text, actual_text := render_project(session.files), render_project(actual)
@@ -98,7 +128,7 @@ are_labels_meaningful :: proc(t: ^testing.T, files: []Project_File, label, alter
 }
 
 @(private = "file")
-request_locations :: proc(session: ^Session, method: string, loc: runtime.Source_Code_Location) -> ([]lsp.Location, bool) {
+request_locations :: proc(session: ^Session, method: string, loc: runtime.Source_Code_Location, includes_declaration := true) -> ([]lsp.Location, bool) {
 	cursor, has_cursor := session.main.source.cursor.?
 	if !has_cursor {
 		report(session.client.t, loc, "the test's code has no cursor <|>")
@@ -108,8 +138,30 @@ request_locations :: proc(session: ^Session, method: string, loc: runtime.Source
 		text_document = {uri_in(session.client, session.main.path)},
 		position      = position_in(session.client, session.main.source.text, cursor),
 	}
-	params.ctx.include_declaration = true
+	params.ctx.include_declaration = includes_declaration
 	return request_result(session.client, method, params, []lsp.Location, loc)
+}
+
+@(private = "file")
+without_library :: proc(session: ^Session, locations: []lsp.Location, library: Library_Name, loc: runtime.Source_Code_Location) -> []lsp.Location {
+	inside := make([dynamic]lsp.Location)
+	outside := make([dynamic]string)
+	for location in locations {
+		path := document_path(session.client, location.uri)
+		if !strings.has_prefix(path, "/") {
+			append(&inside, location)
+			continue
+		}
+		code := read_file("/", path)
+		lines := text.line_starts(code)
+		start := text.offset_at(code, lines, location.range.start, session.client.encoding)
+		end := text.offset_at(code, lines, location.range.end, session.client.encoding)
+		append(&outside, strings.concatenate({path, ": ", code[start:end]}))
+	}
+	if len(outside) != 1 || !strings.has_suffix(outside[0], strings.concatenate({library.file, ": ", library.name})) {
+		report(session.client.t, loc, "expected the declaration of %s in %s, but found:\n%s", library.name, library.file, strings.join(outside[:], "\n"))
+	}
+	return inside[:]
 }
 
 @(private = "file")
@@ -139,7 +191,6 @@ place_locations :: proc(session: ^Session, locations: []lsp.Location, label: str
 	return placed[:]
 }
 
-@(private)
 position_in :: proc(client: ^Client, code: string, offset: int) -> lsp.Position {
 	return text.position_at(code, text.line_starts(code), offset, client.encoding)
 }

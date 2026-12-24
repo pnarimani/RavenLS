@@ -8,6 +8,7 @@ LIBRARY_TESTS := integration_tests.formatting_the_libraries_changes_no_meaning_a
 ifeq ($(shell uname),Darwin)
 ASAN_STUB := bin/asan_version.o
 ASAN_LINK := -extra-linker-flags:$(CURDIR)/$(ASAN_STUB)
+SYMBOLIZER := $(lastword $(shell command -v llvm-symbolizer) $(wildcard /usr/local/opt/llvm*/bin/llvm-symbolizer /opt/homebrew/opt/llvm*/bin/llvm-symbolizer))
 endif
 
 comma := ,
@@ -17,7 +18,7 @@ define check_test_names
 	done
 endef
 
-.PHONY: all debug release unit integration e2e test libraries asan tsan bench clean
+.PHONY: all debug release unit integration e2e test libraries asan tsan bench semantics editors canned-server nvim-test vscode-test vsix clean
 
 all: debug test asan tsan bench
 
@@ -57,7 +58,7 @@ asan: $(ASAN_STUB) | bin
 	$(ODIN) build tests/probes/echo_server $(VET) -debug -sanitize:address $(ASAN_LINK) -out:bin/echo-server-asan
 	ODINLS_BINARY=bin/odinls-asan ECHO_SERVER_BINARY=bin/echo-server-asan $(ODIN) test tests/e2e $(TESTS) -out:bin/e2e-asan
 
-tsan: export TSAN_OPTIONS := suppressions=$(CURDIR)/tests/tsan_suppressions.txt
+tsan: export TSAN_OPTIONS := suppressions=$(CURDIR)/tests/tsan_suppressions.txt$(addprefix :external_symbolizer_path=,$(SYMBOLIZER))
 tsan: | bin
 	ODIN_ROOT=$$($(ODIN) root) $(ODIN) test tests/unit $(TESTS) -sanitize:thread -out:bin/unit-tsan
 	ODIN_ROOT=$$($(ODIN) root) $(ODIN) test tests/integration $(TESTS) -sanitize:thread -out:bin/integration-tsan
@@ -68,6 +69,45 @@ tsan: | bin
 bench: | bin
 	$(ODIN) build bench $(VET) -o:speed -out:bin/bench
 	bin/bench $(ONLY)
+
+editors: nvim-test vscode-test vsix
+
+canned-server: | bin
+	$(ODIN) build editors/tests/canned_server $(VET) -out:bin/canned-server
+
+nvim-test: release canned-server
+	editors/tests/run_test.sh $(CURDIR)/bin/canned-server
+	editors/tests/run.sh nvim bin/canned-server canned
+	editors/tests/run.sh nvim bin/odinls
+
+ifneq ($(shell command -v npm),)
+VSCODE := editors/vscode
+VSCODE_PACKAGES := $(VSCODE)/node_modules/.package-lock.json
+
+$(VSCODE_PACKAGES): $(VSCODE)/package-lock.json
+	npm ci --prefix $(VSCODE) --ignore-scripts --no-audit --no-fund
+	touch $@
+
+vscode-test: release canned-server $(VSCODE_PACKAGES)
+	cd $(VSCODE) && npm run check && npm run unit && npm run build && npm run build-tests
+	editors/tests/copy_test.sh
+	editors/tests/run.sh vscode bin/canned-server canned
+	editors/tests/run.sh vscode bin/canned-server untrusted
+	editors/tests/run.sh vscode bin/odinls
+
+vsix: $(VSCODE_PACKAGES) | bin
+	cd $(VSCODE) && npm run package -- --out $(CURDIR)/bin/odinls.vsix
+else
+vscode-test vsix:
+	@echo "SKIPPED: npm is not installed, so the VS Code extension was neither built nor tested"
+endif
+
+LIBRARIES = $(shell cd "$$($(ODIN) root)" && find base/sanitizer core vendor -name '*.odin' ! -path '*/tests/*' | sed 's|/[^/]*$$||;s|/|:|' | sort -u)
+PACKAGES ?= $(LIBRARIES)
+
+semantics: | bin
+	$(ODIN) build tests/probes/compare_semantics $(VET) -o:speed -out:bin/compare-semantics
+	bin/compare-semantics $(if $(TARGET),-target:$(TARGET)) $(PACKAGES)
 
 ifdef ASAN_STUB
 $(ASAN_STUB): | bin

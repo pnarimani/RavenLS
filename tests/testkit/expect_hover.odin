@@ -17,13 +17,29 @@ expect_no_hover :: proc(target: Target, source: string, loc := #caller_location)
 	check_hover(target, source, "", loc)
 }
 
+expect_no_hover_text :: proc(target: Target, source: string, unwanted: string, loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	actual, _, answered := request_hover(target, source, loc)
+	if answered && (actual == "" || strings.contains(actual, unwanted)) {
+		report(tester_of(target), loc, "the hover must exist without %q:\n%s", unwanted, actual)
+	}
+}
+
 @(private = "file")
 check_hover :: proc(target: Target, source, expected: string, loc: runtime.Source_Code_Location) {
 	context.allocator = context.temp_allocator
+	actual, shown, answered := request_hover(target, source, loc)
+	if answered && (expected == "" && actual != "" || !strings.contains(actual, expected)) {
+		report(tester_of(target), loc, "wrong hover at <|>.\n%s\n--- expected\n%s\n--- actual\n%s", shown, expected, actual)
+	}
+}
+
+@(private = "file")
+request_hover :: proc(target: Target, source: string, loc: runtime.Source_Code_Location) -> (hover, shown: string, ok: bool) {
 	t := tester_of(target)
-	session, ok := begin_session(target, parse_or_report(t, source, loc), loc)
+	session, is_open := begin_session(target, parse_or_report(t, source, loc), loc)
 	defer end_session(session)
-	if !ok {
+	if !is_open {
 		return
 	}
 	cursor, has_cursor := session.main.source.cursor.?
@@ -36,12 +52,6 @@ check_hover :: proc(target: Target, source, expected: string, loc: runtime.Sourc
 		position      = position_in(session.client, session.main.source.text, cursor),
 	}
 	answer, answered := request_result(session.client, "textDocument/hover", params, Maybe(lsp.Hover), loc)
-	if !answered {
-		return
-	}
-	hover := answer.? or_else {}
-	actual := hover.contents.value
-	if expected == "" && actual != "" || !strings.contains(actual, expected) {
-		report(t, loc, "wrong hover at <|>.\n%s\n--- expected\n%s\n--- actual\n%s", render_project(session.files), expected, actual)
-	}
+	found := answer.? or_else {}
+	return strings.clone(found.contents.value), render_project(session.files), answered
 }

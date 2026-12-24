@@ -6,4 +6,12 @@ Reference_Params :: struct {
 	ctx:           struct {
 		include_declaration: bool `json:"includeDeclaration"`,
 	} `json:"context"`,
+	partial_result_token: Request_Id `json:"partialResultToken,omitempty"`,
+}
+
+PROGRESS :: "$/progress"
+
+Partial_Locations :: struct {
+	token: Request_Id,
+	value: []Location,
 }

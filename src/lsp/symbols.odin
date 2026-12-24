@@ -29,10 +29,15 @@ Symbol_Kind :: enum {
 	Type_Parameter = 26,
 }
 
+Symbol_Tag :: enum {
+	Deprecated = 1,
+}
+
 Document_Symbol :: struct {
 	name:            string,
 	detail:          string `json:"detail,omitempty"`,
 	kind:            Symbol_Kind,
+	tags:            []Symbol_Tag `json:"tags,omitempty"`,
 	range:           Range,
 	selection_range: Range `json:"selectionRange"`,
 	children:        []Document_Symbol `json:"children,omitempty"`,
@@ -45,6 +50,12 @@ Workspace_Symbol_Params :: struct {
 Workspace_Symbol :: struct {
 	name:           string,
 	kind:           Symbol_Kind,
+	tags:           []Symbol_Tag `json:"tags,omitempty"`,
 	container_name: string `json:"containerName,omitempty"`,
 	location:       Location,
+}
+
+Document_Symbols :: union {
+	[]Document_Symbol,
+	[]Workspace_Symbol,
 }

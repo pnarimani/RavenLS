@@ -5,6 +5,7 @@ import "base:intrinsics"
 
 Stale_Policy :: enum {
 	Cancel,
+	Cancel_For_Any_Document,
 	Answer,
 }
 

@@ -188,6 +188,17 @@ write_result :: proc(output: ^strings.Builder, result: any) -> bool {
 		return write_completion_list(output, typed)
 	case Completion_Item:
 		return write_completion_item(output, typed)
+	case Document_Symbols:
+		if symbols, is_outline := typed.([]Document_Symbol); is_outline {
+			write_document_symbols(output, symbols)
+			return true
+		}
+	case []Folding_Range:
+		write_folding_ranges(output, typed)
+		return true
+	case []Selection_Range:
+		write_selection_ranges(output, typed)
+		return true
 	case []Text_Edit:
 		write_edits(output, typed)
 		return true

@@ -1,0 +1,61 @@
+{
+	"$schema": "http://json-schema.org/draft-07/schema#",
+	"title": "odinls",
+	"description": "Settings of the Odin language server for the folder that contains this file",
+	"type": "object",
+	"additionalProperties": false,
+	"properties": {
+		"odin_root": {
+			"type": "string",
+			"description": "The folder of the Odin installation, which contains base and core. A relative path starts at this file. Without it, the server uses ODIN_ROOT and then asks the odin command on the PATH.",
+			"examples": ["/usr/local/lib/odin"]
+		},
+		"collections": {
+			"type": "object",
+			"description": "More collections besides base, core, vendor and shared: the name that imports use, and its folder. A relative path starts at this file. One with the name of these four replaces it, but the compiler always takes base, core and vendor from the installation.",
+			"additionalProperties": {"type": "string", "description": "The folder of this collection"},
+			"examples": [{"engine": "libraries/engine"}]
+		},
+		"target": {
+			"type": "string",
+			"description": "The platform to read and check the code for, as in odin build -target. Without it, this computer's platform is used.",
+			"pattern": "^[a-z0-9]+_[a-z0-9_]+(:.+)?$",
+			"examples": ["darwin_arm64", "darwin_amd64", "linux_amd64", "linux_arm64", "windows_amd64", "freebsd_amd64", "js_wasm32"]
+		},
+		"defines": {
+			"type": "object",
+			"description": "Values for #config, as in odin build -define:NAME=value.",
+			"additionalProperties": {"type": ["string", "number", "boolean"]},
+			"examples": [{"ENABLE_LOGGING": true}]
+		},
+		"check_flags": {
+			"type": "array",
+			"description": "More flags for odin check, which finds the errors. Some, such as -debug, also decide which when branches are read. Flags that would change what is checked or how it is reported are ignored with a message.",
+			"items": {"type": "string"},
+			"examples": [["-vet", "-strict-style"]]
+		},
+		"format": {
+			"type": "object",
+			"description": "How the formatter lays out code. Every setting is optional, and the defaults follow base, core and vendor. The tab size of the editor is ignored, so that everybody in a project gets the same result.",
+			"additionalProperties": false,
+			"properties": {
+				"indentation": {"enum": ["tabs", "spaces"], "description": "What lines are indented with. The default is tabs."},
+				"tab_width": {"type": "integer", "minimum": 1, "maximum": 16, "description": "The spaces per level, and the width of a tab when columns are aligned. The default is 4."},
+				"max_blank_lines": {"type": "integer", "minimum": 0, "maximum": 100, "description": "The most blank lines in a row. The default is 2."},
+				"line_width": {"type": "integer", "anyOf": [{"const": 0}, {"minimum": 20, "maximum": 1000}], "description": "Longer lines put each element of their widest list on its own line. The default is 0, which means no limit."},
+				"sort_imports": {"type": "boolean", "description": "Whether imports are sorted by path. The default is false."},
+				"alignment": {"enum": ["keep", "always", "never"], "description": "keep keeps columns that are aligned, always aligns every group, never removes alignment. The default is keep."},
+				"braces": {"enum": ["attached", "keep"], "description": "Whether { and else move up to their statement. The default is attached."},
+				"semicolons": {"enum": ["remove", "keep"], "description": "Whether semicolons that a line break replaces are removed. The default is remove."},
+				"trailing_commas": {"enum": ["add", "keep"], "description": "Whether the last element of a list gets a comma if the closing bracket has its own line. The default is add."}
+			},
+			"examples": [{"line_width": 120, "max_blank_lines": 1}]
+		},
+		"exclude": {
+			"type": "array",
+			"description": "Folders to leave out of the index and of the search for packages that import an edited one. A name leaves out every folder with that name, a path starts at this file. Hidden folders are always left out.",
+			"items": {"type": "string"},
+			"examples": [["build", "vendored/old"]]
+		}
+	}
+}

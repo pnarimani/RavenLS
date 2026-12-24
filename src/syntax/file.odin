@@ -4,6 +4,7 @@ import "../arenas"
 import "../text"
 import "parser"
 import "core:fmt"
+import "core:mem"
 import "core:mem/virtual"
 import "core:odin/ast"
 import "core:odin/tokenizer"
@@ -14,8 +15,11 @@ import "core:sync"
 ARENA_LIMITS :: arenas.Limits {
 	reserve    = 1 << 30,
 	keep_bytes = 8 << 20,
-	max_free   = 6,
+	max_free   = 2,
 }
+
+@(private = "file")
+PAGE_SIZE :: 16 << 10
 
 MAX_PARSED_LENGTH :: 16 << 20
 
@@ -39,6 +43,7 @@ File :: struct {
 	arena:           ^virtual.Arena,
 	pool:            ^arenas.Pool,
 	reference_count: int,
+	skips_bodies:    bool,
 	parsed:          sync.Once,
 	parsed_tree:     ast.File,
 	parse_errors:    [dynamic]Error,
@@ -84,7 +89,7 @@ finish_file :: proc(file: ^File, length: int) {
 }
 
 memory_of :: proc(file: ^File) -> int {
-	return int(virtual.arena_total_used(file.arena))
+	return mem.align_forward_int(int(virtual.arena_total_used(file.arena)), PAGE_SIZE)
 }
 
 is_shared :: proc(file: ^File) -> bool {
@@ -128,7 +133,10 @@ allocate_file :: proc(pool: ^arenas.Pool, path: string, version: int, uri: strin
 
 @(private = "file")
 parse :: proc(data: rawptr) {
-	parse_with((^File)(data), parser.default_parser())
+	file := (^File)(data)
+	state := parser.default_parser()
+	state.skips_bodies = file.skips_bodies
+	parse_with(file, state)
 }
 
 @(private = "file")

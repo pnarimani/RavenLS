@@ -45,13 +45,14 @@ Server :: struct {
 	listings:     arenas.Pool,
 	indexes:      arenas.Pool,
 	sources:      workspace.Sources,
-	scopes:       sema.Cache,
+	semantics:    sema.Cache,
 	host:         service.Host,
 	services:     []Running_Service,
 	workers:      tasks.Pool,
 	inbox:        Inbox,
 	output_mutex: sync.Mutex,
 	running:      Running_Requests,
+	large_searches: Large_Searches,
 	owner:        ^threads.Thread,
 	state:        State,
 }
@@ -71,10 +72,11 @@ start :: proc(options: Options, allocator := context.allocator) -> ^Server {
 	arenas.init(&server.listings, workspace.LISTINGS_ARENA_LIMITS)
 	arenas.init(&server.indexes, index.ARENA_LIMITS)
 	workspace.init_sources(&server.sources, &server.files)
-	sema.init_cache(&server.scopes)
+	sema.init_cache(&server.semantics)
 	tasks.start(&server.workers, options.worker_count)
 	init_inbox(&server.inbox)
 	server.running.jobs = make([dynamic]^Job)
+	server.large_searches.waiting = make([dynamic]^Job)
 	init_state(server)
 	init_host(server)
 	server.owner = threads.start(server, own_state)
@@ -106,6 +108,7 @@ destroy :: proc(server: ^Server) {
 	}
 	destroy_inbox(&server.inbox)
 	delete(server.running.jobs)
+	delete(server.large_searches.waiting)
 	request.destroy_providers(server.providers)
 	delete(server.options.services)
 	arenas.destroy(&server.messages)

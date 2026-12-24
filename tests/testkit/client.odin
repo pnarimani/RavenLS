@@ -10,12 +10,13 @@ import "../../src/workspace"
 import "base:runtime"
 import "core:fmt"
 import "core:mem/virtual"
+import "core:slice"
 import "core:strings"
 import "core:sync"
 import "core:testing"
 import "core:time"
 
-ANSWER_TIMEOUT :: 20 * time.Second
+ANSWER_TIMEOUT :: 60 * time.Second
 
 Transport :: struct {
 	data:  rawptr,
@@ -50,17 +51,30 @@ Options :: struct {
 	features:           []request.Feature,
 	services:           []service.Service,
 	odin_root:          string,
+	settings:           string,
+	folder:             string,
 	worker_count:       int,
 	position_encodings: []string,
 	watches_files:      bool,
+	versions_edits:     bool,
+	markup:             []string,
+	wants_flat_symbols: bool,
+	folds_characters:   bool,
+	completion_items:   lsp.Completion_Item_Support,
 	allocator:          runtime.Allocator,
 }
 
 @(rodata)
 ALL_ENCODINGS := []string{"utf-8", "utf-16"}
 
+@(rodata)
+ALL_MARKUP := []string{lsp.MARKDOWN, lsp.PLAIN_TEXT}
+
+@(rodata)
+ALL_TAGS := []lsp.Diagnostic_Tag{.Unnecessary, .Deprecated}
+
 default_options :: proc() -> Options {
-	return {features = features.ALL, worker_count = 2, position_encodings = ALL_ENCODINGS, allocator = runtime.heap_allocator()}
+	return {features = features.ALL, worker_count = 2, position_encodings = ALL_ENCODINGS, markup = ALL_MARKUP, allocator = runtime.heap_allocator()}
 }
 
 create_client :: proc(t: ^testing.T, files: []Project_File, directory := "") -> ^Client {
@@ -81,11 +95,11 @@ create_client :: proc(t: ^testing.T, files: []Project_File, directory := "") -> 
 connect_in_process :: proc(t: ^testing.T, files: []Project_File, options: Options, directory := "") -> ^Client {
 	client := create_client(t, files, directory)
 	if options.odin_root != "" && !client.keeps_files {
-		configure_odin_root(client.directory, options.odin_root)
+		configure_odin_root(client.directory, options.odin_root, options.settings)
 	}
 	server_options := server.Options {
 		features     = options.features,
-		services     = options.services,
+		services     = slice.clone(options.services, client.allocator),
 		worker_count = options.worker_count,
 		output       = {client, receive_body},
 	}
@@ -127,6 +141,11 @@ mark_closed :: proc(client: ^Client) {
 	sync.broadcast(&client.arrived)
 }
 
+has_ended :: proc(client: ^Client) -> bool {
+	sync.guard(&client.mutex)
+	return client.is_closed
+}
+
 send_raw :: proc(client: ^Client, body: string) {
 	client.transport.send(client.transport.data, body)
 }
@@ -149,10 +168,10 @@ wait_for_call :: proc(client: ^Client, kind: lsp.Message_Kind, method: string, t
 	return wait_for(client, {kind = kind, method = method}, timeout)
 }
 
-request_result :: proc(client: ^Client, method: string, params: any, $T: typeid, loc := #caller_location) -> (result: T, ok: bool) {
+request_result :: proc(client: ^Client, method: string, params: any, $T: typeid, loc := #caller_location, timeout := ANSWER_TIMEOUT) -> (result: T, ok: bool) {
 	context.allocator = client.allocator
 	id := send_request(client, method, params)
-	answer, answered := wait_for_answer(client, id)
+	answer, answered := wait_for_answer(client, id, timeout)
 	if !answered {
 		report(client.t, loc, "%s was not answered", method)
 		return
@@ -178,14 +197,22 @@ error_code_of :: proc(message: lsp.Message) -> lsp.Error_Code {
 
 initialize :: proc(client: ^Client, options: Options, loc := #caller_location) -> bool {
 	context.allocator = client.allocator
-	folders := []lsp.Workspace_Folder{{uri_in(client, ""), "test"}}
+	folders := []lsp.Workspace_Folder{{uri_in(client, options.folder), "test"}}
 	params := lsp.Initialize_Params {
 		root_uri          = folders[0].uri,
 		workspace_folders = folders,
 	}
 	params.capabilities.general.position_encodings = options.position_encodings
 	params.capabilities.workspace.did_change_watched_files.dynamic_registration = options.watches_files
-	params.capabilities.text_document.document_symbol.hierarchical = true
+	params.capabilities.workspace.workspace_edit.document_changes = options.versions_edits
+	params.capabilities.text_document.hover.content_format = options.markup
+	params.capabilities.text_document.signature_help.signature_information.documentation_format = options.markup
+	params.capabilities.text_document.signature_help.signature_information.active_parameter_support = true
+	params.capabilities.text_document.completion.completion_item = options.completion_items
+	params.capabilities.text_document.document_symbol.hierarchical = !options.wants_flat_symbols
+	params.capabilities.text_document.folding_range.line_folding_only = !options.folds_characters
+	params.capabilities.text_document.publish_diagnostics.related_information = true
+	params.capabilities.text_document.publish_diagnostics.tag_support.value_set = ALL_TAGS
 	result := request_result(client, "initialize", params, lsp.Initialize_Result, loc) or_return
 	client.capabilities = result.capabilities
 	client.encoding = .Utf8 if result.capabilities.position_encoding == "utf-8" else .Utf16

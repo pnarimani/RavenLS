@@ -1,0 +1,205 @@
+package bench
+
+import "../src/features"
+import "../src/lsp"
+import "../src/server"
+import "../src/services"
+import "../src/workspace"
+import "../tests/testkit"
+import "base:runtime"
+import "core:fmt"
+import "core:os"
+import "core:strings"
+import "core:sync"
+import "core:time"
+
+COMPLETE_MEMBERS :: Benchmark{"complete members", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_code(recorder, MEMBERS)}}}
+COMPLETE_NAMES :: Benchmark{"complete names in scope", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_code(recorder, NAMES)}}}
+COMPLETE_ONE_LETTER :: Benchmark{"complete one letter with auto import", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_code(recorder, ONE_LETTER)}}}
+COMPLETE_THREE_LETTERS :: Benchmark{"complete three letters with auto import", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_code(recorder, THREE_LETTERS)}}}
+EDIT_TO_MEMBERS :: Benchmark{"edit to members", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, MEMBERS)}}}
+EDIT_TO_NAMES :: Benchmark{"edit to names in scope", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, NAMES)}}}
+EDIT_TO_ONE_LETTER :: Benchmark{"edit to one letter with auto import", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, ONE_LETTER)}}}
+EDIT_TO_THREE_LETTERS :: Benchmark{"edit to three letters with auto import", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, THREE_LETTERS)}}}
+EDIT_AMONG_MANY_PACKAGES :: Benchmark{"edit to auto import among 1,000 packages that import each other", Latency{REQUEST_LIMIT, 500, complete_among_many_packages}}
+COMPLETION_MEMORY :: Benchmark{"memory of a server that completes", Memory{300 << 20, complete_everything}}
+
+@(private = "file")
+REQUEST_LIMIT :: 10 * time.Millisecond
+
+@(private = "file")
+PROCEDURES_PER_PACKAGE :: 100
+
+@(private = "file")
+Typed :: struct {
+	code:     string,
+	expected: string,
+}
+
+@(private = "file")
+MEMBERS := []Typed{{"p.", `"label":"curr_tok"`}, {"file.", `"label":"pkg_name"`}, {"if p.tok.", `"label":"ch"`}}
+@(private = "file")
+NAMES := []Typed{{"", `"label":"parse_file"`}, {"x := ", `"label":"file"`}, {"p.expr_level = ", `"label":"parse_file"`}}
+@(private = "file")
+ONE_LETTER := []Typed{{"s", `"additionalTextEdits"`}, {"x := f", `"additionalTextEdits"`}, {"r", `"additionalTextEdits"`}}
+@(private = "file")
+THREE_LETTERS := []Typed{{"spl", `"additionalTextEdits"`}, {"x: Bui", `"additionalTextEdits"`}, {"rea", `"additionalTextEdits"`}}
+
+@(private = "file")
+Editor :: struct {
+	server:    ^server.Server,
+	directory: string,
+	uri:       string,
+	line:      u32,
+	version:   int,
+	typed:     int,
+	last_id:   i64,
+	answered:  sync.Sema,
+	answer:    string,
+}
+
+@(private = "file")
+open_editor :: proc(package_count := 0) -> ^Editor {
+	editor := new(Editor)
+	editor.directory = testkit.create_directory(nil)
+	write_packages(editor.directory, package_count)
+	testkit.configure_odin_root(editor.directory, ODIN_ROOT)
+	take_answer :: proc(data: rawptr, body: string) {
+		beginning := body[:min(len(body), 64)]
+		if !strings.contains(beginning, `"id"`) || strings.contains(beginning, `"method"`) {
+			return
+		}
+		editor := (^Editor)(data)
+		delete(editor.answer, runtime.heap_allocator())
+		editor.answer = strings.clone(body, runtime.heap_allocator())
+		sync.post(&editor.answered)
+	}
+	editor.server = server.start({features.ALL, services.ALL, clamp(os.get_processor_core_count(), 2, 16), {editor, take_answer}})
+	capabilities: lsp.Client_Capabilities
+	capabilities.text_document.completion.completion_item = {
+		snippets          = true,
+		label_details     = true,
+		commit_characters = true,
+	}
+	ask(editor, "initialize", lsp.Initialize_Params{root_uri = workspace.uri_from_path(editor.directory), capabilities = capabilities})
+
+	code := real_code()
+	first_import := strings.index(code, "\nimport ")
+	code = strings.concatenate({code[:first_import], LARGE_IMPORTS, code[first_import:], LARGE_USES})
+	place := strings.index(code, TYPED_AFTER) + len(TYPED_AFTER)
+	code = strings.concatenate({code[:place], "\t\n", code[place:]})
+	testkit.write_file(editor.directory, "main.odin", code)
+	editor.uri = workspace.uri_from_path(testkit.path_in(editor.directory, "main.odin"))
+	editor.line = u32(strings.count(code[:place], "\n"))
+	server.post(editor.server, lsp.encode_notification("textDocument/didOpen", lsp.Did_Open_Params{{editor.uri, "odin", 0, code}}))
+	type_code(editor, "InitWin")
+	for {
+		complete(editor)
+		if strings.contains(editor.answer, `"label":"rl.InitWindow"`) {
+			break
+		}
+		time.sleep(5 * time.Millisecond)
+	}
+	return editor
+}
+
+@(private = "file")
+write_packages :: proc(directory: string, count: int) {
+	for i in 0 ..< count {
+		b := strings.builder_make(context.temp_allocator)
+		fmt.sbprintf(&b, "package module_%d\n\n", i)
+		if i % 2 == 0 {
+			strings.write_string(&b, "import game \"../..\"\n\n")
+		} else {
+			fmt.sbprintf(&b, "import \"../module_%d\"\n\n", i - 1)
+		}
+		for number in 0 ..< PROCEDURES_PER_PACKAGE {
+			fmt.sbprintf(&b, "split_%d_%d :: proc(count: int) -> int {{\n\treturn count\n}}\n\n", i, number)
+		}
+		testkit.write_file(directory, fmt.tprintf("modules/module_%d/module.odin", i), strings.to_string(b))
+		free_all(context.temp_allocator)
+	}
+}
+
+@(private = "file")
+complete_among_many_packages :: proc(recorder: ^Recorder) {
+	complete_after_edit(recorder, {{"s", `"additionalTextEdits"`}, {"m", `"additionalTextEdits"`}, {"spl", `"strings.split"`}, {"split_li", `"strings.split_lines"`}}, 1_000)
+}
+
+@(private = "file")
+close_editor :: proc(editor: ^Editor) {
+	server.finish(editor.server)
+	testkit.remove_directory(editor.directory)
+}
+
+@(private = "file")
+ask :: proc(editor: ^Editor, method: string, params: any) {
+	editor.last_id += 1
+	server.post(editor.server, lsp.encode_request(editor.last_id, method, params, context.temp_allocator))
+	sync.wait(&editor.answered)
+}
+
+@(private = "file")
+type_code :: proc(editor: ^Editor, code: string) {
+	editor.version += 1
+	change := lsp.Content_Change{lsp.Range{{editor.line, 1}, {editor.line, u32(1 + editor.typed)}}, code}
+	editor.typed = len(code)
+	server.post(editor.server, lsp.encode_notification("textDocument/didChange", lsp.Did_Change_Params{{editor.uri, editor.version}, {change}}, context.temp_allocator))
+}
+
+@(private = "file")
+complete :: proc(editor: ^Editor) {
+	params := lsp.Completion_Params {
+		text_document = {editor.uri},
+		position      = {editor.line, u32(1 + editor.typed)},
+	}
+	params.ctx.trigger_kind = .Invoked
+	ask(editor, "textDocument/completion", params)
+}
+
+@(private = "file")
+complete_code :: proc(recorder: ^Recorder, situations: []Typed) {
+	editor := open_editor()
+	defer close_editor(editor)
+	for situation in situations {
+		type_code(editor, situation.code)
+		complete(editor)
+		fmt.assertf(strings.contains(editor.answer, situation.expected), "%q offers no %s", situation.code, situation.expected)
+		first := recorder.taken
+		for next_sample(recorder) && recorder.taken < first + len(recorder.samples) / len(situations) + 1 {
+			begin(recorder)
+			complete(editor)
+			end(recorder)
+			recorder.is_failed ||= !strings.contains(editor.answer, situation.expected)
+			free_all(context.temp_allocator)
+		}
+	}
+}
+
+@(private = "file")
+complete_after_edit :: proc(recorder: ^Recorder, situations: []Typed, package_count := 0) {
+	editor := open_editor(package_count)
+	defer close_editor(editor)
+	for i := 0; next_sample(recorder); i += 1 {
+		situation := situations[i % len(situations)]
+		begin(recorder)
+		type_code(editor, situation.code)
+		complete(editor)
+		end(recorder)
+		recorder.is_failed ||= !strings.contains(editor.answer, situation.expected)
+		free_all(context.temp_allocator)
+	}
+}
+
+@(private = "file")
+complete_everything :: proc() {
+	recorder := Recorder {
+		samples = make([]time.Duration, 100),
+	}
+	situations := make([dynamic]Typed)
+	for group in ([][]Typed{MEMBERS, NAMES, ONE_LETTER, THREE_LETTERS}) {
+		append(&situations, ..group)
+	}
+	complete_after_edit(&recorder, situations[:])
+	assert(!recorder.is_failed)
+}

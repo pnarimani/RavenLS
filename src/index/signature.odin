@@ -9,14 +9,12 @@ MAX_SIGNATURE_LENGTH :: 256
 @(private = "file")
 CUT :: "..."
 
-@(private)
 Reading :: struct {
 	kind:      Kind,
 	flags:     Flags,
 	signature: string,
 }
 
-@(private)
 read_value :: proc(code: string, value: ^ast.Expr) -> (reading: Reading) {
 	#partial switch node in value.derived {
 	case ^ast.Proc_Lit:
@@ -49,7 +47,6 @@ read_value :: proc(code: string, value: ^ast.Expr) -> (reading: Reading) {
 	return {.Constant, {}, one_line(code_of(code, value))}
 }
 
-@(private)
 code_of :: proc(code: string, node: ^ast.Node) -> string {
 	if node == nil {
 		return ""
@@ -58,7 +55,6 @@ code_of :: proc(code: string, node: ^ast.Node) -> string {
 	return code[start:clamp(node.end.offset, start, len(code))]
 }
 
-@(private)
 one_line :: proc(code: string) -> string {
 	buffer: [MAX_SIGNATURE_LENGTH]byte
 	length := 0

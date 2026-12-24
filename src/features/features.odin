@@ -1,6 +1,38 @@
 package features
 
 import "../request"
+import "completion"
+import "definition"
+import "document_symbols"
+import "folding"
 import "formatting"
+import "highlight"
+import "hover"
+import "imports"
+import "links"
+import "paths"
+import "references"
+import "rename"
+import "selection"
+import "signatures"
+import "using_actions"
+import "workspace_symbols"
 
-ALL := []request.Feature{formatting.FEATURE}
+ALL := []request.Feature{
+	completion.FEATURE,
+	definition.FEATURE,
+	document_symbols.FEATURE,
+	folding.FEATURE,
+	formatting.FEATURE,
+	highlight.FEATURE,
+	hover.FEATURE,
+	imports.FEATURE,
+	links.FEATURE,
+	paths.FEATURE,
+	references.FEATURE,
+	rename.FEATURE,
+	selection.FEATURE,
+	signatures.FEATURE,
+	using_actions.FEATURE,
+	workspace_symbols.FEATURE,
+}

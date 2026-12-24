@@ -1,0 +1,11 @@
+[
+	{"check": "settings problem", "landed": true, "file": "odinls.json", "at": "{|}", "type": "\"colour\": 1", "expect": "unknown setting \"colour\""},
+	{"check": "diagnostics", "landed": true, "file": "main.odin", "at": "game.heal(5|)", "type": "(", "expect": "expected ')'"},
+	{"check": "definition", "landed": true, "file": "main.odin", "at": "game.he|al(5)", "expect": "game/player.odin: heal :: proc(amount: int) {"},
+	{"check": "hover", "landed": true, "file": "main.odin", "at": "game.he|al(5)", "expect": "heal :: proc(amount: int)"},
+	{"check": "completion", "landed": true, "file": "main.odin", "at": "game.heal(5)|", "type": "\n\tgame.he", "expect": "heal"},
+	{"check": "references", "landed": true, "file": "game/player.odin", "at": "he|al ::", "expect": "main.odin: \tgame.heal(5)"},
+	{"check": "rename", "landed": true, "file": "main.odin", "at": "game.he|al(5)", "to": "restore", "expect": "restore :: proc(amount: int) {"},
+	{"check": "formatting", "landed": false, "file": "game/player.odin", "at": "health |+= amount", "type": "   ", "expect": "\thealth += amount\n"},
+	{"check": "code action", "landed": false, "file": "main.odin", "at": "game.heal(|5)", "select": 1, "title": "Extract variable", "expect": "renaming value"}
+]

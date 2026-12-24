@@ -1,10 +1,9 @@
-# Configuration
+# Formatting
 
-`odinls.json` in the workspace folder configures the server. Every setting is optional, and problems are reported in the editor.
+The formatter lays out a whole file, a selection or what was just typed. It changes the blanks, line breaks and indentation between the words, and only a few optional tokens. It is configured with `format` in [odinls.json](../README.md#odinlsjson):
 
 ```json
 {
-	"collections": {"engine": "engine"},
 	"format": {
 		"line_width": 120,
 		"max_blank_lines": 1
@@ -12,17 +11,7 @@
 }
 ```
 
-## Project
-
-| Setting | Meaning |
-| --- | --- |
-| `odin_root` | The Odin installation. Found automatically if it is missing |
-| `collections` | Names and folders of your own collections, relative to `odinls.json` |
-| `target` | The target to read the code for, such as `linux_amd64` |
-| `defines` | Values for `#config`, such as `{"FAST": true}` |
-| `check_flags` | More flags for `odin check` |
-
-## Formatting
+## Settings
 The defaults follow `base`, `core` and `vendor`, and change 1.4 % of their lines. The settings for tab size and spaces in the editor are ignored, so that everybody in a project gets the same result.
 
 | Setting in `format` | Values | Default |

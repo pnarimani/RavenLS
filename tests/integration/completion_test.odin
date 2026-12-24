@@ -1,0 +1,166 @@
+package integration_tests
+
+import "../../src/lsp"
+import "../../src/syntax/parser"
+import "../testkit"
+import "core:fmt"
+import "core:os"
+import "core:path/filepath"
+import "core:strings"
+import "core:testing"
+
+@(test)
+completion_knows_the_libraries_of_the_compiler :: proc(t: ^testing.T) {
+	expect_completions(t, `
+package game
+
+import rl "vendor:raylib"
+
+main :: proc() { rl.Init<|> }
+`, {"InitWindow", "InitAudioDevice"}, {"CloseWindow"})
+	expect_completions(t, `
+package game
+
+import "core:strings"
+
+main :: proc() {
+	builder: strings.Builder
+	strings.write_byte(&builder, 1)
+	builder.<|>
+}
+`, {"buf"})
+	expect_completions(t, `
+package game
+
+import "core:os"
+
+main :: proc() {
+	if handle, error := os.open(".<|>"); error == nil {}
+}
+`, {}, {"open"})
+	expect_completions(t, "package game\n\nmain :: proc() {\n\tcontext.<|>\n}\n", {"allocator", "temp_allocator", "logger"})
+	expect_completions(t, "package game\n\nmain :: proc() {\n\tif ODIN_OS == .<|>\n}\n", {"Windows", "Darwin", "Linux"})
+	expect_completions(t, "package game\n\nmain :: proc() {\n\tlist := make([dynamic]int)\n\tapp<|>\n}\n", {"append"})
+}
+
+@(private = "file")
+SAMPLES :: 60
+
+@(private = "file")
+Reference :: struct {
+	start, end: int,
+	line:       int,
+}
+
+@(private = "file")
+references_in :: proc(code: string) -> []Reference {
+	scanner: parser.Tokenizer
+	parser.init_tokenizer(&scanner, code, "", nil)
+	found := make([dynamic]Reference)
+	previous, current := parser.scan(&scanner), parser.scan(&scanner)
+	for current.kind != .EOF {
+		next := parser.scan(&scanner)
+		is_reference := current.kind == .Ident && len(current.text) > 3 && next.kind != .Colon && next.kind != .Comma && next.kind != .Eq && next.kind != .In
+		if is_reference && previous.kind != .Hash && previous.kind != .Package && previous.kind != .Import && previous.kind != .For && previous.kind != .And {
+			append(&found, Reference{current.pos.offset, current.pos.offset + len(current.text), current.pos.line})
+		}
+		previous, current = current, next
+	}
+	return found[:]
+}
+
+@(private = "file")
+Typed_Name :: struct {
+	letters:      int,
+	is_line_open: bool,
+}
+
+@(private = "file")
+Places :: struct {
+	asked, offered, in_reach, first: int,
+	missed:                          [dynamic]string,
+}
+
+@(private = "file")
+type_name :: proc(client: ^testkit.Client, file: testkit.Project_File, reference: Reference, typed: Typed_Name, places: ^Places) {
+	code := file.source.text
+	word := code[reference.start:reference.end]
+	cursor := reference.start + (typed.letters if typed.letters > 0 else len(word))
+	rest := code[reference.end:]
+	if typed.is_line_open {
+		rest = rest[max(0, strings.index_byte(rest, '\n')):]
+	}
+	current := strings.concatenate({code[:cursor], rest})
+	testkit.change_document(client, file.path, current)
+	params := lsp.Completion_Params {
+		text_document = {testkit.uri_in(client, file.path)},
+		position      = testkit.position_in(client, current, cursor),
+	}
+	params.ctx.trigger_kind = .Invoked
+	list, _ := testkit.request_result(client, "textDocument/completion", params, lsp.Completion_List)
+	places.asked += 1
+	for item, place in list.items {
+		if item.label == word || strings.trim(item.label, ".()= ") == word {
+			places.offered += 1
+			places.in_reach += int(place < 10)
+			places.first += int(place == 0)
+			return
+		}
+	}
+	append(&places.missed, fmt.tprintf("%s:%d %s (%d offered)", file.path, reference.line, word, len(list.items)))
+}
+
+@(private = "file")
+read_package :: proc(t: ^testing.T, name: string) -> []testkit.Project_File {
+	directory, _ := filepath.join({ODIN_ROOT, name})
+	infos, error := os.read_all_directory_by_path(directory, context.temp_allocator)
+	testing.expect(t, error == nil)
+	files := make([dynamic]testkit.Project_File)
+	for info in infos {
+		if strings.has_suffix(info.name, ".odin") {
+			content, _ := os.read_entire_file(info.fullpath, context.temp_allocator)
+			append(&files, testkit.Project_File{path = info.name, source = {text = string(content)}})
+		}
+	}
+	return files[:]
+}
+
+@(test)
+names_in_real_code_are_offered_near_the_top :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	two_letters, two_letters_at_the_end, whole_words: Places
+	for name in ([]string{"core/strings", "core/encoding/json", "core/text/table", "core/bufio"}) {
+		files := read_package(t, name)
+		client := testkit.start_in_process_server(t, files, testkit.default_options())
+		defer testkit.stop_server(client)
+		for file in files {
+			testkit.open_document(client, file.path, file.source.text)
+			references := references_in(file.source.text)
+			for i := 0; i < len(references); i += max(1, len(references) / (SAMPLES / 4)) {
+				type_name(client, file, references[i], {letters = 2}, &two_letters)
+				type_name(client, file, references[i], {letters = 2, is_line_open = true}, &two_letters_at_the_end)
+				type_name(client, file, references[i], {}, &whole_words)
+			}
+			testkit.change_document(client, file.path, file.source.text)
+		}
+	}
+	expect_places(t, two_letters, offered = 99, in_reach = 93, first = 65)
+	expect_places(t, two_letters_at_the_end, offered = 99, in_reach = 93, first = 65)
+	expect_places(t, whole_words, offered = 99, in_reach = 99, first = 99)
+}
+
+@(private = "file")
+expect_places :: proc(t: ^testing.T, places: Places, offered, in_reach, first: int, loc := #caller_location) {
+	is_good := places.asked >= SAMPLES * 2 && places.offered * 100 >= offered * places.asked && places.in_reach * 100 >= in_reach * places.asked && places.first * 100 >= first * places.asked
+	testing.expectf(
+		t,
+		is_good,
+		"of %d names %d are offered, %d among the first ten and %d as the first one. These are not offered:\n%s",
+		places.asked,
+		places.offered,
+		places.in_reach,
+		places.first,
+		strings.join(places.missed[:], "\n"),
+		loc = loc,
+	)
+}

@@ -39,12 +39,12 @@ split_sections :: proc(source: string) -> []Section {
 	return sections[:]
 }
 
-parse_project :: proc(source: string) -> (files: []Project_File, problem: string) {
+parse_project :: proc(source: string, labels := KNOWN_LABELS) -> (files: []Project_File, problem: string) {
 	sections := split_sections(source)
 	files = make([]Project_File, len(sections))
 	for section, i in sections {
 		files[i].path = section.path
-		files[i].source, problem = parse_markers(section.body)
+		files[i].source, problem = parse_markers(section.body, labels)
 		if problem != "" {
 			return nil, fmt.aprintf("%s: %s", section.path, problem)
 		}
@@ -59,4 +59,8 @@ find_file :: proc(files: []Project_File, path: string) -> (file: ^Project_File, 
 		}
 	}
 	return nil, false
+}
+
+join_source :: proc(parts: ..string) -> string {
+	return strings.concatenate(parts, context.temp_allocator)
 }

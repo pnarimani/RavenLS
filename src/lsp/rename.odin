@@ -5,3 +5,8 @@ Rename_Params :: struct {
 	position:      Position,
 	new_name:      string `json:"newName"`,
 }
+
+Prepared_Rename :: struct {
+	range:       Range,
+	placeholder: string,
+}
