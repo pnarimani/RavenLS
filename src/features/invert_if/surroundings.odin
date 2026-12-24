@@ -17,6 +17,7 @@ Surroundings :: struct {
 	scope:        []^ast.Stmt,
 	scope_at:     int,
 	is_else_if:   bool,
+	chain:        []^ast.Node,
 	is_in_when:   bool,
 	tail:         Tail,
 	loop_label:   string,
@@ -37,6 +38,7 @@ surroundings_of :: proc(choice: Choice) -> (around: Surroundings) {
 		at -= 1
 		around.is_else_if = true
 	}
+	around.chain = path[at:len(path) - 1]
 	#reverse for node in path[:at] {
 		if procedure, is_procedure := node.derived.(^ast.Proc_Lit); is_procedure {
 			around.procedure = procedure

@@ -3227,3 +3227,15 @@ invert_if_keeps_a_comment_over_several_lines_whole_beside_a_brace :: proc(t: ^te
  }
 `)
 }
+
+@(test)
+invert_if_copies_no_return_into_reach_of_an_earlier_name_of_its_chain :: proc(t: ^testing.T) {
+	refused := []string {
+		"run :: proc(x: int, a, c: bool) -> int {\n\tif x := x + 100; a {\n\t\tuse(x)\n\t} else i<|>f c {\n\t\tuse(2)\n\t}\n\treturn x\n}\n",
+		"run :: proc(x: int, a, b, c: bool) -> int {\n\tif a {\n\t\tuse(1)\n\t} else if x := x + 100; b {\n\t\tuse(x)\n\t} else i<|>f c {\n\t\tuse(2)\n\t}\n\treturn x\n}\n",
+		"run :: proc(a, c: bool) -> (x: int) {\n\tif x := 100; a {\n\t\tuse(x)\n\t} else i<|>f c {\n\t\tuse(2)\n\t}\n\treturn\n}\n",
+	}
+	for code in refused {
+		expect_refused_refactoring(t, INVERT, "uses 'x', which an earlier 'if' declares", strings.concatenate({"package game\n\nuse :: proc(v: int) {}\n\n", code}))
+	}
+}

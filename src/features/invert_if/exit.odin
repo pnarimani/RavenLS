@@ -311,6 +311,16 @@ check_exit :: proc(source: ^Source, choice: Choice, around: Surroundings, exit: 
 	if exit.otherwise != nil {
 		mention(&in_exit, exit.otherwise)
 	}
+	if exit.copied != nil {
+		for node in around.chain {
+			earlier := node.derived.(^ast.If_Stmt) or_continue
+			for name in init_names(earlier.init) {
+				if name.name in in_exit {
+					return fmt.aprintf("the code after the 'if' uses '%s', which an earlier 'if' declares", name.name)
+				}
+			}
+		}
+	}
 	is_needed := false
 	for name in declared {
 		if name.name in in_exit {
