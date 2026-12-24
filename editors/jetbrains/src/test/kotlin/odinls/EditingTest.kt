@@ -1,10 +1,18 @@
 package odinls
 
+import com.intellij.lang.annotation.HighlightSeverity
+import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.fileTypes.FileTypeManager
+import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.util.IconUtil
 
 class EditingTest : BasePlatformTestCase() {
+	override fun setUp() {
+		super.setUp()
+		VfsRootAccess.allowRootAccess(testRootDisposable, PathManager.getPluginsPath())
+	}
+
 	fun `test odin files have their own type and icon`() {
 		val file = myFixture.configureByText("main.odin", "package main\n")
 		assertEquals("Odin", FileTypeManager.getInstance().getFileTypeByFileName("main.odin").name)
@@ -50,5 +58,21 @@ class EditingTest : BasePlatformTestCase() {
 		myFixture.configureByText("main.odin", "a :: proc() {\n    run()\n    run()\n}\n\nb :: proc() {<caret>\n}\n")
 		myFixture.type("\nx")
 		assertTrue(myFixture.editor.document.text, "b :: proc() {\n    x\n}" in myFixture.editor.document.text)
+	}
+
+	fun `test the settings file takes comments and completes its settings`() {
+		myFixture.configureByText("odinls.json", "{\n\t// note\n\t<caret>\n}\n")
+		assertEquals("JSON5", myFixture.file.fileType.name)
+		assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+		myFixture.completeBasic()
+		val offered = myFixture.lookupElementStrings.orEmpty().map { it.trim('"') }
+		assertContainsElements(offered, "check_flags", "collections", "defines", "odin_root", "target")
+	}
+
+	fun `test other json files are left alone`() {
+		myFixture.configureByText("other.json", "{<caret>}")
+		assertEquals("JSON", myFixture.file.fileType.name)
+		myFixture.completeBasic()
+		assertDoesntContain(myFixture.lookupElementStrings.orEmpty().map { it.trim('"') }, "odin_root")
 	}
 }

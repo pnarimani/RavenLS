@@ -21,3 +21,5 @@ object OdinFileType : FileType, TextMateBackedFileType {
 }
 
 val VirtualFile.isOdin get() = extension == "odin"
+
+val VirtualFile.isOdinSettings get() = name == "odinls.json"

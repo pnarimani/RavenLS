@@ -27,7 +27,7 @@ import java.nio.file.Path
 
 class OdinServerProvider : LspServerSupportProvider {
 	override fun fileOpened(project: Project, file: VirtualFile, serverStarter: LspServerStarter) {
-		if (!file.isOdin || !TrustedProjects.isProjectTrusted(project)) return
+		if (!(file.isOdin || file.isOdinSettings) || !TrustedProjects.isProjectTrusted(project)) return
 		val setting = service<OdinSettings>().serverPath
 		val program = locateServer(setting, Path.of(System.getProperty("user.home")), EnvironmentUtil.getValue("PATH").orEmpty(), SystemInfo.isWindows)
 		if (program == null) {
@@ -35,7 +35,7 @@ class OdinServerProvider : LspServerSupportProvider {
 			return
 		}
 		val roots = project.service<OdinRoots>()
-		roots.enter(file)
+		if (file.isOdin) roots.enter(file)
 		roots.rootOf(file)?.let { serverStarter.ensureServerStarted(OdinServer(project, it, program)) }
 	}
 

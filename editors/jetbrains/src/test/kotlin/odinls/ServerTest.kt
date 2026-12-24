@@ -86,6 +86,17 @@ class ServerTest : ServerTestCase() {
 		serverFor(main)
 	}
 
+	fun `test the settings file alone starts the server and hears about mistakes`() {
+		service<OdinSettings>().serverPath = REAL
+		val settings = write("project/odinls.json", "{\"colour\": 1}")
+		open(settings)
+		eventually("the mistake in the output") { "unknown setting \"colour\"" in fixture.project.service<OdinOutput>().text }
+		val server = servers().single()
+		assertEquals(folder.resolve("project"), rootOf(server))
+		assertFalse(server.descriptor.isSupportedFile(file(settings)))
+		assertSame(server, serverFor(open(folder.resolve("project/main.odin"))))
+	}
+
 	fun `test a restart replaces the server`() {
 		val main = open(folder.resolve("project/main.odin"))
 		val before = serverFor(main)

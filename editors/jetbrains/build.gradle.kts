@@ -27,6 +27,7 @@ repositories {
 dependencies {
 	intellijPlatform {
 		local(idea)
+		bundledPlugin("com.intellij.modules.json")
 		bundledPlugin("org.jetbrains.plugins.textmate")
 		testFramework(TestFrameworkType.Platform)
 	}
@@ -59,6 +60,7 @@ intellijPlatformTesting {
 				}
 				testFramework(TestFrameworkType.Platform)
 				plugins {
+					bundledPlugin("com.intellij.modules.json")
 					bundledPlugin("org.jetbrains.plugins.textmate")
 				}
 				task {
@@ -78,7 +80,7 @@ intellijPlatform {
 	pluginConfiguration {
 		ideaVersion {
 			sinceBuild = "261"
-			untilBuild = provider { null }
+			untilBuild = "262.*"
 		}
 	}
 	pluginVerification {
@@ -97,6 +99,11 @@ tasks {
 		from("../vscode") {
 			include("package.json", "language-configuration.json", "syntaxes/**")
 			into(pluginName.map { "$it/textmate" })
+		}
+	}
+	processResources {
+		from("../vscode/schemas") {
+			into("schemas")
 		}
 	}
 	withType<Test> {
