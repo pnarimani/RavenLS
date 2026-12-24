@@ -4,6 +4,7 @@ import "../sema"
 import "../syntax"
 import "base:runtime"
 import "core:odin/ast"
+import "core:strings"
 import "core:odin/tokenizer"
 import "core:reflect"
 import "core:slice"
@@ -211,6 +212,9 @@ context_dependence :: proc(found: ^Scan, node: ^ast.Expr) -> (default_name: stri
 		case .Integer:
 			return "int", true
 		case .Float:
+			if is_integer_in_exponent_form(value.tok.text) {
+				return "int", true
+			}
 			return "f64", true
 		case .String:
 			return "string", true
@@ -236,9 +240,9 @@ context_dependence :: proc(found: ^Scan, node: ^ast.Expr) -> (default_name: stri
 			return context_dependence(found, value.expr)
 		}
 	case ^ast.Ternary_If_Expr:
-		return both_dependent(found, value.x, value.y)
+		return either_dependent(found, value.x, value.y)
 	case ^ast.Ternary_When_Expr:
-		return both_dependent(found, value.x, value.y)
+		return either_dependent(found, value.x, value.y)
 	case ^ast.Binary_Expr:
 		#partial switch value.op.kind {
 		case .Shl, .Shr:
@@ -252,6 +256,21 @@ context_dependence :: proc(found: ^Scan, node: ^ast.Expr) -> (default_name: stri
 		return both_dependent(found, value.left, value.right)
 	}
 	return
+}
+
+@(private = "file")
+is_integer_in_exponent_form :: proc(text: string) -> bool {
+	return strings.index_byte(text, '.') < 0 && strings.index_any(text, "eE") >= 0 && !strings.contains(text, "e-") && !strings.contains(text, "E-")
+}
+
+@(private = "file")
+either_dependent :: proc(found: ^Scan, left, right: ^ast.Expr) -> (default_name: string, is_dependent: bool) {
+	for branch in ([]^ast.Expr{left, right}) {
+		if ident, is_ident := ast.unparen_expr(branch).derived.(^ast.Ident); is_ident && ident.name == "nil" {
+			return "", true
+		}
+	}
+	return both_dependent(found, left, right)
 }
 
 @(private = "file")

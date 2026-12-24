@@ -11,7 +11,7 @@ occurrences_of :: proc(x: ^Extraction) -> (found: []Occurrence, anchor: refactor
 	if !x.is_constant {
 		kept := 0
 		for path in paths {
-			if !needs_constant(x, path) {
+			if !needs_constant(x, path) && enclosing_procedure(path) == enclosing_procedure(x.path) {
 				paths[kept] = path
 				kept += 1
 			}
@@ -64,12 +64,26 @@ occurrences_of :: proc(x: ^Extraction) -> (found: []Occurrence, anchor: refactor
 }
 
 @(private = "file")
-is_case :: proc(path: []^ast.Node, at: int) -> bool {
-	if at >= len(path) {
+is_statement_of :: proc(holder, node: ^ast.Node) -> bool {
+	if _, is_case := node.derived.(^ast.Case_Clause); is_case {
 		return false
 	}
-	_, is_clause := path[at].derived.(^ast.Case_Clause)
-	return is_clause
+	for statement in refactor.statements_of(holder) {
+		if cast(^ast.Node)statement == node {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+enclosing_procedure :: proc(path: []^ast.Node) -> ^ast.Node {
+	#reverse for node in path {
+		if _, is_procedure := node.derived.(^ast.Proc_Lit); is_procedure {
+			return node
+		}
+	}
+	return nil
 }
 
 @(private = "file")
@@ -94,7 +108,7 @@ anchor_for :: proc(x: ^Extraction, found: []Occurrence) -> (anchor: refactor.Anc
 		}
 	}
 	at := shared
-	for at > 0 && (refactor.statements_of(found[0].path[at - 1]) == nil || is_case(found[0].path, at)) {
+	for at > 0 && (at >= len(found[0].path) || !is_statement_of(found[0].path[at - 1], found[0].path[at])) {
 		at -= 1
 	}
 	if at >= len(found[0].path) {

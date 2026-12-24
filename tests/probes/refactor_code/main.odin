@@ -19,7 +19,7 @@ main :: proc() {
 			append(&packages, name if strings.has_prefix(name, "/") else testkit.path_in(ODIN_ROOT, folder))
 		}
 		report := semantics.refactor_and_check(&t, packages[:], stride)
-		fmt.printfln("%s: %d expressions, %d extracted, %d given back by inline, %d values, %d inlined, %d not offered, %d compiler runs, %d program runs, %d problems", names, report.expressions, report.extracted, report.restored, report.values, report.inlined, report.not_offered, report.compiles, report.runs, len(report.problems))
+		fmt.printfln("%s: %d expressions, %d extracted, %d given back by inline, %d extracted replacing all, %d of them given back, %d values, %d inlined, %d inlined with the other files closed, %d not offered, %d compiler runs, %d program runs, %d problems", names, report.expressions, report.extracted, report.restored, report.replaced, report.given_back, report.values, report.inlined, report.across, report.not_offered, report.compiles, report.runs, len(report.problems))
 		for reason, count in report.refused {
 			fmt.println("  refused", count, reason)
 		}

@@ -20,8 +20,11 @@ Refactoring_Report :: struct {
 	expressions: int,
 	extracted:   int,
 	restored:    int,
+	replaced:    int,
+	given_back:  int,
 	values:      int,
 	inlined:     int,
+	across:      int,
 	compiles:    int,
 	runs:        int,
 	not_offered: int,
@@ -63,6 +66,7 @@ Run :: struct {
 	compiled:  map[string]bool,
 	output:    map[string]string,
 	report:    ^Refactoring_Report,
+	is_closed: bool,
 }
 
 @(private = "file")
@@ -111,17 +115,27 @@ refactor_and_check :: proc(t: ^testing.T, packages: []string, stride: int) -> (r
 		}
 	}
 
-	extracted := extract_expressions(&run, stride)
+	extracted := extract_expressions(&run, stride, is_all = false)
+	report.extracted = len(extracted)
 	check_results(&run, fmt.aprintf("%d extractions", report.extracted))
-	inline_again(&run, extracted)
+	inline_again(&run, extracted, &report.restored)
 	restore(&run)
-	inline_values(&run, stride)
+	replaced := extract_expressions(&run, stride, is_all = true)
+	report.replaced = len(replaced)
+	check_results(&run, fmt.aprintf("%d extractions of every occurrence", report.replaced))
+	inline_again(&run, replaced, &report.given_back)
+	restore(&run)
+	report.inlined = inline_values(&run, stride)
 	check_results(&run, fmt.aprintf("%d inlinings", report.inlined))
+	restore(&run)
+	run.is_closed = true
+	report.across = inline_values(&run, stride)
+	check_results(&run, fmt.aprintf("%d inlinings with the other files closed", report.across))
 	return
 }
 
 @(private = "file")
-extract_expressions :: proc(run: ^Run, stride: int) -> []Applied {
+extract_expressions :: proc(run: ^Run, stride: int, is_all: bool) -> []Applied {
 	applied := make([dynamic]Applied)
 	count := 0
 	for path in run.paths {
@@ -137,10 +151,9 @@ extract_expressions :: proc(run: ^Run, stride: int) -> []Applied {
 			if index < 0 || index >= len(expressions) {
 				continue
 			}
-			run.report.expressions += 1
-			step, ok := apply_action(run, path, expressions[index], lsp.REFACTOR_EXTRACT, {"Extract variable", "Extract constant"})
+			run.report.expressions += int(!is_all)
+			step, ok := apply_action(run, path, expressions[index], lsp.REFACTOR_EXTRACT, {"Extract variable", "Extract constant"}, is_all = is_all)
 			if ok {
-				run.report.extracted += 1
 				append(&applied, step)
 			}
 		}
@@ -149,7 +162,7 @@ extract_expressions :: proc(run: ^Run, stride: int) -> []Applied {
 }
 
 @(private = "file")
-inline_again :: proc(run: ^Run, extracted: []Applied) {
+inline_again :: proc(run: ^Run, extracted: []Applied, restored: ^int) {
 	#reverse for step in extracted {
 		after := make(map[string]string, context.temp_allocator)
 		for path in step.before {
@@ -171,14 +184,15 @@ inline_again :: proc(run: ^Run, extracted: []Applied) {
 				testkit.change_document(run.client, path, code)
 			}
 		}
-		run.report.restored += int(ok && is_same)
+		restored^ += int(ok && is_same)
 	}
 }
 
 @(private = "file")
-inline_values :: proc(run: ^Run, stride: int) {
+inline_values :: proc(run: ^Run, stride: int) -> (inlined: int) {
 	count := 0
 	for path in run.paths {
+		ensure_open(run, path)
 		index := 0
 		for {
 			values := values_in(run, path)
@@ -190,32 +204,63 @@ inline_values :: proc(run: ^Run, stride: int) {
 				index += 1
 				continue
 			}
-			run.report.values += 1
+			run.report.values += int(!run.is_closed)
 			position := values[index]
 			if _, ok := apply_action(run, path, {position, position}, lsp.REFACTOR_INLINE, {"Inline variable", "Inline constant"}); ok {
-				run.report.inlined += 1
+				inlined += 1
 			}
 			if len(values_in(run, path)) >= len(values) {
 				index += 1
 			}
 		}
 	}
+	return
 }
 
 @(private = "file")
-apply_action :: proc(run: ^Run, path: string, range: lsp.Range, kind: string, titles: []string, refused: ^map[string]int = nil) -> (step: Applied, ok: bool) {
+ensure_open :: proc(run: ^Run, path: string) {
+	if path not_in run.client.documents {
+		testkit.open_document(run.client, path, testkit.read_file(run.directory, path))
+	}
+}
+
+@(private = "file")
+close_others :: proc(run: ^Run, path: string) {
+	for other in run.paths {
+		if other != path && other in run.client.documents {
+			testkit.save_document(run.client, other)
+			testkit.close_document(run.client, other)
+		}
+	}
+}
+
+@(private = "file")
+is_wanted :: proc(offered: string, titles: []string, is_all: bool) -> bool {
+	for title in titles {
+		if is_all && strings.has_prefix(offered, fmt.tprintf("%s, replace ", title)) || !is_all && offered == title {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+apply_action :: proc(run: ^Run, path: string, range: lsp.Range, kind: string, titles: []string, refused: ^map[string]int = nil, is_all := false) -> (step: Applied, ok: bool) {
 	refused := refused if refused != nil else &run.report.refused
+	if run.is_closed {
+		close_others(run, path)
+	}
 	params := lsp.Code_Action_Params{text_document = {testkit.uri_in(run.client, path)}, range = range}
 	params.ctx.only = {kind}
 	actions, _ := testkit.request_result(run.client, "textDocument/codeAction", params, []lsp.Code_Action, timeout = COMPARISON_TIMEOUT)
 	action: lsp.Code_Action
 	for candidate in actions {
-		if slice.contains(titles, candidate.title) {
+		if is_wanted(candidate.title, titles, is_all) {
 			action = candidate
 		}
 	}
 	if action.title == "" {
-		run.report.not_offered += 1
+		run.report.not_offered += int(!is_all && !run.is_closed)
 		return
 	}
 	if disabled, is_disabled := action.disabled.?; is_disabled {
@@ -248,6 +293,7 @@ apply_action :: proc(run: ^Run, path: string, range: lsp.Range, kind: string, ti
 	}
 	for uri, edits in edit.changes {
 		changed := testkit.document_path(run.client, uri)
+		ensure_open(run, changed)
 		before := testkit.code_at(run.client, changed)
 		step.before[changed] = before
 		meant := meanings_in(run, changed)
@@ -355,7 +401,9 @@ first_difference :: proc(path, before, after: string) -> string {
 @(private = "file")
 check_results :: proc(run: ^Run, after: string) {
 	for path in run.paths {
-		testkit.save_document(run.client, path)
+		if path in run.client.documents {
+			testkit.save_document(run.client, path)
+		}
 	}
 	for source in run.packages {
 		directory := testkit.path_in(run.directory, os.base(source))
@@ -380,6 +428,7 @@ check_results :: proc(run: ^Run, after: string) {
 @(private = "file")
 restore :: proc(run: ^Run) {
 	for path in run.paths {
+		ensure_open(run, path)
 		if testkit.code_at(run.client, path) != run.original[path] {
 			testkit.change_document(run.client, path, run.original[path])
 		}

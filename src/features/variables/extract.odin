@@ -242,7 +242,7 @@ is_constant_parameter :: proc(builtin: string, position: int) -> bool {
 	case builtin == "return_address" || builtin == "frame_address" || builtin == "has_target_feature":
 		return true
 	}
-	return strings.has_prefix(builtin, "constant_") || strings.has_prefix(builtin, "type_") || strings.has_prefix(builtin, "objc_") || strings.has_suffix(builtin, "_explicit")
+	return strings.has_prefix(builtin, "atomic_") || strings.has_prefix(builtin, "constant_") || strings.has_prefix(builtin, "type_") || strings.has_prefix(builtin, "objc_") || strings.has_suffix(builtin, "_explicit")
 }
 
 @(private = "file")

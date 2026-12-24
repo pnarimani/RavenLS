@@ -668,3 +668,83 @@ extract_variable_makes_a_variable_of_an_argument_of_any_type :: proc(t: ^testing
  }
 `, name = "sum")
 }
+
+@(test)
+extract_all_stays_in_the_procedure_of_the_value :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT + ", replace 2 occurrences", `
+ package game
+
+ use :: proc(value: int) {}
+
+ run :: proc(n: int) {
+ 	inner :: proc(m: int) -> int {
+ 		return 1
+ 	}
+-	use(<sel|1|>)
+-	use(1)
++	value := 1
++	use(value)
++	use(value)
+ 	use(inner(n))
+ }
+`)
+}
+
+@(test)
+extract_all_declares_above_a_switch_that_compares_with_the_value :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_CONSTANT + ", replace 2 occurrences", `
+ package game
+
+ use :: proc(value: rune) {}
+
+ run :: proc(c: rune) {
+-	switch c {
+-	case <sel|'d'|>:
+-		use('d')
++	LETTER :: 'd'
++	switch c {
++	case LETTER:
++		use(LETTER)
+ 	}
+ }
+`, name = "LETTER")
+}
+
+@(test)
+extract_variable_writes_the_type_of_a_whole_number_written_with_an_exponent :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ run :: proc(a: f64) {
+-	_ = a < <sel|1e21|>
++	limit: f64 = 1e21
++	_ = a < limit
+ }
+`, name = "limit")
+}
+
+@(test)
+extract_variable_writes_the_type_a_choice_with_nil_needs :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ half :: proc(bits: i64, is_number: bool) -> Maybe(i64) {
+-	return <sel|bits / 2 if is_number else nil|>
++	quotient: Maybe(i64) = bits / 2 if is_number else nil
++	return quotient
+ }
+`, name = "quotient")
+}
+
+@(test)
+inline_variable_sees_writes_to_the_fields_of_an_any :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, "assigned", `
+ package game
+ 
+ run :: proc(v: any, id: typeid) {
+ 	o<|>wn := v
+ 	own.id = id
+ 	_ = own
+ }
+`)
+}

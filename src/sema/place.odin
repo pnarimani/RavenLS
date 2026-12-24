@@ -25,7 +25,7 @@ holding_of :: proc(session: ^Session, file: ^syntax.File, parent, child: ^ast.No
 			return .Elsewhere
 		}
 		type := type_of_expression(session, file, child)
-		if holds_its_parts(type) && !passes_pointer(program_of(session), type, node.field.name) {
+		if has_own_fields(type) || holds_its_parts(type) && !passes_pointer(program_of(session), type, node.field.name) {
 			return .Inside
 		}
 	case ^ast.Index_Expr:
@@ -47,6 +47,16 @@ holding_of :: proc(session: ^Session, file: ^syntax.File, parent, child: ^ast.No
 		}
 	}
 	return .Elsewhere
+}
+
+@(private = "file")
+has_own_fields :: proc(type: ^Type) -> bool {
+	base := base_type(type)
+	if base == nil {
+		return false
+	}
+	basic := base.variant.(Basic) or_return
+	return basic.name == "any" || basic.families & {.Complex, .Quaternion} != {}
 }
 
 storage_of :: proc(session: ^Session, file: ^syntax.File, expression: ^ast.Node) -> (storage: Storage) {
