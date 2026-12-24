@@ -30,6 +30,7 @@ Parser :: struct {
 	curr_tok: tokenizer.Token,
 
 	expr_level:       int,
+	list_depth:       int,
 	allow_range:      bool,
 	allow_in_expr:    bool,
 	in_foreign_block: bool,
@@ -233,6 +234,7 @@ parse_file :: proc(p: ^Parser, file: ^ast.File) -> bool {
 		p.prev_tok          = {}
 		p.curr_tok          = {}
 		p.expr_level        = 0
+		p.list_depth        = 0
 		p.allow_range       = false
 		p.allow_in_expr     = false
 		p.in_foreign_block  = false
@@ -581,7 +583,10 @@ is_lone_name :: proc(p: ^Parser) -> bool {
 		return false
 	}
 	rest := strings.trim_left(p.tok.src[p.tok.offset:], " \t\r")
-	return rest == "" || strings.index_byte("\n)]},", rest[0]) >= 0 || strings.has_prefix(rest, "//")
+	if strings.has_prefix(rest, ",") {
+		return p.expr_level > 0 || p.list_depth > 0
+	}
+	return rest == "" || strings.index_byte("\n)]}", rest[0]) >= 0 || strings.has_prefix(rest, "//")
 }
 
 is_unclosed_list_end :: proc(p: ^Parser, closing_kind: tokenizer.Token_Kind) -> bool {
@@ -1911,8 +1916,11 @@ parse_type :: proc(p: ^Parser) -> ^ast.Expr {
 parse_body :: proc(p: ^Parser, header := tokenizer.Pos{}, is_procedure := false) -> ^ast.Block_Stmt {
 	prev_expr_level := p.expr_level
 	defer p.expr_level = prev_expr_level
+	prev_list_depth := p.list_depth
+	defer p.list_depth = prev_list_depth
 
 	p.expr_level = 0
+	p.list_depth = 0
 	open := p.curr_tok
 	is_skipped := (p.is_outline || p.skips_bodies && is_procedure) && p.curr_proc != nil && skip_to_closing_brace(p)
 	if !is_skipped && !allow_token(p, .Open_Brace) {
@@ -3100,7 +3108,9 @@ parse_operand :: proc(p: ^Parser, lhs: bool) -> ^ast.Expr {
 
 		skip_possible_newline_for_literal(p)
 		expect_token(p, .Open_Brace)
+		p.list_depth += 1
 		fields, name_count = parse_field_list(p, .Close_Brace, ast.Field_Flags_Struct)
+		p.list_depth -= 1
 		close := expect_closing_brace_of_field_list(p)
 
 		st := new_node(p, ast.Struct_Type, tok.pos, end_pos(close))
@@ -3190,6 +3200,7 @@ parse_operand :: proc(p: ^Parser, lhs: bool) -> ^ast.Expr {
 		skip_possible_newline_for_literal(p)
 		expect_token_after(p, .Open_Brace, "union")
 
+		p.list_depth += 1
 		variants: [dynamic]^ast.Expr
 		for !is_field_list_end(p, .Close_Brace) {
 			type := parse_type(p)
@@ -3199,6 +3210,7 @@ parse_operand :: proc(p: ^Parser, lhs: bool) -> ^ast.Expr {
 			allow_token(p, .Comma) or_break
 		}
 
+		p.list_depth -= 1
 		close := expect_closing_brace_of_field_list(p)
 
 		ut := new_node(p, ast.Union_Type, tok.pos, end_pos(close))
@@ -3220,7 +3232,9 @@ parse_operand :: proc(p: ^Parser, lhs: bool) -> ^ast.Expr {
 
 		skip_possible_newline_for_literal(p)
 		open := expect_token(p, .Open_Brace)
+		p.list_depth += 1
 		fields := parse_elem_list(p)
+		p.list_depth -= 1
 		close := expect_closing_brace_of_field_list(p)
 
 		et := new_node(p, ast.Enum_Type, tok.pos, end_pos(close))
@@ -3471,9 +3485,11 @@ parse_literal_value :: proc(p: ^Parser, type: ^ast.Expr) -> ^ast.Comp_Lit {
 	}
 	prev_expr_level := p.expr_level
 	p.expr_level = 0
+	p.list_depth += 1
 	if p.curr_tok.kind != .Close_Brace {
 		elems = parse_elem_list(p)
 	}
+	p.list_depth -= 1
 	p.expr_level = prev_expr_level
 
 	skip_possible_newline(p)
@@ -3496,6 +3512,7 @@ parse_call_expr :: proc(p: ^Parser, operand: ^ast.Expr) -> ^ast.Expr {
 	prev_expr_level := p.expr_level
 	p.expr_level = 0
 	open := expect_token(p, .Open_Paren)
+	p.list_depth += 1
 
 	seen_ellipsis := false
 	for p.curr_tok.kind != .Close_Paren &&
@@ -3542,6 +3559,7 @@ parse_call_expr :: proc(p: ^Parser, operand: ^ast.Expr) -> ^ast.Expr {
 	}
 
 	p.expr_level = prev_expr_level
+	p.list_depth -= 1
 	close := expect_closing_token_of_field_list(p, .Close_Paren, "argument list")
 
 	ce := new_node(p, ast.Call_Expr, operand.pos, end_pos(close))

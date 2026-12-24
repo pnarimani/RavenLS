@@ -524,11 +524,36 @@ a_name_that_is_no_statement_is_the_field_of_the_line_before :: proc(t: ^testing.
 		"x := []int{player.\n\thealth}\n",
 		"{\n\t\tx := Team{size = player./* a\n*/health}\n\t}\n",
 		"x := enemies[player.\n\ttarget]\n",
+		"x := Team{size = player.\n\tsize, count = 2}\n",
+		"Held :: struct {\n\t\tpool: runtime.\n\t\tAllocator,\n\t}\n",
+		"Held :: union {\n\t\truntime.\n\t\tAllocator,\n\t\tint,\n\t}\n",
+		"run(proc() {\n\t\tattack(player.\n\t\tposition, 1)\n\t})\n",
 	}
 	for body in bodies {
 		parsed: Parsed
 		parse_marked(t, &parsed, fmt.tprintf("package game\n\nmain :: proc() {{\n\t%s}}\n", body))
 		defer destroy_parsed(t, &parsed)
 		testing.expectf(t, len(syntax.errors(parsed.file)) == 0, "%q has errors: %v", body, syntax.errors(parsed.file))
+	}
+}
+
+@(test)
+a_field_being_typed_leaves_the_statement_below_alone :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	bodies := []string{
+		"x := player.\n\tdata, ok := m[\"a\"]\n",
+		"x := player.\n\tdata, ok = m[\"a\"]\n",
+		"run(proc() {\n\t\tx := player.\n\t\tdata, ok := m[\"a\"]\n\t})\n",
+		"run(Team{update = proc() {\n\t\tx := player.\n\t\tdata, ok := m[\"a\"]\n\t}})\n",
+	}
+	for body in bodies {
+		parsed: Parsed
+		source := fmt.tprintf("package game\n\nmain :: proc() {{\n\t%s}}\n", body)
+		parse_marked(t, &parsed, source)
+		defer destroy_parsed(t, &parsed)
+		errors := syntax.errors(parsed.file)
+		if testing.expectf(t, len(errors) == 1, "%q has errors: %v", body, errors) {
+			testing.expect_value(t, errors[0].offset, strings.index(source, "player.") + len("player."))
+		}
 	}
 }
