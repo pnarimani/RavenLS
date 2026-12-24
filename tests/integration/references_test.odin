@@ -51,3 +51,14 @@ usages_are_those_the_compiler_knows :: proc(t: ^testing.T) {
 		testing.expectf(t, report.generic <= recorded.generic, "%s: %d usages in generic code that depend on the instance, %d are recorded", recorded.package_name, report.generic, recorded.generic)
 	}
 }
+
+@(test)
+a_failed_comparison_of_usages_can_be_read_after_its_server_ended :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	directory := testkit.create_directory(nil)
+	defer testkit.remove_directory(directory)
+	client := semantics.start_for_usages(t, directory)
+	report := semantics.compare_usages_in(client, directory)
+	testkit.disconnect(client)
+	testing.expectf(t, strings.has_prefix(report.problem, "the compiler exported nothing"), "%q", report.problem)
+}
