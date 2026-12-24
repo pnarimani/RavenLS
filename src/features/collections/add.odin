@@ -5,7 +5,9 @@ import "../../request"
 import "../../workspace"
 import "core:fmt"
 import "core:os"
+import "core:strings"
 import "core:sync"
+import "core:unicode"
 
 @(private = "file")
 writing: sync.Mutex
@@ -13,6 +15,10 @@ writing: sync.Mutex
 @(private)
 add_collection :: proc(ctx: ^request.Context, addition: Addition) -> Maybe(bool) {
 	roots := ctx.view.settings.roots
+	if strings.index_proc(addition.directory, unicode.is_control) >= 0 {
+		request.fail(ctx, .Invalid_Params, "the folder has control characters")
+		return nil
+	}
 	folder, _ := os.clean_path(addition.directory, context.allocator)
 	if !workspace.is_collection_name(addition.name) || !is_folder_of_the_workspace(roots, folder) {
 		request.fail(ctx, .Invalid_Params, "this folder cannot be a collection of the workspace")
@@ -31,6 +37,9 @@ add_collection :: proc(ctx: ^request.Context, addition: Addition) -> Maybe(bool)
 	switch outcome {
 	case .Unreadable:
 		report(ctx, fmt.aprintf("%s is not valid", config.path))
+		return nil
+	case .Unwritable:
+		report(ctx, fmt.aprintf("%s cannot be changed without breaking it", config.path))
 		return nil
 	case .Added:
 		if problem := workspace.write_config(config.path, edited); problem != "" {

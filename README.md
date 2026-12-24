@@ -131,7 +131,7 @@ Put this file into the folder that you open in the editor. Every setting is opti
 
 Relative paths start at the folder of `odinls.json`.
 
-For `import gui "kit:ui"` without a collection `kit`, the quick fixes on the import offer to add one, such as **Add collection "kit": "libs/kit"**. There is one for every folder of your workspace that is called `kit` and holds Odin code, or only for those that have `ui` in them, if any do. It writes `odinls.json`, creating it if needed, and keeps the rest of the file as it was. Save the file first if you have unsaved changes to it in your editor. Hidden and excluded folders are not offered. JetBrains IDEs offer it once the error is shown.
+For `import gui "kit:ui"` or `foreign import lib "kit:lib/kit.a"` without a collection `kit`, the quick fixes on the import offer to add one, such as **Add collection "kit": "libs/kit"**. There is one for every folder of your workspace that is called `kit` and holds Odin code, or only for those that have `ui` in them, if any do, and at most the ten closest to the workspace folder. It writes `odinls.json`, creating it if needed, and keeps the rest of the file as it was. Save the file first if you have unsaved changes to it in your editor. Hidden and excluded folders are not offered. JetBrains IDEs offer it once the error is shown.
 
 ## Tests and benchmarks
 

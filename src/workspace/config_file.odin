@@ -50,7 +50,7 @@ locate_config :: proc(roots: []string, file_path: string, allocator := context.a
 
 write_config :: proc(path, content: string) -> (problem: string) {
 	target := canonical_path(path, context.temp_allocator)
-	permissions := os.Permissions{.Read_User, .Write_User, .Read_Group, .Read_Other}
+	permissions: Maybe(os.Permissions)
 	if info, error := os.stat(target, context.temp_allocator); error == nil {
 		if .Write_User not_in info.mode {
 			return "the file is read-only"
@@ -69,8 +69,8 @@ write_config :: proc(path, content: string) -> (problem: string) {
 	if close_error := os.close(temporary); error == nil {
 		error = close_error
 	}
-	if error == nil {
-		error = os.chmod(name, permissions)
+	if kept, has_kept := permissions.?; has_kept && error == nil {
+		error = os.chmod(name, kept)
 	}
 	if error == nil {
 		error = os.rename(name, target)

@@ -5,7 +5,7 @@ import "../../request"
 
 FEATURE := request.Feature {
 	code_actions = {offer = offer_collections, kinds = {lsp.QUICK_FIX}},
-	commands     = {request.method(COMMAND, add_collection)},
+	commands     = {request.command(COMMAND, add_collection)},
 }
 
 @(private)

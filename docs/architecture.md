@@ -206,7 +206,7 @@ A quick fix that the editor cannot apply as an edit runs a command on the server
 ```odin
 FEATURE := request.Feature {
 	code_actions = {offer = offer_collections, kinds = {lsp.QUICK_FIX}},
-	commands     = {request.method("odinls.addCollection", add_collection)},
+	commands     = {request.command("odinls.addCollection", add_collection)},
 }
 ```
 

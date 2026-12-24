@@ -31,7 +31,7 @@ Providers :: struct {
 	methods:      map[string]Method,
 	completion:   [dynamic]Completion_Provider,
 	code_actions: [dynamic]Code_Action_Provider,
-	commands:     map[string]Method,
+	commands:     map[string]Command,
 	advertisers:  [dynamic]proc(capabilities: ^lsp.Server_Capabilities, client: ^lsp.Client),
 }
 
@@ -40,7 +40,7 @@ collect_providers :: proc(features: []Feature, allocator := context.allocator) -
 	providers.methods = make(map[string]Method)
 	providers.completion = make([dynamic]Completion_Provider)
 	providers.code_actions = make([dynamic]Code_Action_Provider)
-	providers.commands = make(map[string]Method)
+	providers.commands = make(map[string]Command)
 	providers.advertisers = make([dynamic]proc(capabilities: ^lsp.Server_Capabilities, client: ^lsp.Client))
 	for feature in features {
 		for method in feature.methods {

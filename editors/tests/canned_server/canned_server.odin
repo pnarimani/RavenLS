@@ -32,7 +32,7 @@ FEATURES := []request.Feature {
 		},
 		completion = {complete = complete, trigger_characters = {"."}},
 		code_actions = {offer = offer_actions, kinds = {lsp.QUICK_FIX, lsp.REFACTOR_EXTRACT}},
-		commands = {request.method(ADD_COLLECTION, add_collection)},
+		commands = {request.command(ADD_COLLECTION, add_collection)},
 		advertise = proc(capabilities: ^lsp.Server_Capabilities, client: ^lsp.Client) {
 			capabilities.hover_provider = true
 			capabilities.definition_provider = true

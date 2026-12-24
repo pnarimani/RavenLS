@@ -18,6 +18,8 @@ SYMBOL_SEARCH :: Benchmark{"workspace symbols through the server", Latency{10 * 
 IMPORT_ACTIONS :: Benchmark{"edit to import actions", Latency{5 * time.Millisecond, 500, offer_imports}}
 PATH_COMPLETION :: Benchmark{"edit to completed path", Latency{10 * time.Millisecond, 500, complete_paths}}
 COLLECTION_ACTIONS :: Benchmark{"edit to offered collections", Latency{10 * time.Millisecond, 500, offer_collections}}
+UNFITTING_COLLECTIONS :: Benchmark{"edit to one of 5,000 folders", Latency{10 * time.Millisecond, 500, offer_unfitting}}
+FITTING_COLLECTIONS :: Benchmark{"edit to one of 1,000 fitting folders", Latency{10 * time.Millisecond, 500, offer_fitting}}
 ACTIONS_AMONG_PACKAGES :: Benchmark{"edit to actions among many packages", Latency{10 * time.Millisecond, 500, offer_nothing}}
 
 @(private = "file")
@@ -149,7 +151,7 @@ offer_imports :: proc(recorder: ^Recorder) {
 @(private = "file")
 write_folders :: proc(directory: string) {
 	for i in 0 ..< PACKAGE_COUNT {
-		name := fmt.tprintf("modules/group_%d/module_%d/module.odin", i / 50, i)
+		name := fmt.tprintf("modules/group_%d/module_%d/src/%s/module.odin", i / 50, i, "api" if i % 5 == 0 else "impl")
 		if i % 250 == 0 {
 			name = fmt.tprintf("modules/group_%d/kit/sound_%d/sound.odin", i / 50, i)
 		}
@@ -160,20 +162,28 @@ write_folders :: proc(directory: string) {
 }
 
 offer_collections :: proc(recorder: ^Recorder) {
-	offer_at(recorder, true)
+	offer_at(recorder, "kit:ui", "libs/kit", true)
+}
+
+offer_unfitting :: proc(recorder: ^Recorder) {
+	offer_at(recorder, "src:nothing", "modules/group_0/module_1/src", true)
+}
+
+offer_fitting :: proc(recorder: ^Recorder) {
+	offer_at(recorder, "src:api", "modules/group_0/module_10/src", true)
 }
 
 offer_nothing :: proc(recorder: ^Recorder) {
-	offer_at(recorder, false)
+	offer_at(recorder, "kit:ui", "libs/kit", false)
 }
 
 @(private = "file")
-offer_at :: proc(recorder: ^Recorder, is_on_import: bool) {
+offer_at :: proc(recorder: ^Recorder, path, folder: string, is_on_import: bool) {
 	indexed := new(Indexed_Server)
 	start_indexed_server(indexed, write_folders)
 	defer stop_indexed_server(indexed)
 	uri := strings.concatenate({indexed.uri, "/bench.odin"})
-	code := strings.concatenate({real_code(), "\nimport \"kit:ui\"\n"})
+	code := fmt.aprintf("%s\nimport \"%s\"\n", real_code(), path)
 	server.post(indexed.server, lsp.encode_notification("textDocument/didOpen", lsp.Did_Open_Params{{uri, "odin", 0, code}}))
 	last_line := u32(strings.count(code, "\n"))
 	on_import := lsp.Position{last_line - 1, 8}
@@ -182,7 +192,8 @@ offer_at :: proc(recorder: ^Recorder, is_on_import: bool) {
 		range         = {on_import, on_import},
 	}
 	params.ctx.only = {lsp.QUICK_FIX}
-	for attempt := 0; !strings.contains(indexed.answer, "libs/kit"); attempt += 1 {
+	expected := fmt.aprintf(`Add collection \"%s\": \"%s\"`, path[:strings.index_byte(path, ':')], folder)
+	for attempt := 0; !strings.contains(indexed.answer, folder); attempt += 1 {
 		assert(attempt < 2_000, "the collection is never offered")
 		time.sleep(5 * time.Millisecond)
 		ask(indexed, "textDocument/codeAction", params)
@@ -200,7 +211,7 @@ offer_at :: proc(recorder: ^Recorder, is_on_import: bool) {
 		server.post(indexed.server, edit)
 		ask(indexed, "textDocument/codeAction", params)
 		end(recorder)
-		recorder.is_failed ||= strings.contains(indexed.answer, `Add collection \"kit\": \"libs/kit\"`) != is_on_import
+		recorder.is_failed ||= strings.contains(indexed.answer, expected) != is_on_import
 		free_all(context.temp_allocator)
 	}
 }

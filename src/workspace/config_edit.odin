@@ -8,6 +8,7 @@ Config_Edit :: enum {
 	Added,
 	Present,
 	Unreadable,
+	Unwritable,
 }
 
 EMPTY_CONFIG :: "{\n}\n"
@@ -60,7 +61,13 @@ add_collection :: proc(content: string, name, path: string, allocator := context
 	case:
 		edits = insert_member(content, value.object.?, member)
 	}
-	return apply(content, edits, allocator), .Added
+	edited = apply(content, edits, allocator)
+	written, is_still_readable := parse_config(transmute([]byte)edited, &problems)
+	if !is_still_readable || written.collections[name] != path {
+		delete(edited, allocator)
+		return "", .Unwritable
+	}
+	return edited, .Added
 }
 
 @(private = "file")
@@ -230,8 +237,7 @@ past_comments :: proc(content: string, after: int) -> int {
 		rest := content[next:]
 		switch {
 		case strings.has_prefix(rest, "//"):
-			length := strings.index_any(rest, "\r\n")
-			return len(content) if length < 0 else next + length
+			return next + line_length(rest)
 		case strings.has_prefix(rest, "/*"):
 			length := strings.index(rest[2:], "*/")
 			end = next + length + 4
@@ -241,6 +247,17 @@ past_comments :: proc(content: string, after: int) -> int {
 			return end
 		}
 	}
+}
+
+@(private = "file")
+line_length :: proc(text: string) -> int {
+	for character, i in text {
+		switch character {
+		case '\n', '\r', '\u2028', '\u2029':
+			return i
+		}
+	}
+	return len(text)
 }
 
 @(private = "file")

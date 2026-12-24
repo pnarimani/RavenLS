@@ -167,8 +167,8 @@ run_command :: proc(client: ^testkit.Client, name: string, argument: string) -> 
 a_command_of_a_feature_is_advertised_and_run_with_its_argument :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	client := connect_providers(t, {
-		{commands = {request.method("test.greet", greet)}},
-		{commands = {request.method("test.again", greet)}},
+		{commands = {request.command("test.greet", greet)}},
+		{commands = {request.command("test.again", greet)}},
 	})
 	defer testkit.disconnect(client)
 	options, is_advertised := client.capabilities.execute_command_provider.?
@@ -204,7 +204,7 @@ read_target :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> 
 
 @(test)
 a_file_that_a_command_reports_as_changed_applies_at_once :: proc(t: ^testing.T) {
-	client := connect_providers(t, {{commands = {request.method("test.target", add_target)}, methods = {request.method("test/target", read_target)}}})
+	client := connect_providers(t, {{commands = {request.command("test.target", add_target)}, methods = {request.method("test/target", read_target)}}})
 	defer testkit.disconnect(client)
 	answer, _ := testkit.wait_for_answer(client, run_command(client, "test.target", "freestanding_wasm32"))
 	testing.expect_value(t, answer.error, "")
@@ -216,7 +216,7 @@ a_file_that_a_command_reports_as_changed_applies_at_once :: proc(t: ^testing.T) 
 two_owners_of_one_command_are_refused :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	once := request.Feature {
-		commands = {request.method("test.greet", greet)},
+		commands = {request.command("test.greet", greet)},
 	}
 	_, problem := request.collect_providers({once, once})
 	testing.expect_value(t, problem, "two features register the command test.greet")

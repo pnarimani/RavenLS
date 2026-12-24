@@ -3,7 +3,10 @@ package unit_tests
 import "../../src/lsp"
 import "../../src/workspace"
 import "../testkit"
+import "base:runtime"
 import "core:encoding/json"
+import "core:fmt"
+import "core:mem"
 import "core:os"
 import "core:strings"
 import "core:testing"
@@ -124,7 +127,7 @@ nothing_is_offered_away_from_such_an_import :: proc(t: ^testing.T) {
 		"package game\n\nimport <|>\"./kit\"\n",
 		"package game\n\nimport <|>\"core:fmt\"\n",
 		"package game\n\nimport <|>\"vendr:raylib\"\n",
-		"package game\n\nforeign import lib <|>\"kit:ui\"\n",
+		"package game\n\nforeign import lib <|>\"system:kit\"\n",
 	}) {
 		expect_offered(t, project("\n=== main.odin\n", source, UI_PACKAGE), nil)
 	}
@@ -423,6 +426,11 @@ the_command_refuses_what_it_should_not_write :: proc(t: ^testing.T) {
 		{"kit", folder_in(client, "libs/kit/../../..")},
 		{"kit", folder_in(client, "main.odin")},
 		{"kit", "libs/kit"},
+		{"kit", strings.concatenate({folder_in(client, "libs/kit"), "\x00/more"})},
+	}
+	when ODIN_OS != .Windows {
+		testing.expect_value(t, os.make_directory(folder_in(client, "libs/a\tb")), nil)
+		expect_error(client, run_add(client, "kit", folder_in(client, "libs/a\tb")), .Invalid_Params)
 	}
 	for arguments in refused {
 		expect_error(client, run_add(client, arguments[0], arguments[1]), .Invalid_Params)
@@ -484,4 +492,204 @@ a_settings_file_that_cannot_be_written_is_reported :: proc(t: ^testing.T) {
 		testing.expect_value(t, settings_of(client), before)
 		testing.expect_value(t, os.chmod(config, {.Read_User, .Write_User}), nil)
 	}
+}
+
+@(test)
+only_the_ten_closest_folders_are_offered :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	source := strings.builder_make()
+	strings.write_string(&source, "\n=== main.odin\npackage game\n\nimport <|>\"kit:ui\"\n")
+	expected := make([dynamic]string)
+	for letter in "abcdefghijkl" {
+		fmt.sbprintf(&source, "=== %r/kit/ui/ui.odin\npackage ui\n=== deep/%r/kit/ui/ui.odin\npackage ui\n", letter, letter)
+		if letter <= 'j' {
+			append(&expected, fmt.aprintf(`Add collection "kit": "%r/kit"`, letter))
+		}
+	}
+	expect_offered(t, strings.to_string(source), expected[:])
+	for letter in "abcdefghijkl" {
+		fmt.sbprintf(&source, "=== near_%r/kit/other/other.odin\npackage other\n", letter)
+	}
+	expect_offered(t, strings.to_string(source), expected[:])
+	without, _ := strings.replace_all(strings.to_string(source), "kit:ui", "kit:none")
+	clear(&expected)
+	for letter in "abcdefghij" {
+		append(&expected, fmt.aprintf(`Add collection "kit": "%r/kit"`, letter))
+	}
+	expect_offered(t, without, expected[:])
+}
+
+@(test)
+a_foreign_import_of_an_unknown_collection_gets_the_same_entry :: proc(t: ^testing.T) {
+	libraries := `
+=== libs/kit/lib/foo.a
+a library
+=== libs/kit/bind.odin
+package kit
+=== other/kit/sound/sound.odin
+package sound
+`
+	for place in ([]string{
+		"foreign import lib <|>\"kit:lib/foo.a\"",
+		"foreign imp<|>ort lib \"kit:lib/foo.a\"",
+		"foreign import lib {\n\t\"system:c\",\n\t<|>\"kit:lib/foo.a\",\n}",
+		"when ODIN_OS == .Darwin {\n\tforeign import lib \"kit:lib/<|>foo.a\"\n} else {\n\tforeign import lib \"system:c\"\n}",
+		"when false {\n} else when true {\n\tforeign import <|>\"kit:lib/foo.a\"\n}",
+	}) {
+		expect_offered(t, project("\n=== main.odin\npackage game\n\n", place, "\n", libraries), {`> Add collection "kit": "libs/kit"`})
+	}
+	expect_offered(t, project("\n=== main.odin\npackage game\n\nforeign import lib <|>\"kit:lib/bar.a\"\n", libraries), {
+		`Add collection "kit": "libs/kit"`,
+		`Add collection "kit": "other/kit"`,
+	})
+}
+
+@(test)
+a_workspace_folder_with_the_name_is_added_as_itself :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files, problem := testkit.parse_project(`
+=== kit/main.odin
+package game
+
+import gui "kit:ui"
+=== kit/ui/ui.odin
+package ui
+`)
+	testing.expect_value(t, problem, "")
+	options := testkit.with_index(testkit.default_options())
+	options.folder = "kit"
+	client := testkit.start_in_process_server(t, files, options)
+	defer testkit.disconnect(client)
+	testkit.wait_for_index(client)
+	params := lsp.Code_Action_Params {
+		text_document = {testkit.uri_in(client, "kit/main.odin")},
+		range         = {{2, 14}, {2, 14}},
+	}
+	actions, _ := testkit.request_result(client, "textDocument/codeAction", params, []lsp.Code_Action)
+	for action in actions {
+		command := action.command.? or_continue
+		testing.expect_value(t, action.title, `Add collection "kit": "."`)
+		testkit.request_result(client, "workspace/executeCommand", lsp.Execute_Command_Params{command.command, command.arguments}, json.Value)
+	}
+	testing.expect_value(t, testkit.read_file(client.directory, "kit/odinls.json"), "{\n\t\"collections\": {\"kit\": \".\"}\n}\n")
+}
+
+@(test)
+a_package_reached_through_a_link_is_not_offered_to_itself :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	outside, problem := testkit.parse_project("\n=== ui/ui.odin\npackage ui\n\nimport \"kit:ui\"\n")
+	testing.expect_value(t, problem, "")
+	elsewhere := testkit.create_directory(outside)
+	defer testkit.remove_directory(elsewhere)
+	links := project("\n=== libs/kit/readme.md\n\n=== libs/kit/sound/sound.odin\npackage sound\n=== libs/kit/ui -> ", elsewhere, "/ui\n")
+	client := testkit.start_indexed_server(t, links)
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "libs/kit/ui/ui.odin", "package ui\n\nimport \"kit:ui\"\n")
+	params := lsp.Code_Action_Params {
+		text_document = {testkit.uri_in(client, "libs/kit/ui/ui.odin")},
+		range         = {{2, 10}, {2, 10}},
+	}
+	params.ctx.only = {lsp.QUICK_FIX}
+	actions, _ := testkit.request_result(client, "textDocument/codeAction", params, []lsp.Code_Action)
+	for action in actions {
+		testing.expectf(t, !strings.has_prefix(action.title, ADD), "offered %q", action.title)
+	}
+}
+
+@(test)
+a_new_package_is_not_offered_to_itself_before_it_is_saved :: proc(t: ^testing.T) {
+	client := testkit.start_indexed_server(t, "\n=== libs/kit/sound/sound.odin\npackage sound\n")
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "libs/kit/ui/fresh.odin", "package ui\n\nimport \"kit:ui\"\n")
+	params := lsp.Code_Action_Params {
+		text_document = {testkit.uri_in(client, "libs/kit/ui/fresh.odin")},
+		range         = {{2, 10}, {2, 10}},
+	}
+	params.ctx.only = {lsp.QUICK_FIX}
+	actions, _ := testkit.request_result(client, "textDocument/codeAction", params, []lsp.Code_Action)
+	for action in actions {
+		testing.expectf(t, !strings.has_prefix(action.title, ADD), "offered %q", action.title)
+	}
+}
+
+@(test)
+many_collections_added_at_once_are_all_kept :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	options := testkit.default_options()
+	options.worker_count = 8
+	options.odin_root = testkit.fixture_root()
+	files, problem := testkit.parse_project(project("\n=== main.odin\npackage game\n", UI_PACKAGE))
+	testing.expect_value(t, problem, "")
+	client := testkit.start_in_process_server(t, files, options)
+	defer testkit.disconnect(client)
+	names := make([]string, 24)
+	ids := make([]i64, len(names))
+	for &name, i in names {
+		name = fmt.aprintf("kit%d", i)
+		ids[i] = run_add(client, name, folder_in(client, "libs/kit"))
+	}
+	for id in ids {
+		answer, _ := testkit.wait_for_answer(client, id)
+		testing.expect_value(t, answer.error, "")
+	}
+	written := settings_of(client)
+	for name in names {
+		testing.expectf(t, strings.contains(written, fmt.aprintf(`"%s": "libs/kit"`, name)), "%s is lost: %s", name, written)
+	}
+}
+
+@(test)
+a_reported_change_leaves_no_memory_behind :: proc(t: ^testing.T) {
+	tracker: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&tracker, runtime.heap_allocator(), runtime.heap_allocator())
+	defer mem.tracking_allocator_destroy(&tracker)
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project(project("\n=== main.odin\npackage game\n", UI_PACKAGE))
+	options := testkit.default_options()
+	options.odin_root = testkit.fixture_root()
+	options.allocator = mem.tracking_allocator(&tracker)
+	client := testkit.start_in_process_server(t, files, options)
+	answer, _ := testkit.wait_for_answer(client, run_add(client, "kit", folder_in(client, "libs/kit")))
+	testing.expect_value(t, answer.error, "")
+	testkit.disconnect(client)
+	testing.expect_value(t, len(tracker.allocation_map), 0)
+}
+
+@(test)
+a_settings_link_that_leads_nowhere_is_left_alone :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	directory := testkit.create_directory(nil)
+	defer testkit.remove_directory(directory)
+	root := workspace.canonical_path(directory)
+	when ODIN_OS != .Windows {
+		testing.expect_value(t, os.symlink("missing.json", testkit.path_in(root, workspace.CONFIG_NAME)), nil)
+		_, is_found := workspace.locate_config({root}, testkit.path_in(root, "main.odin"))
+		testing.expect(t, !is_found, "the link would be replaced")
+	}
+}
+
+@(test)
+a_new_settings_file_belongs_to_the_innermost_workspace_folder :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	directory := testkit.create_directory(nil)
+	defer testkit.remove_directory(directory)
+	outer := workspace.canonical_path(directory)
+	inner := testkit.path_in(outer, "inner")
+	testing.expect_value(t, os.make_directory(inner), nil)
+	for roots in ([][]string{{outer, inner}, {inner, outer}}) {
+		config, _ := workspace.locate_config(roots, testkit.path_in(inner, "main.odin"))
+		testing.expect_value(t, config.directory, inner)
+	}
+}
+
+@(test)
+a_failed_write_leaves_no_temporary_file :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	directory := testkit.create_directory(nil)
+	defer testkit.remove_directory(directory)
+	target := testkit.path_in(directory, workspace.CONFIG_NAME)
+	testing.expect_value(t, os.make_directory_all(testkit.path_in(target, "inside")), nil)
+	testing.expect(t, workspace.write_config(target, "{}") != "")
+	entries, _ := os.read_all_directory_by_path(directory, context.temp_allocator)
+	testing.expect_value(t, len(entries), 1)
 }

@@ -325,3 +325,33 @@ random_settings_files_gain_the_collection_and_lose_nothing :: proc(t: ^testing.T
 		free_all(context.temp_allocator)
 	}
 }
+
+@(test)
+a_line_comment_ends_where_the_server_ends_it :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	Config :: struct {
+		collections: map[string]string,
+	}
+	for ending in ([]string{"\u2028", "\u2029", "\r"}) {
+		for before in ([]string{
+			"{\n\t\"collections\": {\n\t\t\"engine\": \"e\" // ours$}\n}\n",
+			"{\n\t\"collections\": {\n\t\t\"engine\": \"e\", // ours$\t}\n}\n",
+			"{\n\t\"target\": \"\" // ours$}\n",
+		}) {
+			content, _ := strings.replace_all(before, "$", ending)
+			after, outcome := workspace.add_collection(content, "kit", "libs/kit")
+			testing.expectf(t, outcome == .Added, "%v for %q", outcome, content)
+			config: Config
+			error := json.unmarshal_string(after, &config, .JSON5)
+			testing.expectf(t, error == nil && config.collections["kit"] == "libs/kit", "%v: %q", error, after)
+		}
+	}
+}
+
+@(test)
+a_text_that_would_not_be_read_back_is_not_returned :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	edited, outcome := workspace.add_collection("{}", "kit", "libs/\xff")
+	testing.expect_value(t, outcome, workspace.Config_Edit.Unwritable)
+	testing.expect_value(t, edited, "")
+}
