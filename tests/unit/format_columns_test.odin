@@ -370,3 +370,16 @@ f :: proc(a, bb: int) {
 }
 `)
 }
+
+@(test)
+padded_closing_braces_stay_aligned_across_other_lines :: proc(t: ^testing.T) {
+	expect_no_formatting(t, `
+package game
+
+main :: proc() {
+	a := {first, other }
+	b := 1
+	c := {x, 200       }
+}
+`)
+}
