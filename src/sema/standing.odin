@@ -191,6 +191,19 @@ expected_of_expression :: proc(session: ^Session, file: ^syntax.File, expression
 	return finding.expected if finding != nil else nil
 }
 
+result_type :: proc(session: ^Session, file: ^syntax.File, literal: ^ast.Proc_Lit, index: int) -> ^Type {
+	signature := base_type(type_of_expression(session, file, literal))
+	if signature == nil {
+		return nil
+	}
+	procedure, is_procedure := signature.variant.(Procedure)
+	if !is_procedure {
+		return nil
+	}
+	types := result_types_of(program_of(session), &procedure)
+	return types[index] if index < len(types) else nil
+}
+
 group_of_call :: proc(session: ^Session, file: ^syntax.File, call: ^ast.Call_Expr) -> ^Symbol {
 	in_program := file_in_program(program_of(session), file)
 	if in_program == nil {

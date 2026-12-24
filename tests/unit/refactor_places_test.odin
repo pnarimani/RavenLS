@@ -305,3 +305,50 @@ extract_variable_takes_a_bound_that_cannot_change_out_of_a_loop :: proc(t: ^test
  }
 `)
 }
+
+@(test)
+extract_all_leaves_a_returned_value_of_another_type :: proc(t: ^testing.T) {
+	expect_refactoring(t, "Extract variable, replace 3 occurrences", `
+ package game
+
+ run :: proc(n: int) -> (u8, int) {
+-	if n == <sel|0|> {
++	value := 0
++	if n == value {
+-		return 0, 0
++		return 0, value
+ 	}
+-	return 1, max(n, 0)
++	return 1, max(n, value)
+ }
+`)
+}
+
+@(test)
+extract_variable_writes_bool_for_the_condition_of_a_ternary :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+ run :: proc(n: int) -> int {
+-	return 0 if <sel|n % 8 == 0|> else n
++	condition := n % 8 == 0
++	return 0 if condition else n
+ }
+`)
+}
+
+@(test)
+extract_variable_writes_the_union_that_two_branches_are_variants_of :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+ Number :: distinct i64
+ Value :: union { Number, f64 }
+
+ run :: proc(n: Number, x: f64) -> Value {
+-	return <sel|n if n > 0 else x|>
++	number: Value = n if n > 0 else x
++	return number
+ }
+`)
+}

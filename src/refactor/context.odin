@@ -99,15 +99,26 @@ chosen_between :: proc(site: Site, value: ^ast.Expr) -> ^sema.Type {
 	}
 	_, is_left_dependent := dependence(site.session, site.file, left)
 	_, is_right_dependent := dependence(site.session, site.file, right)
-	if is_left_dependent == is_right_dependent {
+	if is_left_dependent && is_right_dependent {
 		return nil
 	}
 	own := type_of_part(site, right if is_left_dependent else left)
 	given := place_at(site, len(site.path) - 1).type
-	if given == nil || own == nil || !is_union(given) && sema.text_of_type(site.session, given, context.temp_allocator) == sema.text_of_type(site.session, own, context.temp_allocator) {
+	if given == nil || own == nil {
+		return nil
+	}
+	if !is_left_dependent && !is_right_dependent {
+		return given if !is_written_alike(site, own, type_of_part(site, right)) else nil
+	}
+	if !is_union(given) && is_written_alike(site, given, own) {
 		return nil
 	}
 	return given
+}
+
+@(private = "file")
+is_written_alike :: proc(site: Site, first, second: ^sema.Type) -> bool {
+	return first != nil && second != nil && sema.text_of_type(site.session, first, context.temp_allocator) == sema.text_of_type(site.session, second, context.temp_allocator)
 }
 
 @(private = "file")
@@ -188,9 +199,9 @@ wider_default :: proc(found: ^Scan, path: []^ast.Node, default_name: string) -> 
 		case ^ast.Paren_Expr:
 			continue
 		case ^ast.Ternary_If_Expr:
-			other = parent.y if parent.x == path[i] else parent.x
+			other = parent.y if parent.x == path[i] else parent.x if parent.y == path[i] else nil
 		case ^ast.Ternary_When_Expr:
-			other = parent.y if parent.x == path[i] else parent.x
+			other = parent.y if parent.x == path[i] else parent.x if parent.y == path[i] else nil
 		}
 		if name, is_dependent := context_dependence(found, other); is_dependent && rank_of(name) > rank_of(default_name) {
 			return name
@@ -290,6 +301,8 @@ place_at :: proc(site: Site, at: int) -> Place {
 		return {}
 	case ^ast.Call_Expr:
 		return argument_place(site, parent, at)
+	case ^ast.Return_Stmt:
+		return {type = returned_type(site, parent, at)}
 	case ^ast.Field_Value:
 		if at >= 2 {
 			#partial switch holder in path[at - 2].derived {
@@ -331,6 +344,20 @@ place_at :: proc(site: Site, at: int) -> Place {
 		return {}
 	}
 	return {type = expected(site, node)}
+}
+
+@(private = "file")
+returned_type :: proc(site: Site, statement: ^ast.Return_Stmt, at: int) -> ^sema.Type {
+	#reverse for node in site.path[:at] {
+		literal := node.derived.(^ast.Proc_Lit) or_continue
+		for result, i in statement.results {
+			if cast(^ast.Node)result == site.path[at] {
+				return sema.result_type(site.session, site.file, literal, i)
+			}
+		}
+		break
+	}
+	return expected(site, site.path[at])
 }
 
 @(private = "file")
