@@ -183,19 +183,22 @@ fits :: proc(type: ^sema.Type, value: sema.Value) -> bool {
 		}
 		return .Float in basic.families && abs(number) <= exact_integers(basic)
 	case f64:
-		switch {
-		case .Float not_in basic.families:
-			return false
-		case basic.size == 4:
-			return f64(f32(number)) == number
-		case basic.size == 2:
-			return f64(f16(number)) == number
-		}
-		return true
+		return .Float in basic.families && abs(number) <= highest_float(basic)
 	case bool:
 		return true
 	}
 	return false
+}
+
+@(private = "file")
+highest_float :: proc(basic: sema.Basic) -> f64 {
+	switch basic.size {
+	case 2:
+		return f64(max(f16))
+	case 4:
+		return f64(max(f32))
+	}
+	return max(f64)
 }
 
 @(private = "file")
@@ -272,7 +275,7 @@ keeps_value :: proc(session: ^sema.Session, file: ^syntax.File, conversion: ^ast
 		}
 		return .Float in basic.families && abs(value) <= exact_integers(basic)
 	case f64:
-		return .Float in basic.families && (basic.size == 8 || basic.size == 4 && f64(f32(value)) == value)
+		return .Float in basic.families && abs(value) <= highest_float(basic)
 	case string:
 		return .String in basic.families
 	case bool:

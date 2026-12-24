@@ -753,6 +753,57 @@ extract_variable_writes_the_type_of_a_built_in_value :: proc(t: ^testing.T) {
 }
 
 @(test)
+inline_variable_accepts_that_the_compiler_rounds_constants_differently :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE, `
+ package game
+
+ run :: proc() {
+-	pri<|>ce := 19.99
+-	_ = price * 100
++	_ = 19.99 * 100
+ }
+`)
+	expect_refactoring(t, INLINE, `
+ package game
+
+ run :: proc() {
+-	wei<|>ght: f32 = 0.1
+-	_ = weight * 3 > 0.3
++	_ = f32(0.1) * 3 > 0.3
+ }
+`)
+	expect_refactoring(t, INLINE, `
+ package game
+
+ run :: proc() {
+-	st<|>ep: f16 = 0.1
+-	_ = step * 3
++	_ = f16(0.1) * 3
+ }
+`)
+}
+
+@(test)
+inline_variable_refuses_a_constant_that_would_overflow :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, FOLDED, `
+ package game
+
+ run :: proc() {
+ 	x<|> := 1e308
+ 	_ = x * 10
+ }
+`)
+	expect_refused_refactoring(t, INLINE, FOLDED, `
+ package game
+
+ run :: proc() {
+ 	x<|>: f32 = 1e38
+ 	_ = x * 10
+ }
+`)
+}
+
+@(test)
 inline_variable_lets_the_compiler_compute_the_same_result :: proc(t: ^testing.T) {
 	expect_refactoring(t, INLINE, `
  package game
