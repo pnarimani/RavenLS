@@ -3040,3 +3040,14 @@ invert_if_lets_no_name_of_a_body_reach_past_its_when :: proc(t: ^testing.T) {
 		expect_refused_refactoring(t, INVERT, entry.reason, strings.concatenate({"package game\n\nuse :: proc(v: int) {}\n\n", entry.code}))
 	}
 }
+
+@(test)
+invert_if_shares_no_last_line_past_a_using :: proc(t: ^testing.T) {
+	refused := []string {
+		"run :: proc(c: bool, s: S) -> int {\n\t{\n\t\ti<|>f c {\n\t\t\treturn total\n\t\t}\n\t\tusing s\n\t\tuse(total)\n\t\treturn total\n\t}\n}\n",
+		"run :: proc(c: bool, s: S) -> int {\n\t{\n\t\ti<|>f c {\n\t\t\tusing s\n\t\t\tuse(total)\n\t\t\treturn total\n\t\t}\n\t\tuse(2)\n\t\treturn total\n\t}\n}\n",
+	}
+	for code in refused {
+		expect_refused_refactoring(t, INVERT, "'using'", strings.concatenate({"package game\n\nS :: struct { total: int }\ntotal := 7\nuse :: proc(v: int) {}\n\n", code}))
+	}
+}

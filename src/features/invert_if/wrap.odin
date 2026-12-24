@@ -271,6 +271,9 @@ check_common_end :: proc(source: ^Source, choice: Choice, around: Surroundings, 
 	if !reads_values(jump, around.procedure) {
 		return ""
 	}
+	if inner.uses || body.uses {
+		return "the 'using' before the last line would no longer reach it"
+	}
 	REASON :: "a 'defer' would run before the result of the 'return' is computed"
 	if problem := deferred_in_statements(source, around.block, rest, inner.defers, REASON); problem != "" {
 		return problem
