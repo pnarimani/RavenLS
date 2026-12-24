@@ -72,6 +72,31 @@ surroundings_of :: proc(choice: Choice) -> (around: Surroundings) {
 	return
 }
 
+@(private)
+is_before_an_else :: proc(path: []^ast.Node) -> bool {
+	#reverse for node, i in path[:len(path) - 1] {
+		child := path[i + 1]
+		#partial switch parent in node.derived {
+		case ^ast.If_Stmt:
+			if child == cast(^ast.Node)parent.body && parent.else_stmt != nil {
+				return true
+			}
+		case ^ast.When_Stmt:
+			if child == cast(^ast.Node)parent.body && parent.else_stmt != nil {
+				return true
+			}
+		case ^ast.Block_Stmt:
+			if !parent.uses_do {
+				return false
+			}
+		case ^ast.For_Stmt, ^ast.Range_Stmt, ^ast.Unroll_Range_Stmt, ^ast.Defer_Stmt:
+		case:
+			return false
+		}
+	}
+	return false
+}
+
 @(private = "file")
 scope_of :: proc(path: []^ast.Node, block: int, statements: []^ast.Stmt) -> ([]^ast.Stmt, int) {
 	statements, block := statements, block

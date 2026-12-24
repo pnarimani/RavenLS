@@ -41,7 +41,12 @@ plan_swap :: proc(source: ^Source, choice: Choice) -> (plan: Plan) {
 		before = " " if before == "" else before
 	}
 	after := code[keyword + len("else"):start]
-	new_else, is_chain := as_else_if(source, choice, body, base, unit)
+	keeps_else := is_before_an_else(choice.path)
+	new_else: string
+	is_chain: bool
+	if !keeps_else {
+		new_else, is_chain = as_else_if(source, choice, body, base, unit)
+	}
 	if !is_chain {
 		new_else = code[body.start:body.end]
 	}
@@ -55,7 +60,7 @@ plan_swap :: proc(source: ^Source, choice: Choice) -> (plan: Plan) {
 	}
 	header := header_of(source, choice, body)
 	result := strings.concatenate({header, new_body, before, "else", after, new_else})
-	if len(body.statements) == 0 && !body.is_do && is_blank(code[body.start + 1:body.end - 1]) {
+	if !keeps_else && len(body.statements) == 0 && !body.is_do && is_blank(code[body.start + 1:body.end - 1]) {
 		comments := strings.trim_space(strings.concatenate({before, after}))
 		result = strings.concatenate({header, new_body}) if comments == "" else strings.concatenate({header, new_body, " ", comments})
 	}

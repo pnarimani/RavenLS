@@ -2972,3 +2972,41 @@ invert_if_keeps_else_from_binding_to_an_if_that_moves_in_front_of_it :: proc(t: 
  }
 `)
 }
+
+@(test)
+invert_if_keeps_the_else_that_closes_it_in_front_of_another_else :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ rest :: proc() {}
+ 
+ run :: proc(c, d: bool) {
+-	if d do i<|>f c { } else { work() }
++	if d do if !c { work() } else { }
+ 	else do rest()
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ rest :: proc() {}
+ 
+ run :: proc(c, d, e: bool) {
+-	if d do i<|>f c {
+-		if e {
+-			work()
+-		}
++	if d do if !c {
++		rest()
+ 	} else {
+-		rest()
++		if e {
++			work()
++		}
+ 	}
+ 	else do rest()
+ }
+`)
+}
