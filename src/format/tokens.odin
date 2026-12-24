@@ -44,11 +44,9 @@ scan :: proc(code: string, allocator := context.allocator) -> []Token {
 			continue
 		}
 		start := scanned.pos.offset
-		text := scanned.text
-		if scanned.kind == .File_Tag {
-			text = strings.trim_right(text, " \t\r")
-		} else {
-			text = strings.trim_suffix(text, "\r")
+		text := strings.trim_suffix(scanned.text, "\r")
+		if scanned.kind == .File_Tag && strings.has_prefix(code[start + len(scanned.text):], "/") {
+			text = strings.trim_right(text, " \t")
 		}
 		token := Token{kind = scanned.kind, start = i32(start), end = i32(start + len(text))}
 		if scanned.kind == .EOF {

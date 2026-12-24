@@ -289,3 +289,10 @@ a_change_next_to_code_that_the_parser_skips_is_refused :: proc(t: ^testing.T) {
 	formatted := format.apply(code, format.edits_in(code, {6, 10}))
 	testing.expectf(t, strings.contains(formatted, "lib\\\n"), "%q", formatted)
 }
+
+@(test)
+typing_keeps_a_blank_at_the_end_of_a_file_tag :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	code := "#+private\n#+build darwin, netbsd, \n"
+	testing.expect_value(t, format.apply(code, format.edits_after_typing(code, '\n', len(code) - 1)), code)
+}
