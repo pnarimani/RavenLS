@@ -12,5 +12,7 @@
 	{"check": "rename", "landed": true, "file": "main.odin", "at": "game.he|al(5)", "to": "restore", "expect": "restore :: proc(amount: int) {"},
 	{"check": "formatting", "landed": true, "file": "game/player.odin", "at": "health |+= amount", "type": "   ", "expect": "\thealth += amount\n"},
 	{"check": "code action", "landed": true, "file": "main.odin", "at": "game.heal(|5)", "select": 1, "title": "Extract variable", "expect": "renaming value"},
-	{"check": "collection", "landed": true, "file": "tools/tool.odin", "at": "\"kit:u|i\"", "title": "Add collection \"kit\": \"libs/kit\"", "expect": "\"collections\": {\"kit\": \"libs/kit\"}"}
+	{"check": "collection", "landed": true, "file": "tools/tool.odin", "at": "\"kit:u|i\"", "title": "Add collection \"kit\": \"libs/kit\"", "expect": "\"collections\": {\"kit\": \"libs/kit\"}"},
+	{"check": "code action", "landed": true, "file": "game/player.odin", "at": "health = |10\n}", "select": 2, "title": "Extract parameter", "expect": "renaming value"},
+	{"check": "refactoring", "landed": true, "file": "game/player.odin", "at": "reset :: proc(bon|us: int)", "title": "Delete parameter", "expect": "reset :: proc() {"}
 ]

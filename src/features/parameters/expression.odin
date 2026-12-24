@@ -140,6 +140,9 @@ names_problem :: proc(x: ^Extraction) -> refactor.Reason {
 		if !name.has_target || name.target.offset >= x.value.pos.offset && name.target.offset < x.value.end.offset && name.target.path == x.file.path {
 			continue
 		}
+		if name.written.kind == .Field {
+			return fmt.aprintf("'%s' is brought by 'using'", text)
+		}
 		if !name.is_local {
 			if name.written.kind != .Import {
 				append(&globals, name.target)
@@ -148,9 +151,6 @@ names_problem :: proc(x: ^Extraction) -> refactor.Reason {
 		}
 		index := parameter_index(x, name.target)
 		if index < 0 {
-			if name.written.kind == .Field {
-				return fmt.aprintf("'%s' is brought by 'using'", text)
-			}
 			if is_in_signature(x, name.target) {
 				return fmt.aprintf("only the procedure knows '%s'", text)
 			}

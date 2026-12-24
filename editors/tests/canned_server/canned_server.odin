@@ -8,6 +8,7 @@ import "../../../src/syntax"
 import "../../../src/text"
 import "core:encoding/json"
 import "core:os"
+import "core:slice"
 import "core:strings"
 
 PLAYER :: "game/player.odin"
@@ -25,6 +26,8 @@ TOKEN_TYPES := []string{"function"}
 @(rodata)
 TAGS := []lsp.Diagnostic_Tag{.Unnecessary}
 
+PARAMETER :: "bonus"
+
 FEATURES := []request.Feature {
 	{
 		methods = {
@@ -40,7 +43,7 @@ FEATURES := []request.Feature {
 			request.method("textDocument/inlayHint", hint_total),
 		},
 		completion = {complete = complete, trigger_characters = {"."}},
-		code_actions = {offer = offer_actions, kinds = {lsp.QUICK_FIX, lsp.REFACTOR_EXTRACT}},
+		code_actions = {offer = offer_actions, kinds = {lsp.QUICK_FIX, lsp.REFACTOR_EXTRACT, lsp.REFACTOR_REWRITE}},
 		commands = {request.command(ADD_COLLECTION, add_collection)},
 		advertise = proc(capabilities: ^lsp.Server_Capabilities, client: ^lsp.Client) {
 			capabilities.hover_provider = true
@@ -252,7 +255,7 @@ offer_actions :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> 
 	start := request.offset_at(ctx, params.range.start)
 	line := strings.last_index_byte(ctx.file.text[:start], '\n') + 1
 	if !strings.has_prefix(ctx.file.text[line:], COLLECTION_IMPORT) {
-		return extract_variable(ctx, params)
+		return offer_refactorings(ctx, params)
 	}
 	encoded, _ := json.marshal(params.text_document)
 	arguments := make([]json.Value, 1)
@@ -276,33 +279,48 @@ add_collection :: proc(ctx: ^request.Context, document: lsp.Text_Document_Identi
 	return true
 }
 
-extract_variable :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> []lsp.Code_Action {
+offer_refactorings :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> []lsp.Code_Action {
 	start := request.offset_at(ctx, params.range.start)
 	end := request.offset_at(ctx, params.range.end)
+	actions := make([dynamic]lsp.Code_Action)
 	if start == end {
-		return nil
+		if word := word_at(ctx, params.range.start); word.text == PARAMETER {
+			declared := word.start + len(PARAMETER) + len(": int")
+			append(&actions, lsp.Code_Action{title = "Delete parameter", kind = lsp.REFACTOR_REWRITE, edit = edit_of(ctx, {request.range_of(ctx, ctx.file, word.start, declared), ""})})
+		}
+		return actions[:]
 	}
 	line_start := strings.last_index_byte(ctx.file.text[:start], '\n') + 1
 	declaration := strings.concatenate({"\t", EXTRACTED, " := ", ctx.file.text[start:end], "\n"})
-	edits := make([]lsp.Text_Edit, 2)
-	edits[0] = {request.range_of(ctx, ctx.file, line_start, line_start), declaration}
-	edits[1] = {request.range_of(ctx, ctx.file, start, end), EXTRACTED}
-	changes := make(map[string][]lsp.Text_Edit)
-	changes[ctx.file.uri] = edits
-
+	replaced := lsp.Text_Edit{request.range_of(ctx, ctx.file, start, end), EXTRACTED}
 	declared_at := request.range_of(ctx, ctx.file, line_start, line_start).start
 	declared_at.character += 1
-	encoded, _ := json.marshal(lsp.Text_Document_Position_Params{params.text_document, declared_at})
-	arguments := make([]json.Value, 1)
-	arguments[0], _ = json.parse(encoded)
-	actions := make([]lsp.Code_Action, 1)
-	actions[0] = {
+	append(&actions, lsp.Code_Action {
 		title   = "Extract variable",
 		kind    = lsp.REFACTOR_EXTRACT,
-		edit    = lsp.Workspace_Edit{changes = changes},
-		command = lsp.Command{"Rename", "odinls.rename", arguments},
-	}
-	return actions
+		edit    = edit_of(ctx, {request.range_of(ctx, ctx.file, line_start, line_start), declaration}, replaced),
+		command = rename_at(params.text_document, declared_at),
+	})
+	append(&actions, lsp.Code_Action {
+		title   = "Extract parameter",
+		kind    = lsp.REFACTOR_EXTRACT,
+		edit    = edit_of(ctx, replaced),
+		command = rename_at(params.text_document, replaced.range.start),
+	})
+	return actions[:]
+}
+
+edit_of :: proc(ctx: ^request.Context, edits: ..lsp.Text_Edit) -> lsp.Workspace_Edit {
+	changes := make(map[string][]lsp.Text_Edit)
+	changes[ctx.file.uri] = slice.clone(edits)
+	return {changes = changes}
+}
+
+rename_at :: proc(document: lsp.Text_Document_Identifier, position: lsp.Position) -> lsp.Command {
+	encoded, _ := json.marshal(lsp.Text_Document_Position_Params{document, position})
+	arguments := make([]json.Value, 1)
+	arguments[0], _ = json.parse(encoded)
+	return {"Rename", "odinls.rename", arguments}
 }
 
 Word :: struct {

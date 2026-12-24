@@ -193,6 +193,20 @@ const featureChecks: Record<string, (feature: Feature, place: Place) => Promise<
 		writeFileSync(path, before);
 	},
 
+	'refactoring': async (feature, { document, position }) => {
+		const before = document.getText();
+		await eventually(async () => {
+			if (document.getText() === before) {
+				const actions = await ask<vscode.CodeAction[]>('vscode.executeCodeActionProvider', document.uri, new vscode.Range(position, position));
+				const edit = actions.find(({ title }) => title === feature.title)?.edit;
+				if (edit !== undefined) {
+					await vscode.workspace.applyEdit(edit);
+				}
+			}
+			return document.getText();
+		}, feature.expect);
+	},
+
 	'code action': async (feature, { document, position, client }) => {
 		const selection = new vscode.Selection(position, document.positionAt(document.offsetAt(position) + (feature.select ?? 0)));
 		const editor = await vscode.window.showTextDocument(document);

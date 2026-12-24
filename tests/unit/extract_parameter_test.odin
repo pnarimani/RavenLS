@@ -412,3 +412,17 @@ extract_parameter_refuses_values_that_need_a_constant :: proc(t: ^testing.T) {
  }
 `, is_indexed = true)
 }
+
+@(test)
+extract_parameter_refuses_names_that_using_brings :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT_PARAMETER, "'width' is brought by 'using'", `
+#+feature using-stmt
+ package game
+
+ Box :: struct { width: int }
+
+ f :: proc(using box: ^Box, times: int) -> int {
+ 	return <sel|width * times|>
+ }
+`, is_indexed = true)
+}

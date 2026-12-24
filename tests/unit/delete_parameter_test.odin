@@ -465,3 +465,60 @@ delete_parameter_refuses_names_that_others_need :: proc(t: ^testing.T) {
 delete_parameter_keeps_windows_line_endings :: proc(t: ^testing.T) {
 	expect_refactoring(t, DELETE_PARAMETER, "\n package game\r\n \r\n f :: proc(\r\n \ta: int,\r\n-\t<|>b: int,\r\n ) -> int {\r\n \treturn a\r\n }\r\n \r\n run :: proc() {\r\n-\t_ = f(1, 2)\r\n+\t_ = f(1)\r\n }\r\n", is_indexed = true)
 }
+
+@(test)
+delete_parameter_refuses_members_of_a_group_that_would_take_the_same_arguments :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, DELETE_PARAMETER, "two members of a procedure group", `
+ package game
+
+ one :: proc(a: int, <|>b: f32) {}
+
+ two :: proc(a: int) {}
+
+ pick :: proc{one, two}
+`, is_indexed = true)
+}
+
+@(test)
+delete_parameter_works_through_using_of_a_package_and_with_caller_location :: proc(t: ^testing.T) {
+	expect_refactoring(t, DELETE_PARAMETER, `
+=== game/log.odin
+ package game
+
+-log :: proc(<|>level: int, loc := #caller_location) {}
++log :: proc(loc := #caller_location) {}
+=== main.odin
+ #+feature using-stmt
+ package main
+
+ import "game"
+
+ main :: proc() {
+ 	using game
+-	log(1)
+-	game.log(2, loc = {})
++	log()
++	game.log(loc = {})
+ }
+`, is_indexed = true)
+}
+
+@(test)
+delete_parameter_refuses_calls_in_folders_that_the_project_excludes :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, DELETE_PARAMETER, "a folder that the project excludes", `
+=== odinls.json
+ {"exclude": ["old"]}
+=== game/a.odin
+ package game
+
+ f :: proc(<|>a: int) {}
+=== old/b.odin
+ package old
+
+ import "../game"
+
+ g :: proc() {
+ 	game.f(1)
+ }
+`, is_indexed = true)
+}

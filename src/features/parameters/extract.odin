@@ -185,7 +185,7 @@ plan_extraction :: proc(r: ^Refactoring, start, end: int, variant: Variant) -> (
 		value   = ctx.file.text[x.value.pos.offset:x.value.end.offset],
 		start   = x.value.pos.offset,
 		uses    = x.uses,
-		reads   = x.effects.reads_memory || x.effects.reads_anything || x.effects.can_panic || len(x.effects.reads) > 0 && len(x.found.escaped) > 0,
+		reads   = x.effects.reads_memory || x.effects.reads_anything || x.effects.can_panic,
 	}
 	addition.name = new_name_of(ctx, &x)
 	if addition.name == "" {
