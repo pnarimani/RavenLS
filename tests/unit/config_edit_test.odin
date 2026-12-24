@@ -2,6 +2,9 @@ package unit_tests
 
 import "../../src/workspace"
 import "../testkit"
+import "core:encoding/json"
+import "core:math/rand"
+import "core:strings"
 import "core:testing"
 
 @(private = "file")
@@ -185,4 +188,140 @@ a_file_that_has_the_collection_or_cannot_be_read_is_left_alone :: proc(t: ^testi
 		expect_outcome(t, content, .Unreadable)
 	}
 	expect_outcome(t, `{"unknown": 1}`, .Added)
+}
+
+@(private = "file")
+Writer :: struct {
+	text:      strings.Builder,
+	newline:   string,
+	is_spread: bool,
+	members:   int,
+}
+
+@(private = "file")
+write_gap :: proc(writer: ^Writer) {
+	switch rand.int_max(8) {
+	case 0:
+		strings.write_string(&writer.text, " /* a, } note */")
+	case 1:
+		if writer.is_spread {
+			strings.write_string(&writer.text, " // \"note\": {,}")
+			strings.write_string(&writer.text, writer.newline)
+		}
+	case 2:
+		strings.write_string(&writer.text, "  ")
+	case 3:
+		if writer.is_spread {
+			strings.write_string(&writer.text, " /* over")
+			strings.write_string(&writer.text, writer.newline)
+			strings.write_string(&writer.text, "two lines */")
+		}
+	}
+}
+
+@(private = "file")
+write_break :: proc(writer: ^Writer, depth: int) {
+	if writer.is_spread && rand.int_max(8) != 0 {
+		strings.write_string(&writer.text, writer.newline)
+		for _ in 0 ..< depth {
+			strings.write_byte(&writer.text, '\t')
+		}
+	}
+}
+
+@(private = "file")
+write_object :: proc(writer: ^Writer, depth: int, names: []string) {
+	strings.write_byte(&writer.text, '{')
+	write_gap(writer)
+	for name, i in names {
+		write_break(writer, depth + 1)
+		write_gap(writer)
+		strings.write_string(&writer.text, name)
+		write_gap(writer)
+		strings.write_byte(&writer.text, ':')
+		write_gap(writer)
+		switch name {
+		case `"collections"`:
+			write_object(writer, depth + 1, random_names({`"engine"`, `art`, `'net'`}))
+		case `"engine"`, `art`, `'net'`, `"odin_root"`, `target`:
+			strings.write_string(&writer.text, `"a}, // b"`)
+		case `"check_flags"`, `"exclude"`:
+			strings.write_string(&writer.text, `["x", "]",]`)
+		}
+		write_gap(writer)
+		if i + 1 < len(names) || rand.int_max(3) == 0 {
+			strings.write_byte(&writer.text, ',')
+			write_gap(writer)
+		}
+	}
+	write_break(writer, depth)
+	strings.write_byte(&writer.text, '}')
+}
+
+@(private = "file")
+random_names :: proc(from: []string) -> []string {
+	chosen := make([dynamic]string)
+	for name in from {
+		if rand.int_max(2) == 0 {
+			append(&chosen, name)
+		}
+	}
+	rand.shuffle(chosen[:])
+	return chosen[:]
+}
+
+@(private = "file")
+keeps_every_byte :: proc(before, after: string) -> bool {
+	at := 0
+	for i in 0 ..< len(before) {
+		for at < len(after) && after[at] != before[i] {
+			at += 1
+		}
+		if at == len(after) {
+			return false
+		}
+		at += 1
+	}
+	return true
+}
+
+@(test)
+random_settings_files_gain_the_collection_and_lose_nothing :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	rand.reset(1)
+	Config :: struct {
+		collections: map[string]string,
+	}
+	for _ in 0 ..< 20_000 {
+		writer := Writer {
+			newline   = "\r\n" if rand.int_max(2) == 0 else "\n",
+			is_spread = rand.int_max(4) != 0,
+		}
+		if rand.int_max(5) == 0 {
+			strings.write_string(&writer.text, "\ufeff")
+		}
+		write_gap(&writer)
+		write_object(&writer, 0, random_names({`"collections"`, `"odin_root"`, `target`, `"check_flags"`, `"exclude"`}))
+		write_gap(&writer)
+		before := strings.to_string(writer.text)
+
+		after, outcome := workspace.add_collection(before, "kit", "libs/kit")
+		if outcome != .Added {
+			testing.expectf(t, false, "%v for %q", outcome, before)
+			return
+		}
+		config: Config
+		error := json.unmarshal_string(after, &config, .JSON5)
+		is_right := error == nil && config.collections["kit"] == "libs/kit" && keeps_every_byte(before, after)
+		if writer.newline == "\r\n" {
+			is_right &&= strings.count(after, "\n") == strings.count(after, "\r\n")
+		} else {
+			is_right &&= !strings.contains_rune(after, '\r')
+		}
+		if !is_right {
+			testing.expectf(t, false, "%v\nbefore %q\nafter  %q", error, before, after)
+			return
+		}
+		free_all(context.temp_allocator)
+	}
 }
