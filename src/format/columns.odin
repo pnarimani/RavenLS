@@ -339,7 +339,7 @@ part_of :: proc(kind: tokenizer.Token_Kind) -> Line_Part {
 @(private = "file")
 gap_index :: proc(state: ^State, index: i32) -> i32 {
 	token := state.tokens[index]
-	is_second_half := token.kind == .Eq && index > 0 && state.tokens[index - 1].kind == .Colon && state.tokens[index - 1].end == token.start
+	is_second_half := token.kind == .Eq && token.space == .None && index > 0 && state.tokens[index - 1].kind == .Colon
 	return index - 1 if is_second_half else index
 }
 

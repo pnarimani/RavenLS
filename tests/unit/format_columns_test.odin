@@ -332,3 +332,21 @@ formatting_keeps_blanks_behind_a_bracket_that_line_up_with_the_next_line :: proc
  }
 `)
 }
+
+@(test)
+a_declaration_written_apart_aligns_the_same_once_it_is_joined :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+ f :: proc() {
+ 	if low != high {
+-	d:   =   high  - low
+-	s  =   d / 2
+-	h  *= 1.0 / 6.0
++		d := high - low
++		s  = d / 2
++		h *= 1.0 / 6.0
+ 	}
+ }
+`)
+}
