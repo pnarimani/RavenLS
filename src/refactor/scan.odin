@@ -22,7 +22,6 @@ Scan :: struct {
 	changes:     [dynamic]Change,
 	escaped:     map[int]bool,
 	first_change: First_Change,
-	aliases:     map[int]bool,
 }
 
 scan :: proc(session: ^sema.Session, file: ^syntax.File, offset: int) -> (found: ^Scan, ok: bool) {

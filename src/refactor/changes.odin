@@ -143,7 +143,6 @@ is_read_again :: proc(found: ^Scan, subject: ^ast.Expr, path: []^ast.Node) -> bo
 collect_changes :: proc(found: ^Scan) {
 	found.changes = make([dynamic]Change)
 	found.escaped = make(map[int]bool)
-	found.aliases = make(map[int]bool)
 	visitor := ast.Visitor{visit_changes, found}
 	syntax.walk_with_bodies(&visitor, found.file, found.declaration, sema.bodies_in(found.session, found.file))
 	slice.stable_sort_by(found.changes[:], proc(a, b: Change) -> bool {
@@ -257,7 +256,6 @@ note_aliases :: proc(found: ^Scan, names: []^ast.Expr, source: ^ast.Expr, statem
 		if reference.op.kind != .And || reference.expr == nil {
 			continue
 		}
-		found.aliases[reference.expr.pos.offset] = true
 		if source != nil {
 			note_address(found, source, syntax.last_offset(statement))
 		}
@@ -292,6 +290,6 @@ own_variable :: proc(found: ^Scan, symbol: ^sema.Symbol) -> (target: sema.Target
 		return
 	}
 	target = sema.target_of(found.session, symbol) or_return
-	is_own = target.path == found.file.path && found.start <= target.offset && target.offset < found.end && !found.aliases[target.offset]
+	is_own = target.path == found.file.path && found.start <= target.offset && target.offset < found.end
 	return
 }

@@ -33,6 +33,17 @@ refactorings_see_that_a_loop_value_taken_by_reference_is_memory_of_the_collectio
  	}
  }
 `)
+	expect_refused_refactoring(t, INLINE, MAY_CHANGE, `
+ package game
+
+ run :: proc(xs: []int) {
+ 	for &v in xs {
+ 		o<|>ld := xs[0]
+ 		v = 2
+ 		_ = old
+ 	}
+ }
+`)
 }
 
 @(test)
