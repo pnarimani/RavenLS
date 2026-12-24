@@ -373,7 +373,8 @@ check_broken_declaration :: proc(file: ^Library_File, code: string) {
 	}
 	close := strings.index(code[found - 1:], "\n}\n")
 	line_start := strings.last_index_byte(code[:found - 1], '\n') + 1
-	if close < 0 || code[line_start] == ' ' || code[line_start] == '\t' {
+	_, is_outside_literals := slice.binary_search(free_line_starts(code), line_start)
+	if close < 0 || !is_outside_literals || code[line_start] == ' ' || code[line_start] == '\t' {
 		return
 	}
 	broken := strings.concatenate({code[:found], "\tbroken  :=  1  2\n", code[found:]})
