@@ -182,8 +182,13 @@ check_exit :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings, 
 	if problem := check_names(ctx, choice, around, moved.names[:], in_exit, is_followed); problem != "" {
 		return problem
 	}
-	if is_followed && reads_values(exit.copied, around.procedure) && (moved.defers || has_deferred_statement(ctx, choice, body.statements)) {
-		return "a 'defer' in the body would run after the result of the 'return' is computed"
+	if is_followed && reads_values(exit.copied, around.procedure) {
+		if moved.sets_context {
+			return "the 'context' the body sets would reach the 'return'"
+		}
+		if moved.defers || has_deferred_statement(ctx, choice, body.statements) {
+			return "a 'defer' in the body would run after the result of the 'return' is computed"
+		}
 	}
 	return ""
 }
@@ -204,13 +209,13 @@ check_names :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings,
 		return later_uses(moved, later, is_followed)
 	}
 	existing := make(map[string]bool)
-	neighbours := changes_of_others(around.statements, choice.statement)
+	neighbours := changes_of_others(around.scope, choice.statement)
 	for name in neighbours.names {
 		existing[name.name] = true
 	}
 	has_using := neighbours.uses || has_using_parameter(around.procedure)
-	at := len(choice.path) - 1
-	if clause, is_clause := around.block.derived.(^ast.Case_Clause); is_clause && at >= 3 {
+	at := around.scope_at + 1
+	if clause, is_clause := choice.path[around.scope_at].derived.(^ast.Case_Clause); is_clause && at >= 3 {
 		if switched, is_typed := choice.path[at - 3].derived.(^ast.Type_Switch_Stmt); is_typed && clause != nil && switched.tag != nil {
 			if tag, is_tag := switched.tag.derived.(^ast.Assign_Stmt); is_tag {
 				for name in tag.lhs {
@@ -239,7 +244,7 @@ check_names :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings,
 			continue
 		}
 		if !is_read {
-			elsewhere = mentioned_in(around.statements, choice.statement)
+			elsewhere = mentioned_in(around.scope, choice.statement)
 			mention(&elsewhere, choice.condition)
 			is_read = true
 		}

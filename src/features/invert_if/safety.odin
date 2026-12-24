@@ -14,9 +14,10 @@ Declared :: struct {
 
 @(private)
 Scope_Changes :: struct {
-	names:  [dynamic]Declared,
-	uses:   bool,
-	defers: bool,
+	names:        [dynamic]Declared,
+	uses:         bool,
+	defers:       bool,
+	sets_context: bool,
 }
 
 @(private)
@@ -46,7 +47,7 @@ collect_changes :: proc(statement: ^ast.Stmt, changes: ^Scope_Changes) {
 		changes.defers = true
 	case ^ast.Assign_Stmt:
 		for target in node.lhs {
-			changes.defers ||= is_context(target)
+			changes.sets_context ||= is_context(target)
 		}
 	case ^ast.When_Stmt:
 		for branch in ([]^ast.Stmt{node.body, node.else_stmt}) {
@@ -69,8 +70,8 @@ is_context :: proc(target: ^ast.Expr) -> bool {
 	current := target
 	for current != nil {
 		#partial switch node in current.derived {
-		case ^ast.Ident:
-			return node.name == "context"
+		case ^ast.Implicit:
+			return node.tok.kind == .Context
 		case ^ast.Selector_Expr:
 			current = node.expr
 		case ^ast.Index_Expr:
@@ -90,14 +91,20 @@ is_context :: proc(target: ^ast.Expr) -> bool {
 Mentions :: map[string]int
 
 @(private)
-mention :: proc(mentions: ^Mentions, node: ^ast.Node) {
+mention :: proc(mentions: ^Mentions, node: ^ast.Node, skipped: ^ast.Node = nil) {
+	Search :: struct {
+		mentions: ^Mentions,
+		skipped:  ^ast.Node,
+	}
+	search := Search{mentions, skipped}
 	visitor := ast.Visitor {
-		data = mentions,
+		data = &search,
 		visit = proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
-			if node == nil {
+			search := (^Search)(visitor.data)
+			if node == nil || node == search.skipped {
 				return nil
 			}
-			mentions := (^Mentions)(visitor.data)
+			mentions := search.mentions
 			#partial switch found in node.derived {
 			case ^ast.Ident:
 				if found.name not_in mentions || found.pos.offset < mentions[found.name] {
@@ -118,9 +125,7 @@ mention :: proc(mentions: ^Mentions, node: ^ast.Node) {
 @(private)
 mentioned_in :: proc(statements: []^ast.Stmt, except: ^ast.Node = nil) -> (mentions: Mentions) {
 	for statement in statements {
-		if cast(^ast.Node)statement != except {
-			mention(&mentions, statement)
-		}
+		mention(&mentions, statement, except)
 	}
 	return
 }

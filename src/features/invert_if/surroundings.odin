@@ -15,6 +15,8 @@ Surroundings :: struct {
 	block:      ^ast.Node,
 	statements: []^ast.Stmt,
 	following:  []^ast.Stmt,
+	scope:      []^ast.Stmt,
+	scope_at:   int,
 	is_else_if: bool,
 	tail:       Tail,
 	procedure:  ^ast.Proc_Lit,
@@ -61,9 +63,35 @@ surroundings_of :: proc(choice: Choice) -> (around: Surroundings) {
 	}
 	if !around.is_else_if {
 		around.block, around.statements = path[at - 1], statements
+		around.scope, around.scope_at = scope_of(path, at - 1, statements)
 	}
 	around.tail, around.loop_label = tail_of(path, at)
 	return
+}
+
+@(private = "file")
+scope_of :: proc(path: []^ast.Node, block: int, statements: []^ast.Stmt) -> ([]^ast.Stmt, int) {
+	statements, block := statements, block
+	for at := block; at >= 2; at -= 1 {
+		if _, is_when := path[at - 1].derived.(^ast.When_Stmt); !is_when {
+			break
+		}
+		outer := at - 2
+		for outer > 0 {
+			if _, is_chain := path[outer].derived.(^ast.When_Stmt); !is_chain {
+				break
+			}
+			outer -= 1
+		}
+		#partial switch parent in path[outer].derived {
+		case ^ast.Block_Stmt:
+			statements, block = statements_of(parent.stmts), outer
+		case ^ast.Case_Clause:
+			statements, block = statements_of(parent.body), outer
+		}
+		at = outer + 1
+	}
+	return statements, block
 }
 
 @(private = "file")

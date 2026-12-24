@@ -240,8 +240,13 @@ check_common_end :: proc(ctx: ^request.Context, choice: Choice, around: Surround
 			return fmt.aprintf("the '%s' of the last line would be another one", name.name)
 		}
 	}
-	if reads_values(jump, around.procedure) && (inner.defers || has_deferred_statement(ctx, choice, rest)) {
-		return "a 'defer' after the 'if' would run before the result of the 'return' is computed"
+	if reads_values(jump, around.procedure) {
+		if inner.sets_context {
+			return "the 'context' set after the 'if' would no longer reach the 'return'"
+		}
+		if inner.defers || has_deferred_statement(ctx, choice, rest) {
+			return "a 'defer' after the 'if' would run before the result of the 'return' is computed"
+		}
 	}
 	return ""
 }
@@ -326,10 +331,10 @@ needs_else :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings, 
 		return false
 	}
 	existing := make(map[string]bool)
-	for name in changes_of(around.statements).names {
+	for name in changes_of(around.scope).names {
 		existing[name.name] = true
 	}
-	elsewhere := mentioned_in(around.statements, choice.statement)
+	elsewhere := mentioned_in(around.scope, choice.statement)
 	mention(&elsewhere, choice.condition)
 	for name in body.names {
 		if name.name in existing || name.is_constant && name.name in elsewhere {
