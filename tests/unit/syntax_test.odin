@@ -528,6 +528,8 @@ a_name_that_is_no_statement_is_the_field_of_the_line_before :: proc(t: ^testing.
 		"Held :: struct {\n\t\tpool: runtime.\n\t\tAllocator,\n\t}\n",
 		"Held :: union {\n\t\truntime.\n\t\tAllocator,\n\t\tint,\n\t}\n",
 		"run(proc() {\n\t\tattack(player.\n\t\tposition, 1)\n\t})\n",
+		"attack(player.\n\tposition, \"a = 1\", is_loud = true)\n",
+		"attack(player.\n\tposition, ready ? 1 : 2)\n",
 	}
 	for body in bodies {
 		parsed: Parsed
@@ -556,4 +558,50 @@ a_field_being_typed_leaves_the_statement_below_alone :: proc(t: ^testing.T) {
 			testing.expect_value(t, errors[0].offset, strings.index(source, "player.") + len("player."))
 		}
 	}
+}
+
+@(test)
+a_field_being_typed_in_an_open_bracket_leaves_the_statement_below_alone :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	typed := []string{"x := (b.", "x := {1, b.", "x := {b.", "x := T{b.", "x := T{a = b.", "f(b.", "f(1, b.", "x := a[b.", "x := T{f(b."}
+	below := []string{"n, err := g()", "a, b = b, a", "n, err: int", "a, b = g(T{size = 1})", "n, err := g(\n\t\t1,\n\t)"}
+	for line in typed {
+		for next in below {
+			parsed: Parsed
+			source := fmt.tprintf("package game\n\nmain :: proc() {{\n\t%s\n\t%s\n}}\n\nafter :: 1\n", line, next)
+			parse_marked(t, &parsed, source)
+			defer destroy_parsed(t, &parsed)
+			testing.expectf(t, has_statement_of_two_names(parsed.file, strings.index(source, next)), "%q swallows %q", line, next)
+		}
+	}
+}
+
+@(private = "file")
+has_statement_of_two_names :: proc(file: ^syntax.File, offset: int) -> bool {
+	Search :: struct {
+		offset: int,
+		found:  bool,
+	}
+
+	search := Search{offset = offset}
+	visitor := ast.Visitor {
+		visit = proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
+			search := (^Search)(visitor.data)
+			if node == nil {
+				return nil
+			}
+			#partial switch statement in node.derived {
+			case ^ast.Value_Decl:
+				search.found ||= node.pos.offset == search.offset && len(statement.names) == 2
+			case ^ast.Assign_Stmt:
+				search.found ||= node.pos.offset == search.offset && len(statement.lhs) == 2
+			}
+			return visitor
+		},
+		data  = &search,
+	}
+	for declaration in syntax.tree(file).decls {
+		ast.walk(&visitor, declaration)
+	}
+	return search.found
 }

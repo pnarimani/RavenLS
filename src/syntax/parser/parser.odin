@@ -584,9 +584,43 @@ is_lone_name :: proc(p: ^Parser) -> bool {
 	}
 	rest := strings.trim_left(p.tok.src[p.tok.offset:], " \t\r")
 	if strings.has_prefix(rest, ",") {
-		return p.expr_level > 0 || p.list_depth > 0
+		return (p.expr_level > 0 || p.list_depth > 0) && !starts_assignment(p)
 	}
 	return rest == "" || strings.index_byte("\n)]}", rest[0]) >= 0 || strings.has_prefix(rest, "//")
+}
+
+starts_assignment :: proc(p: ^Parser) -> bool {
+	ahead := p.tok
+	ahead.err = nil
+	depth := 0
+	is_assigned := false
+	for {
+		#partial switch scan(&ahead).kind {
+		case .Open_Paren, .Open_Bracket, .Open_Brace:
+			depth += 1
+		case .Close_Paren, .Close_Bracket, .Close_Brace:
+			if depth == 0 {
+				return false
+			}
+			depth -= 1
+		case .Colon:
+			if depth == 0 {
+				return true
+			}
+		case .Eq:
+			is_assigned ||= depth == 0
+		case .Question:
+			if depth == 0 {
+				return is_assigned
+			}
+		case .Semicolon:
+			if depth == 0 {
+				return is_assigned
+			}
+		case .EOF:
+			return is_assigned
+		}
+	}
 }
 
 is_unclosed_list_end :: proc(p: ^Parser, closing_kind: tokenizer.Token_Kind) -> bool {
