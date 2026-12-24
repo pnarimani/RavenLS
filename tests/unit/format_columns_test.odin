@@ -308,5 +308,10 @@ encode :: proc(x: u32) -> [4]u8 {
 		u8(x >>  0) & 0xff,
 	}
 }
+
+store :: proc(code: []u8, word: u16) {
+	code[0] = u8(word >>  8)
+	code[1] = u8(word >> 16)
+}
 `)
 }

@@ -335,7 +335,7 @@ separates_cells :: proc(state: ^State, index: i32) -> bool {
 	#partial switch state.tokens[index - 1].kind {
 	case .Comma, .Open_Brace, .Open_Paren, .Open_Bracket:
 		return true
-	case .Eq, .Case:
+	case .Eq, .Case, .Add ..= .Mul_Mul:
 		#partial switch state.tokens[index].kind {
 		case .Integer, .Float, .Sub:
 			return true
@@ -376,7 +376,7 @@ link_to_line :: proc(state: ^State, members: ^[dynamic]Member, index: i32, line,
 	token := state.tokens[index]
 	end := end_of_line(state, other_line)
 	other := first_at_column(state, state.lines[other_line].first_token + 1, end, token.old_column)
-	if other >= end || state.tokens[other].old_column != token.old_column || !have_same_part(state, other, index) {
+	if other >= end || state.tokens[other].old_column != token.old_column || !have_same_part(state, other, index) || state.tokens[other - 1].kind != state.tokens[index - 1].kind {
 		return false
 	}
 	link(state, members, other, index, other_line, line, .Left)
