@@ -49,7 +49,7 @@ is_shift_amount :: proc(path: []^ast.Node) -> bool {
 	return false
 }
 
-@(private = "file")
+@(private)
 fits_default :: proc(type: ^sema.Type, default_name: string) -> bool {
 	base := sema.base_type(type)
 	if base == nil {
@@ -197,8 +197,12 @@ index_context :: proc(x: ^Extraction, index: ^ast.Index_Expr, node: ^ast.Node) -
 	if index.index != node {
 		return nil
 	}
-	type := typed(x, index.expr) or_else nil
-	base := sema.base_type(type)
+	return key_type(typed(x, index.expr) or_else nil)
+}
+
+@(private)
+key_type :: proc(indexed: ^sema.Type) -> ^sema.Type {
+	base := sema.base_type(indexed)
 	if base == nil {
 		return nil
 	}

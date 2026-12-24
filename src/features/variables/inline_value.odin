@@ -179,7 +179,7 @@ write_use :: proc(found: ^Inlining, value: ^Value_Info, usage: ^usages.Usage) {
 	node := found.value
 	first, last := node.pos.offset, node.end.offset
 	text := refactor.begin_text(plan, file, start, end)
-	if is_typing_needed(found, value, usage.session, file, start, end) {
+	if is_typing_needed(found, value, usage.session, file, path) {
 		write_typed(&text, found, value, file, start)
 	} else {
 		parenthesized := refactor.needs_parentheses(file.text, path, node, source.text)
@@ -206,21 +206,34 @@ write_code :: proc(text: ^refactor.Text, found: ^Inlining, file: ^syntax.File, a
 }
 
 @(private = "file")
-is_typing_needed :: proc(found: ^Inlining, value: ^Value_Info, session: ^sema.Session, file: ^syntax.File, start, end: int) -> bool {
+is_typing_needed :: proc(found: ^Inlining, value: ^Value_Info, session: ^sema.Session, file: ^syntax.File, path: []^ast.Node) -> bool {
 	if !found.declaration.is_mutable && found.declaration.type == nil {
 		return false
 	}
 	if !value.is_dependent && value.own_type == value.type {
 		return false
 	}
-	expected := sema.expected_between(session, file, start, end)
-	if expected == nil {
-		expected = sema.expected_type_at(session, file, start)
+	expected := expected_at_use(session, file, path)
+	if expected != nil && value.default_name == value.type && !fits_default(expected, value.default_name) {
+		expected = nil
 	}
 	if expected != nil && !is_open_type(expected) {
 		return sema.text_of_type(session, expected, context.temp_allocator) != value.type
 	}
 	return !value.is_dependent || value.default_name != value.type
+}
+
+@(private = "file")
+expected_at_use :: proc(session: ^sema.Session, file: ^syntax.File, path: []^ast.Node) -> ^sema.Type {
+	node := path[len(path) - 1]
+	if len(path) > 1 {
+		if index, is_index := path[len(path) - 2].derived.(^ast.Index_Expr); is_index && index.index == cast(^ast.Expr)node {
+			return key_type(sema.type_between(session, file, index.expr.pos.offset, index.expr.end.offset))
+		}
+	}
+	start, end := node.pos.offset, node.end.offset
+	expected := sema.expected_between(session, file, start, end)
+	return expected if expected != nil else sema.expected_type_at(session, file, start)
 }
 
 @(private = "file")

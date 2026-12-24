@@ -614,3 +614,16 @@ run :: proc() {
 log :: proc(value: int) {}
 `)
 }
+
+@(test)
+inline_variable_writes_no_type_where_the_place_asks_for_the_default :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE, `
+ package game
+ 
+ run :: proc(area: [4]f32) -> bool {
+-	se<|>cond := 1
+-	return area[0] < area[2] && area[second] < area[3]
++	return area[0] < area[2] && area[1] < area[3]
+ }
+`)
+}

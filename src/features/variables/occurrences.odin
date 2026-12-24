@@ -133,7 +133,7 @@ matching_code :: proc(x: ^Extraction) -> []Occurrence {
 		kind    = reflect.union_variant_typeid(x.value.derived),
 		code    = x.file.text[start:end],
 		names   = refactor.names_within(x.found, start, end),
-		type    = sema.text_of_type(x.session, sema.type_between(x.session, x.file, start, end)),
+		type    = sema.text_of_type(x.session, sema.type_of_expression(x.session, x.file, x.value)),
 		stack   = make([dynamic]^ast.Node),
 		matches = make([dynamic]Occurrence),
 	}
@@ -192,7 +192,7 @@ is_match :: proc(search: ^Search, node: ^ast.Expr) -> bool {
 			return false
 		}
 	}
-	return sema.text_of_type(x.session, sema.type_between(x.session, x.file, start, end), context.temp_allocator) == search.type
+	return sema.text_of_type(x.session, sema.type_of_expression(x.session, x.file, node), context.temp_allocator) == search.type
 }
 
 @(private = "file")

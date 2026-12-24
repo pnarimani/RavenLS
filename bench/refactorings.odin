@@ -8,6 +8,7 @@ import "core:strings"
 REFACTORINGS_ANYWHERE :: Benchmark{"refactorings at any place of 5,000 lines", Latency{ANSWER_LIMIT, 2_000, refactorings_anywhere}}
 REFACTORINGS_AFTER_EDIT :: Benchmark{"edit to refactorings of a selection", Latency{ANSWER_LIMIT, 500, refactorings_after_edit}}
 REFACTORINGS_IN_A_LONG_PROCEDURE :: Benchmark{"edit to refactorings in a procedure of 600 lines", Latency{ANSWER_LIMIT, 200, refactorings_in_a_long_procedure}}
+REFACTORINGS_OF_REPEATED_CODE :: Benchmark{"edit to refactorings of code written 600 times", Latency{ANSWER_LIMIT, 200, refactorings_of_repeated_code}}
 
 @(private = "file")
 refactorings_anywhere :: proc(recorder: ^Recorder) {
@@ -56,6 +57,13 @@ refactorings_in_a_long_procedure :: proc(recorder: ^Recorder) {
 	LINE :: "\ttotal = total + len(\"line\") * total\n"
 	code := strings.concatenate({MORE_CODE, "count_for_long :: proc() -> int {\n\ttotal := 0\n", strings.repeat(LINE, 600), "\tscaled := total * 3\n\treturn scaled\n}\n"})
 	edit_and_refactor(recorder, code, "total * 3", len("total * 3"), "Extract variable")
+}
+
+@(private = "file")
+refactorings_of_repeated_code :: proc(recorder: ^Recorder) {
+	LINE :: "\tprint(total * 3 + len(\"line\"))\n"
+	code := strings.concatenate({MORE_CODE, "print_often :: proc(total: int) {\n", strings.repeat(LINE, 600), "}\nprint :: proc(value: int) {}\n"})
+	edit_and_refactor(recorder, code, "total * 3 + len(\"line\")", len("total * 3 + len(\"line\")"), "replace 600 occurrences")
 }
 
 @(private = "file")
