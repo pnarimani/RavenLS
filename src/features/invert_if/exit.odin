@@ -173,7 +173,7 @@ plan_exit :: proc(source: ^Source, choice: Choice, around: Surroundings, exit: E
 		from := next_line(code, body.end + len(close_line))
 		copied_start, copied_end := statement_start(code, exit.copied), syntax.last_offset(exit.copied)
 		to := line_end_past_comments(code, copied_end)
-		if !starts_line(code, copied_start) || !is_trivia(code[copied_end:to]) {
+		if !is_trivia(code[line_start(code, copied_start):copied_start]) || !is_trivia(code[copied_end:to]) {
 			return {problem = "the code after the 'if' shares its line with other code"}
 		}
 		from = after_blank_lines(code, from)

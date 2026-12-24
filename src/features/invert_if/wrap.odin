@@ -113,7 +113,7 @@ plan_wrap :: proc(source: ^Source, choice: Choice, around: Surroundings, guard: 
 		return {problem = problem}
 	}
 	first, last := statement_start(code, around.following[0]), around.following[len(around.following) - 1]
-	if !starts_line(code, first) || line_start(code, first) == line_start(code, body.end) {
+	if !is_trivia(code[line_start(code, first):first]) || line_start(code, first) == line_start(code, body.end) {
 		return {problem = "the code after the 'if' shares its line with other code"}
 	}
 	to, is_clean := end_of_rest(code, around, last)
@@ -318,7 +318,7 @@ wrap_all :: proc(choice: Choice, around: Surroundings, parts: ^Parts, from, to: 
 	body := parts.body
 	only := around.following[0]
 	only_start, only_end := statement_start(code, only), syntax.last_offset(only)
-	is_single := len(around.following) == 1 && line_start(code, from) == line_start(code, only_start) && to == only_end
+	is_single := len(around.following) == 1 && is_blank(code[from:only_start]) && to == only_end
 	if body.is_inline && is_single && !parts.has_leading_code && is_blank(parts.close_line) && comment_of_jump(parts) == "" && strings.index_byte(code[only_start:only_end], '\n') < 0 && (!body.is_do || can_follow_do(only)) {
 		statement := code[only_start:only_end]
 		text := fmt.aprintf("%sdo %s", parts.header, statement) if body.is_do else fmt.aprintf("%s{{ %s }}", parts.header, statement)

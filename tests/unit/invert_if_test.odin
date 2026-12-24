@@ -3500,3 +3500,34 @@ invert_if_allows_a_semicolon_at_the_end_of_a_line :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+invert_if_keeps_a_block_comment_in_front_of_a_statement_it_moves :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ 
+ run :: proc(c: bool) {
+-	i<|>f c {
+-		return
++	if !c {
++		/* note */ work()
+ 	}
+-	/* note */ work()
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ 
+ run :: proc(c: bool) {
+-	i<|>f c { return }
+-	/* note */ work()
++	if !c {
++		/* note */ work()
++	}
+ }
+`)
+}
