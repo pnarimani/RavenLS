@@ -31,6 +31,12 @@ Occurrence :: struct {
 	path:       []^ast.Node,
 }
 
+@(private = "file")
+Offer :: struct {
+	plan:   refactor.Plan,
+	action: lsp.Code_Action,
+}
+
 @(private)
 offer_extract :: proc(ctx: ^request.Context, search: ^usages.Search, start, end: int, actions: ^[dynamic]lsp.Code_Action) {
 	x, reason, is_offered := analyze(search, ctx.file, start, end)
@@ -42,31 +48,41 @@ offer_extract :: proc(ctx: ^request.Context, search: ^usages.Search, start, end:
 		refactor.append_disabled(ctx, actions, title, lsp.REFACTOR_EXTRACT, reason.?)
 		return
 	}
-	offer_one(search, &x, nil, {}, title, EXTRACT, start, end, actions)
+	single := prepare_offer(search, &x, nil, {}, title)
 	occurrences, anchor, all_reason := occurrences_of(&x)
+	every: ^Offer
 	if len(occurrences) > 1 {
-		offer_one(search, &x, occurrences, anchor, fmt.aprintf("%s, replace %d occurrences", title, len(occurrences)), EXTRACT_ALL, start, end, actions)
-	} else if all_reason != nil {
+		every = prepare_offer(search, &x, occurrences, anchor, fmt.aprintf("%s, replace %d occurrences", title, len(occurrences)))
+	}
+	finish_offer(single, EXTRACT, start, end, actions)
+	switch {
+	case every != nil:
+		finish_offer(every, EXTRACT_ALL, start, end, actions)
+	case all_reason != nil:
 		refactor.append_disabled(ctx, actions, fmt.aprintf("%s, replace all occurrences", title), lsp.REFACTOR_EXTRACT, all_reason.?)
 	}
 }
 
 @(private = "file")
-offer_one :: proc(search: ^usages.Search, x: ^Extraction, occurrences: []Occurrence, shared: refactor.Anchor, title, data: string, start, end: int, actions: ^[dynamic]lsp.Code_Action) {
-	plan: refactor.Plan
-	refactor.begin(&plan, search)
-	declared := write_extraction(&plan, x, occurrences, shared)
-	action := lsp.Code_Action{title = title, kind = lsp.REFACTOR_EXTRACT}
-	if plan.reason != "" {
-		action.disabled = lsp.Disabled_Reason{plan.reason}
-		append_action(&plan, actions, action)
-		return
+prepare_offer :: proc(search: ^usages.Search, x: ^Extraction, occurrences: []Occurrence, shared: refactor.Anchor, title: string) -> ^Offer {
+	offer := new(Offer)
+	refactor.begin(&offer.plan, search)
+	declared := write_extraction(&offer.plan, x, occurrences, shared)
+	offer.action = {title = title, kind = lsp.REFACTOR_EXTRACT}
+	if offer.plan.reason != "" {
+		offer.action.disabled = lsp.Disabled_Reason{offer.plan.reason}
+	} else if position, is_placed := refactor.position_of_declared(&offer.plan, x.file, declared); is_placed {
+		offer.action.command = refactor.rename_command(x.file.uri, position)
 	}
-	if position, is_placed := refactor.position_of_declared(&plan, x.file, declared); is_placed {
-		action.command = refactor.rename_command(x.file.uri, position)
+	return offer
+}
+
+@(private = "file")
+finish_offer :: proc(offer: ^Offer, data: string, start, end: int, actions: ^[dynamic]lsp.Code_Action) {
+	if offer.plan.reason == "" {
+		finish_action(&offer.plan, &offer.action, data, start, end)
 	}
-	finish_action(&plan, &action, data, start, end)
-	append_action(&plan, actions, action)
+	append_action(&offer.plan, actions, offer.action)
 }
 
 @(private)

@@ -752,6 +752,27 @@ extract_variable_edits_at_once_for_an_editor_that_cannot_resolve :: proc(t: ^tes
 }
 
 @(test)
+extract_variable_counts_occurrences_for_an_editor_that_cannot_resolve :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	options := testkit.default_options()
+	options.eager_code_actions = true
+	files, _ := testkit.parse_project("package game\n\nrun :: proc(a: int) -> int {\n\tx := a * 2\n\treturn x + a * 2\n}\n")
+	client := testkit.start_in_process_server(t, files, options)
+	defer testkit.disconnect(client)
+	expect_refactoring(client, "Extract variable, replace 2 occurrences", `
+ package game
+
+ run :: proc(a: int) -> int {
+-	x := <sel|a * 2|>
+-	return x + a * 2
++	product := a * 2
++	x := product
++	return x + product
+ }
+`)
+}
+
+@(test)
 extract_variable_works_for_files_of_other_targets :: proc(t: ^testing.T) {
 	expect_refactoring(t, EXTRACT, `
 === game/start_windows.odin
