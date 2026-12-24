@@ -1105,6 +1105,39 @@ main :: proc() { first = second }
 -main :: proc() { first.area = second.area }
 +main :: proc() { first.size = second.area }
 `)
+	for same in ([]string {
+		"first: struct { ar<|>ea: int }\nsecond: struct { area: Also_Int }\nAlso_Int :: int",
+		"first: struct { ar<|>ea: int \"kept\" }\nsecond: struct { area: int `kept` }",
+		"first: struct #align(16) { ar<|>ea: int }\nsecond: struct { area: int }",
+		"first: struct { ar<|>ea: int }\nholds :: proc(value: $T) { second: struct { area: T } }",
+		"first: struct { inner: struct { x: []^int }, ar<|>ea: map[string][4]u8 }\nsecond: struct { inner: struct { x: []^int }, area: map[string][2 + 2]byte }",
+	}) {
+		expect_refused_rename(t, "size", "would no longer be the same type", strings.concatenate({"\npackage game\n\n", same, "\n"}, context.temp_allocator))
+	}
+}
+
+@(test)
+rename_of_a_field_leaves_anonymous_structs_of_other_types_alone :: proc(t: ^testing.T) {
+	expect_rename(t, "size", `
+ package game
+
+ Meters :: distinct int
+
+-first: struct { ar<|>ea: int, name: string }
++first: struct { size: int, name: string }
+ by_type: struct { area: f64, name: string }
+ distinct_type: struct { area: Meters, name: string }
+ pointed_to: struct { area: int, name: ^string }
+ nested: struct { area: struct { x: int }, name: string }
+ order: struct { name: string, area: int }
+ packed: struct #packed { area: int, name: string }
+ raw: struct #raw_union { area: int, name: string }
+ complete: struct #all_or_none { area: int, name: string }
+ tagged: struct { area: int "kept", name: string }
+ used: struct { using area: Vector, name: string }
+ subtype: struct { #subtype area: Vector, name: string }
+ Vector :: struct { x: int }
+`)
 }
 
 @(test)
