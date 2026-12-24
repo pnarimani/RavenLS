@@ -65,6 +65,7 @@ private class OdinServer(project: Project, private val root: VirtualFile, privat
 
 	override val lspCustomization = object : LspCustomization() {
 		override val commandsCustomizer = OdinCommands()
+		override val semanticTokensCustomizer = OdinColours()
 		override val formattingCustomizer = object : LspFormattingSupport() {
 			override fun shouldFormatThisFileExclusivelyByServer(file: VirtualFile, ideCanFormatThisFileItself: Boolean, serverExplicitlyWantsToFormatThisFile: Boolean) = true
 		}

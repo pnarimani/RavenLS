@@ -1,6 +1,7 @@
 package odinls
 
 import com.intellij.lang.annotation.HighlightSeverity
+import com.intellij.openapi.editor.DefaultLanguageHighlighterColors
 import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.fileTypes.FileTypeManager
 import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess
@@ -27,6 +28,14 @@ class EditingTest : BasePlatformTestCase() {
 		assertTrue(scopes("proc"), "storage.type.odin" in scopes("proc"))
 		assertTrue(scopes("note"), "comment.line.double-slash.odin" in scopes("note"))
 		assertTrue(scopes("text"), "string.quoted.double.odin" in scopes("text"))
+	}
+
+	fun `test types and packages from the server get the colour of the grammar`() {
+		val colours = OdinColours()
+		for (type in listOf("namespace", "type", "struct", "typeParameter")) {
+			assertEquals(type, DefaultLanguageHighlighterColors.CLASS_NAME, colours.getTextAttributesKey(type, emptyList()))
+		}
+		assertEquals(DefaultLanguageHighlighterColors.FUNCTION_DECLARATION, colours.getTextAttributesKey("function", emptyList()))
 	}
 
 	fun `test a line becomes a comment`() {
