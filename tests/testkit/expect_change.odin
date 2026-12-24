@@ -151,7 +151,7 @@ expect_command_fix :: proc(target: Target, title: string, diff: string, solves :
 	if !is_valid {
 		return
 	}
-	session, ok := begin_indexed_session(target, change.before, loc)
+	session, ok := begin_indexed_session(target, without_unsent_files(target, change.before), loc)
 	defer end_session(session)
 	if !ok || !run_command_fix(&session, title, solves, loc) {
 		return
@@ -163,6 +163,20 @@ expect_command_fix :: proc(target: Target, title: string, diff: string, solves :
 		}
 	}
 	compare_with_change(&session, change, result, loc)
+}
+
+@(private = "file")
+without_unsent_files :: proc(target: Target, files: []Project_File) -> []Project_File {
+	if _, is_running := target.(^Client); !is_running {
+		return files
+	}
+	sent := make([dynamic]Project_File)
+	for file in files {
+		if strings.has_suffix(file.path, ".odin") {
+			append(&sent, file)
+		}
+	}
+	return sent[:]
 }
 
 expect_offered_fixes :: proc(target: Target, source: string, prefix: string, expected: []string, loc := #caller_location) {
