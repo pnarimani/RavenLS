@@ -72,7 +72,7 @@ code --install-extension bin/odinls.vsix
 The commands **odinls: Restart Server** and **odinls: Show Output** are in the command palette. The server only starts in folders that you trust.
 
 ## JetBrains IDEs
-The plugin works with versions 2026.1 and 2026.2 of the IDEs that have JetBrains' language server support. Build it with `make release` for the server and `make jetbrains-zip` for the plugin. The second needs IntelliJ IDEA 2026.1 on your computer, which also brings Java. `IDEA=<path>` names another installation. The first build downloads Gradle and the Kotlin compiler into `bin/`.
+The plugin works with versions 2026.1 and 2026.2 of the IDEs that have JetBrains' language server support. Build it with `make release` for the server and `make jetbrains-zip` for the plugin. The second works on macOS only and needs IntelliJ IDEA 2026.1, which also brings Java. `IDEA=<path>` names another installation. The first build downloads Gradle and the Kotlin compiler into `bin/`.
 
 In the IDE, open **Settings > Plugins**, choose **Install Plugin from Disk** in the menu behind the gear, pick `bin/odinls-jetbrains.zip` and restart if asked.
 
@@ -99,7 +99,7 @@ What the server offers, and where the IDE shows it:
 | Go to definition and to the type | **Go to Declaration or Usages**, **Go to Type Declaration** |
 | Organize imports | **Optimize Imports** |
 | Usages | **Find Usages** |
-| Rename | **Rename**. Not in IntelliJ IDEA 2026.1 (build 261.22158), but in CLion 2026.1.4 |
+| Rename | **Rename**, from version 2026.1.1. IntelliJ IDEA 2026.1 has none |
 | Quick fixes and refactorings | **Show Context Actions**. One that asks for a new name needs rename |
 | Documentation and parameters | **Quick Documentation**, **Parameter Info** |
 | Highlighting of usages, folding, selection by syntax | As usual |
