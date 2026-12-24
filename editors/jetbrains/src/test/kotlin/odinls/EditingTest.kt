@@ -60,6 +60,18 @@ class EditingTest : BasePlatformTestCase() {
 		assertTrue(myFixture.editor.document.text, "b :: proc() {\n    x\n}" in myFixture.editor.document.text)
 	}
 
+	fun `test a comment does not decide between tabs and spaces`() {
+		myFixture.configureByText("main.odin", "/*\n  A header /*\n*/\npackage main\n\nmain :: proc() {\n\trun()\n}\n\nb :: proc() {<caret>\n}\n")
+		myFixture.type("\nx")
+		assertTrue(myFixture.editor.document.text, "b :: proc() {\n\tx\n}" in myFixture.editor.document.text)
+	}
+
+	fun `test the mark of a comment in a text does not hide the indentation`() {
+		myFixture.configureByText("main.odin", "a :: \"/*\"\nb :: '`'\n\nmain :: proc() {\n    run()\n}\n\n/* note */\nc :: proc() {<caret>\n}\n")
+		myFixture.type("\nx")
+		assertTrue(myFixture.editor.document.text, "c :: proc() {\n    x\n}" in myFixture.editor.document.text)
+	}
+
 	fun `test the settings file takes comments and completes its settings`() {
 		myFixture.configureByText("odinls.json", "{\n\t// note\n\t<caret>\n}\n")
 		assertEquals("JSON5", myFixture.file.fileType.name)

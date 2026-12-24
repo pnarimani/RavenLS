@@ -15,10 +15,10 @@ class OdinIndent : FileIndentOptionsProvider() {
 
 	private fun usesSpaces(file: VirtualFile): Boolean {
 		val text = FileDocumentManager.getInstance().getCachedDocument(file)?.charsSequence ?: return false
-		return FIRST_INDENT.find(text)?.value == "\n "
+		return FIRST_INDENT.findAll(text).firstNotNullOfOrNull { it.groups[1] }?.value == " "
 	}
 
 	private companion object {
-		val FIRST_INDENT = Regex("\n[ \t]")
+		val FIRST_INDENT = Regex("""(?s)/\*.*?\*/|//[^\n]*+|"[^"\\\n]*+(?:\\.[^"\\\n]*+)*+"|'[^'\\\n]*+(?:\\.[^'\\\n]*+)*+'|`[^`]*+`|\n([ \t])""")
 	}
 }
