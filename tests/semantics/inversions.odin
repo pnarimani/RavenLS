@@ -87,7 +87,7 @@ invert_and_back :: proc(t: ^testing.T, source: string, stride: int, targets: []s
 		testkit.open_document(inverter.client, path, inverter.original[path])
 	}
 	for target in targets {
-		if compile(&inverter, os.base(source), target) == "" {
+		if check_with_compiler(testkit.path_in(inverter.directory, os.base(source)), target) == "" {
 			append(&inverter.works, target)
 		}
 	}
@@ -473,21 +473,10 @@ snippet :: proc(code: string, offset: int) -> string {
 }
 
 @(private = "file")
-compile :: proc(inverter: ^Inverter, name, target: string) -> string {
-	directory := testkit.path_in(inverter.directory, name)
-	_, _, errors, run_error := os.process_exec({command = {"odin", "check", directory, "-no-entry-point", fmt.aprintf("-target:%s", target)}}, context.allocator)
-	if run_error != nil {
-		return "could not run the compiler"
-	}
-	output := string(errors)
-	return output[:min(len(output), 1500)] if strings.contains(output, "Error") else ""
-}
-
-@(private = "file")
 compile_all :: proc(inverter: ^Inverter, name: string) -> string {
 	for target in inverter.works {
 		inverter.report.checks += 1
-		if problem := compile(inverter, name, target); problem != "" {
+		if problem := check_with_compiler(testkit.path_in(inverter.directory, name), target); problem != "" {
 			return problem
 		}
 	}
