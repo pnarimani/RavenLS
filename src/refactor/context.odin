@@ -3,6 +3,7 @@ package refactor
 import "../sema"
 import "../syntax"
 import "core:odin/ast"
+import "core:strings"
 
 Place :: struct {
 	type:         ^sema.Type,
@@ -645,11 +646,29 @@ receives_code :: proc(session: ^sema.Session, file: ^syntax.File, path: []^ast.N
 			continue
 		}
 		procedure := signature.variant.(sema.Procedure) or_continue
-		if takes_code(procedure.node) {
+		if takes_code(procedure.node) && !is_declared_in(session, file, call.expr, {"/base/runtime", "/core/log", "/core/testing"}) {
 			return syntax.source_of(file, call.expr), true
 		}
 	}
 	return
+}
+
+@(private)
+is_declared_in :: proc(session: ^sema.Session, file: ^syntax.File, callee: ^ast.Expr, directories: []string) -> bool {
+	ident := ast.unparen_expr(callee)
+	if selector, is_selector := ident.derived.(^ast.Selector_Expr); is_selector {
+		ident = selector.field
+	}
+	operand, ok := sema.operand_of_expression(session, file, ident)
+	if !ok || operand.symbol == nil || operand.symbol.package_ == nil {
+		return false
+	}
+	for directory in directories {
+		if strings.has_suffix(operand.symbol.package_.directory, directory) {
+			return true
+		}
+	}
+	return false
 }
 
 @(private = "file")

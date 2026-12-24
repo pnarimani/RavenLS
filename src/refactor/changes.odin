@@ -5,7 +5,6 @@ import "../syntax"
 import "core:fmt"
 import "core:odin/ast"
 import "core:slice"
-import "core:strings"
 
 @(private)
 Change_Kind :: enum u8 {
@@ -195,7 +194,7 @@ visit_changes :: proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
 			note_boxing(found, value_of_argument(element))
 		}
 	case ^ast.Call_Expr:
-		if !writes_its_arguments_out(found, value) {
+		if !is_declared_in(found.session, found.file, value.expr, {"/core/fmt", "/core/log"}) {
 			for argument in value.args {
 				note_boxing(found, value_of_argument(argument))
 			}
@@ -231,20 +230,6 @@ note_boxing :: proc(found: ^Scan, value: ^ast.Expr) {
 	if basic, is_basic := expected.variant.(sema.Basic); is_basic && basic.kind == .Any {
 		note_address(found, value, value.end.offset)
 	}
-}
-
-@(private = "file")
-writes_its_arguments_out :: proc(found: ^Scan, call: ^ast.Call_Expr) -> bool {
-	callee := ast.unparen_expr(call.expr)
-	if selector, is_selector := callee.derived.(^ast.Selector_Expr); is_selector {
-		callee = selector.field
-	}
-	operand, ok := sema.operand_of_expression(found.session, found.file, callee)
-	if !ok || operand.symbol == nil || operand.symbol.package_ == nil {
-		return false
-	}
-	directory := operand.symbol.package_.directory
-	return strings.has_suffix(directory, "/core/fmt") || strings.has_suffix(directory, "/core/log")
 }
 
 @(private = "file")

@@ -211,6 +211,19 @@ refactorings_leave_the_argument_whose_code_is_received :: proc(t: ^testing.T) {
 }
 
 @(test)
+extract_variable_takes_code_out_of_an_assertion :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+ run :: proc(n: int) {
+-	assert(<sel|n * 2|> > 0)
++	product := n * 2
++	assert(product > 0)
+ }
+`)
+}
+
+@(test)
 inline_variable_leaves_a_group_to_the_type_that_chooses_from_it :: proc(t: ^testing.T) {
 	expect_refused_refactoring(t, INLINE, "group of procedures", `
  package game

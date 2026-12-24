@@ -581,8 +581,8 @@ refactorings_keep_what_can_fail_behind_the_calls_before_it :: proc(t: ^testing.T
  report :: proc() -> int { return 0 }
  take :: proc(a, b: int) {}
 
- run :: proc(xs: []int) {
- 	take(report(), <sel|xs[2]|>)
+ run :: proc(n: int) {
+ 	take(report(), <sel|10 / n|>)
  }
 `)
 	expect_refused_refactoring(t, EXTRACT, "'report' is called before it", `
