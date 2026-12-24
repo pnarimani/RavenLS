@@ -31,22 +31,28 @@ Addition :: struct {
 }
 
 @(private)
-occurrences_of :: proc(x: ^Extraction) -> (found: [][]^ast.Node, reason: refactor.Reason) {
+occurrences_of :: proc(x: ^Extraction) -> [][]^ast.Node {
 	matches := refactor.equal_values(x.found, x.value)
 	inside := make([dynamic][]^ast.Node)
 	for path in matches {
 		if len(path) <= x.body_at || path[x.body_at] != x.path[x.body_at] {
 			continue
 		}
-		if problem := place_problem(x, path); problem != nil {
-			return nil, problem
+		if can_be_replaced(x, path) {
+			append(&inside, path)
 		}
-		if problem := evaluation_problem(x, path); problem != nil {
-			return nil, problem
-		}
-		append(&inside, path)
 	}
-	return inside[:], nil
+	return inside[:]
+}
+
+@(private = "file")
+can_be_replaced :: proc(x: ^Extraction, path: []^ast.Node) -> bool {
+	for node in path[x.body_at:len(path) - 1] {
+		if _, is_procedure := node.derived.(^ast.Proc_Lit); is_procedure {
+			return false
+		}
+	}
+	return place_problem(x, path) == nil && refactor.use_of_value(x.found, path) == nil && refactor.changes_before_use(x.found, x.effects, x.body.pos.offset, path) == ""
 }
 
 @(private = "file")
@@ -207,9 +213,9 @@ plan_extraction :: proc(r: ^Refactoring, start, end: int, variant: Variant) -> (
 	places := [][]^ast.Node{x.path}
 	r.renamed_at = x.start
 	if variant == .All {
-		places, reason = occurrences_of(&x)
-		if reason != nil || len(places) < 2 {
-			refactor.refuse(r, reason.? or_else "the occurrences changed")
+		places = occurrences_of(&x)
+		if len(places) < 2 {
+			refactor.refuse(r, "the occurrences changed")
 			return true
 		}
 	}

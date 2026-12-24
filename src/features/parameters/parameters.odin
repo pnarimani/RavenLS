@@ -99,13 +99,10 @@ offer_extraction :: proc(ctx: ^request.Context, start, end: int, actions: ^[dyna
 		return
 	}
 	offer_variant(&search, TITLE_EXTRACT, EXTRACT, start, end, actions)
-	places, all_reason := occurrences_of(&x)
+	places := occurrences_of(&x)
 	if len(places) > 1 {
 		title := fmt.aprintf("%s, replace %d occurrences", TITLE_EXTRACT, len(places))
 		offer_variant(&search, title, EXTRACT_ALL, start, end, actions)
-	} else if all_reason != nil {
-		title := fmt.aprintf("%s, replace all occurrences", TITLE_EXTRACT)
-		refactor.append_disabled(ctx, actions, title, lsp.REFACTOR_EXTRACT, all_reason.?)
 	}
 	if x.is_constant && len(x.uses) == 0 {
 		title := fmt.aprintf("%s with a default value", TITLE_EXTRACT)

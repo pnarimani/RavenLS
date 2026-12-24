@@ -1097,3 +1097,88 @@ extract_parameter_picks_a_name_that_is_free_in_the_variant_of_another_file :: pr
  }
 `, is_indexed = true)
 }
+
+@(test)
+extract_parameter_replaces_all_around_a_procedure_literal :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER + ", replace 2 occurrences", name = "count", diff = `
+ package game
+
+-f :: proc() -> int {
+-	x := <sel|7|>
++f :: proc(count: int) -> int {
++	x := count
+ 	g := proc() -> int { return 7 }
+-	return x + g() + 7
++	return x + g() + count
+ }
+
+ run :: proc() {
+-	_ = f()
++	_ = f(7)
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_replaces_all_around_a_place_for_a_constant :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER + ", replace 2 occurrences", name = "count", diff = `
+ package game
+
+-f :: proc() -> int {
++f :: proc(count: int) -> int {
+ 	a: [7]int
+-	return <sel|7|> + len(a) + 7
++	return count + len(a) + count
+ }
+
+ run :: proc() {
+-	_ = f()
++	_ = f(7)
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_replaces_all_around_code_that_is_received_as_text :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER + ", replace 2 occurrences", name = "twice", diff = `
+ package game
+
+ check :: proc(value: int, code := #caller_expression(value)) {}
+
+-f :: proc(x: int) -> int {
++f :: proc(x: int, twice: int) -> int {
+ 	check(x * 2)
+-	return <sel|x * 2|> + x * 2
++	return twice + twice
+ }
+
+ run :: proc() {
+-	_ = f(3)
++	_ = f(3, 3 * 2)
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_replaces_all_that_still_have_the_same_value :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER + ", replace 2 occurrences", name = "twice", diff = `
+ package game
+
+ g := 1
+
+-f :: proc() -> int {
+-	x := <sel|g * 2|>
+-	y := g * 2
++f :: proc(twice: int) -> int {
++	x := twice
++	y := twice
+ 	g = 5
+ 	return x + y + g * 2
+ }
+
+ run :: proc() {
+-	_ = f()
++	_ = f(g * 2)
+ }
+`, is_indexed = true)
+}
