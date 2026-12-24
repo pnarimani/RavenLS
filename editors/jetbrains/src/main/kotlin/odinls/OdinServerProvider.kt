@@ -3,18 +3,15 @@ package odinls
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.process.OSProcessHandler
 import com.intellij.ide.trustedProjects.TrustedProjects
-import com.intellij.notification.Notification
-import com.intellij.notification.NotificationAction
-import com.intellij.notification.NotificationType
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
-import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.SystemInfo
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.Lsp4jClient
 import com.intellij.platform.lsp.api.LspServer
 import com.intellij.platform.lsp.api.LspServerDescriptor
+import com.intellij.platform.lsp.api.LspServerListener
 import com.intellij.platform.lsp.api.LspServerManager
 import com.intellij.platform.lsp.api.LspServerNotificationsHandler
 import com.intellij.platform.lsp.api.LspServerSupportProvider
@@ -23,6 +20,8 @@ import com.intellij.platform.lsp.api.customization.LspCustomization
 import com.intellij.platform.lsp.api.customization.LspFormattingSupport
 import com.intellij.platform.lsp.api.lsWidget.LspServerWidgetItem
 import com.intellij.util.EnvironmentUtil
+import com.intellij.util.execution.ParametersListUtil
+import org.eclipse.lsp4j.InitializeResult
 import java.nio.file.Path
 
 class OdinServerProvider : LspServerSupportProvider {
@@ -31,9 +30,10 @@ class OdinServerProvider : LspServerSupportProvider {
 		val setting = service<OdinSettings>().serverPath
 		val program = locateServer(setting, surroundings(project))
 		if (program == null) {
-			project.service<MissingServer>().report(setting)
+			project.service<ServerProblems>().missing(setting)
 			return
 		}
+		project.service<ServerProblems>()
 		val roots = project.service<OdinRoots>()
 		if (file.isOdin) roots.enter(file)
 		roots.rootOf(file)?.let { serverStarter.ensureServerStarted(OdinServer(project, it, program)) }
@@ -50,7 +50,7 @@ class OdinServerProvider : LspServerSupportProvider {
 	)
 }
 
-private class OdinServer(project: Project, private val root: VirtualFile, private val program: Path) :
+class OdinServer(project: Project, private val root: VirtualFile, val program: Path) :
 	LspServerDescriptor(project, "odinls", root) {
 	override val lspCustomization = object : LspCustomization() {
 		override val commandsCustomizer = OdinCommands()
@@ -59,16 +59,26 @@ private class OdinServer(project: Project, private val root: VirtualFile, privat
 		}
 	}
 
+	override val lspServerListener = object : LspServerListener {
+		override fun serverInitialized(params: InitializeResult) =
+			project.service<ServerProblems>().checkVersion(program, params.serverInfo?.version)
+	}
+
 	override fun isSupportedFile(file: VirtualFile) = file.isOdin && project.service<OdinRoots>().rootOf(file) == root
 
 	override fun getLanguageId(file: VirtualFile) = "odin"
 
-	override fun createCommandLine() = GeneralCommandLine(program.toString()).withWorkingDirectory(root.toNioPath())
+	override fun createCommandLine() = GeneralCommandLine(program.toString())
+		.withParameters(ParametersListUtil.parse(service<OdinSettings>().serverArguments))
+		.withCharset(Charsets.UTF_8)
+		.withWorkingDirectory(root.toNioPath())
 
 	override fun startServerProcess(): OSProcessHandler {
 		val output = project.service<OdinOutput>()
 		output.print("Starting $program in ${root.path}")
-		return super.startServerProcess().also(output::follow)
+		val trace = service<OdinSettings>().trace
+		val process = if (trace == Trace.OFF) super.startServerProcess() else TracedProcess(createCommandLine(), trace, output::print)
+		return process.also(output::follow)
 	}
 
 	override fun createLsp4jClient(handler: LspServerNotificationsHandler) =
@@ -76,29 +86,6 @@ private class OdinServer(project: Project, private val root: VirtualFile, privat
 }
 
 fun restartServers(project: Project) {
-	project.service<MissingServer>().forget()
+	project.service<ServerProblems>().forget()
 	LspServerManager.getInstance(project).stopAndRestartIfNeeded(OdinServerProvider::class.java)
-}
-
-@Service(Service.Level.PROJECT)
-class MissingServer(private val project: Project) {
-	private var reported: String? = null
-
-	@Synchronized
-	fun report(setting: String) {
-		if (setting == reported) return
-		reported = setting
-		val text = "The Odin language server was not found at \"$setting\". Build it with \"make release\" and choose bin/odinls in the settings."
-		project.service<OdinOutput>().print(text)
-		Notification("odinls", text, NotificationType.ERROR)
-			.addAction(NotificationAction.createSimple("Open Settings") {
-				ShowSettingsUtil.getInstance().showSettingsDialog(project, OdinConfigurable::class.java)
-			})
-			.notify(project)
-	}
-
-	@Synchronized
-	fun forget() {
-		reported = null
-	}
 }

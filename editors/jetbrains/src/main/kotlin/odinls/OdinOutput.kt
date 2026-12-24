@@ -92,9 +92,7 @@ class OdinOutput(private val project: Project) : Disposable {
 		}
 
 		override fun actionPerformed(event: AnActionEvent) {
-			val window = ToolWindowManager.getInstance(event.project ?: return).getToolWindow("odinls") ?: return
-			window.isAvailable = true
-			window.activate(null)
+			showOdinOutput(event.project ?: return)
 		}
 	}
 
@@ -102,4 +100,10 @@ class OdinOutput(private val project: Project) : Disposable {
 		const val MOST_LINES = 10_000
 		val MESSAGES = setOf("showMessage", "logMessage")
 	}
+}
+
+fun showOdinOutput(project: Project) {
+	val window = ToolWindowManager.getInstance(project).getToolWindow("odinls") ?: return
+	window.isAvailable = true
+	window.activate(null)
 }

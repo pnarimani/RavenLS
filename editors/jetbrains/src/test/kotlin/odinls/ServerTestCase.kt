@@ -43,7 +43,7 @@ abstract class ServerTestCase : UsefulTestCase() {
 	override fun tearDown() {
 		RunAll.runAll(
 			{ LspServerManager.getInstance(fixture.project).stopServers(OdinServerProvider::class.java) },
-			{ service<OdinSettings>().serverPath = "odinls" },
+			{ service<OdinSettings>().loadState(OdinSettings.Values()) },
 			{ fixture.tearDown() },
 			{ super.tearDown() },
 		)
