@@ -409,7 +409,7 @@ link_to_line :: proc(state: ^State, members: ^[dynamic]Member, index: i32, line,
 	token := state.tokens[index]
 	end := end_of_line(state, other_line)
 	other := first_at_column(state, state.lines[other_line].first_token + 1, end, token.old_column)
-	if other >= end || state.tokens[other].old_column != token.old_column || !have_same_part(state, other, index) || state.tokens[other - 1].kind != state.tokens[index - 1].kind {
+	if other >= end || state.tokens[other].old_column != token.old_column || !have_same_part(state, other, index) || !is_closing(token.kind) && state.tokens[other - 1].kind != state.tokens[index - 1].kind {
 		return false
 	}
 	link(state, members, other, index, other_line, line, .Left)
