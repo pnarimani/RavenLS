@@ -174,7 +174,7 @@ keep_padding :: proc(state: ^State) {
 		for index in line.first_token + 1 ..< end_of_line(state, number) {
 			token := &state.tokens[index]
 			opener := state.tokens[index - 1]
-			if token.space != .None || token.old_gap == 0 || opener.kind != .Open_Paren && opener.kind != .Open_Bracket {
+			if token.space != .None || token.old_gap == 0 || is_closing(token.kind) || opener.kind != .Open_Paren && opener.kind != .Open_Bracket {
 				continue
 			}
 			if is_padded_at(state, number - 1, opener.old_column) || is_padded_at(state, number + 1, opener.old_column) {
@@ -195,7 +195,7 @@ is_padded_at :: proc(state: ^State, line: int, column: i32) -> bool {
 		return false
 	}
 	kind, next := state.tokens[index].kind, state.tokens[index + 1]
-	return (kind == .Open_Paren || kind == .Open_Bracket) && (next.old_gap > 0 || next.kind == .Open_Paren)
+	return (kind == .Open_Paren || kind == .Open_Bracket) && !is_closing(next.kind) && (next.old_gap > 0 || next.kind == .Open_Paren)
 }
 
 @(private = "file")

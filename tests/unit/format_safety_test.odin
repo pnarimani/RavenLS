@@ -287,9 +287,8 @@ no_comma_is_added_behind_a_semicolon :: proc(t: ^testing.T) {
 @(test)
 a_change_next_to_code_that_the_parser_skips_is_refused :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
-	code := "\nults)\nforei lib\\\n {\n}"
-	formatted := format.apply(code, format.edits_in(code, {6, 10}))
-	testing.expectf(t, strings.contains(formatted, "lib\\\n"), "%q", formatted)
+	code := "package x\n\n@(a)\n---\nimport \"core:fmt\";\n@\n"
+	testing.expect_value(t, format.apply(code, format.edits_of(code)), code)
 }
 
 @(test)
