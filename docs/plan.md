@@ -44,14 +44,14 @@
 9. **Finish:** Neovim setup, small VS Code extension, small plugin for JetBrains IDEs (Rider, IntelliJ IDEA and others with JetBrains' own LSP support), README, and a check that Linux and Windows targets compile.
 
 ## How the work runs
-- I only coordinate. Opus 5.6 agents on medium effort implement, each owning separate folders so they don't collide.
+- I only coordinate. Sonnet 5.6 agents on high effort implement in parallel, each owning separate folders so they don't collide.
 - Tests come first, and every feature needs all three kinds:
   - **Unit:** Odin snippets with cursor markers, including broken and half-typed code.
   - **Integration:** several packages and collections together, with real `core` and `vendor` code.
   - **End to end:** the real binary over stdio, with edits, cancellation and out-of-order requests.
 - A milestone isn't done while a finished feature lacks any of these, or a test fails.
 - Our definitions and types are also compared with the compiler's own `-export-semantics` output across core and vendor.
-- After every milestone, an Opus 5.6 reviewer on high effort checks performance and quality. Its findings are fixed on the feature branches, then I merge them to `main` before the next milestone.
+- An Opus 5.6 reviewer on high effort checks the performance and quality of every feature branch. Its findings are fixed there. Then I run all tests once on the merged state and merge to `main` without fast-forward.
 - Each implementation agent works on its own feature branch, in its own git worktree, and commits in small chunks.
 - Commit messages describe the intention behind the code. The code itself contains no comments.
 - No agent may open or search for existing Odin language servers.
