@@ -342,7 +342,12 @@ check_exit :: proc(source: ^Source, choice: Choice, around: Surroundings, exit: 
 			}
 		}
 	}
-	if problem := check_names(source, choice, around, moved.names[:], later, is_followed); problem != "" {
+	if around.is_in_when {
+		for statement in statements_after(choice.path, around.scope_at) {
+			mention(&later, statement)
+		}
+	}
+	if problem := check_names(source, choice, around, moved.names[:], later, is_followed || around.is_in_when); problem != "" {
 		return problem
 	}
 	if !is_followed {

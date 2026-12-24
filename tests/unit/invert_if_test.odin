@@ -3026,3 +3026,17 @@ invert_if_keeps_what_is_set_up_in_a_when_until_the_end_of_its_scope :: proc(t: ^
 		expect_refused_refactoring(t, INVERT, entry.reason, strings.concatenate({"package game\n\nuse :: proc(v: int) {}\n\n", entry.code}))
 	}
 }
+
+@(test)
+invert_if_lets_no_name_of_a_body_reach_past_its_when :: proc(t: ^testing.T) {
+	refused := []struct {
+		reason, code: string,
+	} {
+		{"uses another 'x'", "run :: proc(x: int, c: bool) {\n\twhen true {\n\t\ti<|>f c {\n\t\t\tx := x\n\t\t\tuse(x)\n\t\t} else {\n\t\t\treturn\n\t\t}\n\t}\n\tuse(x)\n}\n"},
+		{"uses another 'total'", "total := 7\nrun :: proc(c: bool) {\n\twhen true {\n\t\ti<|>f c {\n\t\t\ttotal := 2\n\t\t\tuse(total)\n\t\t} else {\n\t\t\treturn\n\t\t}\n\t}\n\tuse(total)\n}\n"},
+		{"uses another 'x'", "run :: proc(c: bool) {\n\tx := 1\n\t{\n\t\twhen true {\n\t\t\twhen true {\n\t\t\t\ti<|>f c {\n\t\t\t\t\tx := 2\n\t\t\t\t\tuse(x)\n\t\t\t\t} else {\n\t\t\t\t\treturn\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t\tuse(x)\n\t}\n}\n"},
+	}
+	for entry in refused {
+		expect_refused_refactoring(t, INVERT, entry.reason, strings.concatenate({"package game\n\nuse :: proc(v: int) {}\n\n", entry.code}))
+	}
+}

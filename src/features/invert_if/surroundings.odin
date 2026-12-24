@@ -73,6 +73,26 @@ surroundings_of :: proc(choice: Choice) -> (around: Surroundings) {
 }
 
 @(private)
+statements_after :: proc(path: []^ast.Node, outermost: int) -> []^ast.Stmt {
+	after := make([dynamic]^ast.Stmt)
+	for at := len(path) - 1; at > outermost; at -= 1 {
+		statements: []^ast.Stmt
+		#partial switch parent in path[at - 1].derived {
+		case ^ast.Block_Stmt:
+			statements = parent.stmts
+		case ^ast.Case_Clause:
+			statements = parent.body
+		}
+		for statement, i in statements {
+			if cast(^ast.Node)statement == path[at] {
+				append(&after, ..statements[i + 1:])
+			}
+		}
+	}
+	return after[:]
+}
+
+@(private)
 is_before_an_else :: proc(path: []^ast.Node) -> bool {
 	#reverse for node, i in path[:len(path) - 1] {
 		child := path[i + 1]
