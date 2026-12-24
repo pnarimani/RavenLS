@@ -192,6 +192,10 @@ open_line :: proc(plan: ^Plan, file: ^syntax.File, anchor: Anchor) -> (line: Lin
 			line.indent = strings.concatenate({line.indent, "\t"})
 		case strings.has_suffix(before, ";"):
 			from = len(strings.trim_right(before[:from - 1], " \t"))
+			if anchor.holder != nil && anchor.holder.pos.offset >= line_start {
+				close_on_own_line(plan, file, anchor, start, line.indent, line.newline)
+				line.indent = strings.concatenate({line.indent, "\t"})
+			}
 		case strings.has_suffix(before, "{"):
 			close_on_own_line(plan, file, anchor, start, line.indent, line.newline)
 			line.indent = strings.concatenate({line.indent, "\t"})

@@ -103,10 +103,20 @@ chosen_between :: proc(site: Site, value: ^ast.Expr) -> ^sema.Type {
 	}
 	own := type_of_part(site, right if is_left_dependent else left)
 	given := place_at(site, len(site.path) - 1).type
-	if given == nil || own == nil || sema.text_of_type(site.session, given, context.temp_allocator) == sema.text_of_type(site.session, own, context.temp_allocator) {
+	if given == nil || own == nil || !is_union(given) && sema.text_of_type(site.session, given, context.temp_allocator) == sema.text_of_type(site.session, own, context.temp_allocator) {
 		return nil
 	}
 	return given
+}
+
+@(private = "file")
+is_union :: proc(type: ^sema.Type) -> bool {
+	base := sema.base_type(type)
+	if base == nil {
+		return false
+	}
+	_, ok := base.variant.(sema.Union)
+	return ok
 }
 
 @(private = "file")

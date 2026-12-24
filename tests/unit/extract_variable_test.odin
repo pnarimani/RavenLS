@@ -906,3 +906,20 @@ lock :: proc() -> bool { return true }
 unlock :: proc() {}
 `)
 }
+
+@(test)
+extract_variable_indents_in_a_block_of_one_line :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+ f :: proc(a: int) {}
+
+ run :: proc() {
+-	{x := 2; f(<sel|x + 2|>)}
++	{x := 2
++		sum := x + 2
++		f(sum)
++	}
+ }
+`)
+}

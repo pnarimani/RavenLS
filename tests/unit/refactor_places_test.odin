@@ -189,10 +189,10 @@ refactorings_type_the_value_of_a_bit_field_and_of_a_union_ternary :: proc(t: ^te
  Kind :: enum { A, B }
  Value :: union { int, Kind }
 
- run :: proc(n: int, flag: bool) -> Value {
+ run :: proc(n: Value, flag: bool) -> Value {
 -	return <sel|n if flag else .B|>
-+	n2: Value = n if flag else .B
-+	return n2
++	value: Value = n if flag else .B
++	return value
  }
 `)
 }
