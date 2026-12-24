@@ -168,7 +168,7 @@ checks['code action'] = function(row)
   eventually(function()
     vim.lsp.buf.code_action({
       apply = true,
-      range = { start = { line, column }, ['end'] = { line, column + row.select } },
+      range = { start = { line, column }, ['end'] = { line, column + row.select - 1 } },
       filter = function(action)
         return action.title == row.title
       end,

@@ -21,6 +21,7 @@ A package may import only the packages listed next to it, plus `base` and `core`
 | `src/documentation` | Declarations as their author wrote them, and doc comments as Markdown or plain text | `lsp`, `sema`, `syntax` |
 | `src/request` | What a handler sees: the context, method and provider registration | everything above, except `arenas`, `tasks` and `threads` |
 | `src/usages` | Every usage of a name, what the code does with it, and whether a new name fits | everything above, except `tasks` and `threads` |
+| `src/refactor` | What refactorings share: planned edits, checking the result, the code that a selection means, names and effects of code, writing types and new names | everything above, except `tasks` and `threads` |
 | `src/features/<name>` | One editor feature | everything above, except `arenas`, `tasks` and `threads` |
 | `src/features` | The table of all features | `request`, `features/<name>` |
 | `src/service` | The contract of a background service | `arenas`, `cancellation`, `index`, `lsp`, `snapshot`, `syntax`, `threads`, `workspace` |
@@ -274,7 +275,7 @@ Tables of the declarations in each file are shared by all programs.
 The resolver reads files with `snapshot.hold_file(session.files, path)`, never from `workspace.Sources`, so it sees the same versions as the handler.
 
 ### Finding usages and changing names
-`src/usages` finds every usage of a name. Find usages and rename are thin layers over it, and refactorings should be too:
+`src/usages` finds every usage of a name. Find usages, rename and the refactorings are layers over it:
 
 ```odin
 search: usages.Search
@@ -311,6 +312,32 @@ Ask these before you introduce or change a name:
 - `sema.link_of(symbol)` tells whether the linker knows the declaration by its name.
 
 These see names that are hidden by the new one. The other way round, a deeper scope may capture the new name. So check the result as rename does: `usages.begin_edited(&edited, ctx, texts)` starts a search in which files have other texts, although nothing was written. The texts are created one file at a time, when they are needed. Resolve what you changed there, and check that the older usages of the new name still mean the same (`src/features/rename/result.odin`).
+
+### Refactoring
+A refactoring that changes code is planned, checked and only then sent. `src/refactor` has what that takes; `src/features/rename` and `src/features/variables` are built on it.
+
+```odin
+plan: refactor.Plan
+refactor.begin(&plan, &search)
+text := refactor.begin_text(&plan, file, start, end) // replaces file.text[start:end]
+value := refactor.declare(&text, "value")
+refactor.write(&text, " := ")
+refactor.copy_code(&text, ctx.file, from, to)
+refactor.finish_text(&text)
+refactor.check(&plan)
+if plan.reason == "" { edit := refactor.workspace_edit(ctx, &plan) }
+```
+
+- **Edits** of several files are collected in a `Plan`: `add_edit`, `replace`, or a `Text` that is written piece by piece. A plan whose edits overlap is refused. `refuse` keeps the first reason why the change is not possible. `new_text_of` gives the text of a changed file, `new_offset` where an offset ends up.
+- **Checking** (`check`): the changed files are resolved again, although nothing was written. Every name in copied code (`copy_code`), every declared and used name (`declare`, `use`, `refer`) and every older usage of a word in `plan.watched` must mean what was meant, and no syntax error may be new. `plan.also` lists files without edits to check as well. Write code through these procedures, or `check` cannot see it. A name that nobody can resolve is never safe: `check` refuses to copy it, and a feature should refuse it when it offers the action (`names_within` with `written == nil` that is not `is_member`).
+- **Selections:** `select` turns a selection or a cursor into an expression (`path[expression]`) or a run of `statements`, or gives the reason why it is neither.
+- **Names:** `scan` resolves every name of the declaration around an offset, once. `names_in_range` lists the names of a range with their declaration, what is done with them, whether they are declared inside and used afterwards.
+- **Effects:** `effects_of` tells whether code calls, leaves (`or_return`), can panic or creates something, and what it reads. `changes_between` and `changes_before_use` tell whether that may change between two places, `order_changes` whether moving it would change the order of evaluation. All take what they do not know as unsafe: any call may change anything that is not a local whose address was never taken. `sema.storage_of` says which variable a place belongs to and whether a pointer lies in between, `sema.holding_of` the same for one step; use them for every such question. `effects.runs_later` names a call of a `@(deferred_*)` procedure, which must not move, and `effects.of_folder` what reads files relative to the folder it is written in, which must not move to another one. `receives_code` tells that a procedure gets the code of an argument as text (`#caller_expression`).
+- **Places:** `anchor_of` finds where a statement can be added before an expression, `open_line` and `close_line` write it, adding braces where `do`, `else if` or `defer` need them. `evaluation_of` tells whether an expression is evaluated repeatedly, only sometimes, or has to be constant. `needs_parentheses(code, path, value)` tells whether code that replaces `path` needs them.
+- **Values:** `is_value_place` and `use_of_value` tell whether an expression is a value that a name can stand for. `place_type` answers which type the place an expression stands in gives it, for extracting and for inlining alike: a declared type, whether a member of a group or a generic parameter is chosen by it (`is_chosen`), or whether the value is converted there. `context_dependence` and `dependence` tell whether the type of an expression comes from that place (untyped constants, comparisons, `.Red`, `{}`), and `written_type` which type to write when it moves away from there. The compiler computes operators and conversions on constants itself, without wrapping and with other precision: `folds_when_constant` tells whether replacing a variable with its value would make it do so, and `compute_around` how far the result stays the same. `equal_values` finds the expressions that mean the same as one and need the same type. The bodies of closed files are only parsed when the analysis needs them, so get nodes of a file with `sema.bodies_in` and `sema.path_in`, or they are not the ones the analysis knows.
+- **Names and types:** `suggest_name` and `free_name` give a new name, `write_name` and `write_type` write one as the file has to, adding imports, and `copy_qualified` copies code into another package.
+- **Proof on real code:** `tests/semantics/refactorings.odin` applies refactorings at many places of packages, compiles for four targets, runs `main` packages and compares what every name means. `tests/probes/refactor_code` runs it on any package.
+- **Code actions:** offering one runs at every move of the cursor. Without `codeAction/resolve` (`can_resolve_later`) the edit has to be computed right away, so keep the work before it small. `data_of` and `read_data` carry the request over to resolving, `append_disabled` offers an action with the reason why it is not possible, and `rename_command` lets the user rename what was added.
 
 ## Adding a background service
 Create `src/services/<name>/<name>.odin` with a `SERVICE`, and add it to `ALL` in `src/services/services.odin`. All callbacks except `start` and `stop` are optional.

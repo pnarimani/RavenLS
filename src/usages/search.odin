@@ -112,6 +112,12 @@ Visitor :: struct {
 	each: proc(usage: ^Usage, data: rawptr),
 }
 
+usage_of :: proc(session: ^sema.Session, file: ^syntax.File, occurrence: sema.Occurrence) -> (usage: Usage) {
+	usage = {occurrence = occurrence, file = file, session = session}
+	classify(&usage)
+	return
+}
+
 visit_in_file :: proc(search: ^Search, subject: ^Subject, file: ^syntax.File, data: ^$T, each: proc(usage: ^Usage, data: ^T)) {
 	words := make([dynamic]string)
 	append(&words, subject.name)
@@ -174,12 +180,7 @@ visit_file :: proc(search: ^Search, subject: ^Subject, word, path: string, words
 
 @(private)
 report :: proc(occurrence: sema.Occurrence, file: ^syntax.File, session: ^sema.Session, visitor: Visitor, is_import_a_usage := false) {
-	usage := Usage {
-		occurrence = occurrence,
-		file       = file,
-		session    = session,
-	}
-	classify(&usage)
+	usage := usage_of(session, file, occurrence)
 	if usage.role == .Declaration && is_import_a_usage {
 		usage.role = .Import
 	}

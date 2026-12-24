@@ -46,6 +46,11 @@ Client_Capabilities :: struct {
 	},
 	text_document: struct {
 		code_action:         struct {
+			data_support:     bool `json:"dataSupport"`,
+			disabled_support: bool `json:"disabledSupport"`,
+			resolve_support:  struct {
+				properties: []string,
+			} `json:"resolveSupport"`,
 			literal_support: Maybe(Code_Action_Literal_Support) `json:"codeActionLiteralSupport"`,
 		} `json:"codeAction"`,
 		publish_diagnostics: struct {

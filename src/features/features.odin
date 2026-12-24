@@ -19,6 +19,7 @@ import "selection"
 import "semantic_tokens"
 import "signatures"
 import "using_actions"
+import "variables"
 import "workspace_symbols"
 
 ALL := []request.Feature{
@@ -40,5 +41,6 @@ ALL := []request.Feature{
 	semantic_tokens.FEATURE,
 	signatures.FEATURE,
 	using_actions.FEATURE,
+	variables.FEATURE,
 	workspace_symbols.FEATURE,
 }

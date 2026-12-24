@@ -2,13 +2,12 @@ package rename
 
 import "../../index"
 import "../../lsp"
+import "../../refactor"
 import "../../request"
 import "../../snapshot"
 import "../../syntax"
 import "../../usages"
 import "../../workspace"
-import "core:slice"
-import "core:strings"
 
 FEATURE := request.Feature {
 	methods   = METHODS,
@@ -77,7 +76,7 @@ rename :: proc(ctx: ^request.Context, params: lsp.Rename_Params) -> Maybe(lsp.Wo
 		request.fail(ctx, .Request_Failed, plan.reason)
 		return nil
 	}
-	return workspace_edit(ctx, &plan)
+	return refactor.workspace_edit(ctx, &plan)
 }
 
 @(private = "file")
@@ -109,50 +108,4 @@ is_small_search :: proc(search: ^usages.Search, subject: ^usages.Subject, new_na
 		}
 	}
 	return true
-}
-
-@(private = "file")
-workspace_edit :: proc(ctx: ^request.Context, plan: ^Plan) -> (edit: lsp.Workspace_Edit) {
-	has_versions := ctx.client.capabilities.workspace.workspace_edit.document_changes
-	documents := make([dynamic]lsp.Text_Document_Edit)
-	for file in plan.files {
-		edits := make([]lsp.Text_Edit, len(file.edits))
-		source := usages.file_at(plan.search, file.path)
-		for change, i in file.edits {
-			edits[i] = {request.range_of(ctx, source, change.start, change.end), change.text}
-		}
-		uri := strings.clone(source.uri)
-		if !has_versions {
-			edit.changes[uri] = edits
-			continue
-		}
-		document := lsp.Text_Document_Edit{edits = edits}
-		document.text_document.uri = uri
-		if open := snapshot.find_open_file(ctx.view, file.path); open != nil {
-			document.text_document.version = open.version
-		}
-		append(&documents, document)
-	}
-	edit.document_changes = documents[:]
-	return
-}
-
-@(private)
-sort_plan :: proc(plan: ^Plan) {
-	slice.sort_by(plan.files[:], proc(a, b: ^File_Edits) -> bool {
-		return a.path < b.path
-	})
-	for file in plan.files {
-		slice.stable_sort_by(file.edits[:], proc(a, b: Edit) -> bool {
-			return a.start < b.start
-		})
-		count := 0
-		for edit in file.edits {
-			if count == 0 || file.edits[count - 1].start != edit.start {
-				file.edits[count] = edit
-				count += 1
-			}
-		}
-		resize(&file.edits, count)
-	}
 }

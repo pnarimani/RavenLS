@@ -62,6 +62,7 @@ Options :: struct {
 	wants_flat_symbols: bool,
 	folds_characters:   bool,
 	completion_items:   lsp.Completion_Item_Support,
+	eager_code_actions: bool,
 	token_types:        []string,
 	token_modifiers:    []string,
 	wants_refreshes:    bool,
@@ -76,6 +77,9 @@ ALL_ENCODINGS := []string{"utf-8", "utf-16"}
 
 @(rodata)
 ALL_MARKUP := []string{lsp.MARKDOWN, lsp.PLAIN_TEXT}
+
+@(rodata)
+RESOLVED_LATER := []string{"edit"}
 
 @(rodata)
 ALL_TOKEN_TYPES := []string{"namespace", "type", "class", "enum", "interface", "struct", "typeParameter", "parameter", "variable", "property", "enumMember", "event", "function", "method", "macro", "keyword", "modifier", "comment", "string", "number", "regexp", "operator", "decorator", "label"}
@@ -239,6 +243,11 @@ initialize :: proc(client: ^Client, options: Options, loc := #caller_location) -
 	params.capabilities.text_document.hover.content_format = options.markup
 	params.capabilities.text_document.signature_help.signature_information.documentation_format = options.markup
 	params.capabilities.text_document.signature_help.signature_information.active_parameter_support = true
+	params.capabilities.text_document.code_action.disabled_support = true
+	if !options.eager_code_actions {
+		params.capabilities.text_document.code_action.data_support = true
+		params.capabilities.text_document.code_action.resolve_support.properties = RESOLVED_LATER
+	}
 	params.capabilities.text_document.completion.completion_item = options.completion_items
 	params.capabilities.text_document.document_symbol.hierarchical = !options.wants_flat_symbols
 	params.capabilities.text_document.folding_range.line_folding_only = !options.folds_characters
