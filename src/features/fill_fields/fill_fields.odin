@@ -45,7 +45,7 @@ offer :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> []lsp.Co
 	refactor.begin(&plan, &search)
 	plan_fill(&plan, target)
 	if plan.reason == "" {
-		refactor.check(&plan)
+		check_fill(&plan, target.session, ctx.file)
 	}
 	if plan.reason != "" {
 		refactor.append_disabled(ctx, &actions, TITLE, lsp.REFACTOR_REWRITE, plan.reason)
@@ -77,7 +77,7 @@ resolve :: proc(ctx: ^request.Context, action: lsp.Code_Action) -> lsp.Code_Acti
 	refactor.begin(&plan, &search)
 	plan_fill(&plan, target)
 	if plan.reason == "" {
-		refactor.check(&plan)
+		check_fill(&plan, target.session, ctx.file)
 	}
 	if request.is_cancelled(ctx) {
 		return action

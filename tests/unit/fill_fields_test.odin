@@ -586,3 +586,43 @@ fill_fields_breaks_up_a_literal_in_a_do_body_which_still_parses :: proc(t: ^test
  }
 `)
 }
+
+@(test)
+fill_fields_follows_a_struct_that_is_declared_below_the_literal :: proc(t: ^testing.T) {
+	expect_refactoring(t, FILL, `
+ package game
+ 
+ run :: proc() {
+-	p := Player{<|>}
++	p := Player{
++		color = .Red,
++		health = 0,
++	}
+ 	_ = p
+ }
+ 
+ Color :: enum { Red, Green }
+ Player :: struct { color: Color, health: int }
+`)
+}
+
+@(test)
+fill_fields_works_in_a_file_for_another_platform :: proc(t: ^testing.T) {
+	expect_refactoring(t, FILL, `
+=== main.odin
+ #+build windows
+ package game
+ 
+ run :: proc() {
+-	h := Handle{<|>}
++	h := Handle{
++		id = 0,
++	}
+ 	_ = h
+ }
+=== handle_windows.odin
+ package game
+ 
+ Handle :: struct { id: int }
+`)
+}
