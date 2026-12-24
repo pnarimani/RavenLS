@@ -41,7 +41,11 @@ uses_of_parameter :: proc(session: ^sema.Session, file: ^syntax.File, procedure:
 	if !is_scanned {
 		return nil, problem, "the procedure could not be read"
 	}
-	declared := identifier_of(parameter.ident).pos.offset
+	named := identifier_of(parameter.ident)
+	if named == nil {
+		return nil, problem, "the name of the parameter cannot be read"
+	}
+	declared := named.pos.offset
 	start, end := syntax.extent_of(procedure.declaration)
 	declaring := make([dynamic]int)
 	field_start, field_end := syntax.extent_of(parameter.field)

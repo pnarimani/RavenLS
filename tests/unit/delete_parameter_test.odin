@@ -833,3 +833,12 @@ package trees
 visit :: proc(a, b: int) {}
 `, is_indexed = true)
 }
+
+@(test)
+delete_parameter_survives_a_flag_with_no_name_after_it :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, "Delete parameter", "cannot be read", `
+package game
+
+f :: proc(#no_alias<|>: ^int, n: int) {}
+`, is_indexed = true)
+}

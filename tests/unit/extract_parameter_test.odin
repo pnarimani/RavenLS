@@ -1232,3 +1232,18 @@ extract_parameter_renames_the_new_name_below_an_import_that_the_calls_keep_using
  HALF :: 180
 `, is_indexed = true)
 }
+
+@(test)
+extract_parameter_refuses_beside_a_flag_with_no_name_after_it :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT_PARAMETER, "a syntax error", `
+package game
+
+f :: proc(#no_alias: ^int, n: int) -> int {
+	return <sel|n * 2|>
+}
+
+run :: proc() {
+	_ = f(nil, 1)
+}
+`, is_indexed = true)
+}
