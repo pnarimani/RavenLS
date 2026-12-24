@@ -19,7 +19,7 @@ The defaults follow `base`, `core` and `vendor`, and change 1.5 % of their lines
 | `indentation` | `tabs` or `spaces` | `tabs` |
 | `tab_width` | 1 to 16: the spaces per level, and the width of a tab when columns are aligned | 4 |
 | `max_blank_lines` | 0 to 100 blank lines in a row | 2 |
-| `line_width` | 20 to 1000, or 0 for no limit. Longer lines put each element of their widest list on its own line. Comments at the end do not count, and lines without a list and rows of tables stay whole | 0 |
+| `line_width` | 20 to 1000, or 0 for no limit. Longer lines put each element of their widest list on its own line, and names that share a type stay together. Comments at the end do not count, and lines without a list and rows of tables stay whole | 0 |
 | `alignment` | `keep` keeps columns that are aligned and moves them together. `always` aligns constants, fields, values and comments in every group. `never` removes alignment | `keep` |
 | `braces` | `attached` moves `{` and `else` up to their statement, except below a `where` clause and in columns of one-line branches. `keep` leaves them | `attached` |
 | `semicolons` | `remove` removes the ones that a line break replaces, or `keep` | `remove` |
@@ -51,5 +51,5 @@ IDENTITY :: matrix[2, 2]f32{
 
 - Declarations with syntax errors stay as they are. The others in the file are formatted.
 - A selection is extended to whole lines. Selections and typed lines follow the indentation that the file already has, even if the project wants another one.
-- While typing, a line break and `;` format their line, and `}` its block. Only spaces and indentation change then.
+- While typing, a line break and `;` format their line, and `}` its block. Only spaces and indentation change then. As long as nothing follows in the block, a line break also keeps blanks that line something up with lines still to come, as before `=`, a comment or a type.
 - Before the server answers, it compares the words and comments of both versions, and the trees wherever a semicolon, comma or line break changed. If something differs, only spaces are changed in the declaration concerned. If that is not enough, the declaration stays as it is, and the others are formatted as usual.
