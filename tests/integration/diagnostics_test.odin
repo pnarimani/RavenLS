@@ -312,7 +312,7 @@ main :: proc() { sound.play() }
 	unused := client.diagnostics["main.odin"].items[0]
 	testing.expect(t, slice.equal(unused.tags, []lsp.Diagnostic_Tag{.Unnecessary}))
 	testkit.change_on_disk(client, "odinls.json", `{"collections": {"engine": "my engine"}}`)
-	expect_no_diagnostics(client, `
+	expect_diagnostics(client, `
 package game
 
 import "engine:sound"
@@ -320,9 +320,9 @@ import "core:fmt"
 
 VOLUME :: #config(VOLUME, 1)
 
-when VOLUME == 7 && ODIN_OS == .Windows {
+when VOLUME == 7 && ODIN_OS == .Windows <hint: not compiled for|{
 	level: int = "loud"
-}
+}|>
 
 main :: proc() { sound.play() }
 `)
@@ -371,15 +371,15 @@ volume: int = "loud"
 	testkit.open_document(client, "sound_windows.odin", "package game\n\nvolume: int = \"loud\"\n")
 	expect_diagnostics(client, `
 === ignored.odin
-#+build ignore
+<hint: not compiled for|#+build ignore
 package game
 
 score: int = "one"
-lives := <error: |)|>
+lives := <error: |)|>|>
 === sound_windows.odin
-package game
+<hint: not compiled for|package game
 
-volume: int = "loud"
+volume: int = "loud"|>
 `)
 }
 
@@ -705,7 +705,9 @@ import "core:strings"
 shout :: proc(name: string) -> string { return strings.to_upper(name) }
 `)
 	for path, published in client.diagnostics {
-		testing.expectf(t, len(published.items) == 0, "%s has %d problems, such as %v", path, len(published.items), published.items[0].message if len(published.items) > 0 else "")
+		for item in published.items {
+			testing.expectf(t, item.severity == .Hint, "%s has a problem: %s", path, item.message)
+		}
 	}
 }
 
