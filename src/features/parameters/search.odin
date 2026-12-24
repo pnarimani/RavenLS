@@ -36,6 +36,7 @@ Refactoring :: struct {
 	is_in_alias:   bool,
 	noted:         [dynamic]Noted_Call,
 	signature:     []Parameter,
+	has_omissions: bool,
 }
 
 @(private)
@@ -162,6 +163,7 @@ collect :: proc(usage: ^usages.Usage, r: ^Refactoring) {
 			return
 		}
 		append(&r.calls, Site{target.path, target.offset})
+		r.has_omissions ||= usage.call != nil && len(usage.call.args) < len(r.signature)
 	case .Import, .Package_Clause, .Argument_Name, .Field_Name:
 		return
 	case .Attribute:
@@ -336,7 +338,7 @@ for_each_file :: proc(r: ^Refactoring, data: ^$T, work_on: proc(r: ^Refactoring,
 	return r.reason == ""
 }
 
-@(private = "file")
+@(private)
 find_in_file :: proc(r: ^Refactoring, file: ^syntax.File) -> (work: File_Work, ok: bool) {
 	Search :: struct {
 		wanted:       map[int]Site,

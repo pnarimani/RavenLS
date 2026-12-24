@@ -4,6 +4,7 @@ import "../../lsp"
 import "../../refactor"
 import "../../request"
 import "../../syntax"
+import "../../text"
 import "../../usages"
 import "core:fmt"
 import "core:odin/ast"
@@ -15,10 +16,22 @@ FEATURE := request.Feature {
 }
 
 @(private = "file")
-KINDS := []string{lsp.REFACTOR_REWRITE}
+KINDS := []string{lsp.REFACTOR_EXTRACT, lsp.REFACTOR_REWRITE}
 
 @(private = "file")
 DELETE :: "delete_parameter"
+
+@(private = "file")
+EXTRACT :: "extract_parameter"
+
+@(private = "file")
+EXTRACT_ALL :: "extract_parameter_all"
+
+@(private = "file")
+EXTRACT_DEFAULT :: "extract_parameter_default"
+
+@(private = "file")
+TITLE_EXTRACT :: "Extract parameter"
 
 @(private = "file")
 Selected :: struct {
@@ -56,13 +69,121 @@ parameter_at :: proc(file: ^syntax.File, start, end: int) -> (selected: Selected
 
 @(private = "file")
 offer :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> []lsp.Code_Action {
-	if !request.is_code_action_wanted(lsp.REFACTOR_REWRITE, params.ctx.only) {
+	wants_extract := request.is_code_action_wanted(lsp.REFACTOR_EXTRACT, params.ctx.only)
+	wants_rewrite := request.is_code_action_wanted(lsp.REFACTOR_REWRITE, params.ctx.only)
+	if !wants_extract && !wants_rewrite {
 		return nil
 	}
 	start, end := request.offset_at(ctx, params.range.start), request.offset_at(ctx, params.range.end)
 	actions := make([dynamic]lsp.Code_Action)
-	offer_deletion(ctx, start, end, &actions)
+	if wants_extract && start < end {
+		offer_extraction(ctx, start, end, &actions)
+	}
+	if wants_rewrite {
+		offer_deletion(ctx, start, end, &actions)
+	}
 	return actions[:]
+}
+
+@(private = "file")
+offer_extraction :: proc(ctx: ^request.Context, start, end: int, actions: ^[dynamic]lsp.Code_Action) {
+	search: usages.Search
+	usages.begin(&search, ctx)
+	defer usages.end(&search)
+	x, reason, is_offered := analyze(&search, ctx.file, start, end)
+	if !is_offered {
+		return
+	}
+	if reason != nil {
+		refactor.append_disabled(ctx, actions, TITLE_EXTRACT, lsp.REFACTOR_EXTRACT, reason.?)
+		return
+	}
+	offer_variant(&search, &x, [][]^ast.Node{x.path}, TITLE_EXTRACT, EXTRACT, start, end, actions)
+	places, all_reason := occurrences_of(&x)
+	if len(places) > 1 {
+		title := fmt.aprintf("%s, replace %d occurrences", TITLE_EXTRACT, len(places))
+		offer_variant(&search, &x, places, title, EXTRACT_ALL, start, end, actions)
+	} else if all_reason != nil {
+		title := fmt.aprintf("%s, replace all occurrences", TITLE_EXTRACT)
+		refactor.append_disabled(ctx, actions, title, lsp.REFACTOR_EXTRACT, all_reason.?)
+	}
+	if x.is_constant && len(x.uses) == 0 {
+		title := fmt.aprintf("%s with a default value", TITLE_EXTRACT)
+		offer_variant(&search, &x, [][]^ast.Node{x.path}, title, EXTRACT_DEFAULT, start, end, actions)
+	}
+}
+
+@(private = "file")
+offer_variant :: proc(search: ^usages.Search, x: ^Extraction, places: [][]^ast.Node, title, data: string, start, end: int, actions: ^[dynamic]lsp.Code_Action) {
+	ctx := search.ctx
+	name := new_name_of(ctx, x)
+	if name == "" {
+		refactor.append_disabled(ctx, actions, title, lsp.REFACTOR_EXTRACT, "no free name was found")
+		return
+	}
+	action := lsp.Code_Action{title = title, kind = lsp.REFACTOR_EXTRACT}
+	plan: refactor.Plan
+	refactor.begin(&plan, search)
+	declared: refactor.Declared
+	if data == EXTRACT_DEFAULT {
+		declared = write_default(&plan, x, x.file, x.procedure, name)
+	} else {
+		declared = write_declaration(&plan, x, x.file, x.procedure, name, position_of_parameter(x.procedure, false))
+	}
+	if plan.reason != "" {
+		refactor.append_disabled(ctx, actions, title, lsp.REFACTOR_EXTRACT, plan.reason)
+		return
+	}
+	replace_values(&plan, x, places, name, declared)
+	action.command = refactor.rename_command(x.file.uri, position_after(&plan, x.file, x.start))
+	if refactor.can_resolve_later(ctx.client) {
+		action.data = refactor.data_of(ctx, data, start, end)
+		append(actions, action)
+		return
+	}
+	edit, reason, is_planned := plan_and_write(ctx, data, start, end)
+	if !is_planned {
+		return
+	}
+	if reason != "" {
+		refactor.append_disabled(ctx, actions, title, lsp.REFACTOR_EXTRACT, reason)
+		return
+	}
+	action.edit = edit
+	append(actions, action)
+}
+
+@(private = "file")
+position_after :: proc(plan: ^refactor.Plan, file: ^syntax.File, offset: int) -> lsp.Position {
+	code := refactor.new_text_of(plan, file)
+	moved := refactor.new_offset(plan, file.path, offset)
+	return text.position_at(code, text.line_starts(code), moved, plan.search.ctx.client.encoding)
+}
+
+@(private = "file")
+plan_and_write :: proc(ctx: ^request.Context, action: string, start, end: int) -> (edit: lsp.Workspace_Edit, reason: string, ok: bool) {
+	search: usages.Search
+	usages.begin(&search, ctx)
+	defer usages.end(&search)
+	r: Refactoring
+	refactor.begin(&r.plan, &search)
+	switch action {
+	case DELETE:
+		ok = plan_delete(&r, start, end)
+	case EXTRACT:
+		ok = plan_extraction(&r, start, end, .One)
+	case EXTRACT_ALL:
+		ok = plan_extraction(&r, start, end, .All)
+	case EXTRACT_DEFAULT:
+		ok = plan_extraction(&r, start, end, .Default)
+	}
+	if !ok {
+		return
+	}
+	if r.reason != "" {
+		return {}, r.reason, true
+	}
+	return refactor.workspace_edit(ctx, &r.plan), "", true
 }
 
 @(private = "file")
@@ -93,19 +214,15 @@ offer_deletion :: proc(ctx: ^request.Context, start, end: int, actions: ^[dynami
 		append(actions, action)
 		return
 	}
-	search: usages.Search
-	usages.begin(&search, ctx)
-	defer usages.end(&search)
-	r: Refactoring
-	refactor.begin(&r.plan, &search)
-	if !plan_delete(&r, start, end) {
+	edit, reason, is_planned := plan_and_write(ctx, DELETE, start, end)
+	if !is_planned {
 		return
 	}
-	if r.reason != "" {
-		refactor.append_disabled(ctx, actions, TITLE, lsp.REFACTOR_REWRITE, r.reason)
+	if reason != "" {
+		refactor.append_disabled(ctx, actions, TITLE, lsp.REFACTOR_REWRITE, reason)
 		return
 	}
-	action.edit = refactor.workspace_edit(ctx, &r.plan)
+	action.edit = edit
 	append(actions, action)
 }
 
@@ -148,19 +265,15 @@ resolve :: proc(ctx: ^request.Context, action: lsp.Code_Action) -> lsp.Code_Acti
 		request.fail(ctx, .Content_Modified, "the file changed since this action was offered")
 		return action
 	}
-	search: usages.Search
-	usages.begin(&search, ctx)
-	defer usages.end(&search)
-	r: Refactoring
-	refactor.begin(&r.plan, &search)
-	if !plan_delete(&r, data.start, data.end) {
+	edit, reason, is_planned := plan_and_write(ctx, data.action, data.start, data.end)
+	if !is_planned {
 		return action
 	}
-	if r.reason != "" {
-		request.fail(ctx, .Request_Failed, r.reason)
+	if reason != "" {
+		request.fail(ctx, .Request_Failed, reason)
 		return action
 	}
 	resolved := action
-	resolved.edit = refactor.workspace_edit(ctx, &r.plan)
+	resolved.edit = edit
 	return resolved
 }
