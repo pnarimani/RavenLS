@@ -11,10 +11,8 @@ import "core:strings"
 Dead_Code :: struct {
 	in_program: ^Package_File,
 	text:       string,
-	generics:   [dynamic]Span,
 	spans:      [dynamic]Span,
 	settled:    map[^Symbol]bool,
-	in_generic: bool,
 }
 
 inactive_code :: proc(session: ^Session, file: ^syntax.File, allocator := context.allocator) -> (spans, unsettled: []Span) {
@@ -41,7 +39,6 @@ inactive_code :: proc(session: ^Session, file: ^syntax.File, allocator := contex
 	dead := Dead_Code {
 		in_program = in_program,
 		text       = file.text,
-		generics   = make([dynamic]Span, context.temp_allocator),
 		spans      = make([dynamic]Span, context.temp_allocator),
 		settled    = make(map[^Symbol]bool, context.temp_allocator),
 	}
@@ -50,7 +47,6 @@ inactive_code :: proc(session: ^Session, file: ^syntax.File, allocator := contex
 		start, end := syntax.extent_of(declaration)
 		if !overlaps(unsettled, start, end) && strings.contains(file.text[start:clamp(end, start, len(file.text))], "when") {
 			append(&with_conditions, declaration)
-			find_generics(c, in_program, declaration, &dead.generics)
 		}
 	}
 	record_file_level(c, &dead, with_conditions[:])
@@ -116,31 +112,6 @@ is_documentation :: proc(c: ^Program, package_: ^Package) -> bool {
 }
 
 @(private = "file")
-find_generics :: proc(c: ^Program, file: ^Package_File, declaration: ^ast.Stmt, generics: ^[dynamic]Span) {
-	Search :: struct {
-		text:     string,
-		generics: ^[dynamic]Span,
-	}
-	search := Search{file.file.text, generics}
-	visitor := ast.Visitor {
-		data = &search,
-		visit = proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
-			if node == nil {
-				return nil
-			}
-			search := (^Search)(visitor.data)
-			if literal, is_literal := node.derived.(^ast.Proc_Lit); is_literal && literal.type != nil {
-				if strings.contains(search.text[literal.type.pos.offset:literal.type.end.offset], "$") {
-					append(search.generics, Span{literal.pos.offset, literal.end.offset})
-				}
-			}
-			return visitor
-		},
-	}
-	syntax.walk_with_bodies(&visitor, file.file, declaration, bodies_of(file.package_))
-}
-
-@(private = "file")
 record_file_level :: proc(c: ^Program, dead: ^Dead_Code, statements: []^ast.Stmt) {
 	for statement in statements {
 		if statement == nil || c.is_aborted {
@@ -189,10 +160,6 @@ decided_condition :: proc(c: ^Program, dead: ^Dead_Code, scope: ^Scope, conditio
 	operand := check_expression(c, scope, condition)
 	if c.is_undecided || c.is_aborted {
 		return
-	}
-	dead.in_generic = false
-	for extent in dead.generics {
-		dead.in_generic ||= extent.start <= condition.pos.offset && condition.pos.offset < extent.end
 	}
 	if !is_settled(c, dead, scope, condition) {
 		return
@@ -303,9 +270,6 @@ is_name_settled :: proc(c: ^Program, dead: ^Dead_Code, symbol: ^Symbol) -> bool 
 	}
 	if symbol.kind == .Import || symbol.kind == .Builtin || symbol.scope == nil {
 		return true
-	}
-	if dead.in_generic && symbol.scope.kind != .File {
-		return false
 	}
 	if known, is_known := dead.settled[symbol]; is_known {
 		return known

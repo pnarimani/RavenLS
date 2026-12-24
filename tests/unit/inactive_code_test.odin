@@ -290,3 +290,62 @@ main :: proc() {
 }
 `)
 }
+
+@(test)
+a_condition_that_depends_on_itself_decides_nothing :: proc(t: ^testing.T) {
+	expect_inactive(t, `
+package main
+
+when !#defined(FALLBACK) {
+	FALLBACK :: 1
+} else {
+	other :: 2
+}
+`)
+}
+
+@(test)
+conditions_in_foreign_blocks_are_decided :: proc(t: ^testing.T) {
+	expect_inactive(t, `
+package main
+
+foreign import libc "system:c"
+
+foreign libc {
+	when ODIN_OS == .Windows <off|{
+		_getpid :: proc() -> i32 ---
+	}|> else {
+		getpid :: proc() -> i32 ---
+	}
+}
+`)
+}
+
+@(test)
+generic_procedures_grey_only_what_no_instance_compiles :: proc(t: ^testing.T) {
+	expect_inactive(t, `
+package main
+
+generic :: proc(value: $T, sizes: [$N]int) {
+	LIMIT :: 4
+	when LIMIT > 8 <off|{
+		never()
+	}|>
+	size :: size_of(T)
+	when size > 4 {
+		big()
+	}
+	when N > 4 {
+		big()
+	}
+	local := value
+	when type_of(local) == int {
+		big()
+	}
+}
+
+big :: proc() {}
+
+never :: proc() {}
+`)
+}

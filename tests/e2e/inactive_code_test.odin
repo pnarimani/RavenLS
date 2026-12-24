@@ -196,3 +196,87 @@ main :: proc() {
 plan9 :: proc() {}
 <error: expected '}'||>`)
 }
+
+@(test)
+greying_follows_a_file_changed_on_disk :: proc(t: ^testing.T) {
+	client := start_server(t, `=== main.odin
+package main
+
+import "lib"
+
+when lib.FAST {
+	fast :: true
+}
+when ODIN_OS_STRING == "plan9" {
+	never :: true
+}
+=== lib/lib.odin
+package lib
+
+FAST :: false
+`)
+	defer stop_server(client)
+	expect_diagnostics(client, `=== main.odin
+package main
+
+import "lib"
+
+when lib.FAST <hint: not compiled for|{
+	fast :: true
+}|>
+when ODIN_OS_STRING == "plan9" <hint: not compiled for|{
+	never :: true
+}|>
+`)
+	testkit.change_on_disk(client, "lib/lib.odin", "package lib\n\nFAST :: true\n")
+	expect_diagnostics(client, `=== main.odin
+package main
+
+import "lib"
+
+when lib.FAST {
+	fast :: true
+}
+when ODIN_OS_STRING == "plan9" <hint: not compiled for|{
+	never :: true
+}|>
+`)
+}
+
+@(test)
+greying_follows_the_settings :: proc(t: ^testing.T) {
+	client := start_server(t, `=== main.odin
+package main
+
+when ODIN_OS_STRING == "windows" {
+	windows :: true
+}
+when ODIN_OS_STRING == "plan9" {
+	never :: true
+}
+=== odinls.json
+{"target": "linux_amd64"}
+`)
+	defer stop_server(client)
+	expect_diagnostics(client, `=== main.odin
+package main
+
+when ODIN_OS_STRING == "windows" <hint: not compiled for linux_amd64|{
+	windows :: true
+}|>
+when ODIN_OS_STRING == "plan9" <hint: not compiled for linux_amd64|{
+	never :: true
+}|>
+`)
+	testkit.change_on_disk(client, "odinls.json", `{"target": "windows_amd64"}`)
+	expect_diagnostics(client, `=== main.odin
+package main
+
+when ODIN_OS_STRING == "windows" {
+	windows :: true
+}
+when ODIN_OS_STRING == "plan9" <hint: not compiled for windows_amd64|{
+	never :: true
+}|>
+`)
+}

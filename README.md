@@ -9,8 +9,8 @@ It is under construction: this list grows with every feature that lands.
 - Shows syntax errors while you type, and the errors of the Odin compiler soon after, also for text that you have not saved.
 - Goes to the definition of a name, in your code and in every collection.
 - Colours names by what they mean: types, parameters, fields, constants, enum values, procedures, packages and more.
-- Shows the types of variables that are declared without one and the names of parameters where an argument does not say it. Accepting a type writes it into the code.
-- Greys out what your target does not compile: `when` branches that are not taken, and files left out by their name or `#+build` tags. A condition that depends on how you build, such as `ODIN_DEBUG`, is only greyed out if `check_flags` says so.
+- Shows the types of variables that are declared without one and the names of parameters where an argument does not say it. Types are shown by the names your declarations write, such as `rl.Vector2`, and accepting one writes it into the code.
+- Greys out what your target does not compile: `when` branches that are not taken, and files left out by their name or `#+build` tags. A condition that depends on how you build, such as `ODIN_DEBUG` or a constant of yours made from it, is only greyed out if `check_flags` says so, and what cannot be decided is never greyed.
 - Keeps an index of every declaration in your workspace, `base`, `core`, `vendor`, `shared` and your own collections. More features that use it are being built.
 - Reads `odinls.json` and tells you about mistakes in it.
 - Neovim: a configuration for the built-in client.
