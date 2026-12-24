@@ -13,6 +13,7 @@ import "core:strings"
 PLAYER :: "game/player.odin"
 MAIN :: "main.odin"
 HEAL :: "heal"
+TO_UPPER :: "to_upper"
 SIGNATURE :: "heal :: proc(amount: int)"
 EXTRACTED :: "value"
 COLLECTION_IMPORT :: "import \"kit:"
@@ -240,6 +241,9 @@ complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> (list:
 	if strings.has_prefix(HEAL, word_at(ctx, params.position).text) {
 		list.items = make([]lsp.Completion_Item, 1)
 		list.items[0] = {label = HEAL, kind = .Function, detail = SIGNATURE}
+	} else if strings.has_prefix(TO_UPPER, word_at(ctx, params.position).text) {
+		list.items = make([]lsp.Completion_Item, 1)
+		list.items[0] = {label = TO_UPPER, kind = .Function}
 	}
 	return
 }
