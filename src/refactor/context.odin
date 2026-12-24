@@ -215,7 +215,7 @@ wider_default :: proc(found: ^Scan, path: []^ast.Node, default_name: string) -> 
 	return default_name
 }
 
-@(private = "file")
+@(private)
 is_shift_amount :: proc(path: []^ast.Node) -> bool {
 	for i := len(path) - 1; i > 0; i -= 1 {
 		#partial switch parent in path[i - 1].derived {

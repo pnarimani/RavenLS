@@ -425,9 +425,40 @@ type_at_place :: proc(found: ^Scan, path: []^ast.Node) -> string {
 	}
 	value := ast.unparen_expr(cast(^ast.Expr)path[len(path) - 1])
 	if default_name, is_dependent := context_dependence(found, value); is_dependent && default_name != "" {
-		return default_name
+		return default_name if takes_default(found, path) else ""
 	}
 	return sema.text_of_type(found.session, type_of_node(found, value))
+}
+
+@(private = "file")
+takes_default :: proc(found: ^Scan, path: []^ast.Node) -> bool {
+	site := Site{found.session, found.file, path, {}}
+	if sema.holds_its_parts(place_at(site, len(path) - 1).type) {
+		return false
+	}
+	for i := len(path) - 1; i > 0; i -= 1 {
+		#partial switch parent in path[i - 1].derived {
+		case ^ast.Paren_Expr, ^ast.Unary_Expr:
+		case ^ast.Binary_Expr:
+			other := parent.right if parent.left == path[i] else parent.left
+			if _, is_dependent := context_dependence(found, other); !is_dependent {
+				return is_shift_amount(path) || !is_unknown(type_of_node(found, other))
+			}
+		case:
+			return true
+		}
+	}
+	return true
+}
+
+@(private = "file")
+is_unknown :: proc(type: ^sema.Type) -> bool {
+	base := sema.base_type(type)
+	if base == nil {
+		return true
+	}
+	_, is_generic := base.variant.(sema.Generic)
+	return is_generic
 }
 
 @(private = "file")

@@ -566,6 +566,36 @@ extract_variable_writes_the_array_type_of_a_literal_beside_a_number :: proc(t: ^
 }
 
 @(test)
+extract_variable_leaves_a_number_that_stands_for_another_type :: proc(t: ^testing.T) {
+	expect_refactoring(t, "Extract variable, replace 4 occurrences", `
+ package game
+
+ run :: proc(x: $M/matrix[2, 2]$T) -> (y: M) {
+-	d := x[0, <sel|1|>] * x[1, 0]
++	value := 1
++	d := x[0, value] * x[value, 0]
+ 	id := 1 / d
+-	y[0, 0] = x[1, 1] * id
++	y[0, 0] = x[value, value] * id
+ 	return
+ }
+`)
+	expect_refactoring(t, "Extract variable, replace 3 occurrences", `
+ package game
+
+ run :: proc(a: [3]f32) -> (rot: matrix[4, 4]f32) {
+-	x := a[<sel|1|>] + a[1]
++	value := 1
++	x := a[value] + a[value]
+ 	rot = 1
+-	rot[1, 0] = x
++	rot[value, 0] = x
+ 	return
+ }
+`)
+}
+
+@(test)
 extract_variable_keeps_a_string_that_has_to_be_a_constant :: proc(t: ^testing.T) {
 	expect_refactoring(t, EXTRACT, `
  package game
