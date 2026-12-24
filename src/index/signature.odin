@@ -18,7 +18,11 @@ Reading :: struct {
 read_value :: proc(code: string, value: ^ast.Expr) -> (reading: Reading) {
 	#partial switch node in value.derived {
 	case ^ast.Proc_Lit:
-		return {.Procedure, {.Generic} if node.type.generic else {}, one_line(code_of(code, node.type))}
+		flags: Flags = {.Generic} if node.type.generic else {}
+		if len(node.where_clauses) > 0 {
+			flags += {.Constrained}
+		}
+		return {.Procedure, flags, one_line(code_of(code, node.type))}
 	case ^ast.Proc_Group:
 		return {.Procedure_Group, {}, one_line(code_of(code, node))}
 	case ^ast.Struct_Type:

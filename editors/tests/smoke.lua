@@ -392,6 +392,92 @@ server_checks['a workspace folder is added and removed'] = function()
   vim.fn.writefile(vim.split(before, '\n'), path, 'b')
 end
 
+local accepted = {
+  { line = '\tname.to_u|', label = 'to_upper', expect = '\tstrings.to_upper(name)', import = 'import "core:strings"' },
+  { line = '\tn.h|', typed = 'ea', label = 'heal', expect = '\tgame.heal(n)' },
+  { line = '\tname.repea|', label = 'repeat', has_placeholders = true, expect = '\tstrings.repeat(name, count)', import = 'import "core:strings"' },
+  { line = '\tn.hea|()', label = 'heal', expect = '\tgame.heal(n)', before_parenthesis = true },
+  { line = '\t_ = name.conta|("x")', typed = 'in', label = 'contains', expect = '\t_ = strings.contains(name, "x")', import = 'import "core:strings"', before_parenthesis = true },
+}
+
+local function accept(child, case)
+  local function run(code, ...)
+    return vim.rpcrequest(child, 'nvim_exec_lua', code, { ... })
+  end
+  local column = case.line:find('|', 1, true) - 1
+  local line = case.line:gsub('|', '')
+  run('vim.api.nvim_buf_set_lines(0, 0, -1, true, ...)', { 'package main', '', 'import "game"', '', 'main :: proc() {', '\tname := "odin"', '\tn := 5', line, '\tgame.heal(n)', '\t_ = name', '}' })
+  local at_end = column == #line
+  run('vim.api.nvim_win_set_cursor(0, { 8, ... })', at_end and column - 1 or column)
+  vim.rpcrequest(child, 'nvim_input', at_end and 'a' or 'i')
+  local function offered()
+    return run([[
+      local position = vim.lsp.util.make_position_params(0, 'utf-8')
+      local answer = vim.lsp.get_clients({ bufnr = 0, name = 'odinls' })[1]:request_sync('textDocument/completion', position, 10000, 0)
+      local result = answer and answer.result or {}
+      return vim.iter(result.items or result):map(function(item)
+        return item.label
+      end):totable()
+    ]])
+  end
+  local function index_of(label)
+    local items = run('return vim.fn.complete_info({ "items" }).items')
+    for i, item in ipairs(items) do
+      if item.abbr:match('^[%w_]+') == label then
+        return i - 1
+      end
+    end
+  end
+  if case.before_parenthesis then
+    assert(not vim.list_contains(offered(), case.label), case.label .. ' is offered before a parenthesis')
+  else
+    assert(vim.wait(patience_ms, function()
+      return vim.list_contains(offered(), case.label)
+    end, 100), case.label .. ' is not offered in ' .. case.line)
+    run('vim.lsp.completion.get()')
+    assert(vim.wait(patience_ms, function()
+      return index_of(case.label) ~= nil
+    end, 20), case.label .. ' is not in the menu for ' .. case.line)
+    for character in (case.typed or ''):gmatch('.') do
+      vim.rpcrequest(child, 'nvim_input', character)
+      vim.wait(100)
+    end
+    vim.wait(200)
+    local found = index_of(case.label)
+    assert(found, case.label .. ' leaves the menu after typing ' .. (case.typed or ''))
+    run('vim.api.nvim_select_popupmenu_item(..., true, false, {})', found)
+    vim.rpcrequest(child, 'nvim_input', '<C-y>')
+    local lines
+    local written = vim.wait(patience_ms, function()
+      lines = run('return vim.api.nvim_buf_get_lines(0, 0, -1, true)')
+      return vim.list_contains(lines, case.expect) and (not case.import or vim.list_contains(lines, case.import))
+    end, 50)
+    assert(written, table.concat(lines, '\n'))
+    if not case.has_placeholders then
+      local row, at = unpack(run('return vim.api.nvim_win_get_cursor(0)'))
+      assert(lines[row] == case.expect and at == #case.expect, 'the cursor is left at ' .. at .. ' of ' .. lines[row])
+    end
+  end
+  vim.rpcrequest(child, 'nvim_input', '<Esc>')
+  vim.wait(100)
+end
+
+server_checks['an accepted method is written as a call'] = function()
+  local child = vim.fn.jobstart({ vim.v.progpath, '-n', '-i', 'NONE', '--clean', '--embed', '--headless', '-u', vim.env.ODINLS_EDITORS .. '/tests/user_init.lua' }, { rpc = true, cwd = project })
+  local passed, problem = xpcall(function()
+    vim.rpcrequest(child, 'nvim_command', 'set completeopt=menu,menuone,noselect')
+    vim.rpcrequest(child, 'nvim_command', 'edit main.odin')
+    assert(vim.wait(patience_ms, function()
+      return vim.rpcrequest(child, 'nvim_exec_lua', 'return #vim.lsp.get_clients({ bufnr = 0, name = "odinls" })', {}) > 0
+    end, 50), 'no odinls client is attached')
+    for _, case in ipairs(accepted) do
+      accept(child, case)
+    end
+  end, debug.traceback)
+  vim.fn.jobstop(child)
+  assert(passed, problem)
+end
+
 local failures = 0
 local function run(name, action)
   local passed, problem = xpcall(action, debug.traceback)

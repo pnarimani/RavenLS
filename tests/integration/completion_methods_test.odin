@@ -30,6 +30,121 @@ the_methods_that_people_want_come_first_for_common_types :: proc(t: ^testing.T) 
 }
 
 @(test)
+builtins_come_before_packages_that_need_an_import :: proc(t: ^testing.T) {
+	cases := []struct {body: string, first: []string} {
+		{"p: ^Thing\n\tp.fre<|>", {"free"}},
+		{"p: ^Thing\n\tp.<|>", {"free"}},
+		{"names: Names\n\tnames.app<|>", {"append"}},
+		{"scores: Scores\n\tscores.clea<|>", {"clear"}},
+		{"object: json.Object\n\tobject.delete_k<|>", {"delete_key"}},
+		{"name: string\n\tname.up<|>", {"to_upper"}},
+	}
+	for c in cases {
+		source := testkit.join_source("package game\n\nimport \"core:encoding/json\"\n\nThing :: struct {}\nNames :: distinct [dynamic]string\nScores :: distinct map[string]int\nused :: proc() -> json.Value { return nil }\n\nmain :: proc() {\n\t", c.body, "\n}\n")
+		client := start_indexed_server(t, source, odin_root = ODIN_ROOT, support = {label_details = true})
+		defer stop_server(client)
+		expect_first_completions(client, source, c.first)
+	}
+}
+
+@(test)
+the_members_of_a_builtin_group_come_after_everything_else :: proc(t: ^testing.T) {
+	labels := labels_at(t, "package game\n\nmain :: proc() {\n\tx: [dynamic]int\n\tx.<|>\n}\n")
+	member, _ := slice.linear_search(labels, "append_elem")
+	other, _ := slice.linear_search(labels, "sort")
+	testing.expectf(t, member < 0 || member > other, "append_elem is at %d and sort at %d: %v", member, other, labels)
+}
+
+@(test)
+plain_printing_comes_before_allocating_printing_for_own_types :: proc(t: ^testing.T) {
+	source := "package game\n\nThing :: struct {}\n\nmain :: proc() {\n\tthing: Thing\n\tthing.<|>\n}\n"
+	labels := labels_at(t, source)
+	for name in ([]string{"println", "tprint"}) {
+		at, found := slice.linear_search(labels, name)
+		after, _ := slice.linear_search(labels, "aprint")
+		testing.expectf(t, found && at < after, "%q is not offered before aprint: %v", name, labels)
+	}
+}
+
+@(test)
+every_popular_name_is_near_the_top_for_its_type :: proc(t: ^testing.T) {
+	types := []struct {list, type: string} {
+		{"STRINGS", "string"},
+		{"CSTRINGS", "cstring"},
+		{"BYTES", "[]u8"},
+		{"SLICES", "[]int"},
+		{"DYNAMIC_ARRAYS", "[dynamic]int"},
+		{"MAPS", "map[string]int"},
+		{"INTEGERS", "int"},
+		{"FLOATS", "f32"},
+		{"VECTORS", "[3]f32"},
+		{"RUNES", "rune"},
+		{"BUILDERS", "strings.Builder"},
+		{"POINTERS", "^int"},
+	}
+	for c in types {
+		source := fmt.tprintf("package game\n\nimport \"core:strings\"\n\nmain :: proc() {{\n\tused: strings.Builder\n\tx: %s\n\tx.<|>\n}}\n", c.type)
+		labels := labels_at(t, source)
+		names := popular_list(c.list)
+		testing.expectf(t, len(names) > 0, "there is no list %s", c.list)
+		for name in names {
+			at, found := slice.linear_search(labels, name)
+			testing.expectf(t, found && at < len(names) + 15, "%s for %s: %q is at %d", c.list, c.type, name, at if found else -1)
+		}
+	}
+}
+
+@(private = "file")
+labels_at :: proc(t: ^testing.T, source: string) -> []string {
+	context.allocator = context.temp_allocator
+	code, _ := strings.remove(source, "<|>", 1)
+	client := testkit.start_indexed_server(t, source, odin_root = ODIN_ROOT)
+	defer testkit.stop_server(client)
+	params := lsp.Completion_Params{text_document = {testkit.uri_in(client, "main.odin")}, position = testkit.position_in(client, code, strings.index(source, "<|>"))}
+	list, _ := testkit.request_result(client, "textDocument/completion", params, lsp.Completion_List)
+	items := slice.clone(list.items)
+	slice.sort_by(items, proc(a, b: lsp.Completion_Item) -> bool {
+		return a.sort_text < b.sort_text
+	})
+	labels := make([]string, len(items))
+	for item, i in items {
+		labels[i] = strings.clone(item.label)
+	}
+	return labels
+}
+
+@(private = "file")
+popular_list :: proc(name: string) -> []string {
+	context.allocator = context.temp_allocator
+	lists := #load("../../src/features/completion/popular.odin", string)
+	for line in strings.split_lines(lists) {
+		if strings.has_prefix(line, fmt.tprintf("%s := []string{{", name)) {
+			inside := line[strings.index_byte(line, '{') + 1:strings.last_index_byte(line, '}')]
+			names := strings.split(inside, ", ")
+			for &written in names {
+				written = strings.trim(written, `"`)
+			}
+			return names
+		}
+	}
+	return nil
+}
+
+@(test)
+values_that_are_no_bit_set_get_no_bit_set_procedures :: proc(t: ^testing.T) {
+	for type, i in ([]string{"Thing", "Flags"}) {
+		source := fmt.tprintf("package game\n\nThing :: struct {{}}\nColor :: enum {{ Red }}\nFlags :: bit_set[Color]\n\nmain :: proc() {{\n\tx: %s\n\tx.bitset_to<|>\n}}\n", type)
+		client := start_indexed_server(t, source, odin_root = ODIN_ROOT)
+		defer stop_server(client)
+		if i == 0 {
+			expect_completions(client, source, nil, {"bitset_to_enum_slice"})
+		} else {
+			expect_completions(client, source, {"bitset_to_enum_slice"})
+		}
+	}
+}
+
+@(test)
 where_clauses_that_ask_intrinsics_are_respected :: proc(t: ^testing.T) {
 	source := `
 package game
@@ -42,8 +157,9 @@ floats :: proc(x: $T) where FLOAT(T) {}
 float_single :: proc(x: $T) where !intrinsics.type_is_array(T), intrinsics.type_is_float(T) {}
 float_array :: proc(x: $T/[$N]$E) where intrinsics.type_is_float(E) {}
 float_group :: proc{float_single, float_array}
-anything :: proc(x: $T) {}
+anything :: proc(x: $T) where size_of(T) > 0 {}
 number_elements :: proc(x: $T) where intrinsics.type_is_numeric(intrinsics.type_elem_type(T)) {}
+keeps_sets :: proc(x: $T) where intrinsics.type_is_bit_set(intrinsics.type_elem_type(T)) {}
 
 main :: proc() {
 	flag: matrix[2, 2]f32
@@ -53,6 +169,10 @@ main :: proc() {
 	client := start_indexed_server(t, source, odin_root = ODIN_ROOT)
 	defer stop_server(client)
 	expect_completions(client, source, {"anything"}, {"only_floats", "floats", "float_group", "number_elements"})
+	sets, _ := strings.replace(source, "matrix[2, 2]f32", "bit_set[0 ..< 8]", 1, context.temp_allocator)
+	other := start_indexed_server(t, sets, odin_root = ODIN_ROOT)
+	defer stop_server(other)
+	expect_completions(other, sets, {"keeps_sets"})
 }
 
 @(test)
@@ -214,7 +334,7 @@ methods_among :: proc(items: []lsp.Completion_Item) -> []lsp.Completion_Item {
 	methods := make([dynamic]lsp.Completion_Item)
 	for item in sorted {
 		for edit in item.additional_text_edits {
-			if strings.has_suffix(edit.new_text, "(") || strings.has_suffix(edit.new_text, "(&") {
+			if !strings.contains(edit.new_text, "import ") {
 				append(&methods, item)
 				break
 			}

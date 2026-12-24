@@ -6,6 +6,9 @@ import "core:strings"
 STRINGS := []string{"len", "split", "contains", "has_prefix", "has_suffix", "trim_space", "to_lower", "to_upper", "split_lines", "index", "replace_all", "trim_prefix", "trim_suffix", "trim", "fields", "clone", "last_index", "index_byte", "partition", "split_iterator", "split_lines_iterator", "equal_fold", "count", "parse_int", "parse_f64", "parse_bool", "rune_count", "repeat"}
 
 @(private = "file")
+CSTRINGS := []string{"len", "clone_from_cstring", "clone_from", "delete"}
+
+@(private = "file")
 BYTES := []string{"len", "copy", "delete", "clone", "equal", "contains", "index_byte", "has_prefix", "has_suffix", "split", "trim_space", "index", "compare", "trim", "fill", "reverse"}
 
 @(private = "file")
@@ -36,6 +39,9 @@ BUILDERS := []string{"write_string", "to_string", "write_byte", "write_rune", "b
 POINTERS := []string{"free"}
 
 @(private)
+PRINTS := []string{"println", "tprint", "printfln", "tprintf", "printf"}
+
+@(private)
 is_scalar :: proc(form: string) -> bool {
 	switch form {
 	case "int", "uint", "uintptr", "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128", "f16", "f32", "f64", "rune", "bool":
@@ -50,8 +56,10 @@ popular_names :: proc(form: string) -> []string {
 	switch {
 	case form == "rawptr" || value != form && is_scalar(value):
 		return POINTERS
-	case value == "string" || value == "cstring":
+	case value == "string":
 		return STRINGS
+	case value == "cstring":
+		return CSTRINGS
 	case strings.has_suffix(value, `/core/strings".Builder`):
 		return BUILDERS
 	case strings.has_prefix(value, "[dynamic"):

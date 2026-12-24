@@ -28,8 +28,16 @@ total :: proc(values: []int) -> int { return 0 }
 grow :: proc(values: ^[dynamic]int, by: int) {}
 fill :: proc(values: ^[3]int) {}
 largest :: proc(values: []$E) -> (result: E) where E != bool { return }
-widen :: proc(value: $T) -> f64 { return 0 }
+widen :: proc(value: $T) -> f64 where size_of(T) >= 0 { return 0 }
 number :: proc(value: $T/[]$E) where E == int {}
+swallow :: proc(value: $T) {}
+rinse :: proc(value: ^$T) {}
+drain :: proc{drain_anything, drain_text}
+drain_anything :: proc(value: $T) {}
+drain_text :: proc(value: string) {}
+push :: proc(list: ^$T/[dynamic]$E, item: E) {}
+forget :: proc(table: ^$T/map[$K]$V, key: K) {}
+tally :: proc(table: $M/map[$K]$V) -> int { return 0 }
 stringify_int :: proc(value: int) {}
 stringify_text :: proc(value: string) {}
 stringify :: proc{stringify_int, stringify_text}
@@ -395,6 +403,91 @@ make_entity :: proc() -> geometry.Entity { return {} }
 }
 
 @(test)
+an_array_inside_a_map_cannot_be_sliced :: proc(t: ^testing.T) {
+	header := `
+Box :: struct { sizes: [3]int, next: ^Box, inner: struct { sizes: [3]int } }
+boxes: map[string]Box
+deep: map[string][2][2][3]int
+grid: map[string][3]int
+`
+	expect_offered(t, "grid[\"a\"].<|>", {"widen", "fill"}, {"total"}, header = header)
+	for source in ([]string{"deep[\"a\"][0][1].<|>", "boxes[\"a\"].sizes.<|>", "(boxes[\"a\"]).inner.sizes.<|>"}) {
+		expect_offered(t, source, {"widen"}, {"total"}, header = header)
+	}
+	expect_offered(t, "boxes[\"a\"].next.sizes.<|>", {"total", "fill"}, header = header)
+}
+
+@(test)
+distinct_containers_keep_their_methods :: proc(t: ^testing.T) {
+	header := `
+Names :: distinct [dynamic]string
+Scores :: distinct map[string]int
+`
+	expect_offered(t, "names: Names\n\tnames.<|>", {"push"}, header = header)
+	expect_offered(t, "scores: Scores\n\tscores.<|>", {"forget", "tally"}, header = header)
+}
+
+@(test)
+procedures_that_take_anything_at_all_wait_for_their_whole_name :: proc(t: ^testing.T) {
+	expect_offered(t, "i: int\n\ti.<|>", {"widen"}, {"swallow", "rinse"})
+	expect_offered(t, "i: int\n\ti.swallo<|>", {}, {"swallow"})
+	expect_offered(t, "i: int\n\ti.swallow<|>", {"swallow"})
+	expect_offered(t, "i: int\n\ti.rinse<|>", {"rinse"})
+	expect_offered(t, "name: string\n\tname.drai<|>", {"drain"})
+	expect_offered(t, "i: int\n\ti.drai<|>", {}, {"drain"})
+}
+
+@(test)
+a_method_of_the_typed_name_comes_before_a_longer_field :: proc(t: ^testing.T) {
+	source := `
+=== main.odin
+package game
+
+Player :: struct { health: int }
+heal :: proc(player: ^Player) {}
+
+main :: proc() {
+	player: Player
+	player.heal<|>
+}
+`
+	client := testkit.start_indexed_server(t, source)
+	defer testkit.stop_server(client)
+	expect_first_completions(client, source, {"heal", "health"})
+}
+
+@(test)
+a_package_name_that_an_import_of_an_import_takes_is_left_out :: proc(t: ^testing.T) {
+	source := `
+=== main.odin
+package game
+
+import "util"
+
+main :: proc(name: string) {
+	name.<|>
+}
+=== util/util.odin
+package util
+
+import "../deep/geometry"
+
+use :: proc() { geometry.twirl("") }
+=== deep/geometry/geometry.odin
+package geometry
+
+twirl :: proc(text: string) {}
+=== other/geometry/geometry.odin
+package geometry
+
+spin :: proc(text: string) {}
+`
+	client := testkit.start_indexed_server(t, source)
+	defer testkit.stop_server(client)
+	expect_completions(client, source, {"twirl"}, {"spin"})
+}
+
+@(test)
 values_that_can_be_addressed_are_passed_by_pointer :: proc(t: ^testing.T) {
 	sources := []string {
 		"v: geometry.Vector\n\tv.<|>",
@@ -429,6 +522,12 @@ nothing_is_offered_where_a_call_cannot_stand :: proc(t: ^testing.T) {
 		"Name.<|>",
 		"x: name.<|>",
 		"name->sho<|>",
+		"when name.<|> == \"\" {}",
+		"x: [name.<|>]int",
+		"x: [dynamic; name.<|>]int",
+		"@(static) x := name.sho<|>",
+		"@(thread_local) x := name.sho<|>",
+		"name.sho<|>, x = \"\", 1",
 	}) {
 		expect_offered(t, code, {}, {"shout", "widen"}, header = "Name :: distinct string\nname: string\n")
 	}
@@ -454,6 +553,155 @@ callback :: proc "c" (name: string) {
 	name.<|>
 }
 `)
+}
+
+@(test)
+a_context_counts_only_where_it_is_given :: proc(t: ^testing.T) {
+	without := []string{"// context = x\n\tname.<|>", "{\n\t\tcontext = {}\n\t}\n\tname.<|>", "x := \"context = \"\n\tname.<|>"}
+	with := []string{"context = {}\n\t{\n\t\tname.<|>\n\t}", "when true {\n\t\tcontext = {}\n\t}\n\tname.<|>", "if true {\n\t\tcontext = {}\n\t\tname.<|>\n\t}"}
+	for body in without {
+		expect_offered(t, "", {"bare"}, {"shout"}, header = testkit.join_source("bare :: proc \"contextless\" (text: string) {}\ncallback :: proc \"c\" (name: string) {\n\t", body, "\n}\n"))
+	}
+	for body in with {
+		expect_offered(t, "", {"bare", "shout"}, header = testkit.join_source("bare :: proc \"contextless\" (text: string) {}\ncallback :: proc \"c\" (name: string) {\n\t", body, "\n}\n"))
+	}
+}
+
+@(test)
+procedures_of_one_package_are_ordered_by_how_well_they_fit :: proc(t: ^testing.T) {
+	source := `
+=== main.odin
+package game
+
+V :: struct {}
+
+a_by_address :: proc(v: ^V) {}
+b_by_value :: proc(v: V) {}
+when size_of(V) == 0 {
+	c_under_a_condition :: proc(v: V) {}
+}
+d_always :: proc(v: V) {}
+e_helper_proc :: proc(v: V) {}
+f_helper :: proc(v: V) {}
+@(deprecated = "gone")
+g_gone :: proc(v: V) {}
+
+main :: proc() {
+	v: V
+	v.<|>
+}
+`
+	client := testkit.start_indexed_server(t, source)
+	defer testkit.stop_server(client)
+	expect_first_completions(client, source, {"b_by_value", "d_always", "f_helper", "a_by_address", "c_under_a_condition", "e_helper_proc"})
+	expect_completions(client, source, {"g_gone"})
+}
+
+@(test)
+packages_that_are_rarely_imported_come_after_the_others :: proc(t: ^testing.T) {
+	source := `
+=== main.odin
+package game
+
+import "shapes"
+
+main :: proc() {
+	v: shapes.V
+	v.<|>
+}
+=== shapes/shapes.odin
+package shapes
+
+V :: struct {}
+=== examples/demo.odin
+package examples
+
+import "../shapes"
+
+a_shown :: proc(v: shapes.V) {}
+=== tools/tools.odin
+package tools
+
+import "../shapes"
+
+z_used :: proc(v: shapes.V) {}
+`
+	client := testkit.start_indexed_server(t, source)
+	defer testkit.stop_server(client)
+	expect_first_completions(client, source, {"z_used", "println"})
+}
+
+@(test)
+a_parameter_that_takes_the_pointer_itself_comes_before_one_that_dereferences_it :: proc(t: ^testing.T) {
+	source := `
+=== main.odin
+package game
+
+import "counter"
+
+a_local_int :: proc(n: int) {}
+
+main :: proc(p: ^int) {
+	p.<|>
+}
+=== counter/counter.odin
+package counter
+
+bump :: proc(n: ^int) {}
+`
+	client := testkit.start_indexed_server(t, source)
+	defer testkit.stop_server(client)
+	expect_first_completions(client, source, {"bump", "a_local_int"})
+}
+
+@(test)
+what_the_compiler_refuses_is_left_out :: proc(t: ^testing.T) {
+	header := `
+Bits :: bit_field u8 { low: int | 4 }
+SIZE :: 3
+bump :: proc(n: ^int) {}
+stamp :: proc($n: int) {}
+pair :: proc(v: ^[2]int) {}
+takes_text :: proc(s: cstring) {}
+`
+	expect_offered(t, "y := 1\n\tz := 1 & y.<|>", {"plain"}, header = header)
+	expect_offered(t, "b: ^Bits\n\tb.low.<|>", {"plain"}, {"bump"}, header = header)
+	expect_offered(t, "i: int\n\ti.<|>", {"plain", "bump"}, {"stamp"}, header = header)
+	expect_offered(t, "SIZE.<|>", {"stamp"}, {"bump"}, header = header)
+	expect_offered(t, "v: [3]int\n\tv.x.<|>", {"bump"}, header = header)
+	expect_offered(t, "v: [3]int\n\tv.xy.<|>", {}, {"pair"}, header = header)
+	expect_offered(t, "#unroll for v in ([2]geometry.Vector{}) {\n\t\tv.<|>\n\t}", {"length"}, {"move"}, header = header)
+	expect_offered(t, "x := [3]int{1, 2, 3}.<|>", {"fill"}, {"total"}, header = header)
+	expect_offered(t, "\"abc\".<|>", {"shout", "takes_text"}, header = header)
+}
+
+@(test)
+a_type_of_the_body_is_not_the_type_of_the_same_name_outside :: proc(t: ^testing.T) {
+	header := `
+V :: struct {}
+of_package :: proc(v: V) {}
+`
+	expect_offered(t, "v: V\n\tv.<|>", {"of_package"}, header = header)
+	expect_offered(t, "V :: struct { x: int }\n\tv: V\n\tv.<|>", {}, {"of_package"}, header = header)
+}
+
+@(test)
+a_group_whose_members_name_the_next_argument_differently_leaves_it_unnamed :: proc(t: ^testing.T) {
+	expect_method(t, "mix", `
+=== main.odin
+ package game
+
+ V :: struct {}
+ mix_amount :: proc(v: V, amount: int) {}
+ mix_factor :: proc(v: V, factor: f32) {}
+ mix :: proc{mix_amount, mix_factor}
+
+ main :: proc() {
+ 	v: V
+-	v.mi<|>
++	mix(v, $1)$0
+ }
+`, snippets = true)
 }
 
 @(test)
@@ -710,10 +958,16 @@ an_inlined_procedure_is_not_offered_inside_itself :: proc(t: ^testing.T) {
 
 @(test)
 a_value_of_a_generic_type_only_goes_where_nothing_is_asked_of_it :: proc(t: ^testing.T) {
-	source := testkit.join_source("=== main.odin\npackage game\n\nfloats :: proc(x: $T) where T == f32 {}\nanything :: proc(x: $T) {}\n\ntry :: proc(item: $P/^$T) {\n\titem.<|>\n}\n")
-	client := testkit.start_indexed_server(t, source)
-	defer testkit.stop_server(client)
-	expect_completions(client, source, {"anything"}, {"floats"})
+	for typed, i in ([]string{"", "anything"}) {
+		source := testkit.join_source("=== main.odin\npackage game\n\nfloats :: proc(x: $T) where T == f32 {}\nanything :: proc(x: $T) {}\n\ntry :: proc(item: $P/^$T) {\n\titem.", typed, "<|>\n}\n")
+		client := testkit.start_indexed_server(t, source)
+		defer testkit.stop_server(client)
+		if i == 0 {
+			expect_completions(client, source, nil, {"floats"})
+		} else {
+			expect_completions(client, source, {"anything"})
+		}
+	}
 }
 
 @(test)

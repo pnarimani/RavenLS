@@ -33,6 +33,7 @@ Receiver_Match :: struct {
 	adjustment:        Adjustment,
 	fit:               Fit,
 	is_grouped:        bool,
+	takes_all:         bool,
 }
 
 @(private = "file")
@@ -67,6 +68,7 @@ Candidate :: struct {
 	adjustment: Adjustment,
 	fit:        Fit,
 	is_grouped: bool,
+	takes_all:  bool,
 }
 
 @(private = "file")
@@ -99,7 +101,7 @@ procedures_accepting :: proc(snapshot: ^Snapshot, query: Receiver_Query, token: 
 		if !has_folded_prefix(name, query.name_prefix) || query.pattern != nil && match_score(name, query.pattern) == NO_MATCH || !is_visible_from(segment, symbol, query.from) {
 			continue
 		}
-		append(&matches, Receiver_Match{declaration_of(segment, global.symbol), candidate.accepts, candidate.adjustment, candidate.fit, candidate.is_grouped})
+		append(&matches, Receiver_Match{declaration_of(segment, global.symbol), candidate.accepts, candidate.adjustment, candidate.fit, candidate.is_grouped, candidate.takes_all})
 	}
 	slice.sort_by(matches[:], proc(a, b: Receiver_Match) -> bool {
 		if a.fit != b.fit {
@@ -228,7 +230,6 @@ element_of_pointer :: proc(type: string) -> (element: string, ok: bool) {
 collect_procedures :: proc(offers: ^Offers, offer: Offer, found: ^Found) {
 	keys: [MAX_TYPE_DEPTH + 3]u64
 	count := shape_keys(offer.type, (^[MAX_TYPE_DEPTH + 1]u64)(&keys))
-	first_key := 1 if offer.reach == .Only_Its_Shape && count > 1 else 0
 	if offer.reach == .Only_Its_Name {
 		count = 1
 	} else if offer.adjustment == .None {
@@ -241,14 +242,15 @@ collect_procedures :: proc(offers: ^Offers, offer: Offer, found: ^Found) {
 	}
 	for part, part_number in offers.snapshot.parts {
 		segment := part.segment
-		for key in keys[first_key:count] {
+		for key in keys[:count] {
 			for receiver in rows_with_key(segment.receivers, segment.receiver_filter, key) {
 				symbol := segment.symbols[receiver.symbol]
 				if is_hidden(part, symbol.file) {
 					continue
 				}
 				accepts := text_of(segment, symbol.type)
-				candidate := Candidate{accepts, offer.adjustment, offer.fit, false}
+				candidate := Candidate{accepts, offer.adjustment, offer.fit, false, false}
+				candidate.takes_all = .Constrained not_in symbol.flags && strings.trim_left(accepts, "^") == ANYTHING
 				switch {
 				case accepts == "any" && offer.type != "any":
 					candidate.fit = .Anything
