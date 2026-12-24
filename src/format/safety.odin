@@ -384,7 +384,7 @@ excerpt_of :: proc(code: string, words: []Word, ranges: []Word_Range) -> Excerpt
 		strings.write_string(&excerpt, HEADER)
 	}
 	for range in ranges {
-		first := int(words[range.start].start)
+		first := indented_start(code, int(words[range.start].start))
 		last := int(words[range.end].start) if range.end < len(words) else len(code)
 		if range.is_in_a_body {
 			strings.write_string(&excerpt, BODY_START)
@@ -396,6 +396,12 @@ excerpt_of :: proc(code: string, words: []Word, ranges: []Word_Range) -> Excerpt
 		}
 	}
 	return {strings.to_string(excerpt), number_at, ranges}
+}
+
+@(private = "file")
+indented_start :: proc(code: string, start: int) -> int {
+	line_start := len(strings.trim_right(code[:start], " \t"))
+	return line_start if line_start == 0 || code[line_start - 1] == '\n' else start
 }
 
 @(private = "file")

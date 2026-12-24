@@ -311,3 +311,11 @@ a_comment_inside_an_attribute_leaves_the_file_formattable_beside_a_syntax_tree :
 	formatted := format.apply(code, format.edits_of(code, known = {tree = syntax.tree(file)}))
 	testing.expect_value(t, formatted, "package x\n\n@ // one\n\t(default_calling_convention = \"c\")\nforeign lib {\n\tread :: proc(a: int) ---\n}\n\n@(private) /* two */\n// three\nf :: proc() {\n\ta := 1\n}\n\n@ /* four */ private\ng :: proc() {\n}\n")
 }
+
+@(test)
+the_checked_excerpt_keeps_the_indentation_of_its_first_line :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	code := "package x\n\nf :: proc() {\n\tfor {\n x = y\n\t\tg(z);\n\t}\n}\n/* open"
+	formatted := format.apply(code, format.edits_of(code))
+	testing.expect_value(t, formatted, "package x\n\nf :: proc() {\n\tfor {\n\t\tx = y\n\t\tg(z)\n\t}\n}\n/* open")
+}
