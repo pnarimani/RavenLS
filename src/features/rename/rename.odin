@@ -53,6 +53,9 @@ rename :: proc(ctx: ^request.Context, params: lsp.Rename_Params) -> Maybe(lsp.Wo
 	}
 	plan := make_plan(&search, &subject, params.new_name)
 	if plan.reason == "" && !request.is_cancelled(ctx) {
+		check_other_targets(&plan)
+	}
+	if plan.reason == "" && !request.is_cancelled(ctx) {
 		check_names(&plan)
 	}
 	if plan.reason == "" && !request.is_cancelled(ctx) {

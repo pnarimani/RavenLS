@@ -68,6 +68,9 @@ subject_of :: proc(search: ^Search, session: ^sema.Session, symbol: ^sema.Symbol
 		home            = home_of(search, symbol, target, standing),
 		is_in_workspace = is_in_workspace,
 	}
+	if subject.reach == .Package && standing.relation == .Itself && subject.kind != .Library && is_public_for_some_target(search, subject.name, directory) {
+		subject.reach = .Workspace
+	}
 	return subject, true
 }
 
@@ -227,7 +230,7 @@ is_subject :: proc(session: ^sema.Session, symbol: ^sema.Symbol, subject: ^Subje
 			return true
 		}
 	}
-	return subject.standing.relation != .Local && symbol.kind != .Import && sema.standing_of(session, symbol) == subject.standing
+	return subject.standing.relation != .Local && symbol.kind != .Import && sema.is_same_declaration(sema.standing_of(session, symbol), subject.standing)
 }
 
 @(private = "file")

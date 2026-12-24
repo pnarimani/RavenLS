@@ -30,6 +30,22 @@ files_mentioning :: proc(snapshot: ^Snapshot, name: string, allocator := context
 	return found[:]
 }
 
+inactive_files :: proc(snapshot: ^Snapshot, allocator := context.allocator) -> []string {
+	found := make([dynamic]string, allocator)
+	for part in snapshot.parts {
+		segment := part.segment
+		if !segment.has_workspace_files {
+			continue
+		}
+		for file, i in segment.files {
+			if !file.is_active && segment.packages[file.pkg].is_in_workspace && !is_hidden(part, File_Id(i)) {
+				append(&found, text_of(segment, file.path))
+			}
+		}
+	}
+	return found[:]
+}
+
 has_word :: proc(code, word: string) -> bool {
 	return next_word(code, word, 0) >= 0
 }

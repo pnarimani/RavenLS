@@ -20,8 +20,9 @@ Edit :: struct {
 
 @(private)
 File_Edits :: struct {
-	path:  string,
-	edits: [dynamic]Edit,
+	path:   string,
+	edits:  [dynamic]Edit,
+	starts: map[int]bool,
 }
 
 @(private)
@@ -160,15 +161,20 @@ add_edit :: proc(plan: ^Plan, file: ^syntax.File, edit: Edit) {
 		edits = new(File_Edits)
 		edits.path = strings.clone(file.path)
 		edits.edits = make([dynamic]Edit)
+		edits.starts = make(map[int]bool)
 		plan.by_path[edits.path] = edits
 		append(&plan.files, edits)
 	}
-	for known in edits.edits {
-		if known.start == edit.start {
-			return
-		}
+	if !edits.starts[edit.start] {
+		edits.starts[edit.start] = true
+		append(&edits.edits, edit)
 	}
-	append(&edits.edits, edit)
+}
+
+@(private)
+is_planned :: proc(plan: ^Plan, path: string, start: int) -> bool {
+	edits := plan.by_path[path]
+	return edits != nil && edits.starts[start]
 }
 
 @(private = "file")

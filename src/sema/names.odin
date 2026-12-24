@@ -75,6 +75,17 @@ declaration_in_file :: proc(session: ^Session, file: ^syntax.File, name: string,
 	return
 }
 
+is_declared_publicly :: proc(file: ^syntax.File, name: string) -> bool {
+	declarations: Declarations
+	collect_declarations(&declarations, file, context.temp_allocator)
+	for declaration in declarations.all {
+		if declaration.name == name && declaration.visibility == .Public && !is_import(declaration.node) {
+			return true
+		}
+	}
+	return false
+}
+
 @(private = "file")
 is_import :: proc(node: ^ast.Stmt) -> bool {
 	#partial switch _ in node.derived {

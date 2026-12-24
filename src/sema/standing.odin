@@ -43,6 +43,12 @@ standing_of :: proc(session: ^Session, symbol: ^Symbol) -> (standing: Standing) 
 	return
 }
 
+is_same_declaration :: proc(a, b: Standing) -> bool {
+	ignoring_visibility := b
+	ignoring_visibility.visibility = a.visibility
+	return a == ignoring_visibility
+}
+
 @(private = "file")
 enclosing_declaration :: proc(file: ^Package_File, offset: int) -> int {
 	low, high := 0, len(file.table.all)
@@ -63,44 +69,85 @@ relation_to :: proc(declaration: ^Declaration, ident: ^ast.Node) -> (relation: R
 		return .Itself, ""
 	}
 	node, is_value := declaration.node.derived.(^ast.Value_Decl)
-	if !is_value || declaration.index >= len(node.values) || node.values[declaration.index] == nil {
+	if !is_value {
 		return
 	}
-	#partial switch value in unwrapped(node.values[declaration.index]).derived {
+	value := node.values[declaration.index] if declaration.index < len(node.values) else node.type
+	if value == nil {
+		return
+	}
+	#partial switch holder in unwrapped(value).derived {
 	case ^ast.Struct_Type:
-		if name := name_in_fields(value.fields, ident); name != "" {
-			return .Member, name
-		}
-		if name := name_in_fields(value.poly_params, ident); name != "" {
+		if name := name_in_fields(holder.poly_params, ident); name != "" {
 			return .Parameter, name
 		}
 	case ^ast.Union_Type:
-		if name := name_in_fields(value.poly_params, ident); name != "" {
+		if name := name_in_fields(holder.poly_params, ident); name != "" {
 			return .Parameter, name
 		}
+	case ^ast.Proc_Lit:
+		if name := name_in_fields(holder.type.params, ident); name != "" {
+			return .Parameter, name
+		}
+		return
+	case ^ast.Proc_Type:
+		if name := name_in_fields(holder.params, ident); name != "" {
+			return .Parameter, name
+		}
+		return
+	}
+	if name := path_of_member(value, ident); name != "" {
+		return .Member, name
+	}
+	return
+}
+
+@(private = "file")
+path_of_member :: proc(type: ^ast.Expr, ident: ^ast.Node) -> string {
+	if type == nil || ident.pos.offset < type.pos.offset || type.end.offset < ident.pos.offset {
+		return ""
+	}
+	#partial switch node in unwrapped(type).derived {
+	case ^ast.Struct_Type:
+		if name := name_in_fields(node.fields, ident); name != "" {
+			return name
+		}
+		if node.fields == nil {
+			return ""
+		}
+		for field in node.fields.list {
+			inner := path_of_member(field.type, ident)
+			if inner == "" || len(field.names) == 0 {
+				continue
+			}
+			holder := ident_of(field.names[0]) or_break
+			return inner if holder.name == "_" else strings.concatenate({holder.name, ".", inner}, context.temp_allocator)
+		}
 	case ^ast.Enum_Type:
-		for field in value.fields {
+		for field in node.fields {
 			pair, is_pair := field.derived.(^ast.Field_Value)
 			if found, is_ident := ident_of(pair.field if is_pair else field); is_ident && found == ident {
-				return .Member, found.name
+				return found.name
 			}
 		}
 	case ^ast.Bit_Field_Type:
-		for field in value.fields {
+		for field in node.fields {
 			if found, is_ident := ident_of(field.name); is_ident && found == ident {
-				return .Member, found.name
+				return found.name
 			}
 		}
-	case ^ast.Proc_Lit:
-		if name := name_in_fields(value.type.params, ident); name != "" {
-			return .Parameter, name
-		}
-	case ^ast.Proc_Type:
-		if name := name_in_fields(value.params, ident); name != "" {
-			return .Parameter, name
-		}
+	case ^ast.Array_Type:
+		return path_of_member(node.elem, ident)
+	case ^ast.Dynamic_Array_Type:
+		return path_of_member(node.elem, ident)
+	case ^ast.Pointer_Type:
+		return path_of_member(node.elem, ident)
+	case ^ast.Multi_Pointer_Type:
+		return path_of_member(node.elem, ident)
+	case ^ast.Map_Type:
+		return path_of_member(node.value, ident)
 	}
-	return
+	return ""
 }
 
 @(private = "file")

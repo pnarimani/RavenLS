@@ -844,3 +844,148 @@ List :: struct { value: int, next: ^Node }
 +hurt :: proc(entity: ^entity) {}
 `)
 }
+
+@(test)
+rename_reaches_declarations_of_other_targets_with_another_visibility :: proc(t: ^testing.T) {
+	expect_rename(t, "stop", `
+=== game/halt_darwin.odin
+ package game
+
+-ha<|>lt :: proc() {}
++stop :: proc() {}
+=== game/halt_linux.odin
+ #+private
+ package game
+
+-halt :: proc() {}
++stop :: proc() {}
+=== game/halt_windows.odin
+ package game
+
+-@(private) halt :: proc() {}
++@(private) stop :: proc() {}
+=== main.odin
+ package main
+
+ import "game"
+
+ main :: proc() {
+-	game.halt()
++	game.stop()
+ }
+`)
+	expect_rename(t, "stop", `
+=== game/halt_darwin.odin
+ package game
+
+-halt :: proc() {}
++stop :: proc() {}
+=== game/halt_linux.odin
+ package game
+
+-@(private) ha<|>lt :: proc() {}
++@(private) stop :: proc() {}
+=== main.odin
+ package main
+
+ import "game"
+
+ main :: proc() {
+-	game.halt()
++	game.stop()
+ }
+`)
+	expect_rename(t, "stop", `
+=== halt_darwin.odin
+ package main
+
+-@(private = "file") ha<|>lt :: proc() {}
+-go :: proc() { halt() }
++@(private = "file") stop :: proc() {}
++go :: proc() { stop() }
+=== halt_linux.odin
+ package main
+
+ @(private = "file") halt :: proc() {}
+ go :: proc() { halt() }
+`)
+}
+
+@(test)
+rename_reaches_members_that_other_targets_declare_in_another_place :: proc(t: ^testing.T) {
+	expect_rename(t, "number", `
+=== handle_darwin.odin
+ package main
+
+-Handle :: struct { val: int, inner: struct { val: int } }
++Handle :: struct { number: int, inner: struct { val: int } }
+=== handle_linux.odin
+ package main
+
+-Handle :: struct { using _: struct { val: int }, inner: struct { val: int } }
++Handle :: struct { using _: struct { number: int }, inner: struct { val: int } }
+=== main.odin
+ package main
+
+ main :: proc() {
+ 	handle: Handle
+-	handle.v<|>al = handle.inner.val
++	handle.number = handle.inner.val
+ }
+`)
+}
+
+@(test)
+rename_refuses_a_name_that_is_another_one_for_other_targets :: proc(t: ^testing.T) {
+	expect_refused_rename(t, "number", `"val" in main.odin:5 is something else for linux_amd64`, `
+=== handle_darwin.odin
+package main
+
+Handle :: struct { val: int }
+=== handle_linux.odin
+package main
+
+Handle :: Other
+Other :: struct { val: int }
+=== main.odin
+package main
+
+main :: proc() {
+	handle: Handle
+	handle.v<|>al = 1
+}
+`)
+	expect_refused_rename(t, "number", `"val" in main.odin:5 is this one only for linux_amd64`, `
+=== handle_darwin.odin
+package main
+
+Handle :: struct { val: int }
+=== handle_linux.odin
+package main
+
+Handle :: Other
+Other :: struct { v<|>al: int }
+=== main.odin
+package main
+
+main :: proc() {
+	handle: Handle
+	handle.val = 1
+}
+`)
+	expect_refused_rename(t, "status", `"code" in main.odin:3 is something else for linux_amd64`, `
+=== halt_darwin.odin
+package main
+
+halt :: proc(co<|>de: int) {}
+=== halt_linux.odin
+package main
+
+halt :: _halt
+_halt :: proc(code: int) {}
+=== main.odin
+package main
+
+main :: proc() { halt(code = 1) }
+`)
+}
