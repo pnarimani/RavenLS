@@ -25,6 +25,7 @@ import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.platform.backend.documentation.impl.computeDocumentationBlocking
+import com.intellij.testFramework.fixtures.impl.CodeInsightTestFixtureImpl
 import java.nio.file.Files
 
 class FeaturesTest : ServerTestCase() {
@@ -170,7 +171,7 @@ class FeaturesTest : ServerTestCase() {
 		.joinToString("\n") { (it.forcedTextAttributesKey ?: it.type.attributesKey).externalName.lowercase() }
 
 	private fun inlays(editor: Editor): String {
-		fixture.doHighlighting()
+		CodeInsightTestFixtureImpl.instantiateAndRun(fixture.file, editor, IntArray(0), true)
 		giveTime(500)
 		return editor.inlayModel.getInlineElementsInRange(0, editor.document.textLength)
 			.joinToString("\n") { it.renderer.toString().replace(Regex(" +"), " ") }
