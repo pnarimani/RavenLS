@@ -6,6 +6,7 @@ import "completion"
 import "default_context"
 import "definition"
 import "document_symbols"
+import "fill_fields"
 import "folding"
 import "formatting"
 import "highlight"
@@ -29,6 +30,7 @@ ALL := []request.Feature{
 	default_context.FEATURE,
 	definition.FEATURE,
 	document_symbols.FEATURE,
+	fill_fields.FEATURE,
 	folding.FEATURE,
 	formatting.FEATURE,
 	highlight.FEATURE,
