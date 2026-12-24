@@ -1182,3 +1182,53 @@ extract_parameter_replaces_all_that_still_have_the_same_value :: proc(t: ^testin
  }
 `, is_indexed = true)
 }
+
+@(test)
+extract_parameter_renames_the_new_name_when_the_value_has_several_lines :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "step", diff = `
+ package game
+
+ run :: proc() {
+-	_ = f(1)
++	_ = f(1, 10 +
++		20)
+ }
+
+-f :: proc(n: int) -> int {
++f :: proc(n: int, step: int) -> int {
+ 	total := n
+-	total += <sel|10 +
+-		20|>
++	total += step
+ 	return total
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_renames_the_new_name_below_an_import_that_the_calls_keep_using :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "turn", diff = `
+=== game/main.odin
+ package game
+
+ import "../angles"
+
+ run :: proc() {
+-	_ = f(1)
++	_ = f(1, angles.HALF)
+ }
+
+-f :: proc(n: int) -> int {
++f :: proc(n: int, turn: int) -> int {
+ 	total := n
+-	total += <sel|angles.HALF|>
++	total += turn
+ 	return total
+ }
+
+=== angles/angles.odin
+ package angles
+
+ HALF :: 180
+`, is_indexed = true)
+}

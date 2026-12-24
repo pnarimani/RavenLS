@@ -9,6 +9,7 @@ import "core:testing"
 import "core:time"
 
 PARAMETER_ACTIONS :: Benchmark{"parameter actions in a file of 5,000 lines", Latency{10 * time.Millisecond, 300, offer_parameter_actions}}
+PARAMETER_ACTIONS_NEAR_CALLS :: Benchmark{"parameter actions with 500 calls in the file", Latency{10 * time.Millisecond, 100, offer_actions_near_calls}}
 PARAMETER_CHANGE :: Benchmark{"change a parameter across 6,000 calls", Latency{1 * time.Second, 5, change_a_parameter}}
 PARAMETER_MEMORY :: Benchmark{"memory of parameter changes over 300 files", Memory{300 << 20, change_parameters_in_many_files}}
 
@@ -62,6 +63,38 @@ offer_parameter_actions :: proc(recorder: ^Recorder) {
 		found := false
 		for action in actions {
 			found ||= action.title == ("Extract parameter" if is_extraction else "Delete parameter")
+		}
+		recorder.is_failed ||= !found
+		free_all(context.temp_allocator)
+	}
+}
+
+offer_actions_near_calls :: proc(recorder: ^Recorder) {
+	directory := testkit.create_directory(nil)
+	defer testkit.remove_directory(directory)
+	testkit.configure_odin_root(directory, ODIN_ROOT)
+	builder := strings.builder_make()
+	defer strings.builder_destroy(&builder)
+	strings.write_string(&builder, "package game\n")
+	for i in 0 ..< 500 {
+		fmt.sbprintf(&builder, "\ncaller_%d :: proc(a: int) -> int {{\n\treturn scale(a, %d)\n}}\n", i, i)
+	}
+	strings.write_string(&builder, "\nscale :: proc(value, factor: int) -> int {\n\treturn value * factor + 10\n}\n")
+	code := strings.to_string(builder)
+	testkit.write_file(directory, "game.odin", code)
+	client := testkit.start_server_in(&tester, directory, testkit.default_options())
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "game.odin", code)
+	for i := 0; next_sample(recorder); i += 1 {
+		edited := strings.concatenate({code, fmt.tprintf("\ntyped_%d :: 1\n", i)}, context.temp_allocator)
+		testkit.change_document(client, "game.odin", edited)
+		range := range_of_marked(client, edited, "value * factor + ", "10")
+		begin(recorder)
+		actions := actions_at(client, "game.odin", range)
+		end(recorder)
+		found := false
+		for action in actions {
+			found ||= action.title == "Extract parameter"
 		}
 		recorder.is_failed ||= !found
 		free_all(context.temp_allocator)

@@ -227,7 +227,9 @@ plan_extraction :: proc(r: ^Refactoring, start, end: int, variant: Variant) -> (
 	if !for_each_file(r, &addition, extract_in_file) {
 		return !request.is_cancelled(ctx)
 	}
-	drop_unused_imports(r)
+	if !r.has_skipped {
+		drop_unused_imports(r)
+	}
 	if r.only != nil {
 		return !request.is_cancelled(ctx)
 	}
@@ -311,6 +313,10 @@ has_same_parameters :: proc(first, second: Procedure) -> bool {
 extract_in_file :: proc(r: ^Refactoring, work: ^File_Work, addition: ^Addition) {
 	scans := make(map[^ast.Node]^refactor.Scan)
 	for call in work.calls {
+		if r.only != nil && !can_move_the_name(r, call.call, addition) {
+			r.has_skipped = true
+			continue
+		}
 		is_ours, is_read := read_call(r, work, call)
 		if !is_read {
 			return
@@ -326,6 +332,24 @@ extract_in_file :: proc(r: ^Refactoring, work: ^File_Work, addition: ^Addition) 
 			return
 		}
 	}
+}
+
+@(private = "file")
+can_move_the_name :: proc(r: ^Refactoring, call: ^ast.Call_Expr, addition: ^Addition) -> bool {
+	code := r.only.text
+	value_end := addition.start + len(addition.value)
+	if call.pos.offset >= value_end {
+		return false
+	}
+	if strings.contains_rune(addition.value, '\n') || strings.contains_rune(code[call.pos.offset:call.end.offset], '\n') {
+		return true
+	}
+	for use in addition.uses {
+		if value := r.signature[use.index].field.default_value; value != nil && strings.contains_rune(code[value.pos.offset:value.end.offset], '\n') {
+			return true
+		}
+	}
+	return call.end.offset >= addition.start || !strings.contains_rune(code[call.end.offset:addition.start], '\n')
 }
 
 @(private = "file")

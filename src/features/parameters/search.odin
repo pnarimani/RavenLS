@@ -39,6 +39,7 @@ Refactoring :: struct {
 	has_omissions: bool,
 	only:          ^syntax.File,
 	renamed_at:    int,
+	has_skipped:   bool,
 }
 
 @(private)
