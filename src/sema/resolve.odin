@@ -203,6 +203,9 @@ resolve_constant :: proc(c: ^Program, symbol: ^Symbol, node: ^ast.Value_Decl) {
 		if operand.symbol != nil {
 			symbol.generic = operand.symbol.generic
 		}
+		if symbol.generic == nil {
+			symbol.type = aliased(c, operand.type, symbol)
+		}
 	case .Builtin:
 		symbol.kind = .Builtin
 		symbol.builtin = operand.symbol.builtin

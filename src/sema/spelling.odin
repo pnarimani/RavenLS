@@ -45,6 +45,11 @@ spell_type :: proc(reading: Reading, offset: int, type: ^Type, is_short := false
 }
 
 @(private)
+spell_alias :: proc(c: ^Program, b: ^strings.Builder, alias: ^Symbol) {
+	spell_name(c, b, alias, nil)
+}
+
+@(private)
 spell_name :: proc(c: ^Program, b: ^strings.Builder, symbol: ^Symbol, type: ^Type) {
 	spelling := c.spelling
 	found := find_name(c, spelling.scope, symbol.name, spelling.offset)
@@ -56,6 +61,10 @@ spell_name :: proc(c: ^Program, b: ^strings.Builder, symbol: ^Symbol, type: ^Typ
 			return
 		}
 		spelling.is_writable = false
+		if package_ := symbol.package_; package_ != nil && package_ != spelling.file.package_ && package_ != runtime_package(c) && len(package_.files) > 0 {
+			strings.write_string(b, package_.files[0].table.name)
+			strings.write_byte(b, '.')
+		}
 	}
 	add_name(spelling, b, symbol)
 }
@@ -88,7 +97,7 @@ names_type :: proc(c: ^Program, found, symbol: ^Symbol, type: ^Type) -> bool {
 	if found == symbol {
 		return true
 	}
-	if found.kind != .Type {
+	if found.kind != .Type || symbol.alias != nil {
 		return false
 	}
 	named := type_of_symbol(c, found)

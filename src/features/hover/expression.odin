@@ -43,7 +43,7 @@ explain_type_of :: proc(sheet: ^Sheet, subject: ^Subject, node: ^ast.Node) {
 	if type == nil {
 		return
 	}
-	written, source := sema.text_of_type(session, type), source_of(subject, node)
+	written, source := sema.shown_text_of_type(session, type), source_of(subject, node)
 	if written == source {
 		append(&sheet.code, written)
 		add_layout(sheet, session, type)

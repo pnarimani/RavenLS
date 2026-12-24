@@ -311,3 +311,64 @@ step :: proc(name: string, count: int, flag: bool) {
 }
 `)
 }
+
+@(test)
+type_hints_keep_the_name_the_declaration_wrote :: proc(t: ^testing.T) {
+	expect_hints(t, `
+package main
+
+Vec :: [2]f32
+Long :: int
+Callback :: proc()
+Shape :: struct {
+	corners: [3]Vec,
+	count:   Long,
+}
+
+position :: proc() -> Vec { return {} }
+ticks :: proc() -> Long { return 0 }
+handler :: proc() -> Callback { return nil }
+first :: proc(values: []$T) -> T { return values[0] }
+
+step :: proc(shape: Shape, longs: []Long, ints: []int) {
+	at«: Vec» := position()
+	corner«: Vec» := shape.corners[0]
+	x«: f32» := corner.x
+	count«: Long» := shape.count
+	twice«: Long» := 2 * ticks()
+	more«: Long» := ticks() + 1
+	on«: Callback» := handler()
+	long«: Long» := first(longs)
+	plain«: int» := first(ints)
+	again«: Long» := first(longs)
+	corners«: [3]Vec» := shape.corners
+	pointer«: ^Vec» := &at
+}
+`)
+}
+
+@(test)
+types_of_packages_that_are_not_imported_say_their_package :: proc(t: ^testing.T) {
+	expect_hints(t, `=== main.odin
+package main
+
+import "middle"
+
+letters :: proc() -> bit_set['a'..='z'] { return {} }
+
+step :: proc() {
+	file«: ^syntax.File» := middle.open()
+	used«: bit_set['a'..='z']» := letters()
+}
+=== middle/middle.odin
+package middle
+
+import "../syntax"
+
+open :: proc() -> ^syntax.File { return nil }
+=== syntax/syntax.odin
+package syntax
+
+File :: struct {}
+`)
+}

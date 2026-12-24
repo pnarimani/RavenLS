@@ -13,6 +13,14 @@ text_of_type :: proc(session: ^Session, type: ^Type, allocator := context.alloca
 	return strings.to_string(builder)
 }
 
+shown_text_of_type :: proc(session: ^Session, type: ^Type, allocator := context.allocator) -> string {
+	c := program_of(session)
+	outer := c.shows_aliases
+	c.shows_aliases = true
+	defer c.shows_aliases = outer
+	return text_of_type(session, type, allocator)
+}
+
 text_of_definition :: proc(session: ^Session, type: ^Type, allocator := context.allocator) -> string {
 	defined := type
 	for _ in 0 ..< MAX_DEPTH {
@@ -70,6 +78,14 @@ write_type :: proc(c: ^Program, b: ^strings.Builder, type: ^Type, depth := 0) {
 		return
 	}
 	next := depth + 1
+	if type.alias != nil && c.spelling != nil {
+		spell_alias(c, b, type.alias)
+		return
+	}
+	if type.alias != nil && c.shows_aliases {
+		strings.write_string(b, type.alias.name)
+		return
+	}
 	if c.spelling != nil && is_cut_or_unwritable(c, b, type) {
 		return
 	}
@@ -122,7 +138,9 @@ write_type :: proc(c: ^Program, b: ^strings.Builder, type: ^Type, depth := 0) {
 		strings.write_string(b, "}")
 	case Bit_Set:
 		strings.write_string(b, "bit_set[")
-		if variant.is_range {
+		if variant.is_range && (c.spelling != nil || c.shows_aliases) && is_basic(variant.element, .Rune) {
+			fmt.sbprintf(b, "%q..=%q", rune(variant.lower), rune(variant.upper))
+		} else if variant.is_range {
 			fmt.sbprintf(b, "%d..=%d", variant.lower, variant.upper)
 		} else {
 			write_type(c, b, variant.element, next)
@@ -187,7 +205,7 @@ is_cut_or_unwritable :: proc(c: ^Program, b: ^strings.Builder, type: ^Type) -> b
 		spelling.is_writable = false
 		return false
 	case Bit_Set:
-		spelling.is_writable &&= !variant.is_range
+		spelling.is_writable &&= !variant.is_range || is_basic(variant.element, .Rune)
 		return false
 	case:
 		return false

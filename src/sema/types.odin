@@ -267,5 +267,7 @@ Type_Variant :: union {
 }
 
 Type :: struct {
-	variant: Type_Variant,
+	variant:   Type_Variant,
+	canonical: ^Type,
+	alias:     ^Symbol,
 }

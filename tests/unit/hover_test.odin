@@ -339,3 +339,18 @@ hover_shows_the_way_through_a_field_with_a_tag :: proc(t: ^testing.T) {
 	source := "\npackage game\n\nBase :: struct { x: int }\nPoint :: struct { using base: Base `json:\"b\"` }\n\nmain :: proc(p: Point) { print(p.<|>x) }\n"
 	expect_hover(t, source, "Through `` using base: Base `json:\"b\"` ``")
 }
+
+@(test)
+a_type_is_shown_by_the_name_the_declaration_wrote :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+Vec :: [2]f32
+
+position :: proc() -> Vec { return {} }
+
+main :: proc() {
+	a<|>t := position()
+}
+`, "```odin\nat: Vec = position()\n```")
+}

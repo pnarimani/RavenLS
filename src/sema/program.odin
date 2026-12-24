@@ -61,6 +61,7 @@ Program :: struct {
 	is_aborted:   bool,
 	is_undecided: bool,
 	spelling:     ^Spelling,
+	shows_aliases: bool,
 }
 
 @(private)
