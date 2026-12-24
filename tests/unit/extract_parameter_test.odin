@@ -594,3 +594,56 @@ extract_parameter_does_not_write_an_argument_twice_that_calls_the_procedure_itse
  }
 `, is_indexed = true)
 }
+
+@(test)
+extract_parameter_refuses_a_value_that_calls_the_procedure_itself :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT_PARAMETER, "the expression calls the procedure itself", `
+ package game
+
+ Handler :: struct { run: proc() }
+
+ f :: proc() -> int {
+ 	handler := <sel|Handler{proc() { _ = f() }}|>
+ 	_ = handler
+ 	return 1
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_refuses_every_other_use_of_the_procedure_in_the_value :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT_PARAMETER, "it calls 'f', which would be called before the other arguments", `
+ package game
+
+ f :: proc(n: int) -> int {
+ 	if n > 0 {
+ 		rest := <sel|f(n - 1)|>
+ 		_ = rest
+ 	}
+ 	return n
+ }
+`, is_indexed = true)
+	expect_refused_refactoring(t, EXTRACT_PARAMETER, "'f' is used as a value", `
+ package game
+
+ Handler :: struct { run: proc() -> int }
+
+ f :: proc() -> int {
+ 	handler := <sel|Handler{f}|>
+ 	_ = handler
+ 	return 1
+ }
+`, is_indexed = true)
+	expect_refused_refactoring(t, EXTRACT_PARAMETER + ", replace 2 occurrences", "the expression calls the procedure itself", `
+ package game
+
+ Handler :: struct { run: proc() }
+
+ f :: proc() -> int {
+ 	first := <sel|Handler{proc() { _ = f() }}|>
+ 	second := Handler{proc() { _ = f() }}
+ 	_, _ = first, second
+ 	return 1
+ }
+`, is_indexed = true)
+}

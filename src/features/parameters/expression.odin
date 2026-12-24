@@ -143,6 +143,9 @@ names_problem :: proc(x: ^Extraction) -> refactor.Reason {
 		if name.written.kind == .Field {
 			return fmt.aprintf("'%s' is brought by 'using'", text)
 		}
+		if name.target.path == x.file.path && name.target.offset == x.procedure.name.pos.offset {
+			continue
+		}
 		if !name.is_local {
 			if name.written.kind != .Import {
 				append(&globals, name.target)
