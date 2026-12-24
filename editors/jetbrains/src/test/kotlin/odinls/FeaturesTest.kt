@@ -53,7 +53,11 @@ class FeaturesTest : ServerTestCase() {
 			val result = when {
 				!isReady(row) -> "pending "
 				row.check == "rename" && !canRename -> "too old "
-				else -> runCatching { check(row) }.fold({ "ok      " }, { failures += AssertionError(row.check, it); "FAILED  " })
+				else -> runCatching { check(row) }.fold({ "ok      " }, {
+					failures += AssertionError(row.check, it)
+					println("${row.check} ${row.title.orEmpty()}: ${it.stackTraceToString()}")
+					"FAILED  "
+				})
 			}
 			println("$result ${row.check}")
 			forgetEdits()
