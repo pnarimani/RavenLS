@@ -60,7 +60,8 @@ names_in_core_and_vendor_packages_have_a_token :: proc(t: ^testing.T) {
 					continue
 				}
 				names += 1
-				coloured += int(starts[token.pos.offset])
+				is_directive := token.pos.offset > 0 && code[token.pos.offset - 1] == '#' && starts[token.pos.offset - 1]
+				coloured += int(starts[token.pos.offset] || is_directive)
 			}
 		}
 		testing.expectf(t, names > 1000 && coloured * 100 >= names * 99, "%s: %d of %d names are coloured", name, coloured, names)

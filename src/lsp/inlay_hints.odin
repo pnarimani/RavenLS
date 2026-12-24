@@ -18,8 +18,7 @@ Inlay_Hint :: struct {
 	kind:          Inlay_Hint_Kind,
 	text_edits:    []text.Edit `json:"textEdits,omitempty"`,
 	tooltip:       string `json:"tooltip,omitempty"`,
-	padding_left:  bool `json:"paddingLeft,omitempty"`,
-	padding_right: bool `json:"paddingRight,omitempty"`,
+	padding_right: Maybe(bool) `json:"paddingRight,omitempty"`,
 }
 
 Inlay_Hint_Label_Part :: struct {
