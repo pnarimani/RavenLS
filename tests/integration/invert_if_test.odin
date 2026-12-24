@@ -40,7 +40,7 @@ Recorded_Inversions :: struct {
 
 @(private = "file", rodata)
 RECORDED := []Recorded_Inversions {
-	{"core:encoding/csv", 1, 2},
+	{"core:encoding/csv", 1, 0},
 	{"core:text/regex", 1, 0},
 	{"vendor:microui", 2, 0},
 }
