@@ -6,6 +6,7 @@ import "core:strings"
 edits_after_typing :: proc(code: string, typed: byte, offset: int, style := DEFAULT_STYLE, known := Known{}, allocator := context.allocator) -> []Edit {
 	context.allocator = allocator
 	careful := spaces_only(style)
+	careful.keeps_last_line = true
 	tokens := scan(code)
 	start := offset
 	switch typed {

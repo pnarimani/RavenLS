@@ -318,3 +318,37 @@ aligned_comments_follow_the_columns_before_them :: proc(t: ^testing.T) {
  {"format": {"alignment": "always"}}
 `)
 }
+
+@(test)
+groups_that_lose_their_blank_line_are_aligned_at_once :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+=== main.odin
+ package game
+-
+-A :: 1
+-
+-LONGER :: 2
++A      :: 1
++LONGER :: 2
+=== odinls.json
+ {"format": {"max_blank_lines": 0, "alignment": "always"}}
+`)
+}
+
+@(test)
+import_groups_that_lose_their_blank_line_are_sorted_at_once :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+=== main.odin
+ package game
+-
+-import "core:os"
+-
+ import "core:fmt"
++import "core:os"
+ @(require)
+-
+ import "core:strings"
+=== odinls.json
+ {"format": {"max_blank_lines": 0, "sort_imports": true}}
+`)
+}

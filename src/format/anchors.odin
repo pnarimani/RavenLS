@@ -66,7 +66,7 @@ is_next_in_group :: proc(state: ^State, upper, lower: int) -> bool {
 	}
 	for between in upper + 1 ..= lower {
 		first := state.tokens[state.lines[between].first_token]
-		if first.line_breaks > 1 || between < lower && first.kind != .Comment {
+		if line_breaks_before(state, int(state.lines[between].first_token)) > 1 || between < lower && first.kind != .Comment {
 			return false
 		}
 	}

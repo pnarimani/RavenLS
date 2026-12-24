@@ -206,7 +206,7 @@ continues_comment :: proc(state: ^State, index: int, is_again: bool) -> bool {
 	line := state.lines[index]
 	token := &state.tokens[line.first_token]
 	above := state.tokens[line.first_token - 1]
-	if token.kind != .Comment || above.kind != .Comment || token.line_breaks > 1 || above.old_column == 0 {
+	if token.kind != .Comment || above.kind != .Comment || line_breaks_before(state, int(line.first_token)) > 1 || above.old_column == 0 {
 		return false
 	}
 	position := token.old_gap

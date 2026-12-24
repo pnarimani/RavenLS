@@ -244,7 +244,7 @@ gap_before :: proc(state: ^State, index: int, indentation: Indentation, has_line
 	strings.builder_reset(&state.gap)
 	line_break := "\r\n" if state.has_carriage_returns else "\n"
 	if token.kind == .EOF {
-		return line_break
+		return line_break if has_line_breaks && !state.style.keeps_last_line else ""
 	}
 	if token.starts_line {
 		if has_line_breaks {
@@ -274,7 +274,7 @@ write_indentation :: proc(state: ^State, indentation: Indentation) {
 	strings.write_string(&state.gap, indentation.rest)
 }
 
-@(private = "file")
+@(private)
 line_breaks_before :: proc(state: ^State, index: int) -> int {
 	token := state.tokens[index]
 	if index == 0 {

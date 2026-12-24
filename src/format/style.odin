@@ -16,6 +16,7 @@ Style :: struct {
 	keeps_braces:        bool,
 	keeps_semicolons:    bool,
 	keeps_last_commas:   bool,
+	keeps_last_line:     bool,
 }
 
 DEFAULT_STYLE :: Style {

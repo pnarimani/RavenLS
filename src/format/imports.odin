@@ -11,7 +11,7 @@ Import_Line :: struct {
 
 @(private)
 sorted_edits :: proc(code: string, style: Style) -> (edits: []Edit, ok: bool) {
-	groups := import_groups(code)
+	groups := import_groups(code, style.max_blank_lines > 0)
 	if len(groups) == 0 {
 		return safe_edits(code, style, nil, {})
 	}
@@ -52,7 +52,7 @@ sorted_edits :: proc(code: string, style: Style) -> (edits: []Edit, ok: bool) {
 }
 
 @(private = "file")
-import_groups :: proc(code: string) -> [][]Import_Line {
+import_groups :: proc(code: string, has_blank_lines: bool) -> [][]Import_Line {
 	state := State {
 		code   = code,
 		tokens = scan(code),
@@ -66,22 +66,18 @@ import_groups :: proc(code: string) -> [][]Import_Line {
 			end += 1
 		}
 		line, is_import := import_line(&state, index, end)
-		continues := is_import && len(group) > 0 && state.tokens[index].line_breaks == 1
+		is_apart := has_blank_lines && state.tokens[index].line_breaks > 1
+		continues := is_import && len(group) > 0 && !is_apart
 		if !continues {
 			finish_group(&groups, &group)
 		}
-		if is_import && (len(group) > 0 || index == 0 || starts_group(state.tokens[index - 1], state.tokens[index])) {
+		if is_import && (len(group) > 0 || index == 0 || state.tokens[index - 1].kind != .Close_Paren || has_blank_lines && state.tokens[index].line_breaks > 1) {
 			append(&group, line)
 		}
 		index = end
 	}
 	finish_group(&groups, &group)
 	return groups[:]
-}
-
-@(private = "file")
-starts_group :: proc(before, first: Token) -> bool {
-	return before.kind != .Close_Paren || first.line_breaks > 1
 }
 
 @(private = "file")

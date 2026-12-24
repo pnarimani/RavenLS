@@ -1,5 +1,6 @@
 package unit_tests
 
+import "../../src/format"
 import "core:testing"
 
 @(test)
@@ -122,4 +123,22 @@ typing_in_text_and_comments_formats_nothing :: proc(t: ^testing.T) {
  a  := 1
 `)
 	expect_formatting_after_typing(t, "\n", "\n package game\n \n a := `one  \n   <|>\n two`\n")
+}
+
+@(test)
+typing_at_the_end_of_a_file_adds_no_line_break :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	brace := "package game\n\nf :: proc() {\n\ta := 1\n  }"
+	testing.expect_value(t, format.apply(brace, format.edits_after_typing(brace, '}', len(brace))), "package game\n\nf :: proc() {\n\ta := 1\n}")
+	semicolon := "package game\n\nx  := 1;"
+	testing.expect_value(t, format.apply(semicolon, format.edits_after_typing(semicolon, ';', len(semicolon))), "package game\n\nx := 1;")
+}
+
+@(test)
+formatting_an_empty_last_line_adds_no_line_break :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	code := "package game\n\nA :: 1\n"
+	testing.expect_value(t, format.apply(code, format.edits_in(code, {len(code), len(code)})), code)
+	unfinished := "package game\n\nA :: 1\n  "
+	testing.expect_value(t, format.apply(unfinished, format.edits_in(unfinished, {len(unfinished), len(unfinished)})), "package game\n\nA :: 1\n")
 }
