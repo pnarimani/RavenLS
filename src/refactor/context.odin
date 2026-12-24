@@ -95,6 +95,7 @@ is_shift_amount :: proc(path: []^ast.Node) -> bool {
 	return false
 }
 
+@(private = "file")
 fits_default :: proc(type: ^sema.Type, default_name: string) -> bool {
 	base := sema.base_type(type)
 	if base == nil {

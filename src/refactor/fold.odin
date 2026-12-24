@@ -134,6 +134,7 @@ exact_integers :: proc(basic: sema.Basic) -> i128 {
 	return 1 << 53
 }
 
+@(private = "file")
 integer_limits :: proc(type: ^sema.Type) -> (lowest, highest: i128, ok: bool) {
 	base := sema.base_type(type)
 	if base == nil {
