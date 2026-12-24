@@ -2,6 +2,7 @@ package odinls
 
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
+import com.intellij.codeInsight.template.impl.TemplateManagerImpl
 import com.intellij.lang.documentation.ide.IdeDocumentationTargetProvider
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
@@ -93,7 +94,12 @@ class FeaturesTest : ServerTestCase() {
 				editor.document.text
 			}
 			"rename" -> {
-				fixture.renameElementAtCaretUsingHandler(row.to!!)
+				TemplateManagerImpl.setTemplateTesting(testRootDisposable)
+				eventually("a field for the new name") {
+					fixture.performEditorAction(IdeActions.ACTION_RENAME)
+					TemplateManagerImpl.getTemplateState(editor) != null
+				}
+				fixture.type("${row.to}\n")
 				expect(row) { allTexts() }
 			}
 			"code action" -> checkCodeAction(row, editor)
@@ -103,15 +109,18 @@ class FeaturesTest : ServerTestCase() {
 
 	private fun checkSettingsProblem(row: Row, after: String) {
 		serverFor(open(folder.resolve("project/main.odin")))
-		val settings = file(folder.resolve("project").resolve(row.file))
-		val before = VfsUtil.loadText(settings)
-		val output = fixture.project.service<OdinOutput>()
-		write { settings.delete(this) }
-		fun save(text: String) = write { file(folder.resolve("project")).createChildData(this, row.file).setBinaryContent(text.toByteArray()) }
-		save(after)
-		expect(row) { output.text }
-		write { file(folder.resolve("project")).findChild(row.file)!!.delete(this) }
-		save(before)
+		val project = file(folder.resolve("project"))
+		val before = VfsUtil.loadText(project.findChild(row.file)!!)
+		fun replace(text: String) = ApplicationManager.getApplication().runWriteAction {
+			project.findChild(row.file)!!.delete(this)
+			project.createChildData(this, row.file).setBinaryContent(text.toByteArray())
+		}
+		expect(row) {
+			replace(after)
+			giveTime(500)
+			fixture.project.service<OdinOutput>().text
+		}
+		replace(before)
 	}
 
 	private fun checkCodeAction(row: Row, editor: Editor) {
@@ -145,8 +154,6 @@ class FeaturesTest : ServerTestCase() {
 	private fun allTexts() = listOf("main.odin", "game/player.odin").joinToString("\n") {
 		FileDocumentManager.getInstance().getDocument(file(folder.resolve("project").resolve(it)))!!.text
 	}
-
-	private fun write(action: () -> Unit) = ApplicationManager.getApplication().runWriteAction(action)
 
 	private fun expect(row: Row, answer: () -> String) {
 		var actual = ""

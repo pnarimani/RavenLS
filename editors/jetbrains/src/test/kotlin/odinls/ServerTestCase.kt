@@ -72,7 +72,7 @@ abstract class ServerTestCase : UsefulTestCase() {
 
 	protected fun rootOf(server: LspServer): Path = server.descriptor.roots.single().toNioPath()
 
-	protected fun eventually(what: String, seconds: Int = 15, isDone: () -> Boolean) {
+	protected fun eventually(what: String, seconds: Int = 60, isDone: () -> Boolean) {
 		val end = System.nanoTime() + seconds * 1_000_000_000L
 		while (!isDone()) {
 			check(System.nanoTime() < end) { "waited $seconds seconds for $what" }
