@@ -91,6 +91,8 @@ sort :: proc(plan: ^Plan) {
 		return a.path < b.path
 	})
 	for file in plan.files {
+		source := usages.file_at(plan.search, file.path)
+		length := len(source.text) if source != nil else max(int)
 		slice.stable_sort_by(file.edits[:], proc(a, b: Edit) -> bool {
 			return a.start < b.start || a.start == b.start && a.end < b.end
 		})
@@ -103,6 +105,10 @@ sort :: proc(plan: ^Plan) {
 				}
 			}
 			if edit.is_indent && edit.start < covered {
+				continue
+			}
+			if edit.start < covered || edit.start > edit.end || edit.end > length {
+				refuse(plan, "two parts of the change would overlap")
 				continue
 			}
 			kept := edit

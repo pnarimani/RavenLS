@@ -96,15 +96,14 @@ level_needed :: proc(parent, child: ^ast.Node) -> int {
 	return LOWEST
 }
 
-needs_parentheses :: proc(code: string, path: []^ast.Node, value: ^ast.Node, value_code: string) -> bool {
+needs_parentheses :: proc(code: string, path: []^ast.Node, value: ^ast.Node) -> bool {
 	place := path[len(path) - 1]
 	if len(path) > 1 && level_of(value) < level_needed(path[len(path) - 2], place) {
 		return true
 	}
-	if _, is_unary := value.derived.(^ast.Unary_Expr); is_unary {
-		start, _ := syntax.extent_of(value)
+	if unary, is_unary := value.derived.(^ast.Unary_Expr); is_unary && (unary.op.kind == .Sub || unary.op.kind == .And) {
 		before, _ := syntax.extent_of(place)
-		if before > 0 && code[before - 1] == value_code[start] && (value_code[start] == '-' || value_code[start] == '&') {
+		if before > 0 && before <= len(code) && code[before - 1] == unary.op.text[0] {
 			return true
 		}
 	}

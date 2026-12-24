@@ -170,7 +170,7 @@ write_use :: proc(found: ^Inlining, value: ^Value_Info, usage: ^usages.Usage) {
 			start, end = syntax.extent_of(selector)
 		}
 	}
-	source, file := found.file, usage.file
+	file := usage.file
 	if problem, failed := capture_problem(found, value, usage, start).?; failed {
 		refactor.refuse(plan, problem)
 		return
@@ -185,7 +185,7 @@ write_use :: proc(found: ^Inlining, value: ^Value_Info, usage: ^usages.Usage) {
 	if is_typing_needed(found, value, usage.session, file, path) {
 		write_typed(&text, found, value, file, start)
 	} else {
-		parenthesized := refactor.needs_parentheses(file.text, path, node, source.text)
+		parenthesized := refactor.needs_parentheses(file.text, path, node)
 		if parenthesized {
 			refactor.write(&text, "(")
 		}
