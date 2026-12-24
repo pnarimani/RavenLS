@@ -299,3 +299,30 @@ run :: proc() {
 }
 `, is_indexed = true)
 }
+
+@(test)
+replace_all_leaves_the_places_that_need_a_constant :: proc(t: ^testing.T) {
+	expect_refactoring(t, REPLACE_2, `
+ package game
+
+ use :: proc(value: int) {}
+
+ run :: proc(n: int) {
+-	use(<|>4)
+-	buffer: [4]int
+-	switch n {
+-	case 4:
+-		use(4)
+-	}
+-	_ = buffer
++	value := 4
++	use(value)
++	buffer: [4]int
++	switch n {
++	case 4:
++		use(value)
++	}
++	_ = buffer
+ }
+`)
+}
