@@ -387,13 +387,13 @@ same_problems :: proc(a, b: []Problem) -> bool {
 
 @(private = "file")
 move_related :: proc(board: ^Board, old, new: ^syntax.File) {
-	edit := edit_between(old.text, new.text)
+	edits := edits_between(old.text, new.text)
 	for _, entry in board.entries {
 		for &problem in entry.found.items {
 			kept := 0
 			for &related in problem.related {
 				if related.version == old.id {
-					start, end := move_range(edit, related.start, related.end) or_continue
+					start, end := move_range(edits, related.start, related.end) or_continue
 					related.start = start
 					related.end = end
 					related.version = new.id
