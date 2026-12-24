@@ -48,20 +48,20 @@ launch :: proc(text: string) {}
 `
 
 @(private = "file")
-expect_method :: proc(t: ^testing.T, accept, diff: string, snippets := false, loc := #caller_location) {
+expect_method :: proc(t: ^testing.T, accept, diff: string, snippets := false, editor := "", loc := #caller_location) {
 	context.allocator = context.temp_allocator
 	change, problem := testkit.parse_diff(diff)
 	testing.expect_value(t, problem, "", loc = loc)
 	before := testkit.render_project(change.before)
-	client := testkit.start_indexed_server(t, strings.concatenate({before, LIBRARY[1:]}), support = {snippets = snippets}, loc = loc)
+	client := testkit.start_indexed_server(t, strings.concatenate({before, LIBRARY[1:]}), support = {snippets = snippets}, editor = editor, loc = loc)
 	defer testkit.stop_server(client, loc)
 	expect_completion_edit(client, accept, diff, loc)
 }
 
 @(private = "file")
-expect_offered :: proc(t: ^testing.T, body: string, includes: []string, excludes: []string = nil, header := "", loc := #caller_location) {
+expect_offered :: proc(t: ^testing.T, body: string, includes: []string, excludes: []string = nil, header := "", editor := "", loc := #caller_location) {
 	source := testkit.join_source("=== main.odin\npackage game\n\nimport \"geometry\"\n", header, "\nmain :: proc() {\n\t", body, "\n}\n", LIBRARY)
-	client := testkit.start_indexed_server(t, source, loc = loc)
+	client := testkit.start_indexed_server(t, source, editor = editor, loc = loc)
 	defer testkit.stop_server(client, loc)
 	expect_completions(client, source, includes, excludes, loc = loc)
 }
@@ -119,7 +119,7 @@ the_cursor_goes_to_the_next_argument :: proc(t: ^testing.T) {
 
  main :: proc() {
 -	x := "a".rep<|>
-+	x := geometry.repeat("a", 
++	x := geometry.repeat("a", )
  }
 `)
 }
@@ -135,7 +135,7 @@ a_fake_method_adds_what_the_parameter_needs :: proc(t: ^testing.T) {
  main :: proc() {
  	v: geometry.Vector
 -	v.mov<|>
-+	geometry.move(&v, 
++	geometry.move(&v, )
  }
 `)
 	expect_method(t, "length", `
@@ -181,7 +181,7 @@ a_fake_method_adds_what_the_parameter_needs :: proc(t: ^testing.T) {
  main :: proc() {
  	values: [dynamic]int
 -	values.gro<|>
-+	geometry.grow(&values, 
++	geometry.grow(&values, )
  }
 `)
 	expect_method(t, "describe", `
@@ -269,6 +269,63 @@ the_text_after_the_cursor_stays :: proc(t: ^testing.T) {
 +	x := geometry.repeat(name, 3)
  }
 `, snippets = true)
+}
+
+@(test)
+empty_parentheses_take_the_cursor_when_more_arguments_are_needed :: proc(t: ^testing.T) {
+	expect_method(t, "repeat", `
+=== main.odin
+ package game
+
+ import "geometry"
+
+ main :: proc(name: string) {
+-	x := name.repe<|> ()
++	x := geometry.repeat(name, ${1:count})$0
+ }
+`, snippets = true)
+}
+
+@(test)
+only_the_main_edit_reaches_behind_the_cursor :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	cases := []struct {code, label, after: string} {
+		{"x := name.repe<|>(3)", "repeat", "("},
+		{"x := name.sho<|>()", "shout", "()"},
+		{"x := name.sho<|> ( )", "shout", " ( )"},
+		{"x := name.<|>(3)", "repeat", "("},
+	}
+	for c in cases {
+		source := testkit.join_source("=== main.odin\npackage game\n\nimport \"geometry\"\n\nmain :: proc(name: string) {\n\t", c.code, "\n}\n", LIBRARY)
+		files, _ := testkit.parse_project(source)
+		client := testkit.start_indexed_server(t, source)
+		defer testkit.stop_server(client)
+		text, cursor := files[0].source.text, files[0].source.cursor.?
+		position := testkit.position_in(client, text, cursor)
+		params := lsp.Completion_Params{text_document = {testkit.uri_in(client, files[0].path)}, position = position}
+		list, _ := testkit.request_result(client, "textDocument/completion", params, lsp.Completion_List)
+		is_found := false
+		for item in list.items {
+			if item.label != c.label || item.detail == "" {
+				continue
+			}
+			is_found = true
+			edit, _ := item.text_edit.?
+			testing.expectf(t, edit.range.end == testkit.position_in(client, text, cursor + len(c.after)), "%q: the main edit ends at %v", c.code, edit.range.end)
+			for other in item.additional_text_edits {
+				is_before := other.range.end.line < position.line || other.range.end.line == position.line && other.range.end.character <= position.character
+				testing.expectf(t, is_before, "%q: %v is behind the cursor", c.code, other)
+			}
+		}
+		testing.expectf(t, is_found, "%q: %q is not offered", c.code, c.label)
+	}
+}
+
+@(test)
+an_editor_that_keeps_the_text_behind_the_cursor_gets_no_method_before_a_parenthesis :: proc(t: ^testing.T) {
+	expect_offered(t, "name: string\n\tname.sho<|>", {"shout"}, editor = "Neovim")
+	expect_offered(t, "name: string\n\tname.sho<|>()", nil, {"shout"}, editor = "Neovim")
+	expect_offered(t, "name: string\n\tname.repe<|> (3)", nil, {"repeat"}, editor = "Neovim")
 }
 
 @(test)

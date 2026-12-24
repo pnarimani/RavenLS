@@ -70,7 +70,7 @@ the_binary_turns_a_value_and_a_dot_into_a_call :: proc(t: ^testing.T) {
  main :: proc() {
  	name := "odin"
 -	x := name.contai<|>
-+	x := strings.contains(name, 
++	x := strings.contains(name, )
  }
 `)
 }

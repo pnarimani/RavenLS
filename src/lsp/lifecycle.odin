@@ -4,6 +4,11 @@ Initialize_Params :: struct {
 	root_uri:          Maybe(string) `json:"rootUri"`,
 	workspace_folders: []Workspace_Folder `json:"workspaceFolders"`,
 	capabilities:      Client_Capabilities,
+	client_info:       Client_Info `json:"clientInfo"`,
+}
+
+Client_Info :: struct {
+	name: string,
 }
 
 Workspace_Folder :: struct {

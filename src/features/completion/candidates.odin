@@ -23,6 +23,7 @@ Candidate :: struct {
 	declaration: ^index.Declaration,
 	needed:      request.New_Import,
 	start:       int,
+	end:         int,
 	edits:       []lsp.Text_Edit,
 	detail:      string,
 	snippet:     bool,
@@ -81,7 +82,8 @@ finish :: proc(c: ^Completer) -> (list: lsp.Completion_List) {
 	range := request.range_of(c.ctx, c.ctx.file, c.start, c.end)
 	for &item, i in list.items {
 		candidate := &c.candidates[i]
-		item = item_of(c, candidate, range if candidate.start == c.start else request.range_of(c.ctx, c.ctx.file, candidate.start, c.end))
+		end := candidate.end if candidate.end != 0 else c.end
+		item = item_of(c, candidate, range if candidate.start == c.start && end == c.end else request.range_of(c.ctx, c.ctx.file, candidate.start, end))
 		item.sort_text = fmt.aprintf("%03x", i)
 	}
 	return

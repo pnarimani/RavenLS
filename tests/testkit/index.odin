@@ -35,12 +35,13 @@ with_index :: proc(options: Options, others: []request.Feature = nil) -> Options
 	return indexed
 }
 
-start_indexed_server :: proc(t: ^testing.T, source: string, settings := "", odin_root := "", features: []request.Feature = nil, support := lsp.Completion_Item_Support{}, loc := #caller_location) -> ^Client {
+start_indexed_server :: proc(t: ^testing.T, source: string, settings := "", odin_root := "", features: []request.Feature = nil, support := lsp.Completion_Item_Support{}, editor := "", loc := #caller_location) -> ^Client {
 	context.allocator = context.temp_allocator
 	options := with_index(default_options(), features)
 	options.odin_root = odin_root if odin_root != "" else fixture_root()
 	options.settings = settings
 	options.completion_items = support
+	options.editor = editor
 	client := start_in_process_server(t, parse_or_report(t, source, loc), options, loc)
 	wait_for_index(client, loc)
 	return client

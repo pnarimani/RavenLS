@@ -74,7 +74,7 @@ Receiver :: struct {
 
 @(private)
 offer_methods :: proc(c: ^Completer, expression: ^ast.Expr) {
-	if c.slot != .Member || !can_hold_a_call(c, expression) || !is_index_ready(c) {
+	if c.slot != .Member || !can_hold_a_call(c, expression) || c.ctx.client.keeps_text && is_followed_by(c, "(") || !is_index_ready(c) {
 		return
 	}
 	receiver: Receiver
@@ -540,20 +540,24 @@ offer_method :: proc(c: ^Completer, receiver: ^Receiver, method: ^Method, requir
 	append(&edits, edit_of(c, receiver.end, c.start, suffix))
 
 	rest := strings.trim_left(c.text[c.end:], " \t")
-	snippets := c.ctx.client.capabilities.text_document.completion.completion_item.snippets
 	if strings.has_prefix(rest, "(") {
-		open := len(c.text) - len(rest)
 		inside := strings.trim_left(rest[1:], " \t")
-		closed := strings.has_prefix(inside, ")")
-		candidate.insert = ")" if closed else ", "
-		append(&edits, edit_of(c, c.end, len(c.text) - len(inside) + 1 if closed else open + 1, ""))
-	} else if len(required) == 0 {
-		candidate.insert = ")"
-	} else if snippets {
-		candidate.insert = placeholders(required)
-		candidate.snippet = true
-	} else {
-		candidate.insert = ", "
+		if strings.has_prefix(inside, ")") {
+			candidate.end = len(c.text) - len(inside) + 1
+		} else {
+			candidate.end = len(c.text) - len(rest) + 1
+			candidate.insert = ", "
+		}
+	}
+	if candidate.insert == "" {
+		if len(required) == 0 {
+			candidate.insert = ")"
+		} else if c.ctx.client.capabilities.text_document.completion.completion_item.snippets {
+			candidate.insert = placeholders(required)
+			candidate.snippet = true
+		} else {
+			candidate.insert = ", )"
+		}
 	}
 	candidate.edits = edits[:]
 	offer(c, candidate, AFTER_ALL_MEMBERS + method.score)

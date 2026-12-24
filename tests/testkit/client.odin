@@ -61,6 +61,7 @@ Options :: struct {
 	wants_flat_symbols: bool,
 	folds_characters:   bool,
 	completion_items:   lsp.Completion_Item_Support,
+	editor:             string,
 	more_folders:       []string,
 	lacks_commands:     bool,
 	lacks_literals:     bool,
@@ -208,6 +209,7 @@ initialize :: proc(client: ^Client, options: Options, loc := #caller_location) -
 	params := lsp.Initialize_Params {
 		root_uri          = folders[0].uri,
 		workspace_folders = folders,
+		client_info       = {options.editor},
 	}
 	params.capabilities.general.position_encodings = options.position_encodings
 	if !options.lacks_commands {

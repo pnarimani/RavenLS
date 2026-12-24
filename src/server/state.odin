@@ -249,6 +249,7 @@ initialize :: proc(server: ^Server, message: lsp.Message) {
 		return
 	}
 	state.client.capabilities = params.capabilities
+	state.client.keeps_text = params.client_info.name == "Neovim"
 	for encoding in params.capabilities.general.position_encodings {
 		if encoding == "utf-8" {
 			state.client.encoding = .Utf8
