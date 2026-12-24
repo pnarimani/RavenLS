@@ -7,6 +7,7 @@
 		{"include": "#strings"},
 		{"include": "#attributes"},
 		{"include": "#declarations"},
+		{"include": "#types"},
 		{"include": "#words"},
 		{"include": "#numbers"},
 		{"include": "#calls"},
@@ -107,14 +108,14 @@
 					}
 				},
 				{
-					"match": "\\b([[:alpha:]_]\\w*)\\s*(::)(?=\\s*(?:#\\w+\\s+)*proc\\b)",
+					"match": "\\b([[:alpha:]_]\\w*)\\s*(::)(?=\\s*(?:#(?!type\\b)\\w+\\s+)*proc\\b)",
 					"captures": {
 						"1": {"name": "entity.name.function.odin"},
 						"2": {"name": "keyword.operator.odin"}
 					}
 				},
 				{
-					"match": "\\b([[:alpha:]_]\\w*)\\s*(::)(?=\\s*(?:#\\w+\\s+)*(?:struct|union|enum|bit_set|bit_field|distinct)\\b)",
+					"match": "\\b([[:alpha:]_]\\w*)\\s*(::)(?=\\s*(?:#\\w+\\s+)*(?:struct|union|enum|bit_set|bit_field|distinct)\\b|\\s*#type\\b)",
 					"captures": {
 						"1": {"name": "entity.name.type.odin"},
 						"2": {"name": "keyword.operator.odin"}
@@ -141,10 +142,147 @@
 				{"name": "storage.type.odin", "match": "(?<!\\w|[^.]\\.)(?:proc|struct|union|enum|bit_set|bit_field|map|matrix|asm)\\b"},
 				{"name": "constant.language.odin", "match": "(?<!\\w|[^.]\\.)(?:true|false|nil)\\b|---"},
 				{"name": "variable.language.odin", "match": "(?<!\\w|[^.]\\.)context\\b"},
-				{
-					"name": "support.type.odin",
-					"match": "(?<!\\w|[^.]\\.)(?:bool|b8|b16|b32|b64|int|uint|uintptr|byte|[iu](?:8|16|32|64|128)(?:le|be)?|f(?:16|32|64)(?:le|be)?|complex(?:32|64|128)|quaternion(?:64|128|256)|rune|string|string16|cstring|cstring16|rawptr|typeid|any)\\b"
-				}
+				{"include": "#builtin-types"}
+			]
+		},
+		"builtin-types": {"name": "support.type.odin", "match": "(?<!\\w|[^.]\\.)(?:bool|b8|b16|b32|b64|int|uint|uintptr|byte|[iu](?:8|16|32|64|128)(?:le|be)?|f(?:16|32|64)(?:le|be)?|complex(?:32|64|128)|quaternion(?:64|128|256)|rune|string|string16|cstring|cstring16|rawptr|typeid|any)\\b"},
+		"types": {
+			"patterns": [
+				{"include": "#case-clause"},
+				{"include": "#union"},
+				{"include": "#bare-parameters"},
+				{"include": "#declared-type"},
+				{"include": "#result-type"},
+				{"include": "#cast-type"},
+				{"include": "#prefixed-type"},
+				{"include": "#type-parameter"}
+			]
+		},
+		"type-parameter": {
+			"match": "(\\$)([A-Za-z_]\\w*)",
+			"captures": {
+				"1": {"name": "keyword.operator.odin"},
+				"2": {"name": "entity.name.type.parameter.odin"}
+			}
+		},
+		"type-name": {
+			"patterns": [
+				{"include": "#builtin-types"},
+				{"name": "entity.name.type.odin", "match": "\\w+"}
+			]
+		},
+		"type-prefix": {
+			"patterns": [
+				{"match": "(?<![\\w.])(map|bit_set)\\s*\\[\\s*((?:(?:\\^|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*\\])*\\]|(?:map|matrix|bit_set)(?=\\[)|#(?:type|soa|simd|sparse|row_major|column_major)\\b|distinct\\b|\\.\\.(?![.<=]))\\s*)*)(?:([A-Za-z_]\\w*)(\\.))?(\\$?)(?!(?:proc|struct|union|enum|bit_set|bit_field|map|matrix|asm|distinct|dynamic|if|else|when|for|in|not_in|or_else|or_return|or_break|or_continue|where|do)\\b)(?!type_\\w*\\()([A-Za-z_]\\w*)(?![\\w.])(?=\\s*[\\];])", "captures": {"1": {"name": "storage.type.odin"}, "2": {"patterns": [{"include": "#type-prefix"}]}, "3": {"name": "entity.name.namespace.odin"}, "4": {"name": "keyword.operator.odin"}, "5": {"name": "keyword.operator.odin"}, "6": {"patterns": [{"include": "#type-name"}]}}},
+				{"include": "#type-parameter"},
+				{"include": "#words"},
+				{"include": "#numbers"},
+				{"include": "#calls"},
+				{"include": "#operators"}
+			]
+		},
+		"declared-type": {
+			"match": "(?:^|(?<=[({,;]|\\bfor\\s))\\s*(?!case\\b)((?:(?:using|#\\w+)\\s+)*\\$?[A-Za-z_]\\w*(?:\\s*,\\s*(?:(?:using|#\\w+)\\s+)*\\$?[A-Za-z_]\\w*){0,32})\\s*(:)(?![:=])(?!\\s*(?:#(?:partial|reverse|unroll)\\b|(?:for|switch|if)\\b|\\{))\\s*((?:(?:\\^|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*\\])*\\]|(?:map|matrix|bit_set)(?=\\[)|#(?:type|soa|simd|sparse|row_major|column_major)\\b|distinct\\b|\\.\\.(?![.<=]))\\s*)*)(?:([A-Za-z_]\\w*)(\\.))?(\\$?)(?!(?:proc|struct|union|enum|bit_set|bit_field|map|matrix|asm|distinct|dynamic|if|else|when|for|in|not_in|or_else|or_return|or_break|or_continue|where|do)\\b)(?!type_\\w*\\()([A-Za-z_]\\w*)(?![\\w.])",
+			"captures": {
+				"1": {"patterns": [{"include": "#type-parameter"}, {"include": "#words"}, {"include": "#operators"}]},
+				"2": {"name": "keyword.operator.odin"},
+				"3": {"patterns": [{"include": "#type-prefix"}]},
+				"4": {"name": "entity.name.namespace.odin"},
+				"5": {"name": "keyword.operator.odin"},
+				"6": {"name": "keyword.operator.odin"},
+				"7": {"patterns": [{"include": "#type-name"}]}
+			}
+		},
+		"result-type": {
+			"match": "(->)\\s+((?:(?:\\^|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*\\])*\\]|(?:map|matrix|bit_set)(?=\\[)|#(?:type|soa|simd|sparse|row_major|column_major)\\b|distinct\\b|\\.\\.(?![.<=]))\\s*)*)(?:([A-Za-z_]\\w*)(\\.))?(\\$?)(?!(?:proc|struct|union|enum|bit_set|bit_field|map|matrix|asm|distinct|dynamic|if|else|when|for|in|not_in|or_else|or_return|or_break|or_continue|where|do)\\b)(?!type_\\w*\\()([A-Za-z_]\\w*)(?![\\w.])",
+			"captures": {
+				"1": {"name": "keyword.operator.odin"},
+				"2": {"patterns": [{"include": "#type-prefix"}]},
+				"3": {"name": "entity.name.namespace.odin"},
+				"4": {"name": "keyword.operator.odin"},
+				"5": {"name": "keyword.operator.odin"},
+				"6": {"patterns": [{"include": "#type-name"}]}
+			}
+		},
+		"cast-type": {
+			"match": "(?<![\\w.])(cast|transmute)\\s*\\(\\s*((?:(?:\\^|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*\\])*\\]|(?:map|matrix|bit_set)(?=\\[)|#(?:type|soa|simd|sparse|row_major|column_major)\\b|distinct\\b|\\.\\.(?![.<=]))\\s*)*)(?:([A-Za-z_]\\w*)(\\.))?(\\$?)(?!(?:proc|struct|union|enum|bit_set|bit_field|map|matrix|asm|distinct|dynamic|if|else|when|for|in|not_in|or_else|or_return|or_break|or_continue|where|do)\\b)(?!type_\\w*\\()([A-Za-z_]\\w*)(?![\\w.])",
+			"captures": {
+				"1": {"name": "keyword.operator.word.odin"},
+				"2": {"patterns": [{"include": "#type-prefix"}]},
+				"3": {"name": "entity.name.namespace.odin"},
+				"4": {"name": "keyword.operator.odin"},
+				"5": {"name": "keyword.operator.odin"},
+				"6": {"patterns": [{"include": "#type-name"}]}
+			}
+		},
+		"prefixed-type": {
+			"match": "(?<![\\w)\\]}^.])((?:(?:\\^|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*\\])*\\]|(?:map|matrix|bit_set)(?=\\[)|#(?:type|soa|simd|sparse|row_major|column_major)\\b|distinct\\b)\\s*)+)(?:(?:([A-Za-z_]\\w*)(\\.))?(\\$?)(?!(?:proc|struct|union|enum|bit_set|bit_field|map|matrix|asm|distinct|dynamic|if|else|when|for|in|not_in|or_else|or_return|or_break|or_continue|where|do)\\b)(?!type_\\w*\\()([A-Za-z_]\\w*)(?![\\w.]))?",
+			"captures": {
+				"1": {"patterns": [{"include": "#type-prefix"}]},
+				"2": {"name": "entity.name.namespace.odin"},
+				"3": {"name": "keyword.operator.odin"},
+				"4": {"name": "keyword.operator.odin"},
+				"5": {"patterns": [{"include": "#type-name"}]}
+			}
+		},
+		"listed-type": {
+			"match": "(?<![\\w#.])((?:(?:\\^|\\[(?:[^\\[\\]]|\\[[^\\[\\]]*\\])*\\]|(?:map|matrix|bit_set)(?=\\[)|#(?:type|soa|simd|sparse|row_major|column_major)\\b|distinct\\b|\\.\\.(?![.<=]))\\s*)*)(?:([A-Za-z_]\\w*)(\\.))?(\\$?)(?!(?:proc|struct|union|enum|bit_set|bit_field|map|matrix|asm|distinct|dynamic|if|else|when|for|in|not_in|or_else|or_return|or_break|or_continue|where|do)\\b)(?!type_\\w*\\()([A-Za-z_]\\w*)(?![\\w.])",
+			"captures": {
+				"1": {"patterns": [{"include": "#type-prefix"}]},
+				"2": {"name": "entity.name.namespace.odin"},
+				"3": {"name": "keyword.operator.odin"},
+				"4": {"name": "keyword.operator.odin"},
+				"5": {"patterns": [{"include": "#type-name"}]}
+			}
+		},
+		"bare-parameters": {
+			"begin": "(?:(?<![\\w.])(proc)\\b\\s*(\\\"[^\\\"]*\\\")?|(->))\\s*\\((?=[^():=]*\\))",
+			"beginCaptures": {"1": {"name": "storage.type.odin"}, "2": {"name": "string.quoted.double.odin"}, "3": {"name": "keyword.operator.odin"}},
+			"end": "\\)",
+			"patterns": [
+				{"include": "#comments"},
+				{"include": "#strings"},
+				{"include": "#listed-type"},
+				{"include": "#words"},
+				{"include": "#operators"}
+			]
+		},
+		"union": {
+			"begin": "(?<![\\w.])union\\b",
+			"beginCaptures": {"0": {"name": "storage.type.odin"}},
+			"end": "(?<=\\})",
+			"patterns": [
+				{"include": "#comments"},
+				{"begin": "\\(", "end": "\\)", "patterns": [{"include": "$self"}]},
+				{"begin": "\\{", "end": "\\}", "patterns": [{"include": "#comments"}, {"include": "#strings"}, {"include": "#union"}, {"include": "#bare-parameters"}, {"include": "#braces"}, {"include": "#listed-type"}, {"include": "#words"}, {"include": "#numbers"}, {"include": "#operators"}]},
+				{"include": "#words"}
+			]
+		},
+		"braces": {
+			"begin": "\\{",
+			"end": "\\}",
+			"patterns": [
+				{"include": "$self"}
+			]
+		},
+		"case-clause": {
+			"begin": "(?<![\\w.])case\\b",
+			"beginCaptures": {"0": {"name": "keyword.control.odin"}},
+			"end": ":",
+			"patterns": [
+				{"include": "#case-values"}
+			]
+		},
+		"case-values": {
+			"patterns": [
+				{"include": "#comments"},
+				{"include": "#strings"},
+				{"include": "#prefixed-type"},
+				{"begin": "[(\\[{]", "end": "[)\\]}]", "patterns": [{"include": "#case-values"}]},
+				{"include": "#words"},
+				{"include": "#numbers"},
+				{"include": "#calls"},
+				{"include": "#operators"}
 			]
 		},
 		"numbers": {

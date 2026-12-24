@@ -38,6 +38,17 @@ class EditingTest : BasePlatformTestCase() {
 		assertEquals(DefaultLanguageHighlighterColors.FUNCTION_DECLARATION, colours.getTextAttributesKey("function", emptyList()))
 	}
 
+	fun `test a type is coloured where it is used`() {
+		myFixture.configureByText("main.odin", "package main\n\nstep :: proc(s: ^Spatial) -> []map[Key]os.Handle {}\n")
+		val highlighter = myFixture.editor.highlighter
+		val text = myFixture.editor.document.text
+		fun scopes(word: String) = highlighter.createIterator(text.indexOf(word)).tokenType.toString()
+		for (word in listOf("Spatial", "Key", "Handle")) {
+			assertTrue(word + " " + scopes(word), "entity.name.type.odin" in scopes(word))
+		}
+		assertTrue(scopes("os."), "entity.name.namespace.odin" in scopes("os."))
+	}
+
 	fun `test a line becomes a comment`() {
 		myFixture.configureByText("main.odin", "main :: proc() {\n\t<caret>run()\n}\n")
 		myFixture.performEditorAction("CommentByLineComment")
