@@ -306,7 +306,7 @@ wrap_before :: proc(choice: Choice, parts: ^Parts, from: int, last: ^ast.Stmt) -
 	write_comments_above(&b, parts)
 	write_wrapped(&b, parts, reindented(code, from, to, parts.base, strings.concatenate({parts.base, parts.unit})), !parts.has_leading_code)
 	if parts.has_leading_code {
-		write_else(&b, parts, parts.leading)
+		write_else(&b, parts, leading_with_comment(parts))
 	}
 	strings.write_string(&b, parts.close_line)
 	return {choice.start, to, strings.to_string(b)}
@@ -328,9 +328,7 @@ wrap_all :: proc(choice: Choice, around: Surroundings, parts: ^Parts, from, to: 
 	write_comments_above(&b, parts)
 	write_wrapped(&b, parts, reindented(code, from, to, parts.base, strings.concatenate({parts.base, parts.unit})), !parts.has_leading_code)
 	if parts.has_leading_code {
-		jump_comment := comment_of_jump(parts)
-		leading := parts.leading if jump_comment == "" else strings.concatenate({parts.leading, parts.nl, parts.base, parts.unit, jump_comment})
-		write_else(&b, parts, leading)
+		write_else(&b, parts, leading_with_comment(parts))
 	}
 	strings.write_string(&b, parts.close_line)
 	return collapsed_else(choice, parts, {choice.start, to, strings.to_string(b)})
@@ -423,6 +421,15 @@ starts_with_space :: proc(content: string) -> bool {
 @(private = "file")
 comment_of_jump :: proc(parts: ^Parts) -> string {
 	return comments_in(parts.jump_line)
+}
+
+@(private = "file")
+leading_with_comment :: proc(parts: ^Parts) -> string {
+	comment := comment_of_jump(parts)
+	if comment == "" {
+		return parts.leading
+	}
+	return strings.concatenate({parts.leading, parts.nl, parts.base, parts.unit, comment})
 }
 
 @(private = "file")

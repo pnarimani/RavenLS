@@ -3363,3 +3363,26 @@ invert_if_keeps_the_comments_behind_a_jump_it_drops :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+invert_if_keeps_the_comment_of_a_return_both_paths_share :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ other :: proc() {}
+ 
+ run :: proc(c: bool) -> int {
+-	i<|>f c {
++	if !c {
++		work()
++	} else {
+ 		other()
+-		return 1 // why
++		// why
+ 	}
+-	work()
+ 	return 1
+ }
+`)
+}
