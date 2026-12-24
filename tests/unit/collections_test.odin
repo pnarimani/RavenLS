@@ -135,6 +135,7 @@ a_configured_collection_gets_nothing_even_without_its_folder :: proc(t: ^testing
 	client := testkit.start_indexed_server(t, project(KIT_UI, UI_PACKAGE), `"collections": {"kit": "not/there"}`)
 	defer testkit.disconnect(client)
 	expect_offered(client, KIT_UI, nil)
+	expect_offered(t, "\n=== main.odin\npackage game\n\nimport <|>\"shared:ui\"\n=== libs/shared/ui/ui.odin\npackage ui\n", nil)
 }
 
 @(test)
@@ -245,13 +246,13 @@ package ui
 @(test)
 hidden_and_excluded_folders_are_not_offered :: proc(t: ^testing.T) {
 	client := testkit.start_indexed_server(t, project(KIT_UI, `
-=== .cache/kit/ui/ui.odin
+=== .deps/kit/ui/ui.odin
 package ui
 === vendored/kit/ui/ui.odin
 package ui
 === libs/kit/ui/ui.odin
 package ui
-`), `"exclude": ["vendored"]`)
+`), `"exclude": ["vendored"], "collections": {"deps": ".deps", "third": "vendored"}`)
 	defer testkit.disconnect(client)
 	expect_offered(client, KIT_UI, {`> Add collection "kit": "libs/kit"`})
 }
