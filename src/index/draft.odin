@@ -85,7 +85,7 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 		collector.filter = filter_of_words(file.text)
 	}
 	tags := tags_of_file(file)
-	collector.is_active = is_file_for(file, settings.target) || place.import_path == "base:intrinsics"
+	collector.is_active = is_file_for(file, place, settings.target) || place.import_path == "base:intrinsics"
 	if !collector.is_active {
 		return collector.draft
 	}
@@ -102,12 +102,12 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 }
 
 is_active :: proc(file: ^syntax.File, target: workspace.Target) -> bool {
-	return is_file_for(file, target)
+	return workspace.belongs_to_target(os.base(file.path), syntax.tree(file).tags[:], target, workspace.project_name_of(workspace.directory_of(file.path)))
 }
 
 @(private = "file")
-is_file_for :: proc(file: ^syntax.File, target: workspace.Target) -> bool {
-	return workspace.belongs_to_target(os.base(file.path), syntax.tree(file).tags[:], target)
+is_file_for :: proc(file: ^syntax.File, place: Place, target: workspace.Target) -> bool {
+	return workspace.belongs_to_target(os.base(file.path), syntax.tree(file).tags[:], target, workspace.project_name_of(place.directory))
 }
 
 @(private = "file")

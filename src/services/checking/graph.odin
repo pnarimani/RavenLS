@@ -335,7 +335,7 @@ holds_saved_programs :: proc(graph: ^Graph, view: ^snapshot.View, node: ^Node) -
 	for file in node.files {
 		workspace.visit_in_bulk(&graph.reader, file.path, &search, proc(file: ^syntax.File, search: ^Search) {
 			target := search.view.settings.target
-			header := read_header(file.text, target, context.temp_allocator)
+			header := read_header(file.text, target, context.temp_allocator, workspace.project_name_of(workspace.directory_of(file.path)))
 			if !header.is_included || !workspace.is_package_file(os.base(file.path), target) {
 				return
 			}
@@ -384,7 +384,7 @@ record_file :: proc(graph: ^Graph, view: ^snapshot.View, node: ^Node, path, code
 	if file != nil && file.fingerprint == fingerprint {
 		return .None
 	}
-	header := read_header(code, view.settings.target, context.temp_allocator)
+	header := read_header(code, view.settings.target, context.temp_allocator, workspace.project_name_of(node.directory))
 	recorded := Code_File {
 		path          = strings.clone(path, graph.allocator),
 		fingerprint   = fingerprint,

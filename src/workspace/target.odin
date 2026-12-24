@@ -42,16 +42,28 @@ subtarget_of :: proc(settings: ^Settings) -> runtime.Odin_Platform_Subtarget_Typ
 	return .Default
 }
 
-belongs_to_target :: proc(name: string, tags: []tokenizer.Token, target: Target) -> bool {
-	return is_package_file(name, target) && matches_build_tags(tags, target)
+belongs_to_target :: proc(name: string, tags: []tokenizer.Token, target: Target, project := "") -> bool {
+	return is_package_file(name, target) && matches_build_tags(tags, target, project)
 }
 
-matches_build_tags :: proc(tags: []tokenizer.Token, target: Target) -> bool {
+project_name_of :: proc(directory: string) -> string {
+	trimmed := strings.trim_right(directory, `/\`)
+	slash := strings.last_index_any(trimmed, `/\`)
+	return trimmed[slash + 1:]
+}
+
+matches_build_tags :: proc(tags: []tokenizer.Token, target: Target, project := "") -> bool {
 	for tag in tags {
 		line, _, _ := strings.partition(tag.text, "//")
 		line = strings.trim_space(line)
 		if line == "#+ignore" {
 			return false
+		}
+		if rest := strings.trim_prefix(line, "#+build-project-name"); len(rest) < len(line) && rest != "" && (rest[0] == ' ' || rest[0] == '\t') {
+			if !matches_any_project(rest, project) {
+				return false
+			}
+			continue
 		}
 		rest := strings.trim_prefix(line, "#+build")
 		if len(rest) < len(line) && rest != "" && (rest[0] == ' ' || rest[0] == '\t') && !matches_any_alternative(rest, target) {
@@ -59,6 +71,27 @@ matches_build_tags :: proc(tags: []tokenizer.Token, target: Target) -> bool {
 		}
 	}
 	return true
+}
+
+@(private = "file")
+matches_any_project :: proc(alternatives, project: string) -> bool {
+	rest := alternatives
+	for alternative in strings.split_iterator(&rest, ",") {
+		terms := alternative
+		is_matching := false
+		for term in strings.fields_iterator(&terms) {
+			value := strings.trim_prefix(term, "!")
+			is_negated := len(value) < len(term)
+			is_matching = (value != "" && value == project) != is_negated
+			if !is_matching {
+				break
+			}
+		}
+		if is_matching {
+			return true
+		}
+	}
+	return false
 }
 
 @(private = "file")

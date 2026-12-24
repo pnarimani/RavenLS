@@ -11,7 +11,7 @@ Header :: struct {
 	is_included:   bool,
 }
 
-read_header :: proc(code: string, target: workspace.Target, allocator := context.allocator) -> (header: Header) {
+read_header :: proc(code: string, target: workspace.Target, allocator := context.allocator, project := "") -> (header: Header) {
 	imports := make([dynamic]string, allocator)
 	tags := make([dynamic]tokenizer.Token, context.temp_allocator)
 	enclosure: Enclosure
@@ -33,7 +33,7 @@ read_header :: proc(code: string, target: workspace.Target, allocator := context
 		enclosure = enclosure_after(line, enclosure)
 	}
 	header.imports = imports[:]
-	header.is_included = strings.trim_space(code) != "" && workspace.matches_build_tags(tags[:], target)
+	header.is_included = strings.trim_space(code) != "" && workspace.matches_build_tags(tags[:], target, project)
 	return
 }
 

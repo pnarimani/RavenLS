@@ -372,6 +372,31 @@ package game
 }
 
 @(test)
+files_for_other_targets_and_other_projects_are_not_checked :: proc(t: ^testing.T) {
+	trial: Trial_Workspace
+	open_workspace(&trial, t, `
+=== game/mine.odin
+#+build-project-name game
+package game
+=== game/other.odin
+#+build-project-name other
+package game
+=== game/negated.odin
+#+build-project-name !other
+package game
+=== game/excluded.odin
+#+build-project-name !game
+package game
+`)
+	defer close_workspace(&trial)
+	open_saved(&trial, "game/other.odin")
+	open_saved(&trial, "game/excluded.odin")
+	testing.expect_value(t, check_everything(&trial), "")
+	type(&trial, "game/other.odin", "#+build-project-name game\npackage game\n")
+	testing.expect_value(t, check_everything(&trial), "game")
+}
+
+@(test)
 libraries_are_not_checked_but_their_users_are :: proc(t: ^testing.T) {
 	trial: Trial_Workspace
 	open_workspace(&trial, t, "\n=== app/app.odin\npackage app\nimport \"core:strings\"\n=== tools/tools.odin\npackage tools\n")

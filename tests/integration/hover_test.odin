@@ -132,6 +132,28 @@ main :: proc() { he<|>al() }
 }
 
 @(test)
+hover_ignores_files_tagged_for_another_project :: proc(t: ^testing.T) {
+	expect_hover(t, `
+=== game/aaa.odin
+#+build-project-name other
+package game
+
+chosen :: proc() -> string { return "" }
+=== game/mine.odin
+#+build-project-name game
+package game
+
+chosen :: proc() -> int { return 1 }
+=== game/main.odin
+package game
+
+main :: proc() {
+	chos<|>en()
+}
+`, "chosen :: proc() -> int")
+}
+
+@(test)
 hover_explains_procedures_of_the_language :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	expected := [][3]string {

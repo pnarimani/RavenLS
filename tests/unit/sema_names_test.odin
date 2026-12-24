@@ -210,6 +210,44 @@ open :: proc() {}
 }
 
 @(test)
+files_for_another_project_are_ignored :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+=== odinls.json
+{"target": "linux_amd64"}
+=== game/mine.odin
+#+build-project-name game, shared
+package game
+
+<def|chosen|> :: proc() -> int { return 1 }
+=== game/theirs.odin
+#+build-project-name other
+package game
+
+chosen :: proc() -> string { return "" }
+hidden :: 1
+=== game/negated.odin
+#+build-project-name !other
+package game
+
+<def|extra|> :: 5
+=== game/not_mine.odin
+#+build-project-name !game
+package game
+
+extra :: 6
+=== game/main.odin
+package game
+
+main :: proc() {
+	<ref|chosen|>()
+	_ = <ref|extra|>
+	_ = <nothing|hidden|>
+	_ = <nothing|not_mine|>
+}
+`)
+}
+
+@(test)
 labels_resolve_from_every_kind_of_branch :: proc(t: ^testing.T) {
 	expect_resolution(t, `
 package game
