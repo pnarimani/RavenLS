@@ -11,6 +11,7 @@ It is under construction: this list grows with every feature that lands.
 - Goes to the definition of a name, in your code and in every collection.
 - Keeps an index of every declaration in your workspace, `base`, `core`, `vendor`, `shared` and your own collections. More features that use it are being built.
 - Reads `odinls.json` and tells you about mistakes in it.
+- Extracts an expression into a variable or constant and inlines variables and constants, as code actions. The changed code is resolved again before it is sent, and an action that would change what a name means is refused with the reason.
 - Offers to add a folder of your workspace as a collection, when an import names one that is not configured.
 - Neovim: a configuration for the built-in client.
 - VS Code: colours, comments and brackets, and help while editing `odinls.json`.

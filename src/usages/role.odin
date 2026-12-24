@@ -78,18 +78,13 @@ role_in_expression :: proc(usage: ^Usage) -> Role {
 				if usage.symbol != nil && usage.symbol.kind == .Import {
 					return .Qualifier
 				}
-				if !holds_its_parts(usage, node) {
+				if sema.holding_of(usage.session, usage.file, parent, node) == .Elsewhere {
 					return .Read
 				}
 				usage.is_partial = true
 			}
-		case ^ast.Index_Expr:
-			if parent.expr != node || !holds_its_parts(usage, node) {
-				return .Read
-			}
-			usage.is_partial = true
-		case ^ast.Matrix_Index_Expr:
-			if parent.expr != node {
+		case ^ast.Index_Expr, ^ast.Matrix_Index_Expr:
+			if sema.holding_of(usage.session, usage.file, usage.path[i], node) == .Elsewhere {
 				return .Read
 			}
 			usage.is_partial = true

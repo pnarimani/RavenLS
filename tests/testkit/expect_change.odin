@@ -204,14 +204,21 @@ expect_offered_fixes :: proc(target: Target, source: string, prefix: string, exp
 	}
 }
 
-expect_refactoring :: proc(target: Target, title: string, diff: string, name := "", is_open := true, loc := #caller_location) {
-	expect_code_action(target, lsp.REFACTOR, title, diff, name, loc, is_open)
+expect_refactoring :: proc(target: Target, title: string, diff: string, name := "", is_open := true, is_indexed := false, loc := #caller_location) {
+	expect_code_action(target, lsp.REFACTOR, title, diff, name, loc, is_open, is_indexed = is_indexed)
 }
 
-expect_refused_refactoring :: proc(target: Target, title: string, reason: string, source: string, loc := #caller_location) {
+expect_refused_refactoring :: proc(target: Target, title: string, reason: string, source: string, is_indexed := false, at_once := false, loc := #caller_location) {
 	context.allocator = context.temp_allocator
 	t := tester_of(target)
-	session, ok := begin_session(target, parse_or_report(t, source, loc), loc)
+	project := parse_or_report(t, source, loc)
+	session: Session
+	ok: bool
+	if is_indexed {
+		session, ok = begin_indexed_session(target, project, loc)
+	} else {
+		session, ok = begin_session(target, project, loc)
+	}
 	defer end_session(session)
 	if !ok {
 		return
@@ -220,11 +227,24 @@ expect_refused_refactoring :: proc(target: Target, title: string, reason: string
 	if !is_offered {
 		return
 	}
-	if disabled, is_refused := action.disabled.?; !is_refused {
-		report(t, loc, "%q should be refused because %q, but it is offered here:\n%s", title, reason, render_project(session.files))
-	} else if !strings.contains(disabled.reason, reason) {
-		report(t, loc, "%q is refused for another reason.\nexpected: %s\nactual: %s", title, reason, disabled.reason)
+	if disabled, is_refused := action.disabled.?; is_refused {
+		if !strings.contains(disabled.reason, reason) {
+			report(t, loc, "%q is refused for another reason.\nexpected: %s\nactual: %s", title, reason, disabled.reason)
+		}
+		return
 	}
+	if at_once {
+		report(t, loc, "%q should be offered as disabled, because %q", title, reason)
+		return
+	}
+	if action.data != nil {
+		answer, _ := wait_for_answer(session.client, send_request(session.client, "codeAction/resolve", action))
+		if answer.error != "" {
+			expect_reason(t, answer.error, reason, loc)
+			return
+		}
+	}
+	report(t, loc, "%q should be refused because %q, but it is offered here:\n%s", title, reason, render_project(session.files))
 }
 
 code_after_refactoring :: proc(target: Target, title, source: string, loc := #caller_location) -> string {
@@ -247,14 +267,20 @@ code_after_code_action :: proc(target: Target, kind, title, source: string, loc 
 }
 
 @(private = "file")
-expect_code_action :: proc(target: Target, kind, title, diff, name: string, loc: runtime.Source_Code_Location, is_open := true, solves := "") {
+expect_code_action :: proc(target: Target, kind, title, diff, name: string, loc: runtime.Source_Code_Location, is_open := true, solves := "", is_indexed := false) {
 	context.allocator = context.temp_allocator
 	t := tester_of(target)
 	change, is_valid := parse_change_or_report(t, diff, loc)
 	if !is_valid {
 		return
 	}
-	session, ok := begin_session(target, change.before, loc, is_open = is_open)
+	session: Session
+	ok: bool
+	if is_indexed {
+		session, ok = begin_indexed_session(target, change.before, loc)
+	} else {
+		session, ok = begin_session(target, change.before, loc, is_open = is_open)
+	}
 	defer end_session(session)
 	if !ok {
 		return

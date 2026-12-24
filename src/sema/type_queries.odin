@@ -152,7 +152,6 @@ is_basic_variant :: proc(type: ^Type) -> bool {
 	return found
 }
 
-@(private)
 default_type :: proc(type: ^Type) -> ^Type {
 	#partial switch basic_kind_of(type) {
 	case .Untyped_Bool:

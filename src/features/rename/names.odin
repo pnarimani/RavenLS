@@ -1,6 +1,6 @@
 package rename
 
-import "../../request"
+import "../../refactor"
 import "../../sema"
 import "../../snapshot"
 import "../../syntax"
@@ -31,17 +31,17 @@ check_names :: proc(plan: ^Plan) {
 
 @(private = "file")
 refuse_declared :: proc(plan: ^Plan, file: ^syntax.File, offset: int) {
-	refuse(plan, fmt.aprintf("%q is already declared in %s", plan.new_name, place_of(plan.search, file, offset)))
+	refactor.refuse(plan, fmt.aprintf("%q is already declared in %s", plan.new_name, refactor.place_of(plan.search, file, offset)))
 }
 
 @(private = "file")
 refuse_hidden :: proc(plan: ^Plan, session: ^sema.Session, symbol: ^sema.Symbol) {
 	site, is_declared := sema.declaration_of(session, symbol)
 	if !is_declared || symbol.kind == .Builtin {
-		refuse(plan, fmt.aprintf("%q would hide the builtin of that name", plan.new_name))
+		refactor.refuse(plan, fmt.aprintf("%q would hide the builtin of that name", plan.new_name))
 		return
 	}
-	refuse(plan, fmt.aprintf("%q is already declared in %s and would be hidden", plan.new_name, place_of(plan.search, site.file, site.start)))
+	refactor.refuse(plan, fmt.aprintf("%q is already declared in %s and would be hidden", plan.new_name, refactor.place_of(plan.search, site.file, site.start)))
 }
 
 @(private = "file")
@@ -50,7 +50,7 @@ check_package :: proc(plan: ^Plan) {
 	is_only_in_file := subject.kind == .Import || subject.kind == .Library || subject.standing.visibility == .File
 	mentioning, is_complete := snapshot.files_mentioning(search.view, plan.new_name)
 	if !is_complete {
-		refuse(plan, INCOMPLETE)
+		refactor.refuse(plan, refactor.INCOMPLETE)
 		return
 	}
 	for mention in mentioning {
@@ -282,9 +282,4 @@ check_record :: proc(holders: ^Holders, session: ^sema.Session, file: ^syntax.Fi
 			return
 		}
 	}
-}
-
-@(private)
-is_cancelled :: proc(plan: ^Plan) -> bool {
-	return request.is_cancelled(plan.search.ctx)
 }

@@ -1,5 +1,6 @@
 package rename
 
+import "../../refactor"
 import "../../sema"
 import "../../usages"
 import "base:runtime"
@@ -20,7 +21,7 @@ check_result :: proc(plan: ^Plan) {
 	}
 	usages.release_packages(plan.search)
 	edited: usages.Search
-	usages.begin_edited(&edited, plan.search.ctx, {is_edited, create_edited_file, plan})
+	usages.begin_edited(&edited, plan.search.ctx, refactor.edited_texts(plan))
 	defer usages.end(&edited)
 
 	result := Result {
@@ -30,8 +31,8 @@ check_result :: proc(plan: ^Plan) {
 	declared := plan.subject.declarations[0]
 	file := usages.file_at(&edited, declared.path)
 	is_found: bool
-	if result.subject, is_found = usages.subject_at(&edited, file, new_offset(plan, declared.path, declared.offset), .Name); !is_found || !is_same_subject(&result) {
-		refuse(plan, fmt.aprintf("%q would mean something else where it is declared", plan.new_name))
+	if result.subject, is_found = usages.subject_at(&edited, file, refactor.new_offset(plan, declared.path, declared.offset), .Name); !is_found || !is_same_subject(&result) {
+		refactor.refuse(plan, fmt.aprintf("%q would mean something else where it is declared", plan.new_name))
 		return
 	}
 	paths := make([dynamic]string)
@@ -44,7 +45,7 @@ check_result :: proc(plan: ^Plan) {
 		}
 	}
 	for path in paths {
-		if is_cancelled(plan) || plan.reason != "" {
+		if refactor.is_cancelled(plan) || plan.reason != "" {
 			return
 		}
 		check_file(&result, path)
@@ -57,7 +58,7 @@ check_result :: proc(plan: ^Plan) {
 is_same_subject :: proc(result: ^Result) -> bool {
 	old := result.plan.subject
 	for target in old.declarations {
-		moved := sema.Target{target.path, new_offset(result.plan, target.path, target.offset)}
+		moved := sema.Target{target.path, refactor.new_offset(result.plan, target.path, target.offset)}
 		if !slice.contains(result.subject.declarations, moved) {
 			return false
 		}
@@ -78,18 +79,18 @@ check_file :: proc(result: ^Result, path: string) {
 	renamed := usages.occurrences_in(result.edited, new_file, new_session, plan.new_name)
 	next := 0
 	for &occurrence in renamed {
-		for next < len(kept) && new_offset(plan, path, kept[next].start) < occurrence.start {
+		for next < len(kept) && refactor.new_offset(plan, path, kept[next].start) < occurrence.start {
 			next += 1
 		}
-		if next < len(kept) && new_offset(plan, path, kept[next].start) == occurrence.start {
-			if !is_unchanged(result, &kept[next], &occurrence) {
-				refuse(plan, fmt.aprintf("%q in %s would mean something else", plan.new_name, place_of(plan.search, old_file, kept[next].start)))
+		if next < len(kept) && refactor.new_offset(plan, path, kept[next].start) == occurrence.start {
+			if !refactor.is_unchanged(plan, &kept[next], &occurrence) {
+				refactor.refuse(plan, fmt.aprintf("%q in %s would mean something else", plan.new_name, refactor.place_of(plan.search, old_file, kept[next].start)))
 				return
 			}
 			continue
 		}
 		if !is_ours(result, &occurrence) {
-			refuse(plan, fmt.aprintf("%q would mean something else in %s", plan.new_name, place_of(plan.search, new_file, occurrence.start)))
+			refactor.refuse(plan, fmt.aprintf("%q would mean something else in %s", plan.new_name, refactor.place_of(plan.search, new_file, occurrence.start)))
 			return
 		}
 	}
@@ -98,17 +99,4 @@ check_file :: proc(result: ^Result, path: string) {
 @(private = "file")
 is_ours :: proc(result: ^Result, occurrence: ^usages.Resolved) -> bool {
 	return usages.is_subject(occurrence.session, occurrence.written, &result.subject) || usages.is_subject(occurrence.session, occurrence.symbol, &result.subject)
-}
-
-@(private = "file")
-is_unchanged :: proc(result: ^Result, before, after: ^usages.Resolved) -> bool {
-	old, had_target := sema.target_of(before.session, before.written, context.temp_allocator)
-	new, has_target := sema.target_of(after.session, after.written, context.temp_allocator)
-	if had_target != has_target {
-		return before.written != nil && after.written != nil && before.written.kind == after.written.kind
-	}
-	if !had_target {
-		return (before.written == nil) == (after.written == nil)
-	}
-	return new.path == old.path && new.offset == new_offset(result.plan, old.path, old.offset)
 }

@@ -111,6 +111,17 @@ declaration_in_file :: proc(session: ^Session, file: ^syntax.File, name: string,
 	return
 }
 
+times_declared :: proc(file: ^syntax.File, name: string) -> (times: int) {
+	declarations: Declarations
+	collect_declarations(&declarations, file, context.temp_allocator)
+	for declaration in declarations.all {
+		if declaration.name == name && !is_import(declaration.node) {
+			times += 1
+		}
+	}
+	return
+}
+
 is_declared_publicly :: proc(file: ^syntax.File, name: string) -> bool {
 	declarations: Declarations
 	collect_declarations(&declarations, file, context.temp_allocator)
