@@ -90,7 +90,7 @@ collect_names :: proc(found: ^Scan) {
 			return visitor
 		},
 	}
-	syntax.walk_with_bodies(&visitor, found.file, found.declaration, syntax.PARSE_AGAIN)
+	syntax.walk_with_bodies(&visitor, found.file, found.declaration, sema.bodies_in(found.session, found.file))
 	slice.sort(collected.offsets[:])
 	occurrences := sema.occurrences_at(found.session, found.file, slice.unique(collected.offsets[:]))
 	found.names = make([]Name, len(occurrences))
@@ -190,7 +190,7 @@ names_in_range :: proc(found: ^Scan, start, end: int) -> []Ranged_Name {
 
 @(private = "file")
 outermost_loop_around :: proc(found: ^Scan, start, end: int) -> (loop_start, loop_end: int) {
-	path := syntax.path_at(found.file, start, context.temp_allocator)
+	path := sema.path_in(found.session, found.file, start, context.temp_allocator)
 	for node in path {
 		#partial switch _ in node.derived {
 		case ^ast.For_Stmt, ^ast.Range_Stmt:

@@ -138,7 +138,7 @@ matching_code :: proc(x: ^Extraction) -> []Occurrence {
 		matches = make([dynamic]Occurrence),
 	}
 	visitor := ast.Visitor{visit, &search}
-	syntax.walk_with_bodies(&visitor, x.file, x.found.declaration, syntax.PARSE_AGAIN)
+	syntax.walk_with_bodies(&visitor, x.file, x.found.declaration, sema.bodies_in(x.session, x.file))
 	return search.matches[:]
 }
 

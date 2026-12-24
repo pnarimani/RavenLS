@@ -113,3 +113,49 @@ run :: proc(a, b, c: int) {
 		testing.expect_value(t, answers[2], false)
 	}
 }
+
+@(private = "file")
+anchor_in_closed_file :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> []bool {
+	search: usages.Search
+	usages.begin(&search, ctx)
+	defer usages.end(&search)
+	other, _ := strings.replace(ctx.file.path, "main.odin", "other.odin", 1)
+	file := usages.file_at(&search, other)
+	answers := make([dynamic]bool)
+	if file != nil {
+		path := syntax.path_at(file, strings.index(file.text, "total()"))
+		anchor, reason := refactor.anchor_of(path, len(path) - 1)
+		append(&answers, anchor.is_file_level, reason != "")
+	}
+	return answers[:]
+}
+
+@(test)
+code_in_a_file_that_is_not_open_is_inside_its_procedure :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	options := testkit.default_options()
+	options.features = {{methods = []request.Method{request.method("test/anchorInClosedFile", anchor_in_closed_file)}}}
+	source := `
+=== main.odin
+package game
+
+total :: proc() -> int { return 1 }<|>
+=== other.odin
+package game
+
+run :: proc() {
+	_ = total()
+}
+`
+	client := connect(t, source, options)
+	defer testkit.disconnect(client)
+	files, _ := testkit.parse_project(source)
+	testkit.open_document(client, files[0].path, files[0].source.text)
+	asked := lsp.Text_Document_Params{{testkit.uri_in(client, files[0].path)}}
+	answers, _ := testkit.request_result(client, "test/anchorInClosedFile", asked, []bool, #location())
+	testing.expect_value(t, len(answers), 2)
+	if len(answers) == 2 {
+		testing.expect_value(t, answers[0], false)
+		testing.expect_value(t, answers[1], false)
+	}
+}

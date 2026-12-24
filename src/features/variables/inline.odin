@@ -95,7 +95,8 @@ inlining_at :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int)
 	}
 	site := sema.declaration_of(session, symbol) or_return
 	found.target = {site.file.path, site.start}
-	found.path = syntax.path_at(site.file, site.start)
+	found.session = usages.session_for(search, site.file)
+	found.path = sema.path_in(found.session, site.file, site.start)
 	declared := false
 	#reverse for node, i in found.path {
 		declaration := node.derived.(^ast.Value_Decl) or_continue
@@ -111,7 +112,6 @@ inlining_at :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int)
 	if !declared {
 		return
 	}
-	found.session = usages.session_for(search, site.file)
 	found.found = refactor.scan(found.session, site.file, site.start) or_return
 	for node in found.path[:len(found.path) - 1] {
 		if _, is_procedure := node.derived.(^ast.Proc_Lit); is_procedure {

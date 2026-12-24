@@ -37,7 +37,7 @@ anchor_of :: proc(path: []^ast.Node, at: int) -> (anchor: Anchor, reason: string
 	for node, i in path[:anchor.at] {
 		#partial switch holder in node.derived {
 		case ^ast.Proc_Lit:
-			if path[i + 1] == holder.body {
+			if holder.body != nil && path[i + 1].pos.offset == holder.body.pos.offset {
 				anchor.is_file_level = false
 			}
 		case ^ast.Foreign_Block_Decl:

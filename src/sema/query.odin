@@ -514,6 +514,15 @@ text_of_origin :: proc(origin: Origin) -> string {
 	return ""
 }
 
+bodies_in :: proc(session: ^Session, file: ^syntax.File) -> syntax.Body_Finder {
+	in_program := file_in_program(program_of(session), file)
+	return bodies_of(in_program.package_) if in_program != nil else syntax.PARSE_AGAIN
+}
+
+path_in :: proc(session: ^Session, file: ^syntax.File, offset: int, allocator := context.allocator) -> []^ast.Node {
+	return syntax.path_at(file, offset, allocator, bodies_in(session, file))
+}
+
 @(private = "file")
 equally_good_candidates :: proc(session: ^Session, file: ^syntax.File, offset: int) -> []Candidate {
 	package_ := file_in_program(session.program, file).package_
