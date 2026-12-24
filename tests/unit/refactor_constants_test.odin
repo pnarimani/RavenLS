@@ -642,3 +642,29 @@ extract_variable_makes_a_variable_of_an_argument_that_may_be_one :: proc(t: ^tes
  }
 `, name = "low")
 }
+
+@(test)
+extract_variable_makes_a_variable_of_an_argument_of_any_type :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+ print :: proc(values: ..any) {}
+
+ run :: proc() {
+-	print(1, <sel|"hello"|>)
++	greeting := "hello"
++	print(1, greeting)
+ }
+`, name = "greeting")
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+ print :: proc(values: ..any) {}
+
+ run :: proc() {
+-	print(<sel|2 + 3|>)
++	sum := 2 + 3
++	print(sum)
+ }
+`, name = "sum")
+}

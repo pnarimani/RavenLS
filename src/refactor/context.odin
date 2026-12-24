@@ -44,7 +44,19 @@ fits_context :: proc(found: ^Scan, path: []^ast.Node) -> bool {
 		return true
 	}
 	given := context_type(found, path, len(path) - 1)
+	if basic, is_basic := basic_of(given); is_basic && basic.name == "any" {
+		return true
+	}
 	return given == nil || fits_default(given, default_name)
+}
+
+@(private = "file")
+basic_of :: proc(type: ^sema.Type) -> (basic: sema.Basic, ok: bool) {
+	base := sema.base_type(type)
+	if base == nil {
+		return
+	}
+	return base.variant.(sema.Basic)
 }
 
 @(private = "file")
