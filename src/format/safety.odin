@@ -87,7 +87,7 @@ refused_parts :: proc(code: string, edits: []Edit, words: []Word) -> []Range {
 		to := len(code) if end == len(words) else int(words[end].start)
 		new_to := len(new_code) if end == len(words) else moved(edits, to, &applied, &shift)
 		is_joined := end < len(words) && !starts_its_line(new_code, new_to)
-		if is_joined || !part_means_the_same(code[from.start:to], new_code[from.end:new_to], words[start:end]) {
+		if is_joined || !means_the_same(code[from.start:to], new_code[from.end:new_to]) {
 			append(&refused, Range{from.start, to})
 		}
 		from = {to, new_to}
@@ -100,17 +100,6 @@ refused_parts :: proc(code: string, edits: []Edit, words: []Word) -> []Range {
 starts_its_line :: proc(code: string, offset: int) -> bool {
 	before := strings.trim_right(code[:offset], " \t\r")
 	return before == "" || before[len(before) - 1] == '\n'
-}
-
-@(private = "file")
-part_means_the_same :: proc(old_part, new_part: string, words: []Word) -> bool {
-	for word in words {
-		if word.kind == .Package {
-			return means_the_same(old_part, new_part)
-		}
-	}
-	HEADER :: "package part\n"
-	return means_the_same(strings.concatenate({HEADER, old_part}), strings.concatenate({HEADER, new_part}))
 }
 
 @(private)
@@ -369,13 +358,23 @@ Excerpt :: struct {
 }
 
 @(private = "file")
+has_package_line :: proc(words: []Word) -> bool {
+	for word in words {
+		if word.kind == .Package {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
 excerpt_of :: proc(code: string, words: []Word, ranges: []Word_Range) -> Excerpt {
 	HEADER :: "package changed\n"
 	BODY_START :: "changed :: proc() {\n"
 	BODY_END :: "\n}\n"
 	excerpt := strings.builder_make(0, len(code) + len(HEADER))
 	number_at := make([]i32, len(code) + len(HEADER) + len(ranges) * len(BODY_START + BODY_END) + 1)
-	if ranges[0].start > 0 {
+	if ranges[0].start > 0 || !has_package_line(words) {
 		strings.write_string(&excerpt, HEADER)
 	}
 	for range in ranges {

@@ -1,5 +1,7 @@
 package unit_tests
 
+import "../../src/format"
+import "core:strings"
 import "core:testing"
 
 @(test)
@@ -201,4 +203,13 @@ x := []int{
 	// odinls: format on
 }
 `)
+}
+
+@(test)
+a_selection_far_below_the_start_of_its_procedure_is_formatted_in_full :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	above := strings.concatenate({"package game\n\nmain :: proc() {\n", strings.repeat("\ta()\n", 80)})
+	code := strings.concatenate({above, "\tif ready\n\t{\n\t\ta();\n\t}\n}\n"})
+	formatted := format.apply(code, format.edits_in(code, {len(above), len(code)}))
+	testing.expect_value(t, formatted, strings.concatenate({above, "\tif ready {\n\t\ta()\n\t}\n}\n"}))
 }
