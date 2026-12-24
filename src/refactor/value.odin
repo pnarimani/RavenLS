@@ -49,6 +49,9 @@ is_value_place :: proc(path: []^ast.Node) -> bool {
 	if _, is_statement := path[at - 1].derived.(^ast.Expr_Stmt); is_statement {
 		return false
 	}
+	if _, is_method := path[at - 1].derived.(^ast.Selector_Call_Expr); is_method {
+		return false
+	}
 	#partial switch parent in path[len(path) - 2].derived {
 	case ^ast.Selector_Expr:
 		return parent.field != node
@@ -104,8 +107,27 @@ use_of_value :: proc(found: ^Scan, path: []^ast.Node) -> Reason {
 		if len(parent.lhs) > 1 && len(parent.rhs) == 1 {
 			return "the assignment takes several values of the expression"
 		}
+	case ^ast.Return_Stmt:
+		if len(parent.results) == 1 && result_count(path) > 1 {
+			return "the return takes several values of the expression"
+		}
 	}
 	return place_use(found, path)
+}
+
+@(private = "file")
+result_count :: proc(path: []^ast.Node) -> (count: int) {
+	#reverse for node in path {
+		literal := node.derived.(^ast.Proc_Lit) or_continue
+		if literal.type == nil || literal.type.results == nil {
+			return
+		}
+		for field in literal.type.results.list {
+			count += max(len(field.names), 1)
+		}
+		return
+	}
+	return
 }
 
 @(private = "file")

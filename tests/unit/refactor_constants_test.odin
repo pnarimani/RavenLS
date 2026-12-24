@@ -257,3 +257,23 @@ inline_variable_does_not_move_a_loop_bound_into_the_loop :: proc(t: ^testing.T) 
  }
 `)
 }
+
+@(test)
+extract_variable_leaves_a_result_that_is_passed_on :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT, "several values", `
+ package game
+
+ get :: proc(m: map[string]int) -> (int, bool) {
+ 	return <sel|m["a"]|>
+ }
+`)
+	expect_no_code_action(t, EXTRACT, `
+ package game
+
+ T :: struct { f: proc(t: ^T) -> int }
+
+ run :: proc(t: T) {
+ 	t-><|>f()
+ }
+`)
+}
