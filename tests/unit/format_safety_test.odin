@@ -1,6 +1,8 @@
 package unit_tests
 
+import "../../src/arenas"
 import "../../src/format"
+import "../../src/syntax"
 import "core:strings"
 import "core:testing"
 
@@ -295,4 +297,17 @@ typing_keeps_a_blank_at_the_end_of_a_file_tag :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	code := "#+private\n#+build darwin, netbsd, \n"
 	testing.expect_value(t, format.apply(code, format.edits_after_typing(code, '\n', len(code) - 1)), code)
+}
+
+@(test)
+a_comment_inside_an_attribute_leaves_the_file_formattable_beside_a_syntax_tree :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	code := "package x\n\n@ // one\n(default_calling_convention = \"c\")\nforeign lib {\n\tread :: proc(a:int) ---\n}\n\n@(private) /* two */\n// three\nf :: proc()\n{\n\ta := 1;\n}\n\n@ /* four */ private\ng :: proc()\n{\n}\n"
+	pool: arenas.Pool
+	arenas.init(&pool, syntax.ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+	file := syntax.create(&pool, "x.odin", 0, code)
+	defer syntax.release(file)
+	formatted := format.apply(code, format.edits_of(code, known = {tree = syntax.tree(file)}))
+	testing.expect_value(t, formatted, "package x\n\n@ // one\n\t(default_calling_convention = \"c\")\nforeign lib {\n\tread :: proc(a: int) ---\n}\n\n@(private) /* two */\n// three\nf :: proc() {\n\ta := 1\n}\n\n@ /* four */ private\ng :: proc() {\n}\n")
 }

@@ -249,10 +249,7 @@ starts_statement :: proc(words: []Word, index: int) -> bool {
 
 @(private = "file")
 follows_attribute :: proc(words: []Word, index: int) -> bool {
-	before := index - 1
-	for before > 0 && (words[before].kind == .Comment || words[before].kind == .Semicolon) {
-		before -= 1
-	}
+	before := code_word_before(words, index)
 	if words[before].kind == .Close_Paren {
 		depth := 0
 		for ; before > 0; before -= 1 {
@@ -266,7 +263,16 @@ follows_attribute :: proc(words: []Word, index: int) -> bool {
 			}
 		}
 	}
-	return before > 0 && words[before - 1].kind == .At
+	return before > 0 && words[code_word_before(words, before)].kind == .At
+}
+
+@(private = "file")
+code_word_before :: proc(words: []Word, index: int) -> int {
+	before := index - 1
+	for before > 0 && (words[before].kind == .Comment || words[before].kind == .Semicolon) {
+		before -= 1
+	}
+	return before
 }
 
 @(private = "file")
