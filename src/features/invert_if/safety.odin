@@ -132,7 +132,7 @@ is_constant_value :: proc(expression: ^ast.Expr) -> bool {
 	case ^ast.Ident:
 		return node.name == "nil" || node.name == "true" || node.name == "false"
 	case ^ast.Unary_Expr:
-		return node.op.kind == .Sub && is_constant_value(node.expr)
+		return is_constant_value(node.expr)
 	}
 	return false
 }
@@ -146,9 +146,27 @@ reads_values :: proc(jump: ^ast.Stmt, procedure: ^ast.Proc_Lit) -> bool {
 	if len(returned.results) == 0 {
 		return has_results(procedure)
 	}
+	if has_named_results(procedure) {
+		return true
+	}
 	for result in returned.results {
 		if !is_constant_value(result) {
 			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+has_named_results :: proc(procedure: ^ast.Proc_Lit) -> bool {
+	if !has_results(procedure) {
+		return false
+	}
+	for field in procedure.type.results.list {
+		for name in field.names {
+			if ident, is_ident := name.derived.(^ast.Ident); is_ident && ident.name != "_" {
+				return true
+			}
 		}
 	}
 	return false

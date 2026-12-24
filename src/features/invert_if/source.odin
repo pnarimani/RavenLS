@@ -168,6 +168,13 @@ is_uncertain :: proc(source: ^Source, symbol: ^sema.Symbol, depth: int) -> bool 
 	}
 	written: [dynamic]^ast.Expr
 	#partial switch node in symbol.node.derived {
+	case ^ast.Range_Stmt:
+		append(&written, node.expr)
+	case ^ast.Type_Switch_Stmt:
+		append(&written, node.expr)
+		if tag, is_assignment := node.tag.derived.(^ast.Assign_Stmt); node.tag != nil && is_assignment {
+			append(&written, ..tag.rhs)
+		}
 	case ^ast.Field:
 		append(&written, node.type if node.type != nil else node.default_value)
 	case ^ast.Value_Decl:

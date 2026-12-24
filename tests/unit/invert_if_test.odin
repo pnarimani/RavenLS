@@ -2329,6 +2329,23 @@ invert_if_does_not_flip_a_comparison_it_cannot_know :: proc(t: ^testing.T) {
 		actual := testkit.code_after_refactoring(t, INVERT, source)
 		testing.expectf(t, strings.contains(actual, "if !(") && strings.contains(actual, " < "), "%q should keep its comparison:\n%s", declaration, actual)
 	}
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ when ODIN_OS == .Windows { Real :: f32 } else { Real :: int }
+ use :: proc(v: Real) {}
+
+ run :: proc(values: []Real) {
+ 	for v in values {
+-		i<|>f v < 1 {
+-			use(v)
++		if !(v < 1) {
++			continue
+ 		}
++		use(v)
+ 	}
+ }
+`)
 }
 
 @(test)
@@ -2482,5 +2499,135 @@ run :: proc(ready: bool) {
 		first()
 	}
 }
+`)
+}
+
+@(test)
+invert_if_keeps_a_named_result_written_before_the_defers_that_read_it :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ log :: proc(x: int) {}
+
+ count :: proc(ready: bool) -> (total: int) {
+-	i<|>f !ready {
+-		defer log(total)
+-		return 5
++	if ready {
++		total = 1
++		return 5
+ 	}
+-	total = 1
++	defer log(total)
+ 	return 5
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ log :: proc(x: int) {}
+
+ count :: proc(ready: bool) -> (total: int) {
+-	i<|>f !ready {
+-		return 5
++	if ready {
++		defer log(total)
++		total = 1
++		return 5
+ 	}
+-	defer log(total)
+-	total = 1
+ 	return 5
+ }
+`)
+	expect_refused_refactoring(t, INVERT, "'defer'", `
+package game
+
+log :: proc(x: int) {}
+
+count :: proc(ready: bool) -> (total: int) {
+	i<|>f ready {
+		defer log(total)
+		total = 1
+	}
+	return 5
+}
+`)
+}
+
+@(test)
+invert_if_tells_a_jump_out_of_the_loop_from_the_end_of_a_case :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ work :: proc() {}
+
+ run :: proc(x: int, c: bool) {
+ 	outer: for {
+ 		switch x {
+ 		case 1:
+-			i<|>f c {
++			if !c {
++				work()
++			} else {
+ 				break outer
+ 			}
+-			work()
+ 		}
+ 	}
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ work :: proc() {}
+
+ run :: proc(x: int, c: bool) {
+ 	chosen: switch x {
+ 	case 1:
+-		i<|>f c {
+-			break chosen
++		if !c {
++			work()
+ 		}
+-		work()
+ 	}
+ }
+`)
+}
+
+@(test)
+invert_if_offers_no_trade_of_a_single_jump_for_another :: proc(t: ^testing.T) {
+	expect_no_code_action(t, INVERT, `
+package game
+
+run :: proc(c: bool) {
+	for {
+		i<|>f c {
+			break
+		}
+	}
+}
+`)
+}
+
+@(test)
+invert_if_knows_a_constant_behind_a_sign :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ work :: proc() {}
+
+ count :: proc(ready: bool) -> int {
+-	i<|>f ready {
+-		defer work()
+-		work()
++	if !ready {
++		return -1
+ 	}
++	defer work()
++	work()
+ 	return -1
+ }
 `)
 }

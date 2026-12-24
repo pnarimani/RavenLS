@@ -120,8 +120,6 @@ walk_to_the_end :: proc(around: ^Surroundings, path: []^ast.Node, start: int) {
 			case ^ast.Range_Stmt:
 				around.tail, around.loop_label = .Loop, label_of(owner.label)
 				return
-			case ^ast.Unroll_Range_Stmt, ^ast.Defer_Stmt:
-				return
 			}
 		case ^ast.Case_Clause:
 			if at != start && !is_last(parent.body, current) {

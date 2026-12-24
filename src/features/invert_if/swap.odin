@@ -64,7 +64,7 @@ as_else_if :: proc(source: ^Source, choice: Choice, body: Body, base, unit: stri
 	only := body.statements[0]
 	#partial switch inner in only.derived {
 	case ^ast.If_Stmt:
-		if choice.is_when || inner.label != nil {
+		if choice.is_when {
 			return
 		}
 	case ^ast.When_Stmt:
@@ -76,7 +76,7 @@ as_else_if :: proc(source: ^Source, choice: Choice, body: Body, base, unit: stri
 	}
 	code := source.file.text
 	end := syntax.last_offset(only)
-	if only.state_flags != {} || !is_blank(code[body.start + 1:only.pos.offset]) || !is_blank(code[end:body.end - 1]) {
+	if !is_blank(code[body.start + 1:only.pos.offset]) || !is_blank(code[end:body.end - 1]) {
 		return
 	}
 	return reindented(code, only.pos.offset, end, strings.concatenate({base, unit}), base), true
