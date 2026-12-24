@@ -43,6 +43,12 @@ collect_changes :: proc(statement: ^ast.Stmt, changes: ^Scope_Changes) {
 		}
 	case ^ast.Using_Stmt:
 		changes.uses = true
+	case ^ast.Foreign_Block_Decl:
+		if block, is_block := node.body.derived.(^ast.Block_Stmt); is_block {
+			for inner in block.stmts {
+				collect_changes(inner, changes)
+			}
+		}
 	case ^ast.Defer_Stmt:
 		changes.defers = true
 	case ^ast.Assign_Stmt:

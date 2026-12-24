@@ -3280,3 +3280,25 @@ run :: proc(n: int, c: bool) {
 }
 `)
 }
+
+@(test)
+invert_if_counts_the_names_of_a_foreign_block :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INVERT, "'puts' is already declared", `
+package game
+
+foreign import libc "system:c"
+
+use :: proc(v: int) {}
+
+run :: proc(c: bool) {
+	puts := 1
+	use(puts)
+	i<|>f c {
+		foreign libc {
+			puts :: proc "c" (s: cstring) -> i32 ---
+		}
+		puts("hi")
+	}
+}
+`)
+}
