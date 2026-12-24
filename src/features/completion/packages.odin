@@ -5,6 +5,7 @@ import "../../lsp"
 import "../../request"
 import "../../sema"
 import "../../workspace"
+import "core:odin/ast"
 import "core:strings"
 
 @(private = "file")
@@ -15,6 +16,9 @@ IMPORT_PENALTY :: index.CLASS + 200
 
 @(private = "file")
 SAME_TYPE_BONUS :: 60
+
+@(private = "file")
+OUT_OF_THE_WAY_PENALTY :: 40
 
 @(private = "file")
 Access :: struct {
@@ -32,7 +36,7 @@ PROCEDURES :: bit_set[index.Kind;u16]{.Procedure, .Procedure_Group}
 @(private = "file")
 UNUSABLE :: index.Flags{.Package_Private, .File_Private, .Builtin, .Test}
 
-@(private = "file")
+@(private)
 is_index_ready :: proc(c: ^Completer) -> bool {
 	snapshot := c.ctx.view.index
 	c.is_incomplete ||= snapshot == nil || !snapshot.is_complete
@@ -91,7 +95,7 @@ kinds_for :: proc(slot: Slot) -> bit_set[index.Kind;u16] {
 	return ~bit_set[index.Kind;u16]{.Foreign_Library}
 }
 
-@(private = "file")
+@(private)
 is_importable :: proc(c: ^Completer, pkg: ^index.Package) -> bool {
 	return pkg.is_for_target && !pkg.is_outside && pkg.name != "main" && !index.is_importer(c.importers, pkg.directory)
 }
@@ -111,6 +115,18 @@ distance_of :: proc(import_path: string, pkg: ^index.Package) -> i32 {
 		return folders
 	}
 	return folders + (100 if strings.has_prefix(import_path, "core:") else 101)
+}
+
+@(private = "file")
+is_out_of_the_way :: proc(access: Access) -> bool {
+	path := access.needed.path
+	for folder in strings.split_iterator(&path, "/") {
+		switch folder {
+		case "tests", "test", "testdata", "fixtures", "generated", "example", "examples":
+			return true
+		}
+	}
+	return false
 }
 
 @(private = "file")
@@ -135,43 +151,61 @@ offer_packages :: proc(c: ^Completer) {
 		}
 		access := access_to(c, &pkg)
 		if access.needed.path != "" {
-			offer(c, {label = access.name, kind = .Module, needed = access.needed, detail = access.source, order = distance_of(access.source, &pkg)}, -penalty_of_import(access, &pkg))
+			penalty := penalty_of_import(access, &pkg) + (OUT_OF_THE_WAY_PENALTY if is_out_of_the_way(access) else 0)
+			offer(c, {label = access.name, kind = .Module, needed = access.needed, detail = access.source, order = distance_of(access.source, &pkg)}, -penalty)
 		}
 	}
 }
 
 @(private)
-offer_names_of_missing_package :: proc(c: ^Completer, name: string) {
+offer_names_of_missing_package :: proc(c: ^Completer, operand: ^ast.Ident) {
 	if !is_index_ready(c) {
 		return
 	}
 	find_visible_names(c)
-	if find_visible(c, name) != nil {
+	if find_visible(c, operand.name) != nil {
 		return
 	}
 	find_imports(c)
-	kinds := kinds_for(c.purpose)
-	for &pkg in index.packages(c.ctx.view.index, name, context.temp_allocator) {
+	found := index.packages(c.ctx.view.index, operand.name, context.temp_allocator)
+	for &pkg in found {
+		if name, is_imported := c.imports.known[pkg.directory]; is_imported && pkg.import_name == operand.name {
+			renaming := make([]lsp.Text_Edit, 1)
+			renaming[0] = {request.range_of(c.ctx, c.ctx.file, operand.pos.offset, operand.end.offset), name}
+			offer_declarations(c, &pkg, access_to(c, &pkg), renaming)
+			return
+		}
+	}
+	for &pkg in found {
 		if !is_importable(c, &pkg) {
 			continue
 		}
 		access := access_to(c, &pkg)
-		if access.name != name {
+		if access.name == operand.name {
+			offer_declarations(c, &pkg, access, nil)
+		}
+	}
+}
+
+@(private = "file")
+offer_declarations :: proc(c: ^Completer, pkg: ^index.Package, access: Access, edits: []lsp.Text_Edit) {
+	kinds := kinds_for(c.purpose)
+	order := distance_of(access.source, pkg)
+	penalty := i32(OUT_OF_THE_WAY_PENALTY) if is_out_of_the_way(access) else 0
+	declarations := index.declarations_in_package(c.ctx.view.index, pkg.directory, context.temp_allocator)
+	for &declaration in declarations {
+		if declaration.kind not_in kinds || declaration.flags & UNUSABLE != {} {
 			continue
 		}
-		declarations := index.declarations_in_package(c.ctx.view.index, pkg.directory, context.temp_allocator)
-		for &declaration in declarations {
-			if declaration.kind not_in kinds || declaration.flags & UNUSABLE != {} {
-				continue
-			}
-			offer(c, {
-				label       = declaration.name,
-				kind        = kind_of_declaration(declaration.kind),
-				declaration = &declaration,
-				needed      = access.needed,
-				detail      = access.source,
-			}, -deprecated_penalty(&declaration))
-		}
+		offer(c, {
+			label       = declaration.name,
+			kind        = kind_of_declaration(declaration.kind),
+			declaration = &declaration,
+			needed      = access.needed,
+			detail      = access.source,
+			edits       = edits,
+			order       = order,
+		}, -deprecated_penalty(&declaration) - penalty)
 	}
 }
 
@@ -185,7 +219,7 @@ find_visible :: proc(c: ^Completer, name: string) -> ^sema.Symbol {
 	return nil
 }
 
-@(private = "file")
+@(private)
 access_to :: proc(c: ^Completer, pkg: ^index.Package) -> (access: Access) {
 	name, is_imported := c.imports.known[pkg.directory]
 	if is_imported {
@@ -196,7 +230,7 @@ access_to :: proc(c: ^Completer, pkg: ^index.Package) -> (access: Access) {
 	return
 }
 
-@(private = "file")
+@(private)
 find_imports :: proc(c: ^Completer) {
 	c.imports = request.read_import_names(c.ctx, c.ctx.file)
 	c.importers = index.importers_of(c.ctx.view.index, workspace.directory_of(c.ctx.file.path), context.temp_allocator)

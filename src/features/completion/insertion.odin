@@ -98,7 +98,7 @@ snippet_with :: proc(names: []string) -> string {
 	return strings.to_string(b)
 }
 
-@(private = "file")
+@(private)
 required_parameters :: proc(signature: string) -> (names: []string, has_parameters: bool) {
 	open := strings.index_byte(signature, '(')
 	if open < 0 {
@@ -108,8 +108,18 @@ required_parameters :: proc(signature: string) -> (names: []string, has_paramete
 	untyped := 0
 	depth := 0
 	start := open + 1
+	quote: u8
 	scan: for i in open ..< len(signature) {
+		if quote != 0 {
+			if signature[i] == quote && (quote == '`' || !is_escaped(signature, i)) {
+				quote = 0
+			}
+			continue
+		}
 		switch signature[i] {
+		case '"', '\'', '`':
+			quote = signature[i]
+			continue
 		case '(', '[', '{':
 			depth += 1
 		case ')', ']', '}':
@@ -145,6 +155,15 @@ required_parameters :: proc(signature: string) -> (names: []string, has_paramete
 		}
 	}
 	return found[:] if untyped == 0 else nil, has_parameters
+}
+
+@(private = "file")
+is_escaped :: proc(text: string, at: int) -> bool {
+	backslashes := 0
+	for backslashes < at && text[at - backslashes - 1] == '\\' {
+		backslashes += 1
+	}
+	return backslashes % 2 == 1
 }
 
 @(private = "file")

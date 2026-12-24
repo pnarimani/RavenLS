@@ -13,7 +13,7 @@ SOURCE :: `
 package main
 
 main :: proc() {
-	name := "a"
+	name := 'a'
 	name.to_up<|>
 }
 `
@@ -58,7 +58,7 @@ a_candidate_can_replace_what_stands_before_the_word :: proc(t: ^testing.T) {
 +import "core:strings"
 +
  main :: proc() {
- 	name := "a"
+ 	name := 'a'
 -	name.to_up<|>
 +	strings.to_upper(name)
  }

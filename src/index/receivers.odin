@@ -24,6 +24,7 @@ Receiver_Query :: struct {
 	name_prefix: string,
 	from:        string,
 	limit:       int,
+	pattern:     ^Pattern,
 }
 
 Receiver_Match :: struct {
@@ -31,6 +32,7 @@ Receiver_Match :: struct {
 	accepts:           string,
 	adjustment:        Adjustment,
 	fit:               Fit,
+	is_grouped:        bool,
 }
 
 @(private = "file")
@@ -64,6 +66,7 @@ Candidate :: struct {
 	accepts:    string,
 	adjustment: Adjustment,
 	fit:        Fit,
+	is_grouped: bool,
 }
 
 @(private = "file")
@@ -92,10 +95,11 @@ procedures_accepting :: proc(snapshot: ^Snapshot, query: Receiver_Query, token: 
 	for global, candidate in found {
 		segment := snapshot.parts[global.part].segment
 		symbol := segment.symbols[global.symbol]
-		if !has_folded_prefix(text_of(segment, segment.names[symbol.name]), query.name_prefix) || !is_visible_from(segment, symbol, query.from) {
+		name := text_of(segment, segment.names[symbol.name])
+		if !has_folded_prefix(name, query.name_prefix) || query.pattern != nil && match_score(name, query.pattern) == NO_MATCH || !is_visible_from(segment, symbol, query.from) {
 			continue
 		}
-		append(&matches, Receiver_Match{declaration_of(segment, global.symbol), candidate.accepts, candidate.adjustment, candidate.fit})
+		append(&matches, Receiver_Match{declaration_of(segment, global.symbol), candidate.accepts, candidate.adjustment, candidate.fit, candidate.is_grouped})
 	}
 	slice.sort_by(matches[:], proc(a, b: Receiver_Match) -> bool {
 		if a.fit != b.fit {
@@ -244,7 +248,7 @@ collect_procedures :: proc(offers: ^Offers, offer: Offer, found: ^Found) {
 					continue
 				}
 				accepts := text_of(segment, symbol.type)
-				candidate := Candidate{accepts, offer.adjustment, offer.fit}
+				candidate := Candidate{accepts, offer.adjustment, offer.fit, false}
 				switch {
 				case accepts == "any" && offer.type != "any":
 					candidate.fit = .Anything
@@ -283,6 +287,7 @@ follow_names :: proc(snapshot: ^Snapshot, found: ^Found) {
 					continue
 				}
 				if linked.kind == .Procedure_Group {
+					(&found[waiting[next]]).is_grouped = true
 					follow(&waiting, found, {u32(part_number), link.symbol}, group)
 				} else if is_named_type(text_of(part.segment, linked.type), directory, name) {
 					follow(&waiting, found, {u32(part_number), link.symbol}, candidate)

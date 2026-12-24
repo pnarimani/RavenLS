@@ -1,0 +1,583 @@
+package unit_tests
+
+import "../probes/index_methods"
+import "../testkit"
+import "core:strings"
+import "core:testing"
+import "core:time"
+
+@(private = "file")
+LIBRARY :: `
+=== geometry/geometry.odin
+package geometry
+
+Vector :: struct { x, y: f32 }
+Entity :: struct { using position: Vector, name: string }
+Handle :: distinct int
+
+length :: proc(v: Vector) -> f32 { return v.x }
+move :: proc(v: ^Vector, by: f32) {}
+describe :: proc(e: ^Entity) -> string { return e.name }
+release :: proc(h: Handle) {}
+plain :: proc(h: int) {}
+shout :: proc(text: string) -> string { return text }
+repeat :: proc(text: string, count: int, separator := ",") -> string { return text }
+total :: proc(values: []int) -> int { return 0 }
+grow :: proc(values: ^[dynamic]int, by: int) {}
+fill :: proc(values: ^[3]int) {}
+largest :: proc(values: []$E) -> (result: E) where E != bool { return }
+widen :: proc(value: $T) -> f64 { return 0 }
+number :: proc(value: $T/[]$E) where E == int {}
+stringify_int :: proc(value: int) {}
+stringify_text :: proc(value: string) {}
+stringify :: proc{stringify_int, stringify_text}
+@(private)
+hidden :: proc(text: string) {}
+@(private = "file")
+hidden_in_file :: proc(text: string) {}
+@(test)
+tested :: proc(text: string) {}
+@(deprecated = "gone")
+old_shout :: proc(text: string) {}
+=== program/program.odin
+package main
+
+launch :: proc(text: string) {}
+`
+
+@(private = "file")
+expect_method :: proc(t: ^testing.T, accept, diff: string, snippets := false, loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	change, problem := testkit.parse_diff(diff)
+	testing.expect_value(t, problem, "", loc = loc)
+	before := testkit.render_project(change.before)
+	client := testkit.start_indexed_server(t, strings.concatenate({before, LIBRARY[1:]}), support = {snippets = snippets}, loc = loc)
+	defer testkit.stop_server(client, loc)
+	expect_completion_edit(client, accept, diff, loc)
+}
+
+@(private = "file")
+expect_offered :: proc(t: ^testing.T, body: string, includes: []string, excludes: []string = nil, header := "", loc := #caller_location) {
+	source := testkit.join_source("=== main.odin\npackage game\n\nimport \"geometry\"\n", header, "\nmain :: proc() {\n\t", body, "\n}\n", LIBRARY)
+	client := testkit.start_indexed_server(t, source, loc = loc)
+	defer testkit.stop_server(client, loc)
+	expect_completions(client, source, includes, excludes, loc = loc)
+}
+
+@(test)
+a_fake_method_wraps_the_value_and_adds_the_import :: proc(t: ^testing.T) {
+	expect_method(t, "shout", `
+=== main.odin
+ package game
+
++import "geometry"
++
+ main :: proc() {
+ 	name := "odin"
+-	name.shou<|>
++	geometry.shout(name)
+ }
+`)
+}
+
+@(test)
+a_fake_method_of_the_same_package_is_a_plain_call :: proc(t: ^testing.T) {
+	expect_method(t, "greet", `
+=== main.odin
+ package game
+
+ greet :: proc(name: string) {}
+
+ main :: proc() {
+ 	name := "odin"
+-	name.gre<|>
++	greet(name)
+ }
+`)
+}
+
+@(test)
+the_cursor_goes_to_the_next_argument :: proc(t: ^testing.T) {
+	expect_method(t, "repeat", `
+=== main.odin
+ package game
+
+ import "geometry"
+
+ main :: proc() {
+-	x := "a".rep<|>
++	x := geometry.repeat("a", ${1:count})$0
+ }
+`, snippets = true)
+	expect_method(t, "repeat", `
+=== main.odin
+ package game
+
+ import "geometry"
+
+ main :: proc() {
+-	x := "a".rep<|>
++	x := geometry.repeat("a", 
+ }
+`)
+}
+
+@(test)
+a_fake_method_adds_what_the_parameter_needs :: proc(t: ^testing.T) {
+	expect_method(t, "move", `
+=== main.odin
+ package game
+
+ import "geometry"
+
+ main :: proc() {
+ 	v: geometry.Vector
+-	v.mov<|>
++	geometry.move(&v, 
+ }
+`)
+	expect_method(t, "length", `
+=== main.odin
+ package game
+
+ import "geometry"
+
+ main :: proc(v: ^geometry.Vector) {
+-	x := v.len<|>
++	x := geometry.length(v^)
+ }
+`)
+	expect_method(t, "total", `
+=== main.odin
+ package game
+
+ import "geometry"
+
+ main :: proc() {
+ 	values: [3]int
+-	x := values.tot<|>
++	x := geometry.total(values[:])
+ }
+`)
+	expect_method(t, "total", `
+=== main.odin
+ package game
+
+ import "geometry"
+
+ main :: proc(values: [dynamic]int) {
+-	x := values.tot<|>
++	x := geometry.total(values[:])
+ }
+`)
+	expect_method(t, "grow", `
+=== main.odin
+ package game
+
+ import "geometry"
+
+ main :: proc() {
+ 	values: [dynamic]int
+-	values.gro<|>
++	geometry.grow(&values, 
+ }
+`)
+	expect_method(t, "describe", `
+=== main.odin
+ package game
+
+ import "geometry"
+
+ main :: proc(items: []geometry.Entity) {
+-	x := items[2].desc<|>
++	x := geometry.describe(&items[2])
+ }
+`)
+}
+
+@(test)
+the_value_before_the_dot_may_be_any_expression :: proc(t: ^testing.T) {
+	for code in ([]string{
+		"name.sho<|>",
+		"x := name.sho<|>",
+		"x = name.sho<|>",
+		"player.name.sho<|>",
+		"players[2].name.sho<|>",
+		"get_name().sho<|>",
+		"(name + name).sho<|>",
+		"\"text\".sho<|>",
+		"pointer^.sho<|>",
+		"if name.sho<|> == \"\" {\n\t}",
+		"print(name.sho<|>)",
+		"print(1, name.sho<|>)",
+		"return name.sho<|>",
+		"defer name.sho<|>",
+		"values[\"a\"].sho<|>",
+		"name.sho<|>\n\tprint()",
+		"x := [1]string{name.sho<|>}",
+	}) {
+		expect_offered(t, code, {"shout"}, header = `
+Player :: struct { name: string }
+get_name :: proc() -> string { return "" }
+print :: proc(args: ..any) {}
+player: Player
+players: []Player
+name: string
+pointer: ^string
+x: string
+values: map[string]string
+`)
+	}
+}
+
+@(test)
+the_text_after_the_cursor_stays :: proc(t: ^testing.T) {
+	expect_method(t, "shout", `
+=== main.odin
+ package game
+
+ import "geometry"
+
+ print :: proc(args: ..any) {}
+
+ main :: proc(name: string) {
+-	print(name.sho<|>, 2) // done
++	print(geometry.shout(name), 2) // done
+ }
+`)
+	expect_method(t, "shout", `
+=== main.odin
+ package game
+
+ import "geometry"
+
+ main :: proc(name: string) {
+-	x := name.sho<|>()
++	x := geometry.shout(name)
+ }
+`)
+	expect_method(t, "repeat", `
+=== main.odin
+ package game
+
+ import "geometry"
+
+ main :: proc(name: string) {
+-	x := name.repe<|>(3)
++	x := geometry.repeat(name, 3)
+ }
+`, snippets = true)
+}
+
+@(test)
+a_value_over_several_lines_is_wrapped_as_it_is :: proc(t: ^testing.T) {
+	expect_method(t, "shout", `
+=== main.odin
+ package game
+
+ import "geometry"
+
+ join :: proc(a, b: string) -> string { return a }
+
+ main :: proc(name: string) {
+-	x := join(name,
+-		name).sho<|>
++	x := geometry.shout(join(name,
++		name))
+ }
+`)
+}
+
+@(test)
+columns_are_counted_after_text_that_is_not_ascii :: proc(t: ^testing.T) {
+	expect_method(t, "shout", "\n=== main.odin\n package game\n \n import \"geometry\"\n \n main :: proc(name: string) {\n-\tgruß := \"𝄞ü\"; x := name.sho<|>\n+\tgruß := \"𝄞ü\"; x := geometry.shout(name)\n }\n")
+}
+
+@(test)
+only_what_compiles_is_offered :: proc(t: ^testing.T) {
+	expect_offered(t, "name: string\n\tname.<|>", {"shout", "repeat", "widen", "stringify"}, {"hidden", "hidden_in_file", "tested", "launch", "total", "largest", "release", "plain", "stringify_int"})
+	expect_offered(t, "v: geometry.Vector\n\tv.<|>", {"length", "move"}, {"describe", "shout"})
+	expect_offered(t, "e: geometry.Entity\n\te.<|>", {"describe", "length", "move"}, {"shout"})
+	expect_offered(t, "h: geometry.Handle\n\th.<|>", {"release", "widen"}, {"plain", "stringify"})
+	expect_offered(t, "i: int\n\ti.<|>", {"plain", "widen", "stringify"}, {"release", "shout"})
+	expect_offered(t, "values: []int\n\tvalues.<|>", {"total", "largest", "number"}, {"grow", "fill", "shout"})
+	expect_offered(t, "flags: []bool\n\tflags.<|>", {"widen"}, {"total", "largest", "number"})
+	expect_offered(t, "get().<|>", {"widen"}, {"move", "fill"}, header = "get :: proc() -> (v: geometry.Vector) { return }\n")
+	expect_offered(t, "pair().<|>", {}, {"widen", "plain"}, header = "pair :: proc() -> (int, int) { return 1, 2 }\n")
+	expect_offered(t, "get().<|>", {"total"}, {"grow"}, header = "get :: proc() -> (v: [dynamic]int) { return }\n")
+	expect_offered(t, "get().<|>", {"widen"}, {"total", "fill"}, header = "get :: proc() -> (v: [3]int) { return }\n")
+	expect_offered(t, "values.<|>", {"widen"}, {"total", "grow", "fill"}, header = "values :: [3]int{1, 2, 3}\n")
+}
+
+@(test)
+values_that_cannot_be_addressed_are_not_passed_by_pointer :: proc(t: ^testing.T) {
+	sources := []string {
+		"for v in vectors {\n\t\tv.<|>\n\t}",
+		"for v, i in vectors {\n\t\tv.<|>\n\t}",
+		"for _, v in table {\n\t\tv.<|>\n\t}",
+		"switch v in shape {\n\tcase geometry.Vector: v.<|>\n\t}",
+		"table[1].position.<|>",
+		"make_entity().position.<|>",
+		"constant.<|>",
+	}
+	for source in sources {
+		expect_offered(t, source, {"length"}, {"move"}, header = `
+Shape :: union { geometry.Vector }
+constant :: geometry.Vector{1, 2}
+vectors: []geometry.Vector
+table: map[int]geometry.Entity
+shape: Shape
+make_entity :: proc() -> geometry.Entity { return {} }
+`)
+	}
+	for source in ([]string{"parameter.<|>", "parameter.position.<|>"}) {
+		expect_offered(t, "", {"length"}, {"move"}, header = testkit.join_source("test :: proc(parameter: geometry.Entity) {\n\t", source, "\n}\n"))
+	}
+}
+
+@(test)
+values_that_can_be_addressed_are_passed_by_pointer :: proc(t: ^testing.T) {
+	sources := []string {
+		"v: geometry.Vector\n\tv.<|>",
+		"vectors[0].<|>",
+		"for &v in vectors {\n\t\tv.<|>\n\t}",
+		"for _, &v in table {\n\t\tv.<|>\n\t}",
+		"switch &v in shape {\n\tcase geometry.Vector: v.<|>\n\t}",
+		"table[1].<|>",
+		"get_pointer().position.<|>",
+		"geometry.Vector{1, 2}.<|>",
+		"entity.position.<|>",
+	}
+	for source in sources {
+		expect_offered(t, source, {"move"}, header = `
+Shape :: union { geometry.Vector }
+vectors: []geometry.Vector
+table: map[int]geometry.Vector
+shape: Shape
+entity: geometry.Entity
+get_pointer :: proc() -> ^geometry.Entity { return nil }
+`)
+	}
+}
+
+@(test)
+nothing_is_offered_where_a_call_cannot_stand :: proc(t: ^testing.T) {
+	for code in ([]string{
+		"x := &name.<|>",
+		"name.sho<|> = \"\"",
+		"name.sho<|> += \"\"",
+		"Y :: name.<|>",
+		"Name.<|>",
+		"x: name.<|>",
+		"name->sho<|>",
+	}) {
+		expect_offered(t, code, {}, {"shout", "widen"}, header = "Name :: distinct string\nname: string\n")
+	}
+}
+
+@(test)
+a_file_scope_value_is_not_called :: proc(t: ^testing.T) {
+	expect_offered(t, "", {}, {"shout"}, header = "name: string\nother := name.sho<|>\n")
+}
+
+@(test)
+procedures_without_a_context_offer_only_what_needs_none :: proc(t: ^testing.T) {
+	expect_offered(t, "", {"bare"}, {"shout"}, header = `
+bare :: proc "contextless" (text: string) {}
+callback :: proc "c" (name: string) {
+	name.<|>
+}
+`)
+	expect_offered(t, "", {"bare", "shout"}, header = `
+bare :: proc "contextless" (text: string) {}
+callback :: proc "c" (name: string) {
+	context = {}
+	name.<|>
+}
+`)
+}
+
+@(test)
+fields_come_first_and_the_declaring_package_next :: proc(t: ^testing.T) {
+	source := testkit.join_source(`
+=== main.odin
+package game
+
+import "geometry"
+import "drawing"
+
+outline :: proc(v: geometry.Vector) {}
+
+main :: proc(v: geometry.Vector) {
+	v.<|>
+}
+=== drawing/drawing.odin
+package drawing
+
+import "../geometry"
+
+paint :: proc(v: geometry.Vector) {}
+=== other/other.odin
+package other
+
+import "../geometry"
+
+apply :: proc(v: geometry.Vector) {}
+anything :: proc(value: any) {}
+`, LIBRARY)
+	client := testkit.start_indexed_server(t, source)
+	defer testkit.stop_server(client)
+	expect_first_completions(client, source, {"x", "y", "length", "outline", "paint", "apply"})
+}
+
+@(test)
+a_fake_method_is_labelled_with_its_signature :: proc(t: ^testing.T) {
+	source := testkit.join_source("=== main.odin\npackage game\n\nmain :: proc(name: string) {\n\tname.<|>\n}\n", LIBRARY, "=== geometry/docs.odin\npackage geometry\n\n// Says it loudly.\nyell :: proc(text: string, times := 1) -> string { return text }\n")
+	client := testkit.start_indexed_server(t, source, support = {label_details = true})
+	defer testkit.stop_server(client)
+	expect_completion_item(client, source, "yell", {kind = .Function, detail = "proc(text: string, times := 1) -> string", label_detail = "(text: string, times := 1) -> string", documentation = "Says it loudly."})
+}
+
+@(private = "file")
+wait_for_symbol :: proc(client: ^testkit.Client, name: string) {
+	for _ in 0 ..< 1000 {
+		if found, _ := testkit.request_result(client, "test/findSymbols", index_methods.Text_Params{name}, []index_methods.Found_Symbol); len(found) > 0 {
+			return
+		}
+		time.sleep(5 * time.Millisecond)
+	}
+}
+
+@(test)
+fake_methods_follow_unsaved_changes :: proc(t: ^testing.T) {
+	client := testkit.start_indexed_server(t, "=== main.odin\npackage game\n\nmain :: proc(name: string) {\n\tname.<|>\n}\n")
+	defer testkit.stop_server(client)
+	testkit.type_in_editor(client, `
+ package game
+ 
++fresh :: proc(s: string) {}
++
+ main :: proc(name: string) {
+ 	name.
+ }
+`)
+	wait_for_symbol(client, "fresh")
+	expect_completions(client, "package game\n\nfresh :: proc(s: string) {}\n\nmain :: proc(name: string) {\n\tname.<|>\n}\n", includes = {"fresh"})
+}
+
+@(test)
+builtins_are_offered_for_what_they_accept :: proc(t: ^testing.T) {
+	expect_offered(t, "name: string\n\tname.<|>", {"len"}, {"cap", "abs"})
+	expect_offered(t, "values: [3]int\n\tvalues.<|>", {"len"}, {"abs"})
+	expect_offered(t, "count: int\n\tcount.<|>", {}, {"len"})
+}
+
+@(test)
+a_package_of_the_same_name_as_a_library_does_not_hide_it :: proc(t: ^testing.T) {
+	source := `
+=== main.odin
+package game
+
+main :: proc() {
+	strings.to_up<|>
+}
+=== tests/fixtures/strings/strings.odin
+package strings
+
+to_upper_case :: proc(s: string) {}
+`
+	client := testkit.start_indexed_server(t, source)
+	defer testkit.stop_server(client)
+	expect_first_completions(client, source, {"to_upper", "to_upper_case"})
+	expect_completion_edit(client, "to_upper", `
+=== main.odin
+ package game
+
++import "core:strings"
++
+ main :: proc() {
+-	strings.to_up<|>
++	strings.to_upper
+ }
+`)
+}
+
+@(private = "file")
+SAME_NAMES :: `
+=== tests/fixtures/strings/strings.odin
+package strings
+
+to_upper :: proc(s: string) {}
+only_in_the_fixture :: proc(s: string) {}
+`
+
+@(private = "file")
+expect_first :: proc(t: ^testing.T, accept, diff, library: string, loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	change, problem := testkit.parse_diff(diff)
+	testing.expect_value(t, problem, "", loc = loc)
+	before := testkit.render_project(change.before)
+	client := testkit.start_indexed_server(t, strings.concatenate({before, library[1:]}), loc = loc)
+	defer testkit.stop_server(client, loc)
+	expect_completion_edit(client, accept, diff, loc)
+}
+
+@(test)
+a_library_ranks_above_a_fixture_of_the_same_name :: proc(t: ^testing.T) {
+	expect_first(t, "to_upper", `
+=== main.odin
+ package game
+ 
++import "core:strings"
++
+ main :: proc() {
+-	strings.to_up<|>
++	strings.to_upper
+ }
+`, SAME_NAMES)
+	expect_first(t, "strings", `
+=== main.odin
+ package game
+ 
++import "core:strings"
++
+ main :: proc() {
+-	strin<|>
++	strings
+ }
+`, SAME_NAMES)
+}
+
+@(test)
+a_nearby_package_ranks_above_the_library_of_the_same_name :: proc(t: ^testing.T) {
+	expect_first(t, "to_upper", `
+=== main.odin
+ package game
+ 
++import "strings"
++
+ main :: proc() {
+-	strings.to_up<|>
++	strings.to_upper
+ }
+`, "\n=== strings/strings.odin\npackage strings\n\nto_upper :: proc(s: string) {}\n")
+}
+
+@(test)
+an_import_under_another_name_is_the_only_one_that_counts :: proc(t: ^testing.T) {
+	expect_first(t, "to_upper", `
+=== main.odin
+ package game
+ 
+ import str "core:strings"
+ 
+ main :: proc() {
+-	strings.to_up<|>
++	str.to_upper
+ }
+`, SAME_NAMES)
+	source := testkit.join_source("=== main.odin\npackage game\n\nimport str \"core:strings\"\n\nmain :: proc() {\n\tstrings.<|>\n}\n", SAME_NAMES)
+	client := testkit.start_indexed_server(t, source)
+	defer testkit.stop_server(client)
+	expect_completions(client, source, {"to_upper", "contains"}, {"only_in_the_fixture"})
+}
