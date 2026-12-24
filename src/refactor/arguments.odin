@@ -3,7 +3,6 @@ package refactor
 import "../sema"
 import "../syntax"
 import "core:odin/ast"
-import "core:slice"
 import "core:strings"
 
 value_of_argument :: proc(argument: ^ast.Expr) -> ^ast.Expr {
@@ -44,7 +43,7 @@ argument_place :: proc(site: Site, call: ^ast.Call_Expr, at: int) -> Place {
 				if fixed := sibling_type(site, &procedure, call, field); fixed != nil {
 					return {type = fixed}
 				}
-				is_grouped := sema.group_of_call(site.session, site.file, call) != nil && !is_declared_in(site.session, site.file, call.expr, {"/base/runtime"})
+				is_grouped := sema.group_of_call(site.session, site.file, call) != nil && !is_declared_in(site.session, site.file, call.expr, {"base:runtime"})
 				is_chosen := is_grouped || is_open_parameter(field, name)
 				return {type = expected(site, node), is_chosen = is_chosen}
 			}
@@ -152,7 +151,7 @@ receives_code :: proc(session: ^sema.Session, file: ^syntax.File, path: []^ast.N
 			continue
 		}
 		procedure := signature.variant.(sema.Procedure) or_continue
-		if takes_code(procedure.node) && !is_declared_in(session, file, call.expr, {"/base/runtime", "/core/log", "/core/testing"}) {
+		if takes_code(procedure.node) && !is_declared_in(session, file, call.expr, {"base:runtime", "core:log", "core:testing"}) {
 			return syntax.source_of(file, call.expr), true
 		}
 	}
@@ -180,7 +179,7 @@ takes_code :: proc(signature: ^ast.Proc_Type) -> bool {
 }
 
 @(private)
-is_declared_in :: proc(session: ^sema.Session, file: ^syntax.File, callee: ^ast.Expr, directories: []string) -> bool {
+is_declared_in :: proc(session: ^sema.Session, file: ^syntax.File, callee: ^ast.Expr, import_paths: []string) -> bool {
 	ident := ast.unparen_expr(callee)
 	if selector, is_selector := ident.derived.(^ast.Selector_Expr); is_selector {
 		ident = selector.field
@@ -189,7 +188,15 @@ is_declared_in :: proc(session: ^sema.Session, file: ^syntax.File, callee: ^ast.
 	if !ok || operand.symbol == nil || operand.symbol.package_ == nil {
 		return false
 	}
-	root := strings.trim_suffix(sema.odin_root(session), "/")
 	directory := operand.symbol.package_.directory
-	return strings.has_prefix(directory, root) && slice.contains(directories, directory[len(root):])
+	for import_path in import_paths {
+		collection, _, folder := strings.partition(import_path, ":")
+		root := sema.collection_folder(session, collection)
+		if root != "" && strings.has_prefix(directory, root) {
+			if rest := directory[len(root):]; strings.has_prefix(rest, "/") && rest[1:] == folder {
+				return true
+			}
+		}
+	}
+	return false
 }

@@ -478,6 +478,51 @@ extract_variable_writes_the_type_of_a_literal_that_is_replaced_everywhere :: pro
 }
 
 @(test)
+refactorings_know_the_library_behind_a_link :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+=== sdk/base/runtime/core.odin
+ package runtime
+=== sdk/core/log/log.odin
+ package log
+
+ check :: proc(value: int, code := #caller_expression(value)) {}
+=== linked -> sdk
+
+=== odinls.json
+ {"odin_root": "linked"}
+=== main.odin
+ package game
+
+ import "core:log"
+
+ run :: proc(n: int) {
+-	log.check(<sel|n * 2|>)
++	product := n * 2
++	log.check(product)
+ }
+`)
+	expect_refused_refactoring(t, EXTRACT, "receives the code of its arguments", `
+=== sdk/base/runtime/core.odin
+package runtime
+=== sdk/core/trace/trace.odin
+package trace
+
+check :: proc(value: int, code := #caller_expression(value)) {}
+=== linked -> sdk
+=== odinls.json
+{"odin_root": "linked"}
+=== main.odin
+package game
+
+import "core:trace"
+
+run :: proc(n: int) {
+	trace.check(<sel|n * 2|>)
+}
+`)
+}
+
+@(test)
 extract_variable_writes_the_array_type_of_a_literal_beside_a_number :: proc(t: ^testing.T) {
 	expect_refactoring(t, EXTRACT, `
  package game

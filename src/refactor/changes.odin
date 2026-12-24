@@ -194,7 +194,7 @@ visit_changes :: proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
 			note_boxing(found, value_of_argument(element))
 		}
 	case ^ast.Call_Expr:
-		if !is_declared_in(found.session, found.file, value.expr, {"/core/fmt", "/core/log"}) {
+		if !is_declared_in(found.session, found.file, value.expr, {"core:fmt", "core:log"}) {
 			for argument in value.args {
 				note_boxing(found, value_of_argument(argument))
 			}
