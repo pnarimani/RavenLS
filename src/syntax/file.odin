@@ -137,6 +137,9 @@ parse :: proc(data: rawptr) {
 	state := parser.default_parser()
 	state.skips_bodies = file.skips_bodies
 	parse_with(file, state)
+	if file.skips_bodies {
+		virtual.arena_trim(file.arena, 0)
+	}
 }
 
 @(private = "file")
