@@ -366,7 +366,7 @@ is_wide_at :: proc(state: ^State, at: i32) -> bool {
 @(private = "file")
 separates_cells :: proc(state: ^State, index: i32) -> bool {
 	#partial switch state.tokens[index - 1].kind {
-	case .Comma, .Open_Brace, .Open_Paren, .Open_Bracket:
+	case .Comma, .Open_Brace, .Open_Paren, .Open_Bracket, .If:
 		return true
 	case .Eq, .Case, .Add ..= .Mul_Mul:
 		#partial switch state.tokens[index].kind {

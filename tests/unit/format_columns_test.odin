@@ -358,3 +358,15 @@ nothing_lines_up_with_a_semicolon_that_goes_away :: proc(t: ^testing.T) {
 	formatted := format.apply(code, format.edits_of(code))
 	testing.expect_value(t, formatted, "package x\n\nf :: proc() {\n\ttest_thread()\n\ttest_sjlj()\n}\n")
 }
+
+@(test)
+conditions_padded_behind_their_keyword_stay_aligned :: proc(t: ^testing.T) {
+	expect_no_formatting(t, `
+package game
+
+f :: proc(a, bb: int) {
+	if  a == 1 do return
+	if bb == 1 do return
+}
+`)
+}
