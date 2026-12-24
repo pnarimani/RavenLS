@@ -1,0 +1,35 @@
+# AGENTS.md
+
+odinls is a language server for Odin, written in Odin. [docs/BUILDING.md](docs/BUILDING.md) has the build and test commands.
+
+## Performance targets
+
+These are per server process, and one server runs for each open project.
+
+| What | Target |
+|---|---|
+| Re-parse a 5,000-line file after a keystroke | under 2 ms |
+| Completion, hover, go to definition | under 10 ms |
+| Compiler errors after an edit, small package | under 300 ms, including the pause after typing |
+| Library index ready after start | under 300 ms |
+| Workspace symbol search | under 10 ms |
+| Memory | under 300 MB |
+
+`make bench` fails if a limit is missed. Every new feature needs a benchmark.
+
+## Architecture
+
+- Features and services never import each other or `src/server`. They share work only through the immutable `View`.
+- The owner thread alone changes server state, and must never wait or do slow work. Workers answer requests from a `View`.
+- Never keep every syntax tree: all of `core` takes 1.7 GB. Keep trees for open files and packages in use, and use the index for the rest.
+- Handlers allocate in the arena of their request and free nothing. Never store symbols, types or files beyond the request without holding a reference.
+- Cache by `File.id`, never by address, path or version: those can come back with different content.
+- An unknown symbol or type is normal in half-typed code. Never guess: a change to the user's code is resolved again before it is sent, and refused with a reason if its meaning could change.
+
+## Rules
+
+- Use TDD: Write tests first, and make sure the test actually fails.
+- Every feature needs unit, integration and end-to-end tests, also for broken and half-typed code.
+- Run `make asan` and `make tsan` after changes to memory or threads, and `make semantics` after changes to `src/sema`.
+- Code contains no comments. Commit messages explain the intention.
+- When implementing, create a branch from `main` and commit as you go in small chunks.
