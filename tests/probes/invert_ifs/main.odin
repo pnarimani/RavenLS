@@ -26,7 +26,7 @@ main :: proc() {
 		}
 		folder, _ := strings.replace(argument, ":", "/", 1)
 		report := semantics.invert_and_back(&t, argument if strings.has_prefix(argument, "/") else testkit.path_in(ODIN_ROOT, folder), stride, targets[:])
-		fmt.printfln("%s: %d places, changed %v, refused %v, %d inverted back, %d of %d identical, %d compiler runs, %d problems", argument, report.places, report.changed, report.refused, report.reverted, report.exact, report.compared, report.checks, len(report.problems))
+		fmt.printfln("%s: %d places, %d with nothing offered, %d with an empty branch, changed %v, refused %v, %d inverted back, %d of %d identical, %d compiler runs, %d problems", argument, report.places, report.unoffered, report.emptied, report.changed, report.refused, report.reverted, report.exact, report.compared, report.checks, len(report.problems))
 		for problem in report.problems[:min(len(report.problems), shown)] {
 			fmt.println("  problem", problem)
 		}
@@ -37,6 +37,8 @@ main :: proc() {
 			fmt.println("  refused", refusal)
 		}
 		total.places += report.places
+		total.unoffered += report.unoffered
+		total.emptied += report.emptied
 		total.reverted += report.reverted
 		total.exact += report.exact
 		total.compared += report.compared
@@ -51,6 +53,6 @@ main :: proc() {
 			append(&total.problems, problem)
 		}
 	}
-	fmt.printfln("total: %d places, changed %v, refused %v, %d inverted back, %d of %d identical, %d compiler runs, %d problems", total.places, total.changed, total.refused, total.reverted, total.exact, total.compared, total.checks, len(total.problems))
+	fmt.printfln("total: %d places, %d with nothing offered, %d with an empty branch, changed %v, refused %v, %d inverted back, %d of %d identical, %d compiler runs, %d problems", total.places, total.unoffered, total.emptied, total.changed, total.refused, total.reverted, total.exact, total.compared, total.checks, len(total.problems))
 	os.exit(0 if len(total.problems) == 0 else 1)
 }

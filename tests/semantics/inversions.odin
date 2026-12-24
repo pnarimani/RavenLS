@@ -13,6 +13,8 @@ import "core:testing"
 
 Inversion_Report :: struct {
 	places:    int,
+	unoffered: int,
+	emptied:   int,
 	changed:   map[string]int,
 	refused:   map[string]int,
 	reverted:  int,
@@ -328,6 +330,9 @@ request_inversion :: proc(inverter: ^Inverter, path: string, place: Place, wants
 			primary = action
 		}
 	}
+	if !wants_swap && !is_back && instead == "" && primary == nil && swap == nil {
+		inverter.report.unoffered += 1
+	}
 	chosen := swap if wants_swap else primary
 	action := chosen.? or_return
 	if disabled, is_refused := action.disabled.?; is_refused {
@@ -350,6 +355,10 @@ request_inversion :: proc(inverter: ^Inverter, path: string, place: Place, wants
 	start := text.offset_at(code, lines, edits[0].range.start, client.encoding)
 	end := text.offset_at(code, lines, edits[0].range.end, client.encoding)
 	applied = {path, place, {start, end, strings.clone(edits[0].new_text)}, ""}
+	if result, is_changed := with_edits(code, path, {applied}); is_changed && !is_back && empty_branches(result) > empty_branches(code) {
+		inverter.report.emptied += 1
+		append(&inverter.report.problems, fmt.aprintf("%s: the result has an empty branch:\n%s\n--- after\n%s", path, snippet(code, place.offset), applied.edit.text))
+	}
 	if !is_back {
 		switch {
 		case instead != "":
@@ -417,6 +426,38 @@ places_in :: proc(code: string) -> []Place {
 		return a.offset < b.offset
 	})
 	return found.places[:]
+}
+
+@(private = "file")
+empty_branches :: proc(code: string) -> (count: int) {
+	visitor := ast.Visitor {
+		data = &count,
+		visit = proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
+			if node == nil {
+				return nil
+			}
+			body, otherwise: ^ast.Stmt
+			#partial switch statement in node.derived {
+			case ^ast.If_Stmt:
+				body, otherwise = statement.body, statement.else_stmt
+			case ^ast.When_Stmt:
+				body, otherwise = statement.body, statement.else_stmt
+			}
+			for branch in ([]^ast.Stmt{body, otherwise}) {
+				if branch == nil || otherwise == nil {
+					continue
+				}
+				if block, is_block := branch.derived.(^ast.Block_Stmt); is_block && len(block.stmts) == 0 {
+					(^int)(visitor.data)^ += 1
+				}
+			}
+			return visitor
+		},
+	}
+	for declaration in parsed(code).decls {
+		ast.walk(&visitor, declaration)
+	}
+	return
 }
 
 @(private = "file")
