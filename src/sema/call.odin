@@ -223,16 +223,23 @@ collect_arguments :: proc(c: ^Program, scope: ^Scope, node: ^ast.Call_Expr, rece
 @(private)
 parameter_of :: proc(procedure: ^Procedure, arguments: []Argument, index: int) -> int {
 	if arguments[index].name != nil {
-		for parameter, i in procedure.parameters {
-			if parameter.name == arguments[index].name.name {
-				return i
-			}
-		}
-		return -1
+		return parameter_position(procedure, arguments[index].name.name, 0)
 	}
 	position := 0
 	for argument in arguments[:index] {
 		position += int(argument.name == nil)
+	}
+	return parameter_position(procedure, "", position)
+}
+
+parameter_position :: proc(procedure: ^Procedure, name: string, position: int) -> int {
+	if name != "" {
+		for parameter, i in procedure.parameters {
+			if parameter.name == name {
+				return i
+			}
+		}
+		return -1
 	}
 	for parameter, i in procedure.parameters {
 		if .Variadic in parameter.flags && position >= i {

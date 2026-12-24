@@ -114,12 +114,12 @@ compute_around :: proc(session: ^sema.Session, file: ^syntax.File, path: []^ast.
 				left, right = value, result
 			}
 			is_logical := parent.op.kind == .Cmp_And || parent.op.kind == .Cmp_Or
-			is_comparison := is_comparison_operator(parent.op.kind)
+			is_comparison := sema.is_comparison(parent.op.kind)
 			if !is_logical && !is_comparison {
 				fits(type, left) or_return
 				fits(type, right) or_return
 			}
-			result = evaluate(parent.op.kind, left, right, is_float(type)) or_return
+			result = evaluate(parent.op.kind, left, right, type) or_return
 			if !is_logical && !is_comparison {
 				fits(type, result) or_return
 			}
@@ -138,15 +138,6 @@ is_alike_operand :: proc(session: ^sema.Session, file: ^syntax.File, other: ^ast
 	}
 	own := sema.type_of_expression(session, file, other)
 	return own != nil && sema.text_of_type(session, own, context.temp_allocator) == sema.text_of_type(session, type, context.temp_allocator)
-}
-
-@(private = "file")
-is_comparison_operator :: proc(kind: tokenizer.Token_Kind) -> bool {
-	#partial switch kind {
-	case .Cmp_Eq, .Not_Eq, .Lt, .Gt, .Lt_Eq, .Gt_Eq:
-		return true
-	}
-	return false
 }
 
 @(private = "file")
@@ -208,129 +199,42 @@ fits :: proc(type: ^sema.Type, value: sema.Value) -> bool {
 }
 
 @(private = "file")
-evaluate :: proc(operator: tokenizer.Token_Kind, left, right: sema.Value, is_floating: bool) -> (result: sema.Value, ok: bool) {
-	if first, is_boolean := left.(bool); is_boolean {
-		second := right.(bool) or_return
-		#partial switch operator {
-		case .Cmp_And:
-			return first && second, true
-		case .Cmp_Or:
-			return first || second, true
-		case .Cmp_Eq:
-			return first == second, true
-		case .Not_Eq:
-			return first != second, true
+evaluate :: proc(operator: tokenizer.Token_Kind, left, right: sema.Value, type: ^sema.Type) -> (result: sema.Value, ok: bool) {
+	operator := operator
+	#partial switch operator {
+	case .Cmp_And:
+		operator = .And
+	case .Cmp_Or:
+		operator = .Or
+	case .Quo:
+		if number, is_number := sema.as_float(right); is_number && number == 0 {
+			return
 		}
-		return
-	}
-	if first, is_string := left.(string); is_string {
-		second := right.(string) or_return
-		#partial switch operator {
-		case .Cmp_Eq:
-			return first == second, true
-		case .Not_Eq:
-			return first != second, true
-		}
-		return
 	}
 	a, is_first_integer := left.(i128)
 	b, is_second_integer := right.(i128)
-	if is_first_integer && is_second_integer && !is_floating {
-		return evaluate_integers(operator, a, b)
-	}
-	x := as_float(left) or_return
-	y := as_float(right) or_return
-	#partial switch operator {
-	case .Add:
-		return x + y, true
-	case .Sub:
-		return x - y, true
-	case .Mul:
-		return x * y, true
-	case .Quo:
-		return x / y, y != 0
-	case .Cmp_Eq:
-		return x == y, true
-	case .Not_Eq:
-		return x != y, true
-	case .Lt:
-		return x < y, true
-	case .Gt:
-		return x > y, true
-	case .Lt_Eq:
-		return x <= y, true
-	case .Gt_Eq:
-		return x >= y, true
-	}
-	return
-}
-
-@(private = "file")
-evaluate_integers :: proc(operator: tokenizer.Token_Kind, a, b: i128) -> (result: sema.Value, ok: bool) {
-	LIMIT :: i128(1) << 64
-	if abs(a) > LIMIT || abs(b) > LIMIT {
+	if is_first_integer && is_second_integer && !stays_exact(operator, a, b) {
 		return
 	}
-	#partial switch operator {
-	case .Add:
-		return a + b, true
-	case .Sub:
-		return a - b, true
-	case .Mul:
-		return a * b, abs(a) < 1 << 62 && abs(b) < 1 << 62
-	case .Quo:
-		if b != 0 {
-			return a / b, true
-		}
-	case .Mod:
-		if b != 0 {
-			return a % b, true
-		}
-	case .Mod_Mod:
-		if b != 0 {
-			return a %% b, true
-		}
-	case .And:
-		return a & b, true
-	case .Or:
-		return a | b, true
-	case .Xor:
-		return a ~ b, true
-	case .And_Not:
-		return a &~ b, true
-	case .Shl:
-		if b >= 0 && b < 63 {
-			return a << u64(b), true
-		}
-	case .Shr:
-		if b >= 0 && b < 128 {
-			return a >> u64(b), true
-		}
-	case .Cmp_Eq:
-		return a == b, true
-	case .Not_Eq:
-		return a != b, true
-	case .Lt:
-		return a < b, true
-	case .Gt:
-		return a > b, true
-	case .Lt_Eq:
-		return a <= b, true
-	case .Gt_Eq:
-		return a >= b, true
-	}
-	return
+	result = sema.fold_binary(operator, left, right, type)
+	return result, result != nil
 }
 
 @(private = "file")
-as_float :: proc(value: sema.Value) -> (number: f64, ok: bool) {
-	#partial switch given in value {
-	case i128:
-		return f64(given), true
-	case f64:
-		return given, true
+stays_exact :: proc(operator: tokenizer.Token_Kind, a, b: i128) -> bool {
+	LIMIT :: i128(1) << 64
+	if abs(a) > LIMIT || abs(b) > LIMIT {
+		return false
 	}
-	return
+	#partial switch operator {
+	case .Mul:
+		return abs(a) < 1 << 62 && abs(b) < 1 << 62
+	case .Shl:
+		return b >= 0 && b < 63
+	case .Shr:
+		return b >= 0 && b < 128
+	}
+	return true
 }
 
 is_computed_from_arguments :: proc(session: ^sema.Session, file: ^syntax.File, call: ^ast.Call_Expr) -> bool {

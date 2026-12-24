@@ -3,7 +3,6 @@ package refactor
 import "../sema"
 import "../syntax"
 import "core:odin/ast"
-import "core:strings"
 
 Place :: struct {
 	type:         ^sema.Type,
@@ -11,7 +10,7 @@ Place :: struct {
 	is_converted: bool,
 }
 
-@(private = "file")
+@(private)
 Site :: struct {
 	session: ^sema.Session,
 	file:    ^syntax.File,
@@ -131,7 +130,7 @@ is_union :: proc(type: ^sema.Type) -> bool {
 	return ok
 }
 
-@(private = "file")
+@(private)
 type_of_part :: proc(site: Site, expression: ^ast.Expr) -> ^sema.Type {
 	if operand, ok := sema.operand_of_expression(site.session, site.file, expression); ok {
 		return operand.type
@@ -260,7 +259,7 @@ fits_default :: proc(type: ^sema.Type, default_name: string) -> bool {
 	return default_name == ""
 }
 
-@(private = "file")
+@(private)
 place_at :: proc(site: Site, at: int) -> Place {
 	if at == 0 {
 		return {}
@@ -368,12 +367,12 @@ beside_place :: proc(site: Site, other: ^ast.Expr, at: int) -> Place {
 	return place_at(site, at - 1)
 }
 
-@(private = "file")
+@(private)
 expected :: proc(site: Site, node: ^ast.Node) -> ^sema.Type {
 	return sema.expected_of_expression(site.session, site.file, node)
 }
 
-@(private = "file")
+@(private)
 typed :: proc(site: Site, expression: ^ast.Expr) -> (type: ^sema.Type, ok: bool) {
 	if expression == nil || is_length(site, expression) {
 		return
@@ -514,212 +513,3 @@ member_type :: proc(site: Site, literal: ^ast.Comp_Lit, name: ^ast.Ident) -> ^se
 	return nil
 }
 
-@(private = "file")
-argument_place :: proc(site: Site, call: ^ast.Call_Expr, at: int) -> Place {
-	node := site.path[at]
-	if cast(^ast.Node)call.expr == node {
-		return {}
-	}
-	callee := ast.unparen_expr(call.expr)
-	operand, is_known := sema.operand_of_expression(site.session, site.file, callee)
-	if is_known && operand.mode == .Type {
-		return {type = type_of_part(site, call), is_converted = true}
-	}
-	if is_pure(site.session, site.file, call) {
-		for argument in call.args {
-			other := value_of_argument(argument)
-			if cast(^ast.Node)other != node {
-				if type, is_typed := typed(site, other); is_typed {
-					return {type = type}
-				}
-			}
-		}
-		if is_computed_from_arguments(site.session, site.file, call) {
-			return place_at(site, at - 1)
-		}
-		return {type = expected(site, node), is_chosen = true}
-	}
-	signature := sema.base_type(operand.type)
-	if signature != nil {
-		if procedure, is_procedure := signature.variant.(sema.Procedure); is_procedure && procedure.node != nil {
-			field, name := parameter_of(procedure.node, call, node)
-			if field != nil {
-				if fixed := sibling_type(site, procedure.node, call, field); fixed != nil {
-					return {type = fixed}
-				}
-				is_grouped := sema.group_of_call(site.session, site.file, call) != nil && !is_declared_in(site.session, site.file, call.expr, {"/base/runtime"})
-				is_chosen := is_grouped || is_open_parameter(field, name)
-				return {type = expected(site, node), is_chosen = is_chosen}
-			}
-		}
-	}
-	return {type = expected(site, node), is_chosen = sema.group_of_call(site.session, site.file, call) != nil}
-}
-
-@(private = "file")
-parameter_of :: proc(signature: ^ast.Proc_Type, call: ^ast.Call_Expr, argument: ^ast.Node) -> (field: ^ast.Field, name: ^ast.Expr) {
-	if signature == nil || signature.params == nil {
-		return
-	}
-	named := ""
-	position := -1
-	for given, i in call.args {
-		if pair, is_pair := given.derived.(^ast.Field_Value); is_pair {
-			if cast(^ast.Node)pair == argument || cast(^ast.Node)pair.value == argument {
-				ident := pair.field.derived.(^ast.Ident) or_else nil
-				if ident == nil {
-					return
-				}
-				named = ident.name
-				break
-			}
-		} else if cast(^ast.Node)given == argument {
-			position = i
-			break
-		}
-	}
-	if selector, is_selector := call.expr.derived.(^ast.Selector_Expr); is_selector && selector.op.kind == .Arrow_Right && position >= 0 {
-		position += 1
-	}
-	index := 0
-	for listed in signature.params.list {
-		for candidate in listed.names {
-			is_ellipsis := listed.type != nil && is_variadic(listed.type)
-			if named != "" && parameter_name(candidate) == named || named == "" && position >= 0 && (index == position || is_ellipsis && position > index) {
-				return listed, candidate
-			}
-			index += 1
-		}
-	}
-	return
-}
-
-@(private = "file")
-parameter_name :: proc(name: ^ast.Expr) -> string {
-	#partial switch node in name.derived {
-	case ^ast.Ident:
-		return node.name
-	case ^ast.Poly_Type:
-		return node.type.name if node.type != nil else ""
-	}
-	return ""
-}
-
-@(private = "file")
-is_variadic :: proc(type: ^ast.Expr) -> bool {
-	_, is_ellipsis := type.derived.(^ast.Ellipsis)
-	return is_ellipsis
-}
-
-@(private = "file")
-is_open_parameter :: proc(field: ^ast.Field, name: ^ast.Expr) -> bool {
-	if name != nil {
-		if _, is_constant_parameter := name.derived.(^ast.Poly_Type); is_constant_parameter {
-			return true
-		}
-	}
-	if field.type == nil {
-		return false
-	}
-	is_generic := false
-	visitor := ast.Visitor {
-		data = &is_generic,
-		visit = proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
-			if node == nil {
-				return nil
-			}
-			if _, is_poly := node.derived.(^ast.Poly_Type); is_poly {
-				(^bool)(visitor.data)^ = true
-				return nil
-			}
-			return visitor
-		},
-	}
-	ast.walk(&visitor, field.type)
-	return is_generic
-}
-
-@(private = "file")
-sibling_type :: proc(site: Site, signature: ^ast.Proc_Type, call: ^ast.Call_Expr, field: ^ast.Field) -> ^sema.Type {
-	if field.type == nil {
-		return nil
-	}
-	poly, is_poly := field.type.derived.(^ast.Poly_Type)
-	if !is_poly || poly.type == nil {
-		return nil
-	}
-	for argument in call.args {
-		other := value_of_argument(argument)
-		listed, _ := parameter_of(signature, call, other)
-		if listed == nil || listed == field || listed.type == nil {
-			continue
-		}
-		if ident, is_ident := listed.type.derived.(^ast.Ident); is_ident && ident.name == poly.type.name {
-			if type, is_typed := typed(site, other); is_typed {
-				return type
-			}
-		}
-	}
-	return nil
-}
-
-receives_code :: proc(session: ^sema.Session, file: ^syntax.File, path: []^ast.Node) -> (callee: string, ok: bool) {
-	for i := len(path) - 1; i > 0; i -= 1 {
-		call := path[i - 1].derived.(^ast.Call_Expr) or_continue
-		if cast(^ast.Node)call.expr == path[i] {
-			continue
-		}
-		signature := sema.base_type(sema.type_of_expression(session, file, ast.unparen_expr(call.expr)))
-		if signature == nil {
-			continue
-		}
-		procedure := signature.variant.(sema.Procedure) or_continue
-		if takes_code(procedure.node) && !is_declared_in(session, file, call.expr, {"/base/runtime", "/core/log", "/core/testing"}) {
-			return syntax.source_of(file, call.expr), true
-		}
-	}
-	return
-}
-
-@(private)
-is_declared_in :: proc(session: ^sema.Session, file: ^syntax.File, callee: ^ast.Expr, directories: []string) -> bool {
-	ident := ast.unparen_expr(callee)
-	if selector, is_selector := ident.derived.(^ast.Selector_Expr); is_selector {
-		ident = selector.field
-	}
-	operand, ok := sema.operand_of_expression(session, file, ident)
-	if !ok || operand.symbol == nil || operand.symbol.package_ == nil {
-		return false
-	}
-	for directory in directories {
-		if strings.has_suffix(operand.symbol.package_.directory, directory) {
-			return true
-		}
-	}
-	return false
-}
-
-@(private = "file")
-takes_code :: proc(signature: ^ast.Proc_Type) -> bool {
-	if signature == nil || signature.params == nil {
-		return false
-	}
-	for field in signature.params.list {
-		value := field.default_value
-		if value == nil {
-			continue
-		}
-		if call, is_call := value.derived.(^ast.Call_Expr); is_call {
-			value = call.expr
-		}
-		if directive, is_directive := value.derived.(^ast.Basic_Directive); is_directive && directive.name == "caller_expression" {
-			return true
-		}
-	}
-	return false
-}
-
-value_of_argument :: proc(argument: ^ast.Expr) -> ^ast.Expr {
-	pair, is_pair := argument.derived.(^ast.Field_Value)
-	return pair.value if is_pair else argument
-}
