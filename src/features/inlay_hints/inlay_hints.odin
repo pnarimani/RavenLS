@@ -29,7 +29,7 @@ Hinting :: struct {
 @(private = "file")
 hints_of_range :: proc(ctx: ^request.Context, params: lsp.Inlay_Hint_Params) -> []lsp.Inlay_Hint {
 	settings := ctx.view.settings
-	if !settings.hints_types && !settings.hints_parameters {
+	if settings.hints == {} {
 		return {}
 	}
 	if !request.take_turn(ctx, .Decoration) {
@@ -62,22 +62,22 @@ visit_node :: proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
 	if request.is_cancelled(hinting.ctx) {
 		return nil
 	}
-	settings := hinting.ctx.view.settings
+	hints := hinting.ctx.view.settings.hints
 	#partial switch value in node.derived {
 	case ^ast.Value_Decl:
-		if settings.hints_types {
+		if .Declaration_Types in hints {
 			hint_declaration(hinting, value)
 		}
 	case ^ast.Range_Stmt:
-		if settings.hints_types {
+		if .Loop_Types in hints {
 			hint_loop(hinting, value.vals, value.expr)
 		}
 	case ^ast.Unroll_Range_Stmt:
-		if settings.hints_types {
+		if .Loop_Types in hints {
 			hint_loop(hinting, {value.val0, value.val1}, value.expr)
 		}
 	case ^ast.Call_Expr:
-		if settings.hints_parameters {
+		if .Parameter_Names in hints {
 			hint_arguments(hinting, value)
 		}
 	}
