@@ -13,6 +13,11 @@ Failure :: struct {
 	message: string,
 }
 
+Output :: struct {
+	data: rawptr,
+	send: proc(data: rawptr, body: string),
+}
+
 Context :: struct {
 	client:       ^lsp.Client,
 	view:         ^snapshot.View,
@@ -22,6 +27,15 @@ Context :: struct {
 	cancellation: cancellation.Token,
 	failure:      Failure,
 	providers:    ^Providers,
+	output:       Output,
+	turns:        Turns,
+	has_turn:     bool,
+	needs_turn:   bool,
+}
+
+Turns :: struct {
+	data: rawptr,
+	take: proc(data: rawptr) -> bool,
 }
 
 begin :: proc(ctx: ^Context, client: ^lsp.Client, view: ^snapshot.View, cache: ^sema.Cache, providers: ^Providers) {
@@ -34,8 +48,33 @@ begin :: proc(ctx: ^Context, client: ^lsp.Client, view: ^snapshot.View, cache: ^
 
 end :: proc(ctx: ^Context) {
 	sema.end(&ctx.resolver)
+	release_file(ctx)
 	snapshot.end_files(&ctx.files)
 	snapshot.release(ctx.view)
+}
+
+take_turn :: proc(ctx: ^Context) -> bool {
+	if ctx.turns.take == nil || ctx.has_turn {
+		return true
+	}
+	ctx.has_turn = ctx.turns.take(ctx.turns.data)
+	ctx.needs_turn = !ctx.has_turn
+	return ctx.has_turn
+}
+
+pause :: proc(ctx: ^Context) {
+	sema.end(&ctx.resolver)
+	release_file(ctx)
+	snapshot.drop_files(&ctx.files)
+	ctx.needs_turn = false
+}
+
+@(private = "file")
+release_file :: proc(ctx: ^Context) {
+	if ctx.file != nil {
+		syntax.release(ctx.file)
+		ctx.file = nil
+	}
 }
 
 is_cancelled :: proc(ctx: ^Context) -> bool {
@@ -44,6 +83,12 @@ is_cancelled :: proc(ctx: ^Context) -> bool {
 
 fail :: proc(ctx: ^Context, code: lsp.Error_Code, message: string) {
 	ctx.failure = {code, message}
+}
+
+notify :: proc(ctx: ^Context, method: string, params: any) {
+	if ctx.output.send != nil && !is_cancelled(ctx) {
+		ctx.output.send(ctx.output.data, lsp.encode_notification(method, params))
+	}
 }
 
 file_at :: proc(ctx: ^Context, path: string) -> ^syntax.File {
@@ -88,8 +133,10 @@ run :: proc(ctx: ^Context, method: Method, id: lsp.Request_Id, params, path: str
 	if method.needs_document && !is_cancelled(ctx) {
 		if path == "" {
 			fail(ctx, .Invalid_Params, "the parameters name no document")
-		} else if ctx.file = file_at(ctx, path); ctx.file == nil {
+		} else if file := file_at(ctx, path); file == nil {
 			fail(ctx, .Invalid_Params, "the document is neither open nor readable")
+		} else {
+			ctx.file = syntax.retain(file)
 		}
 	}
 	if !is_cancelled(ctx) && ctx.failure.code == .None {
@@ -99,7 +146,7 @@ run :: proc(ctx: ^Context, method: Method, id: lsp.Request_Id, params, path: str
 	case .Cancelled:
 		return lsp.encode_error(id, .Request_Cancelled, "the request was cancelled")
 	case .Content_Modified:
-		return lsp.encode_error(id, .Content_Modified, "the document changed while the request was running")
+		return lsp.encode_error(id, .Content_Modified, "a document changed while the request was running")
 	case .None:
 	}
 	if ctx.failure.code != .None {

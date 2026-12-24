@@ -108,20 +108,20 @@ find_sources :: proc(build: ^Build, stop: ^cancellation.Token) -> []Source {
 		return len(a.path) > len(b.path)
 	})
 	for collection in collections {
-		for pkg in workspace.survey_packages(collection.path, stop, allocator) {
+		for pkg in workspace.survey_packages(collection.path, stop, allocator, excluded_below(build.settings, collection.path)) {
 			if pkg.directory not_in places {
-				places[pkg.directory] = {pkg.directory, import_path_of(collection.name, pkg.name, allocator), false, false}
+				places[pkg.directory] = {pkg.directory, import_path_of(collection.name, pkg.name, allocator), false, false, ""}
 				append(&surveyed, pkg)
 			}
 		}
 	}
 	for root in build.settings.roots {
-		for pkg in workspace.survey_packages(root, stop, allocator) {
+		for pkg in workspace.survey_packages(root, stop, allocator, build.settings.excluded) {
 			if pkg.directory in places {
 				place := &places[pkg.directory]
 				place.is_in_workspace = true
 			} else {
-				places[pkg.directory] = {pkg.directory, "", true, false}
+				places[pkg.directory] = {pkg.directory, "", true, false, link_to(build.settings, root, pkg, allocator)}
 				append(&surveyed, pkg)
 			}
 		}
@@ -145,6 +145,16 @@ find_sources :: proc(build: ^Build, stop: ^cancellation.Token) -> []Source {
 		return a.place.is_in_workspace && !b.place.is_in_workspace
 	})
 	return sources[:]
+}
+
+@(private = "file")
+link_to :: proc(settings: ^workspace.Settings, root: string, pkg: workspace.Surveyed_Package, allocator := context.allocator) -> string {
+	for other in settings.roots {
+		if workspace.is_inside(pkg.directory, other) {
+			return ""
+		}
+	}
+	return strings.concatenate({root, "/", pkg.name}, allocator)
 }
 
 @(private = "file")

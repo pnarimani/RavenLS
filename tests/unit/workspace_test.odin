@@ -302,6 +302,48 @@ expect_source :: proc(t: ^testing.T, disk: ^Disk, name, expected: string, loc :=
 }
 
 @(test)
+files_still_in_use_are_not_read_a_second_time :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	disk: Disk
+	open_disk(t, &disk, "\n=== used.odin\npackage game\n=== other.odin\npackage game\n")
+	defer close_disk(t, &disk)
+	disk.sources.budget = 1
+	used := workspace.load_source(&disk.sources, join(disk.directory, "used.odin"))
+	expect_source(t, &disk, "other.odin", "package game\n")
+	again := workspace.load_source(&disk.sources, join(disk.directory, "used.odin"))
+	testing.expect(t, used == again, "forgetting a file in use only creates a second copy")
+	workspace.return_source(&disk.sources, again)
+	workspace.return_source(&disk.sources, used)
+	expect_source(t, &disk, "other.odin", "package game\n")
+	testing.expect(t, !workspace.is_source_loaded(&disk.sources, join(disk.directory, "used.odin")))
+}
+
+@(test)
+the_cache_does_not_search_for_room_while_everything_is_in_use :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	FILE_COUNT :: 400
+	disk: Disk
+	open_disk(t, &disk, "package game\n")
+	defer close_disk(t, &disk)
+	for i in 0 ..< FILE_COUNT {
+		testkit.write_file(disk.directory, fmt.tprintf("file_%d.odin", i), "package game\n")
+	}
+	disk.sources.budget = 256 << 10
+	users: [FILE_COUNT]^syntax.File
+	for &file, i in users {
+		file = workspace.load_source(&disk.sources, join(disk.directory, fmt.tprintf("file_%d.odin", i)))
+		workspace.return_source(&disk.sources, syntax.retain(file))
+	}
+	testing.expect(t, workspace.loaded_memory(&disk.sources) > 10 * disk.sources.budget)
+	testing.expectf(t, disk.sources.searches < FILE_COUNT, "searched %d times", disk.sources.searches)
+
+	for file in users {
+		workspace.return_source(&disk.sources, file)
+	}
+	testing.expect(t, workspace.loaded_memory(&disk.sources) <= 2 * disk.sources.budget)
+}
+
+@(test)
 a_file_changed_behind_our_back_is_read_again :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	disk: Disk
@@ -392,6 +434,52 @@ linked_directories_are_followed_without_going_in_circles :: proc(t: ^testing.T) 
 	linked := workspace.list_package_files(join(directory, "render"), workspace.host_target())
 	testing.expect(t, slice.equal(linked, []string{join(elsewhere, "render.odin")}))
 	testing.expect_value(t, workspace.canonical_path(join(directory, "render", "unsaved.odin")), join(elsewhere, "unsaved.odin"))
+}
+
+@(test)
+a_walk_continues_where_it_was_interrupted :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project: Project
+	open_project(t, &project, `
+=== odinls.json
+{"exclude": ["build", "vendored/old"]}
+=== app/app.odin
+package app
+=== app/build/made.odin
+package made
+=== app/deep/down/down.odin
+package down
+=== .cache/hidden.odin
+package hidden
+=== vendored/new/new.odin
+package new
+=== vendored/old/old.odin
+package old
+=== zoo/zoo.odin
+package zoo
+`)
+	defer close_project(&project)
+	testing.expect_value(t, len(project.settings.problems), 0)
+	walk: workspace.Package_Walk
+	workspace.begin_walk(&walk, project.settings)
+	defer workspace.end_walk(&walk)
+	stop: cancellation.Token
+	names := make([dynamic]string)
+	for _ in 0 ..< 100 {
+		stop = {}
+		directory, progress := workspace.next_package(&walk, &stop)
+		if progress == .Finished {
+			break
+		}
+		if progress == .Found {
+			append(&names, strings.trim_prefix(directory, project.directory))
+			testkit.write_file(project.directory, "app/late/late.odin", "package late\n")
+		}
+		cancellation.cancel(&stop)
+		_, interrupted := workspace.next_package(&walk, &stop)
+		testing.expect(t, interrupted != .Found)
+	}
+	testing.expect_value(t, strings.join(names[:], " "), "/app /app/deep/down /vendored/new /zoo")
 }
 
 @(test)
@@ -516,6 +604,45 @@ a_file_created_without_a_report_joins_its_package :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(workspace.package_files(listings, directory)), 1)
 	testkit.write_file(directory, "player.odin", "package game\n")
 	testing.expect_value(t, len(workspace.package_files(listings, directory)), 2)
+}
+
+@(test)
+renamed_folders_count_as_a_change_and_free_their_files :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	disk: Disk
+	open_disk(t, &disk, "package game\n")
+	defer close_disk(t, &disk)
+	sources := &disk.sources
+	aliases := []workspace.Root_Alias{{given = "/opened", canonical = disk.directory}}
+	path := join(disk.directory, "main.odin")
+	held := workspace.load_source(sources, path)
+	before := workspace.changes_in(sources, disk.directory)
+
+	workspace.use_aliases(sources, aliases)
+	testing.expect(t, workspace.changes_in(sources, disk.directory) != before)
+	testing.expect_value(t, workspace.loaded_memory(sources), 0)
+	workspace.return_source(sources, held)
+	testing.expect_value(t, workspace.loaded_memory(sources), 0)
+
+	renamed := workspace.load_source(sources, path)
+	defer workspace.return_source(sources, renamed)
+	testing.expect_value(t, renamed.uri, "file:///opened/main.odin")
+	after := workspace.changes_in(sources, disk.directory)
+	workspace.use_aliases(sources, aliases)
+	testing.expect_value(t, workspace.changes_in(sources, disk.directory), after)
+}
+
+@(test)
+a_link_to_a_missing_file_is_not_a_change :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	disk: Disk
+	open_disk(t, &disk, "package game\n")
+	defer close_disk(t, &disk)
+	path := join(disk.directory, "missing.odin")
+	testing.expect(t, workspace.load_source(&disk.sources, path) == nil)
+	before := workspace.changes_in(&disk.sources, disk.directory)
+	testing.expect(t, workspace.load_source(&disk.sources, path) == nil)
+	testing.expect_value(t, workspace.changes_in(&disk.sources, disk.directory), before)
 }
 
 @(test)

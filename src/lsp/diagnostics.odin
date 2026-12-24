@@ -13,11 +13,17 @@ Diagnostic_Tag :: enum {
 }
 
 Diagnostic :: struct {
-	range:    Range,
-	severity: Maybe(Diagnostic_Severity) `json:"severity,omitempty"`,
-	source:   string `json:"source,omitempty"`,
+	range:               Range,
+	severity:            Maybe(Diagnostic_Severity) `json:"severity,omitempty"`,
+	source:              string `json:"source,omitempty"`,
+	message:             string,
+	tags:                []Diagnostic_Tag `json:"tags,omitempty"`,
+	related_information: []Related_Information `json:"relatedInformation,omitempty"`,
+}
+
+Related_Information :: struct {
+	location: Location,
 	message:  string,
-	tags:     []Diagnostic_Tag `json:"tags,omitempty"`,
 }
 
 Publish_Diagnostics_Params :: struct {

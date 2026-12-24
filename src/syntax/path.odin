@@ -2,7 +2,7 @@ package syntax
 
 import "core:odin/ast"
 
-path_at :: proc(file: ^File, offset: int, allocator := context.allocator) -> []^ast.Node {
+path_at :: proc(file: ^File, offset: int, allocator := context.allocator, bodies := PARSE_AGAIN) -> []^ast.Node {
 	Search :: struct {
 		offset: int,
 		depth:  int,
@@ -18,6 +18,10 @@ path_at :: proc(file: ^File, offset: int, allocator := context.allocator) -> []^
 		if !touches(node, search.offset) {
 			return nil
 		}
+		has_neighbour := len(search.path) > search.depth
+		if has_neighbour && node.pos.offset == search.offset && is_missing(node) {
+			return nil
+		}
 		resize(&search.path, search.depth)
 		append(&search.path, node)
 		search.depth += 1
@@ -30,13 +34,16 @@ path_at :: proc(file: ^File, offset: int, allocator := context.allocator) -> []^
 	}
 	visitor := ast.Visitor{visit, &search}
 	for declaration in tree(file).decls {
-		ast.walk(&visitor, declaration)
+		walk_with_bodies(&visitor, file, declaration, bodies)
 	}
 	return search.path[:]
 }
 
 ident_at :: proc(file: ^File, offset: int) -> ^ast.Ident {
-	path := path_at(file, offset, context.temp_allocator)
+	return ident_of_path(path_at(file, offset, context.temp_allocator))
+}
+
+ident_of_path :: proc(path: []^ast.Node) -> ^ast.Ident {
 	if len(path) == 0 {
 		return nil
 	}
@@ -44,12 +51,26 @@ ident_at :: proc(file: ^File, offset: int) -> ^ast.Ident {
 	return ident
 }
 
+source_of :: proc(file: ^File, node: ^ast.Node) -> string {
+	start, end := extent_of(node)
+	return file.text[start:end]
+}
+
+extent_of :: proc(node: ^ast.Node) -> (start, end: int) {
+	return first_offset(node), last_offset(node)
+}
+
+@(private = "file")
+is_missing :: proc(node: ^ast.Node) -> bool {
+	ident, is_ident := node.derived.(^ast.Ident)
+	return node.pos.offset == node.end.offset || is_ident && ident.name == ""
+}
+
 @(private = "file")
 touches :: proc(node: ^ast.Node, offset: int) -> bool {
 	return first_offset(node) <= offset && offset <= last_offset(node)
 }
 
-@(private = "file")
 last_offset :: proc(node: ^ast.Node) -> int {
 	last := node.end.offset
 	#partial switch value in node.derived {
@@ -57,6 +78,12 @@ last_offset :: proc(node: ^ast.Node) -> int {
 		if len(value.values) > 0 {
 			return max(last, last_offset(value.values[len(value.values) - 1]))
 		}
+	case ^ast.Case_Clause:
+		if len(value.body) > 0 {
+			return max(last, last_offset(value.body[len(value.body) - 1]))
+		}
+	case ^ast.Typeid_Type:
+		return max(last, node.pos.offset + len("typeid"))
 	case ^ast.Tag_Expr:
 		if value.expr != nil {
 			return max(last, value.expr.end.offset)
@@ -65,7 +92,6 @@ last_offset :: proc(node: ^ast.Node) -> int {
 	return last
 }
 
-@(private = "file")
 first_offset :: proc(node: ^ast.Node) -> int {
 	first := node.pos.offset
 	leading: ^ast.Node
@@ -76,16 +102,21 @@ first_offset :: proc(node: ^ast.Node) -> int {
 		leading = first_attribute(value.attributes[:])
 	case ^ast.Foreign_Import_Decl:
 		leading = first_attribute(value.attributes[:])
+	case ^ast.Import_Decl:
+		leading = first_attribute(value.attributes[:])
 	case ^ast.Array_Type:
 		leading = value.tag
 	case ^ast.Dynamic_Array_Type:
 		leading = value.tag
 	case ^ast.Fixed_Capacity_Dynamic_Array_Type:
 		leading = value.tag
+	case ^ast.Pointer_Type:
+		leading = value.tag
 	case ^ast.Comp_Lit:
 		if value.type != nil {
-			return min(first, first_offset(value.type))
+			first = min(first, first_offset(value.type))
 		}
+		leading = value.tag
 	case ^ast.Block_Stmt:
 		leading = value.label
 	case ^ast.If_Stmt:

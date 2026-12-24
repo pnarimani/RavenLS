@@ -21,6 +21,7 @@ FEATURES := []request.Feature {
 		methods = {
 			request.method("textDocument/hover", hover),
 			request.method("textDocument/definition", definition),
+			request.method("textDocument/references", references),
 			request.method("textDocument/prepareRename", prepare_rename),
 			request.method("textDocument/rename", rename),
 			request.method("textDocument/formatting", format),
@@ -32,6 +33,7 @@ FEATURES := []request.Feature {
 		advertise = proc(capabilities: ^lsp.Server_Capabilities, client: ^lsp.Client) {
 			capabilities.hover_provider = true
 			capabilities.definition_provider = true
+			capabilities.references_provider = true
 			capabilities.formatting_provider = true
 			capabilities.range_formatting_provider = true
 			capabilities.workspace_symbol_provider = true
@@ -93,20 +95,40 @@ prepare_rename :: proc(ctx: ^request.Context, params: lsp.Text_Document_Position
 	return request.range_of(ctx, ctx.file, word.start, word.start + len(word.text)) if word.text != "" else nil
 }
 
+references :: proc(ctx: ^request.Context, params: lsp.Reference_Params) -> []lsp.Location {
+	name := word_at(ctx, params.position).text
+	locations := make([dynamic]lsp.Location)
+	for path in ([]string{MAIN, PLAYER}) {
+		file := project_file(ctx, path)
+		for start in places_of(file.text, name) {
+			append(&locations, request.location_of(ctx, file, start, start + len(name)))
+		}
+	}
+	return locations[:]
+}
+
 rename :: proc(ctx: ^request.Context, params: lsp.Rename_Params) -> lsp.Workspace_Edit {
 	old_name := word_at(ctx, params.position).text
 	changes := make(map[string][]lsp.Text_Edit)
 	for name in ([]string{MAIN, PLAYER}) {
 		file := project_file(ctx, name)
 		edits := make([dynamic]lsp.Text_Edit)
-		for start := 0; start < len(file.text); start += 1 {
-			if word := word_around(file.text, start); word.start == start && word.text == old_name {
-				append(&edits, lsp.Text_Edit{request.range_of(ctx, file, start, start + len(old_name)), params.new_name})
-			}
+		for start in places_of(file.text, old_name) {
+			append(&edits, lsp.Text_Edit{request.range_of(ctx, file, start, start + len(old_name)), params.new_name})
 		}
 		changes[file.uri] = edits[:]
 	}
 	return {changes = changes}
+}
+
+places_of :: proc(code, name: string) -> []int {
+	places := make([dynamic]int)
+	for start in 0 ..< len(code) {
+		if word := word_around(code, start); word.start == start && word.text == name {
+			append(&places, start)
+		}
+	}
+	return places[:]
 }
 
 format :: proc(ctx: ^request.Context, _: lsp.Text_Document_Params) -> []lsp.Text_Edit {

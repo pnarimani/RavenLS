@@ -30,19 +30,42 @@ files_mentioning :: proc(snapshot: ^Snapshot, name: string, allocator := context
 	return found[:]
 }
 
-has_word :: proc(code, word: string) -> bool {
-	for start := 0; start + len(word) <= len(code); {
-		offset := strings.index(code[start:], word)
-		if offset < 0 {
-			return false
+inactive_files :: proc(snapshot: ^Snapshot, allocator := context.allocator) -> []string {
+	found := make([dynamic]string, allocator)
+	for part in snapshot.parts {
+		segment := part.segment
+		if !segment.has_workspace_files {
+			continue
 		}
-		first, end := start + offset, start + offset + len(word)
+		for file, i in segment.files {
+			if !file.is_active && segment.packages[file.pkg].is_in_workspace && !is_hidden(part, File_Id(i)) {
+				append(&found, text_of(segment, file.path))
+			}
+		}
+	}
+	return found[:]
+}
+
+has_word :: proc(code, word: string) -> bool {
+	return next_word(code, word, 0) >= 0
+}
+
+next_word :: proc(code, word: string, from: int) -> (offset: int) {
+	if word == "" {
+		return -1
+	}
+	for start := from; start + len(word) <= len(code); {
+		found := strings.index(code[start:], word)
+		if found < 0 {
+			return -1
+		}
+		first, end := start + found, start + found + len(word)
 		if (first == 0 || !is_word_byte(code[first - 1])) && (end == len(code) || !is_word_byte(code[end])) {
-			return true
+			return first
 		}
 		start = first + 1
 	}
-	return false
+	return -1
 }
 
 @(private)
@@ -93,7 +116,6 @@ mix :: #force_inline proc "contextless" (hash: u64) -> u64 {
 	return mixed ~ (mixed >> 33)
 }
 
-@(private)
 is_word_byte :: #force_inline proc "contextless" (character: byte) -> bool {
 	switch character {
 	case 'a' ..= 'z', 'A' ..= 'Z', '0' ..= '9', '_', 0x80 ..= 0xff:

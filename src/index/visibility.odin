@@ -4,7 +4,6 @@ import "../syntax"
 import "core:odin/ast"
 import "core:odin/parser"
 
-@(private)
 flags_of_attributes :: proc(attributes: []^ast.Attribute, inherited: Flags) -> Flags {
 	flags := inherited
 	for attribute in attributes {

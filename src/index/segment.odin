@@ -55,6 +55,7 @@ Package_Row :: struct {
 	name:            String_Id,
 	import_path:     String_Id,
 	directory:       String_Id,
+	link:            String_Id,
 	is_in_workspace: bool,
 	is_outside:      bool,
 }
@@ -89,6 +90,9 @@ Segment :: struct {
 	links:           []Keyed_Symbol,
 	link_filter:     []u64,
 	promotions:      []Promotion,
+	package_keys:    []u64,
+	imports:         []Keyed_File,
+	import_filter:   []u64,
 	arena:           ^virtual.Arena,
 	pool:            ^arenas.Pool,
 	reference_count: int,
@@ -119,6 +123,7 @@ create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
 	number_of_name := make(map[string]u32, symbol_count, context.temp_allocator)
 	packages := make([dynamic]Package_Row, context.temp_allocator)
 	filters := make([dynamic]u64, context.temp_allocator)
+	imports := make([dynamic]Keyed_File, context.temp_allocator)
 	entry := 0
 	for draft, i in drafts {
 		segment.files[i] = {
@@ -132,6 +137,9 @@ create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
 			redeclared    = draft.redeclared,
 		}
 		append(&filters, ..draft.filter)
+		for key in draft.imports {
+			append(&imports, Keyed_File{key, File_Id(i)})
+		}
 		for declaration in draft.declarations {
 			number, is_known := number_of_name[declaration.name]
 			if !is_known {
@@ -145,9 +153,14 @@ create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
 	}
 	segment.filters = slice.clone(filters[:], allocator)
 	segment.packages = slice.clone(packages[:], allocator)
-	for row in segment.packages {
+	segment.package_keys = make([]u64, len(packages), allocator)
+	for row, i in segment.packages {
 		segment.has_workspace_files ||= row.is_in_workspace
+		segment.package_keys[i] = hash_text(text_in(&strings_seen, row.directory))
 	}
+	sort_imports(imports[:])
+	segment.imports = slice.clone(imports[:], allocator)
+	segment.import_filter = filter_of_keys(imports[:], allocator)
 
 	ranks := rank_names(segment, names[:], &strings_seen, allocator)
 	place_symbols(segment, name_numbers, ranks, allocator)
@@ -197,7 +210,7 @@ create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
 	segment.links = slice.clone(links[:], allocator)
 	segment.link_filter = filter_of_keys(links[:], allocator)
 	segment.promotions = slice.clone(promotions[:], allocator)
-	segment.files_by_path = sort_files(strings_seen, segment.files, allocator)
+	segment.files_by_path = sort_files(&strings_seen, segment.files, allocator)
 	segment.characters = slice.clone(strings_seen.characters[:], allocator)
 	segment.string_ends = slice.clone(strings_seen.ends[:], allocator)
 	return segment
@@ -245,12 +258,13 @@ declaration_of :: proc(segment: ^Segment, id: Symbol_Id) -> Declaration {
 @(private)
 package_of :: proc(segment: ^Segment, id: Package_Id) -> Package {
 	row := segment.packages[id]
-	directory, import_path := text_of(segment, row.directory), text_of(segment, row.import_path)
+	directory, link, import_path := text_of(segment, row.directory), text_of(segment, row.link), text_of(segment, row.import_path)
 	return {
 		name            = text_of(segment, row.name),
-		import_name     = import_name_of(directory, import_path),
+		import_name     = import_name_of(link if link != "" else directory, import_path),
 		import_path     = import_path,
 		directory       = directory,
+		link            = link,
 		is_in_workspace = row.is_in_workspace,
 		is_outside      = row.is_outside,
 	}
@@ -277,15 +291,14 @@ fold :: #force_inline proc "contextless" (character: byte) -> byte {
 }
 
 @(private = "file")
-sort_files :: proc(table: String_Table, files: []File, allocator := context.allocator) -> []File_Id {
+sort_files :: proc(table: ^String_Table, files: []File, allocator := context.allocator) -> []File_Id {
 	Path :: struct {
 		path: string,
 		id:   File_Id,
 	}
 	paths := make([]Path, len(files), context.temp_allocator)
 	for file, i in files {
-		start := table.ends[file.path - 1] if file.path > 0 else 0
-		paths[i] = {string(table.characters[start:table.ends[file.path]]), File_Id(i)}
+		paths[i] = {text_in(table, file.path), File_Id(i)}
 	}
 	slice.sort_by(paths, proc(a, b: Path) -> bool {
 		return a.path < b.path
@@ -308,8 +321,14 @@ package_row :: proc(packages: ^[dynamic]Package_Row, strings_seen: ^String_Table
 			return Package_Id(i)
 		}
 	}
-	append(packages, Package_Row{intern(strings_seen, draft.package_name), intern(strings_seen, draft.place.import_path), directory, draft.place.is_in_workspace, draft.place.is_outside})
+	append(packages, Package_Row{intern(strings_seen, draft.package_name), intern(strings_seen, draft.place.import_path), directory, intern(strings_seen, draft.place.link), draft.place.is_in_workspace, draft.place.is_outside})
 	return Package_Id(len(packages) - 1)
+}
+
+@(private = "file")
+text_in :: proc(table: ^String_Table, id: String_Id) -> string {
+	start := table.ends[id - 1] if id > 0 else 0
+	return string(table.characters[start:table.ends[id]])
 }
 
 @(private = "file")
