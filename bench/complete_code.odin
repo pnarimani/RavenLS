@@ -21,6 +21,7 @@ EDIT_TO_MEMBERS :: Benchmark{"edit to members", Latency{REQUEST_LIMIT, 500, proc
 EDIT_TO_NAMES :: Benchmark{"edit to names in scope", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, NAMES)}}}
 EDIT_TO_ONE_LETTER :: Benchmark{"edit to one letter with auto import", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, ONE_LETTER)}}}
 EDIT_TO_THREE_LETTERS :: Benchmark{"edit to three letters with auto import", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, THREE_LETTERS)}}}
+EDIT_TO_METHODS :: Benchmark{"edit to fake methods", Latency{REQUEST_LIMIT, 1_000, proc(recorder: ^Recorder) {complete_after_edit(recorder, METHODS)}}}
 EDIT_AMONG_MANY_PACKAGES :: Benchmark{"edit to auto import among 1,000 packages that import each other", Latency{REQUEST_LIMIT, 500, complete_among_many_packages}}
 COMPLETION_MEMORY :: Benchmark{"memory of a server that completes", Memory{300 << 20, complete_everything}}
 
@@ -44,6 +45,19 @@ NAMES := []Typed{{"", `"label":"parse_file"`}, {"x := ", `"label":"file"`}, {"p.
 ONE_LETTER := []Typed{{"s", `"additionalTextEdits"`}, {"x := f", `"additionalTextEdits"`}, {"r", `"additionalTextEdits"`}}
 @(private = "file")
 THREE_LETTERS := []Typed{{"spl", `"additionalTextEdits"`}, {"x: Bui", `"additionalTextEdits"`}, {"rea", `"additionalTextEdits"`}}
+
+@(private = "file")
+METHODS := []Typed {
+	{"x: string; x.", `"label":"split"`},
+	{"x: int; x.", `"label":"clamp"`},
+	{"x: []u8; x.", `"label":"index_byte"`},
+	{"x: [dynamic]int; x.", `"label":"append"`},
+	{"x: f32; x.", `"label":"floor"`},
+	{"x: ^u8; x.", `"label":"free"`},
+	{"x: rawptr; x.", `"label":"free"`},
+	{"x: map[string]int; x.", `"label":"delete_key"`},
+	{"p.curr_tok.text.", `"label":"split"`},
+}
 
 @(private = "file")
 Editor :: struct {
@@ -197,7 +211,7 @@ complete_everything :: proc() {
 		samples = make([]time.Duration, 100),
 	}
 	situations := make([dynamic]Typed)
-	for group in ([][]Typed{MEMBERS, NAMES, ONE_LETTER, THREE_LETTERS}) {
+	for group in ([][]Typed{MEMBERS, NAMES, ONE_LETTER, THREE_LETTERS, METHODS}) {
 		append(&situations, ..group)
 	}
 	complete_after_edit(&recorder, situations[:])
