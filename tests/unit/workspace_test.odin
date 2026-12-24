@@ -321,14 +321,14 @@ files_still_in_use_are_not_read_a_second_time :: proc(t: ^testing.T) {
 @(test)
 the_cache_does_not_search_for_room_while_everything_is_in_use :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
-	FILE_COUNT :: 60
+	FILE_COUNT :: 400
 	disk: Disk
 	open_disk(t, &disk, "package game\n")
 	defer close_disk(t, &disk)
 	for i in 0 ..< FILE_COUNT {
 		testkit.write_file(disk.directory, fmt.tprintf("file_%d.odin", i), "package game\n")
 	}
-	disk.sources.budget = 1 << 10
+	disk.sources.budget = 256 << 10
 	users: [FILE_COUNT]^syntax.File
 	for &file, i in users {
 		file = workspace.load_source(&disk.sources, join(disk.directory, fmt.tprintf("file_%d.odin", i)))
