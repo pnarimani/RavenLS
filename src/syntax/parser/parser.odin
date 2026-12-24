@@ -2171,11 +2171,21 @@ check_field_flag_prefixes :: proc(p: ^Parser, name_count: int, allowed_flags, se
 	return flags
 }
 
+@(private = "file")
+is_placeholder :: proc(p: ^Parser, dots: tokenizer.Token) -> bool {
+	third := dots.pos.offset + len(dots.text)
+	if p.curr_tok.kind != .Period || p.curr_tok.pos.offset != third {
+		return false
+	}
+	following := strings.trim_left_space(p.file.src[third + 1:])
+	return strings.has_prefix(following, ")") || strings.has_prefix(following, ",")
+}
+
 parse_var_type :: proc(p: ^Parser, flags: ast.Field_Flags) -> ^ast.Expr {
 	if .Ellipsis in flags && p.curr_tok.kind == .Ellipsis {
 		tok := advance_token(p)
 		type: ^ast.Expr
-		if p.curr_tok.kind == .Period && p.curr_tok.pos.offset == tok.pos.offset + len(tok.text) {
+		if is_placeholder(p, tok) {
 			advance_token(p)
 		} else {
 			type = parse_type_or_ident(p)

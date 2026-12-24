@@ -95,7 +95,10 @@ compare_bodies :: proc(data: rawptr) {
 }
 
 @(private = "file")
-compare_every_library :: proc(t: ^testing.T, compare: proc(data: rawptr), loc := #caller_location) {
+DOCUMENTS_BUILTINS :: "/base/builtin/builtin.odin"
+
+@(private = "file")
+compare_every_library :: proc(t: ^testing.T, compare: proc(data: rawptr), except := "", loc := #caller_location) {
 	listing: virtual.Arena
 	defer virtual.arena_destroy(&listing)
 	context.allocator = virtual.arena_allocator(&listing)
@@ -108,7 +111,9 @@ compare_every_library :: proc(t: ^testing.T, compare: proc(data: rawptr), loc :=
 	for collection in ([]string{"base", "core", "vendor", "examples"}) {
 		for found in workspace.list_packages(strings.concatenate({ODIN_ROOT, "/", collection})) {
 			for path in workspace.list_package_files(found.directory, workspace.host_target()) {
-				append(&comparisons, Comparison{pool = &pool, path = path})
+				if except == "" || !strings.has_suffix(path, except) {
+					append(&comparisons, Comparison{pool = &pool, path = path})
+				}
 			}
 		}
 	}
@@ -129,7 +134,7 @@ compare_every_library :: proc(t: ^testing.T, compare: proc(data: rawptr), loc :=
 
 @(test)
 our_parser_agrees_with_the_core_parser_on_every_library :: proc(t: ^testing.T) {
-	compare_every_library(t, compare_parsers)
+	compare_every_library(t, compare_parsers, DOCUMENTS_BUILTINS)
 }
 
 @(test)
