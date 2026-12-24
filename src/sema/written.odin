@@ -67,3 +67,44 @@ import_declared :: proc(reading: Reading, node: ^ast.Import_Decl) -> ^Symbol {
 	}
 	return nil
 }
+
+call_written :: proc(reading: Reading, call: ^ast.Call_Expr) -> (parameters: []^Symbol, is_variadic, has_receiver: bool) {
+	resolution := reading.in_program.package_.calls[call]
+	if resolution == nil || len(resolution.candidates) == 0 || resolution.outcome != .Selected && len(resolution.candidates) > 1 {
+		return
+	}
+	procedure := variant_of(resolution.candidates[0].type, Procedure)
+	if procedure == nil {
+		return
+	}
+	return procedure.parameters, procedure.is_variadic, passes_receiver(reading.in_program.package_, call)
+}
+
+values_written :: proc(reading: Reading, expression: ^ast.Expr) -> int {
+	finding := reading.in_program.package_.memo[expression]
+	if finding != nil && finding.type != nil {
+		if tuple, is_tuple := finding.type.variant.(Tuple); is_tuple {
+			return len(tuple.types)
+		}
+	}
+	return 1
+}
+
+is_type_written :: proc(reading: Reading, expression: ^ast.Expr) -> bool {
+	written := unwrapped(expression)
+	if written == nil {
+		return false
+	}
+	#partial switch node in written.derived {
+	case ^ast.Array_Type, ^ast.Dynamic_Array_Type, ^ast.Map_Type, ^ast.Pointer_Type, ^ast.Multi_Pointer_Type, ^ast.Matrix_Type, ^ast.Bit_Set_Type, ^ast.Proc_Type, ^ast.Struct_Type, ^ast.Typeid_Type, ^ast.Distinct_Type:
+		return true
+	case ^ast.Selector_Expr:
+		written = node.field
+	}
+	finding := reading.in_program.package_.memo[written]
+	return finding != nil && finding.mode == .Type
+}
+
+is_runtime :: proc(reading: Reading, package_: ^Package) -> bool {
+	return package_ == runtime_package(reading.c)
+}

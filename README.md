@@ -88,6 +88,9 @@ Put this file into the folder that you open in the editor. Every setting is opti
 | `defines` | Values for `#config`: numbers, booleans or strings |
 | `check_flags` | A list of more flags for `odin check`, which finds the errors, such as `-vet`. Some, such as `-debug`, also decide which `when` branches count. Flags that would change what is checked or how it is reported are ignored with a message |
 | `exclude` | A list of folders to leave out of the index and of the search for packages that import an edited one. A name such as `build` leaves out every folder with that name, a path such as `vendored/old` starts at the folder of `odinls.json`. Hidden folders are always left out |
+| `inlay_hint_types` | Show the types of variables declared without one, such as `x := f()`. On by default |
+| `inlay_hint_parameters` | Show the names of parameters before arguments that do not say it themselves. On by default |
+| `grey_inactive_code` | Grey out `when` branches that are not taken and files that the target leaves out. On by default |
 
 Relative paths start at the folder of `odinls.json`.
 

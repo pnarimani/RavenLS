@@ -39,6 +39,21 @@
 			"description": "Folders to leave out of the index and of the search for packages that import an edited one. A name leaves out every folder with that name, a path starts at this file. Hidden folders are always left out.",
 			"items": {"type": "string"},
 			"examples": [["build", "vendored/old"]]
+		},
+		"inlay_hint_types": {
+			"type": "boolean",
+			"description": "Show the types of variables that are declared without one, such as x := f(). On unless set to false.",
+			"default": true
+		},
+		"inlay_hint_parameters": {
+			"type": "boolean",
+			"description": "Show the names of parameters before the arguments of a call, where the argument does not say it already. On unless set to false.",
+			"default": true
+		},
+		"grey_inactive_code": {
+			"type": "boolean",
+			"description": "Grey out what the target does not compile: when branches that are not taken, and files left out by their name or build tags. On unless set to false.",
+			"default": true
 		}
 	}
 }

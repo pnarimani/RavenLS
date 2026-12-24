@@ -60,6 +60,7 @@ Program :: struct {
 	is_too_deep:  bool,
 	is_aborted:   bool,
 	is_undecided: bool,
+	spelling:     ^Spelling,
 }
 
 @(private)

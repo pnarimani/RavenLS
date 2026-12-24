@@ -1,0 +1,299 @@
+package unit_tests
+
+import "core:testing"
+
+@(test)
+variables_without_a_written_type_show_it :: proc(t: ^testing.T) {
+	expect_hints(t, `
+package main
+
+Player :: struct {
+	name: string,
+}
+
+find :: proc() -> (Player, bool) {
+	return {}, true
+}
+
+step :: proc(table: map[string]int) {
+	player«: Player», found«: bool» := find()
+	score«: int» := table["x"] or_else 0
+	name«: string» := player.name
+	for item«: rune», index«: int» in name {
+		_, _ = item, index
+	}
+	for key«: string», value«: int» in table {
+		_, _ = key, value
+	}
+	for i in 0 ..< 3 {
+		_ = i
+	}
+	count«: int», ok := table["y"]
+	_, _, _ = count, ok, score
+}
+`)
+}
+
+@(test)
+obvious_values_have_no_type_hint :: proc(t: ^testing.T) {
+	expect_hints(t, `
+package main
+
+Player :: struct {}
+
+Side :: enum {
+	Left,
+}
+
+step :: proc(data: []u8, any_value: any) {
+	a := 1
+	b := "text"
+	c := -2.5
+	d := true
+	e := Player{}
+	f := &Player{}
+	g := int(5)
+	h := new(Player)
+	i := make([]int, 5)
+	j := cast(f32)a
+	k := Side.Left
+	l := []u8(b)
+	m := any_value.(int)
+	n := 1 << 4
+	_ := data
+	x: int = 3
+	CONSTANT :: 4
+}
+`)
+}
+
+@(test)
+parameter_names_show_where_they_help :: proc(t: ^testing.T) {
+	expect_hints(t, `
+package main
+
+Player :: struct {
+	position: [2]f32,
+}
+
+move :: proc(player: ^Player, distance: int, instantly := false) {}
+
+set_name :: proc(name: string) {}
+
+set_visible :: proc(visible: bool) {}
+
+sum :: proc(start: int, numbers: ..int) {}
+
+step :: proc(player: ^Player, the_distance: int, instantly: bool) {
+	move(player, «distance:»10, «instantly:»true)
+	move(player, the_distance, instantly)
+	move(distance = 1, player = player)
+	move(player, «distance:»the_distance + 1)
+	set_name("x")
+	set_visible(«visible:»true)
+	sum(«start:»1, «numbers:»2, 3, 4)
+}
+`)
+}
+
+@(test)
+a_group_shows_the_names_of_the_chosen_member :: proc(t: ^testing.T) {
+	expect_hints(t, `
+package main
+
+area_of_square :: proc(side: int, scale: int) -> int {
+	return side * side * scale
+}
+
+area_of_box :: proc(width: f32, height: f32) -> f32 {
+	return width * height
+}
+
+area :: proc{area_of_square, area_of_box}
+
+step :: proc() {
+	a«: int» := area(«side:»2, «scale:»3)
+	b«: f32» := area(«width:»2.5, «height:»3.5)
+}
+`)
+}
+
+@(test)
+methods_called_with_an_arrow_skip_the_receiver :: proc(t: ^testing.T) {
+	expect_hints(t, `
+package main
+
+Counter :: struct {
+	add: proc(counter: ^Counter, amount: int, times: int),
+}
+
+step :: proc(counter: ^Counter) {
+	counter->add(«amount:»1, «times:»2)
+}
+`)
+}
+
+@(test)
+builtin_procedures_and_format_strings_have_no_parameter_hints :: proc(t: ^testing.T) {
+	expect_hints(t, `
+package main
+
+import "core:fmt"
+
+step :: proc(list: ^[dynamic]int) {
+	append(list, 1)
+	inject_at(list, 0, 2)
+	fmt.printf("%v %v", 1, 2)
+	fmt.println("a", "b")
+}
+`)
+}
+
+@(test)
+accepting_a_type_hint_writes_the_type :: proc(t: ^testing.T) {
+	expect_accepted_hints(t, ` package main
+ 
+ import "core:strings"
+ 
+ Player :: struct {
+ 	name: string,
+ }
+ 
+ find :: proc() -> (Player, bool) {
+ 	return {}, true
+ }
+ 
+ twice :: proc() -> (int, int) {
+ 	return 1, 2
+ }
+ 
+ step :: proc() {
+-	player := find_player()
++	player: Player = find_player()
+ 	other, found := find()
+-	a, b := twice()
++	a, b: int = twice()
+-	builder := strings.builder_make()
++	builder: strings.Builder = strings.builder_make()
+-	list:=make_list()
++	list: [dynamic]^Player =make_list()
+-	for i := find_count(); i < 3; i += 1 {
++	for i: int = find_count(); i < 3; i += 1 {
+ 	}
+ }
+ 
+ find_player :: proc() -> Player {
+ 	return {}
+ }
+ 
+ make_list :: proc() -> [dynamic]^Player {
+ 	return nil
+ }
+ 
+ find_count :: proc() -> int {
+ 	return 0
+ }
+`)
+}
+
+@(test)
+types_that_cannot_be_written_are_shown_but_not_inserted :: proc(t: ^testing.T) {
+	expect_accepted_hints(t, ` package main
+ 
+ anonymous :: proc() -> struct{x: int} {
+ 	return {}
+ }
+ 
+ step :: proc() {
+ 	value := anonymous()
+ 	handler := step
+ 	location := here()
+ }
+ 
+ here :: proc(location := #caller_location) -> type_of(location) {
+ 	return location
+ }
+`)
+}
+
+@(test)
+long_types_are_cut_and_kept_in_the_tooltip :: proc(t: ^testing.T) {
+	expect_hint_detail(t, `
+package main
+
+Very_Long_Name_Of_A_Component :: struct {}
+
+make_table :: proc() -> map[string][dynamic]Very_Long_Name_Of_A_Component {
+	return nil
+}
+
+step :: proc() {
+	table := make_table()
+}
+`, ": map[string][dynamic]Very_Long_N…", "map[string][dynamic]Very_Long_Name_Of_A_Component")
+}
+
+@(test)
+a_hinted_type_leads_to_its_declaration :: proc(t: ^testing.T) {
+	expect_hint_target(t, `
+package main
+
+<def|Player|> :: struct {}
+
+find :: proc() -> ^Player {
+	return nil
+}
+
+step :: proc() {
+	player := find()
+}
+`, "Player")
+}
+
+@(test)
+a_hinted_parameter_leads_to_its_declaration :: proc(t: ^testing.T) {
+	expect_hint_target(t, `
+package main
+
+move :: proc(<def|distance|>: int, other: int) {}
+
+step :: proc() {
+	move(1, 2)
+}
+`, "distance")
+}
+
+@(test)
+hints_can_be_switched_off_in_the_settings :: proc(t: ^testing.T) {
+	expect_hints(t, `=== odinls.json
+{"inlay_hint_types": false}
+=== main.odin
+package main
+
+move :: proc(distance: int, other: int) -> int {
+	return distance
+}
+
+step :: proc() {
+	a := move(«distance:»1, «other:»2)
+}
+`)
+	expect_hints(t, `=== odinls.json
+{"inlay_hint_parameters": false}
+=== main.odin
+package main
+
+move :: proc(distance: int, other: int) -> int {
+	return distance
+}
+
+step :: proc() {
+	a«: int» := move(1, 2)
+}
+`)
+}
+
+@(test)
+hints_count_utf16_columns_with_crlf_lines :: proc(t: ^testing.T) {
+	expect_hints(t, "\ufeffpackage main\r\n\r\nget :: proc(amount: int, other: int) -> int {\r\n\treturn 0\r\n}\r\n\r\nstep :: proc() {\r\n\t/* 😀 häh */ wert«: int» := get(«amount:»1, «other:»2)\r\n}\r\n")
+}

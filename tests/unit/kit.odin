@@ -8,7 +8,11 @@ expect_declaration :: testkit.expect_declaration
 expect_definition :: testkit.expect_definition
 expect_definition_in_library :: testkit.expect_definition_in_library
 expect_diagnostics :: testkit.expect_diagnostics
+expect_accepted_hints :: testkit.expect_accepted_hints
 expect_highlights :: testkit.expect_highlights
+expect_hint_detail :: testkit.expect_hint_detail
+expect_hint_target :: testkit.expect_hint_target
+expect_hints :: testkit.expect_hints
 expect_hover :: testkit.expect_hover
 expect_library_references :: testkit.expect_library_references
 expect_first_completions :: testkit.expect_first_completions

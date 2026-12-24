@@ -35,6 +35,9 @@ Settings :: struct {
 	defines:         []Define,
 	check_flags:     []string,
 	excluded:        []string,
+	hints_types:     bool,
+	hints_parameters: bool,
+	greys_inactive:  bool,
 	problems:        []string,
 	is_readable:     bool,
 	arena:           ^virtual.Arena,
@@ -50,6 +53,16 @@ Config_File :: struct {
 	defines:     map[string]json.Value,
 	check_flags: []string,
 	exclude:     []string,
+	inlay_hint_types:      bool,
+	inlay_hint_parameters: bool,
+	grey_inactive_code:    bool,
+}
+
+@(private = "file")
+DEFAULT_CONFIG :: Config_File {
+	inlay_hint_types      = true,
+	inlay_hint_parameters = true,
+	grey_inactive_code    = true,
 }
 
 load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
@@ -66,7 +79,7 @@ load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
 	}
 
 	problems := make([dynamic]string)
-	config: Config_File
+	config := DEFAULT_CONFIG
 	config_directory: string
 	for root in settings.roots {
 		path := join(root, CONFIG_NAME)
@@ -98,6 +111,9 @@ load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
 	settings.defines = list_defines(config.defines, &problems)
 	settings.check_flags = config.check_flags
 	settings.excluded = list_excluded(config_directory, config.exclude)
+	settings.hints_types = config.inlay_hint_types
+	settings.hints_parameters = config.inlay_hint_parameters
+	settings.greys_inactive = config.grey_inactive_code
 	settings.problems = problems[:]
 	return settings
 }
@@ -197,11 +213,12 @@ is_odin_root :: proc(path: string) -> bool {
 
 @(private = "file")
 parse_config :: proc(content: []byte, problems: ^[dynamic]string) -> (config: Config_File, ok: bool) {
+	config = DEFAULT_CONFIG
 	error := json.unmarshal(content, &config, .JSON5, context.allocator, {.Disallow_Unknown_Fields})
 	#partial switch problem in error {
 	case json.Unknown_Field_Error:
 		append(problems, fmt.aprintf("%s: unknown setting %q", CONFIG_NAME, problem.field))
-		config = {}
+		config = DEFAULT_CONFIG
 		error = json.unmarshal(content, &config, .JSON5)
 	}
 	if error == nil {
@@ -212,7 +229,7 @@ parse_config :: proc(content: []byte, problems: ^[dynamic]string) -> (config: Co
 	} else {
 		append(problems, CONFIG_NAME + " is not valid JSON")
 	}
-	return {}, false
+	return DEFAULT_CONFIG, false
 }
 
 @(private = "file")

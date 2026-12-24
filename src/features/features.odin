@@ -8,6 +8,7 @@ import "folding"
 import "highlight"
 import "hover"
 import "imports"
+import "inlay_hints"
 import "links"
 import "paths"
 import "references"
@@ -26,6 +27,7 @@ ALL := []request.Feature{
 	highlight.FEATURE,
 	hover.FEATURE,
 	imports.FEATURE,
+	inlay_hints.FEATURE,
 	links.FEATURE,
 	paths.FEATURE,
 	references.FEATURE,
