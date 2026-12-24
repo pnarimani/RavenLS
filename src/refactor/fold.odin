@@ -79,10 +79,17 @@ folds_when_constant :: proc(session: ^sema.Session, file: ^syntax.File, path: []
 
 compute_around :: proc(session: ^sema.Session, file: ^syntax.File, path: []^ast.Node, constant: sema.Value, type: ^sema.Type, default_name: string, also: []^ast.Node) -> (result: sema.Value, at: int, is_same: bool) {
 	result = constant
+	type, default_name := type, default_name
 	for at = len(path) - 1; at > 0; at -= 1 {
 		node := path[at]
 		#partial switch parent in path[at - 1].derived {
 		case ^ast.Paren_Expr:
+		case ^ast.Call_Expr:
+			if parent.expr == node || !is_conversion(session, file, parent) || !keeps_value(session, file, parent, result) {
+				return result, at, true
+			}
+			type = sema.type_of_expression(session, file, parent)
+			default_name = sema.text_of_type(session, type, context.temp_allocator)
 		case ^ast.Unary_Expr:
 			result = negated(parent.op.kind, result) or_return
 			fits(type, result) or_return
@@ -209,6 +216,16 @@ evaluate :: proc(operator: tokenizer.Token_Kind, left, right: sema.Value, is_flo
 			return first && second, true
 		case .Cmp_Or:
 			return first || second, true
+		case .Cmp_Eq:
+			return first == second, true
+		case .Not_Eq:
+			return first != second, true
+		}
+		return
+	}
+	if first, is_string := left.(string); is_string {
+		second := right.(string) or_return
+		#partial switch operator {
 		case .Cmp_Eq:
 			return first == second, true
 		case .Not_Eq:

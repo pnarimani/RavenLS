@@ -787,6 +787,41 @@ inline_variable_lets_the_compiler_compute_the_same_result :: proc(t: ^testing.T)
 +	if 10 > 3 {}
  }
 `)
+	expect_refactoring(t, INLINE, `
+ package game
+
+ E :: enum { A, B }
+
+ show :: proc(a: f32, b: int, c: bool) {}
+
+ run :: proc() {
+-	si<|>ze := 8
+-	show(f32(size) * 0.5, 0, false)
++	show(f32(8) * 0.5, 0, false)
+ }
+`)
+	expect_refactoring(t, INLINE, `
+ package game
+
+ E :: enum { A, B }
+
+ show :: proc(a: int) {}
+
+ run :: proc() {
+-	c<|>: E = .B
+-	show(int(c))
++	show(int(E.B))
+ }
+`)
+	expect_refactoring(t, INLINE, `
+ package game
+
+ run :: proc() {
+-	mo<|>de := "fast"
+-	if mode == "fast" {}
++	if "fast" == "fast" {}
+ }
+`)
 	expect_refused_refactoring(t, INLINE, "out of range", `
  package game
 
