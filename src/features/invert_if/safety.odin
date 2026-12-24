@@ -99,12 +99,13 @@ is_context :: proc(target: ^ast.Expr) -> bool {
 Mentions :: map[string]int
 
 @(private)
-mention :: proc(mentions: ^Mentions, node: ^ast.Node, skipped: ^ast.Node = nil) {
+mention :: proc(source: ^Source, mentions: ^Mentions, node: ^ast.Node, skipped: ^ast.Node = nil) {
 	Search :: struct {
+		source:   ^Source,
 		mentions: ^Mentions,
 		skipped:  ^ast.Node,
 	}
-	search := Search{mentions, skipped}
+	search := Search{source, mentions, skipped}
 	visitor := ast.Visitor {
 		data = &search,
 		visit = proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
@@ -123,6 +124,18 @@ mention :: proc(mentions: ^Mentions, node: ^ast.Node, skipped: ^ast.Node = nil) 
 				return nil
 			case ^ast.Implicit_Selector_Expr:
 				return nil
+			case ^ast.Call_Expr:
+				ast.walk(visitor, found.expr)
+				walk_values(visitor, found.args)
+				return nil
+			case ^ast.Comp_Lit:
+				if is_struct_literal(search.source, found) {
+					if found.type != nil {
+						ast.walk(visitor, found.type)
+					}
+					walk_values(visitor, found.elems)
+					return nil
+				}
 			}
 			return visitor
 		},
@@ -130,10 +143,31 @@ mention :: proc(mentions: ^Mentions, node: ^ast.Node, skipped: ^ast.Node = nil) 
 	ast.walk(&visitor, node)
 }
 
+@(private = "file")
+walk_values :: proc(visitor: ^ast.Visitor, expressions: []^ast.Expr) {
+	for expression in expressions {
+		pair, is_pair := expression.derived.(^ast.Field_Value)
+		ast.walk(visitor, pair.value if is_pair else expression)
+	}
+}
+
+@(private = "file")
+is_struct_literal :: proc(source: ^Source, literal: ^ast.Comp_Lit) -> bool {
+	if !source.is_built {
+		return false
+	}
+	base := sema.base_type(sema.type_between(source.session, source.file, literal.pos.offset, literal.end.offset))
+	if base == nil {
+		return false
+	}
+	_, is_struct := base.variant.(sema.Struct)
+	return is_struct
+}
+
 @(private)
-mentioned_in :: proc(statements: []^ast.Stmt, except: ^ast.Node = nil) -> (mentions: Mentions) {
+mentioned_in :: proc(source: ^Source, statements: []^ast.Stmt, except: ^ast.Node = nil) -> (mentions: Mentions) {
 	for statement in statements {
-		mention(&mentions, statement, except)
+		mention(source, &mentions, statement, except)
 	}
 	return
 }

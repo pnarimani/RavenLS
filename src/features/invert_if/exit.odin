@@ -301,10 +301,10 @@ check_exit :: proc(source: ^Source, choice: Choice, around: Surroundings, exit: 
 		return "the 'using' in the body would reach further"
 	}
 	declared := init_names(choice.init)
-	in_body := mentioned_in(statements)
+	in_body := mentioned_in(source, statements)
 	in_exit: Mentions
 	if exit.copied != nil {
-		mention(&in_exit, exit.copied)
+		mention(source, &in_exit, exit.copied)
 		if returned, is_return := exit.copied.derived.(^ast.Return_Stmt); is_return && len(returned.results) == 0 {
 			for name in result_names(around.procedure) {
 				in_exit[name] = 0
@@ -312,7 +312,7 @@ check_exit :: proc(source: ^Source, choice: Choice, around: Surroundings, exit: 
 		}
 	}
 	if exit.otherwise != nil {
-		mention(&in_exit, exit.otherwise)
+		mention(source, &in_exit, exit.otherwise)
 	}
 	if exit.copied != nil {
 		for node in around.chain {
@@ -349,7 +349,7 @@ check_exit :: proc(source: ^Source, choice: Choice, around: Surroundings, exit: 
 	later := in_exit
 	if exit.otherwise != nil {
 		is_followed = !around.is_else_if && (len(around.following) > 0 || around.is_in_when)
-		later = nil if around.is_else_if else mentioned_in(around.following)
+		later = nil if around.is_else_if else mentioned_in(source, around.following)
 		for name in moved.names {
 			if name.is_constant && name.name in in_exit {
 				return fmt.aprintf("the 'else' would see the constant '%s' of the body", name.name)
@@ -358,7 +358,7 @@ check_exit :: proc(source: ^Source, choice: Choice, around: Surroundings, exit: 
 	}
 	if around.is_in_when {
 		for statement in statements_after(choice.path, around.scope_at) {
-			mention(&later, statement)
+			mention(source, &later, statement)
 		}
 	}
 	if problem := check_names(source, choice, around, moved.names[:], later, is_followed || around.is_in_when); problem != "" {
@@ -425,8 +425,8 @@ check_names :: proc(source: ^Source, choice: Choice, around: Surroundings, moved
 			continue
 		}
 		if !is_read {
-			elsewhere = mentioned_in(around.scope, choice.statement)
-			mention(&elsewhere, choice.condition)
+			elsewhere = mentioned_in(source, around.scope, choice.statement)
+			mention(source, &elsewhere, choice.condition)
 			is_read = true
 		}
 		if name.name in elsewhere {

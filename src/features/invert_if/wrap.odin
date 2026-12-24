@@ -137,7 +137,7 @@ plan_wrap :: proc(source: ^Source, choice: Choice, around: Surroundings, guard: 
 	}
 
 	declared := init_names(choice.init)
-	later := mentioned_in(around.following)
+	later := mentioned_in(source, around.following)
 	for name in declared {
 		if declares(around.following, name.name) {
 			return {problem = fmt.aprintf("the '%s' declared after the 'if' would shadow the one the 'if' declares", name.name)}
@@ -152,7 +152,7 @@ plan_wrap :: proc(source: ^Source, choice: Choice, around: Surroundings, guard: 
 			return {problem = problem}
 		}
 	}
-	if problem := check_hoisting(around, choice, moved.names[:]); problem != "" {
+	if problem := check_hoisting(source, around, choice, moved.names[:]); problem != "" {
 		return {problem = problem}
 	}
 
@@ -232,7 +232,7 @@ end_of_rest :: proc(code: string, around: Surroundings, last: ^ast.Stmt) -> (end
 }
 
 @(private = "file")
-check_hoisting :: proc(around: Surroundings, choice: Choice, moved: []Declared) -> string {
+check_hoisting :: proc(source: ^Source, around: Surroundings, choice: Choice, moved: []Declared) -> string {
 	elsewhere: Mentions
 	is_read := false
 	for name in moved {
@@ -242,7 +242,7 @@ check_hoisting :: proc(around: Surroundings, choice: Choice, moved: []Declared) 
 		if !is_read {
 			for statement in around.statements {
 				if statement.pos.offset < around.following[0].pos.offset {
-					mention(&elsewhere, statement)
+					mention(source, &elsewhere, statement)
 				}
 			}
 			is_read = true
@@ -261,7 +261,7 @@ check_common_end :: proc(source: ^Source, choice: Choice, around: Surroundings, 
 		return "the code after the 'if' shares its line with other code"
 	}
 	used: Mentions
-	mention(&used, jump)
+	mention(source, &used, jump)
 	inner := changes_of(rest)
 	body := changes_of(parts.body.statements)
 	for name in inner.names {
@@ -368,7 +368,7 @@ needs_else :: proc(source: ^Source, choice: Choice, around: Surroundings, parts:
 	if body.uses {
 		return true
 	}
-	used := mentioned_in(parts.body.statements)
+	used := mentioned_in(source, parts.body.statements)
 	for name in declared {
 		if name.name in used {
 			return true

@@ -3433,3 +3433,38 @@ invert_if_minds_no_later_code_when_an_else_if_keeps_the_body_in_braces :: proc(t
  }
 `)
 }
+
+@(test)
+invert_if_takes_no_field_or_argument_name_for_a_use :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ G :: struct { total: int }
+ use :: proc(total: G) {}
+ get :: proc() -> int { return 1 }
+ 
+ run :: proc() {
+-	i<|>f total := get(); total == 0 {
+-		return
++	if total := get(); total != 0 {
++		use(total = G{total = 1})
++		use(G{total = 2})
+ 	}
+-	use(total = G{total = 1})
+-	use(G{total = 2})
+ }
+`)
+	expect_refused_refactoring(t, INVERT, "uses another 'N'", `
+package game
+
+N :: 1
+use :: proc(v: [3]int) {}
+
+run :: proc(c: bool) {
+	i<|>f N := 2; c {
+		return
+	}
+	use([3]int{N = 5})
+}
+`)
+}
