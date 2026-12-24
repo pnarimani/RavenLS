@@ -6,6 +6,7 @@ import "../src/server"
 import "../src/service"
 import "../src/services/indexing"
 import "../src/workspace"
+import "../tests/testkit"
 import "base:runtime"
 import "core:fmt"
 import "core:os"
@@ -16,6 +17,11 @@ import "core:time"
 SYMBOL_SEARCH :: Benchmark{"workspace symbols through the server", Latency{10 * time.Millisecond, 500, search_symbols}}
 IMPORT_ACTIONS :: Benchmark{"edit to import actions", Latency{5 * time.Millisecond, 500, offer_imports}}
 PATH_COMPLETION :: Benchmark{"edit to completed path", Latency{10 * time.Millisecond, 500, complete_paths}}
+COLLECTION_ACTIONS :: Benchmark{"edit to offered collections", Latency{10 * time.Millisecond, 500, offer_collections}}
+ACTIONS_AMONG_PACKAGES :: Benchmark{"edit to actions among many packages", Latency{10 * time.Millisecond, 500, offer_nothing}}
+
+@(private = "file")
+PACKAGE_COUNT :: 5_000
 
 @(private = "file")
 Indexed_Server :: struct {
@@ -28,9 +34,12 @@ Indexed_Server :: struct {
 }
 
 @(private = "file")
-start_indexed_server :: proc(indexed: ^Indexed_Server) {
+start_indexed_server :: proc(indexed: ^Indexed_Server, prepare: proc(directory: string) = nil) {
 	directory, _ := os.make_directory_temp("", "odinls-bench-*", context.allocator)
 	indexed.directory = workspace.canonical_path(directory)
+	if prepare != nil {
+		prepare(indexed.directory)
+	}
 	indexed.uri = workspace.uri_from_path(indexed.directory)
 	config, _ := os.join_path({indexed.directory, workspace.CONFIG_NAME}, context.allocator)
 	write_error := os.write_entire_file(config, fmt.tprintf(`{{"odin_root": %q}}`, ODIN_ROOT))
@@ -47,7 +56,9 @@ start_indexed_server :: proc(indexed: ^Indexed_Server) {
 	@(static) services: [1]service.Service
 	services[0] = indexing.SERVICE
 	indexed.server = server.start({features.ALL, services[:], clamp(os.get_processor_core_count(), 2, 16), {indexed, take_answer}})
-	ask(indexed, "initialize", lsp.Initialize_Params{root_uri = indexed.uri})
+	capabilities: lsp.Client_Capabilities
+	capabilities.workspace.execute_command = lsp.Dynamic_Registration{}
+	ask(indexed, "initialize", lsp.Initialize_Params{root_uri = indexed.uri, capabilities = capabilities})
 	for !strings.contains(indexed.answer, `"InitWindow"`) {
 		time.sleep(5 * time.Millisecond)
 		ask(indexed, "workspace/symbol", lsp.Workspace_Symbol_Params{"raylib.InitWindow"})
@@ -131,6 +142,65 @@ offer_imports :: proc(recorder: ^Recorder) {
 		for title in ([]string{`Import \"core:encoding/json\"`, "Organize imports", "Remove unused imports"}) {
 			recorder.is_failed ||= !strings.contains(indexed.answer, title)
 		}
+		free_all(context.temp_allocator)
+	}
+}
+
+@(private = "file")
+write_folders :: proc(directory: string) {
+	for i in 0 ..< PACKAGE_COUNT {
+		name := fmt.tprintf("modules/group_%d/module_%d/module.odin", i / 50, i)
+		if i % 250 == 0 {
+			name = fmt.tprintf("modules/group_%d/kit/sound_%d/sound.odin", i / 50, i)
+		}
+		testkit.write_file(directory, name, "package module\n\nrun :: proc() {}\n")
+		free_all(context.temp_allocator)
+	}
+	testkit.write_file(directory, "libs/kit/ui/ui.odin", "package ui\n")
+}
+
+offer_collections :: proc(recorder: ^Recorder) {
+	offer_at(recorder, true)
+}
+
+offer_nothing :: proc(recorder: ^Recorder) {
+	offer_at(recorder, false)
+}
+
+@(private = "file")
+offer_at :: proc(recorder: ^Recorder, is_on_import: bool) {
+	indexed := new(Indexed_Server)
+	start_indexed_server(indexed, write_folders)
+	defer stop_indexed_server(indexed)
+	uri := strings.concatenate({indexed.uri, "/bench.odin"})
+	code := strings.concatenate({real_code(), "\nimport \"kit:ui\"\n"})
+	server.post(indexed.server, lsp.encode_notification("textDocument/didOpen", lsp.Did_Open_Params{{uri, "odin", 0, code}}))
+	last_line := u32(strings.count(code, "\n"))
+	on_import := lsp.Position{last_line - 1, 8}
+	params := lsp.Code_Action_Params {
+		text_document = {uri},
+		range         = {on_import, on_import},
+	}
+	params.ctx.only = {lsp.QUICK_FIX}
+	for attempt := 0; !strings.contains(indexed.answer, "libs/kit"); attempt += 1 {
+		assert(attempt < 2_000, "the collection is never offered")
+		time.sleep(5 * time.Millisecond)
+		ask(indexed, "textDocument/codeAction", params)
+	}
+	if !is_on_import {
+		params.range = {{last_line, 8}, {last_line, 8}}
+	}
+	previous := 0
+	for version := 1; next_sample(recorder); version += 1 {
+		line := "x := json.unmarshal" if version % 2 == 0 else "xy := json.unmarshal"
+		change := lsp.Content_Change{lsp.Range{{last_line, 0}, {last_line, u32(previous)}}, line}
+		previous = len(line)
+		edit := lsp.encode_notification("textDocument/didChange", lsp.Did_Change_Params{{uri, version}, {change}}, context.temp_allocator)
+		begin(recorder)
+		server.post(indexed.server, edit)
+		ask(indexed, "textDocument/codeAction", params)
+		end(recorder)
+		recorder.is_failed ||= strings.contains(indexed.answer, `Add collection \"kit\": \"libs/kit\"`) != is_on_import
 		free_all(context.temp_allocator)
 	}
 }
