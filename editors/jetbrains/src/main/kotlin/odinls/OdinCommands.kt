@@ -6,11 +6,13 @@ import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.ActionPlaces
 import com.intellij.openapi.actionSystem.IdeActions
 import com.intellij.openapi.application.invokeLater
+import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.LspServer
 import com.intellij.platform.lsp.api.customization.LspCommandsSupport
+import com.intellij.platform.lsp.util.getOffsetInDocument
 import org.eclipse.lsp4j.Command
 import org.eclipse.lsp4j.TextDocumentPositionParams
 
@@ -24,7 +26,9 @@ class OdinCommands : LspCommandsSupport() {
 		val project = server.project
 		invokeLater {
 			if (project.isDisposed) return@invokeLater
-			val target = OpenFileDescriptor(project, file, place.position.line, place.position.character)
+			val document = FileDocumentManager.getInstance().getDocument(file) ?: return@invokeLater
+			val offset = getOffsetInDocument(document, place.position) ?: return@invokeLater
+			val target = OpenFileDescriptor(project, file, offset)
 			val editor = FileEditorManager.getInstance(project).openTextEditor(target, true) ?: return@invokeLater
 			val actions = ActionManager.getInstance()
 			actions.tryToExecute(actions.getAction(IdeActions.ACTION_RENAME), null, editor.contentComponent, ActionPlaces.UNKNOWN, true)
