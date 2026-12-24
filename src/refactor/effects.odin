@@ -259,7 +259,7 @@ is_pure_call :: proc(found: ^Scan, call: ^ast.Call_Expr) -> bool {
 	case ^ast.Basic_Directive, ^ast.Array_Type, ^ast.Dynamic_Array_Type, ^ast.Pointer_Type, ^ast.Multi_Pointer_Type, ^ast.Map_Type, ^ast.Proc_Type, ^ast.Distinct_Type, ^ast.Bit_Set_Type, ^ast.Matrix_Type, ^ast.Typeid_Type, ^ast.Struct_Type, ^ast.Union_Type, ^ast.Enum_Type:
 		return true
 	}
-	if operand, ok := sema.operand_between(found.session, found.file, callee.pos.offset, callee.end.offset); ok && operand.mode == .Type {
+	if operand, ok := sema.operand_of_expression(found.session, found.file, callee); ok && operand.mode == .Type {
 		return true
 	}
 	ident := callee
