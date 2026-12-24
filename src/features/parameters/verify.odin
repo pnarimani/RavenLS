@@ -84,10 +84,57 @@ inspect :: proc(data: rawptr, plan: ^refactor.Plan, checked: refactor.Checked_Fi
 			return
 		}
 	}
+	check_constants(r, plan, checked)
 	for group in r.groups {
 		if group.path == checked.path {
 			check_group(plan, checked, group)
 		}
+	}
+}
+
+@(private = "file")
+check_constants :: proc(r: ^Refactoring, plan: ^refactor.Plan, checked: refactor.Checked_File) {
+	Search :: struct {
+		opens: map[int]int,
+		plan:  ^refactor.Plan,
+		file:  refactor.Checked_File,
+	}
+	search := Search{make(map[int]int), plan, checked}
+	for noted in r.noted {
+		if noted.path == checked.path {
+			search.opens[refactor.new_offset(plan, noted.path, noted.open)] = noted.open
+		}
+	}
+	if len(search.opens) == 0 {
+		return
+	}
+	visitor := ast.Visitor {
+		data = &search,
+		visit = proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
+			search := (^Search)(visitor.data)
+			if node == nil || search.plan.reason != "" {
+				return nil
+			}
+			call, is_call := node.derived.(^ast.Call_Expr)
+			if !is_call {
+				return visitor
+			}
+			written := search.opens[call.open.offset] or_else -1
+			if written < 0 {
+				return visitor
+			}
+			for argument in call.args {
+				if problem := refactor.compile_problem(search.file.new_session, search.file.new_file, argument); problem != "" {
+					refactor.refusef(search.plan, "the code would not compile, because %s in %s", problem, refactor.place_of(search.plan.search, search.file.old_file, written))
+					break
+				}
+			}
+			return visitor
+		},
+	}
+	bodies := sema.bodies_in(checked.new_session, checked.new_file)
+	for declaration in syntax.tree(checked.new_file).decls {
+		syntax.walk_with_bodies(&visitor, checked.new_file, declaration, bodies)
 	}
 }
 

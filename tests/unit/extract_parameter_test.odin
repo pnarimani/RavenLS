@@ -865,3 +865,86 @@ run :: proc() {
 }
 `, is_indexed = true)
 }
+
+@(test)
+extract_parameter_refuses_a_constant_that_does_not_fit_after_subtracting :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT_PARAMETER, "would not compile", `
+package game
+
+f :: proc(n: uint) -> uint {
+	if n == 0 {
+		return 0
+	}
+	return <sel|n - 1|>
+}
+
+run :: proc() {
+	_ = f(0)
+}
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_refuses_a_constant_that_does_not_fit_after_adding :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT_PARAMETER, "would not compile", `
+package game
+
+f :: proc(a: u8) -> u8 {
+	return <sel|a + 200|>
+}
+
+run :: proc() {
+	_ = f(100)
+}
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_refuses_a_division_by_a_constant_zero :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT_PARAMETER, "would not compile", `
+package game
+
+f :: proc(n, d: int) -> int {
+	return <sel|n % d|>
+}
+
+run :: proc() {
+	_ = f(1, 0)
+}
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_refuses_a_constant_index_out_of_range :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT_PARAMETER, "would not compile", `
+package game
+
+TABLE :: [3]int{1, 2, 3}
+
+f :: proc(i: int) -> int {
+	return <sel|TABLE[i]|>
+}
+
+run :: proc() {
+	_ = f(5)
+}
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_writes_constants_that_still_fit :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "below", diff = `
+ package game
+
+-f :: proc(n: uint) -> uint {
+-	return <sel|n - 1|>
++f :: proc(n: uint, below: uint) -> uint {
++	return below
+ }
+
+ run :: proc() {
+-	_ = f(3)
++	_ = f(3, uint(3) - 1)
+ }
+`, is_indexed = true)
+}
