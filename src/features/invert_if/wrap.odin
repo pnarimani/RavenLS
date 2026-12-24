@@ -426,7 +426,7 @@ collapsed_else :: proc(choice: Choice, parts: ^Parts, edit: Edit) -> Edit {
 	}
 	code := parts.code
 	open, close := block.open.offset, block.close.offset
-	if !is_blank(code[open + 1:edit.start]) || !is_blank(code[edit.end:close]) || block.state_flags != {} || block.label != nil {
+	if !is_blank(code[open + 1:edit.start]) || !is_blank(code[edit.end:close]) {
 		return edit
 	}
 	around_indentation := indentation(code, open)
