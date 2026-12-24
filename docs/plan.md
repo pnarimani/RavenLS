@@ -26,6 +26,7 @@
      - The exit is `return` in a procedure and `continue` in any kind of `for` loop, including nested and labelled loops and a `switch` inside a loop.
      - It also works the other way, turning an early `return` or `continue` back into a wrapping `if`.
      - If code after the `if` would be skipped, it only swaps the branches.
+     - It never leaves an empty first branch. If swapping would do that, it is not offered.
    - **Extract and inline procedure:** extracting works out parameters, results and `^` pointers. Inlining works for one call or all of them.
    - **Extract and inline variable:** extracting can replace every equal expression in the scope.
    - **Extract parameter:** turns an expression in the body into a parameter and passes it at every call.

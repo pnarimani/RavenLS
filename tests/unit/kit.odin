@@ -3,6 +3,7 @@ package unit_tests
 import "../testkit"
 
 expect_completion_edit :: testkit.expect_completion_edit
+expect_command_fix :: testkit.expect_command_fix
 expect_completions :: testkit.expect_completions
 expect_declaration :: testkit.expect_declaration
 expect_definition :: testkit.expect_definition
@@ -18,6 +19,7 @@ expect_completions_while_typing :: testkit.expect_completions_while_typing
 expect_folds :: testkit.expect_folds
 expect_links :: testkit.expect_links
 expect_no_code_action :: testkit.expect_no_code_action
+expect_offered_fixes :: testkit.expect_offered_fixes
 expect_no_completions :: testkit.expect_no_completions
 expect_no_diagnostics :: testkit.expect_no_diagnostics
 expect_no_definition :: testkit.expect_no_definition
