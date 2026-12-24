@@ -41,7 +41,7 @@ classify :: proc(classifier: ^Classifier, symbol: ^sema.Symbol) -> (kind: Kind, 
 			modifiers += {.Readonly}
 		}
 	case .Parameter:
-		kind = .Variable if .Result in symbol.flags else .Parameter
+		kind = .Parameter
 		if .Result not_in symbol.flags {
 			modifiers = {.Readonly}
 		}

@@ -23,7 +23,11 @@ read_span :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> (re
 }
 
 symbol_written :: proc(reading: Reading, node: ^ast.Node) -> ^Symbol {
-	return symbol_of_node(reading.c, reading.in_program, node)
+	symbol := symbol_of_node(reading.c, reading.in_program, node)
+	if symbol != nil {
+		resolve_symbol(reading.c, symbol)
+	}
+	return symbol
 }
 
 walk_span :: proc(reading: Reading, visitor: ^ast.Visitor) {

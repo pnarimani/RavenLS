@@ -142,7 +142,7 @@ foreign <namespace|lib|> {
 
 foreign import <namespace: declaration|lib|> "system:c"
 
-<function: declaration|step|> :: proc(<parameter: declaration readonly|s|>: <type|Shape|>) -> (<variable: declaration|total|>: <type: defaultLibrary|int|>) {
+<function: declaration|step|> :: proc(<parameter: declaration readonly|s|>: <type|Shape|>) -> (<parameter: declaration|total|>: <type: defaultLibrary|int|>) {
 	switch <variable: declaration|v|> in <parameter: readonly|s|> {
 	case <type: defaultLibrary|int|>:
 		<variable: declaration|kept|> := <variable|v|>
@@ -218,5 +218,27 @@ package <namespace: declaration|main|>
 <function: declaration|step|> :: proc() {
 	<variable: declaration|x|> := 1
 	if <variable|x|> > {
+`)
+}
+
+@(test)
+names_from_other_files_have_tokens :: proc(t: ^testing.T) {
+	expect_tokens(t, `=== main.odin
+package <namespace: declaration|main|>
+
+<function: declaration|step|> :: proc() {
+	<function|helper|>(<variable: readonly|LIMIT|>)
+	_ = <struct|Shared|>{<property|size|> = 1}
+}
+=== other.odin
+package main
+
+helper :: proc(limit: int) {}
+
+LIMIT :: 3
+
+Shared :: struct {
+	size: int,
+}
 `)
 }
