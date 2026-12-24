@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/odin
-      - run: make ${{ matrix.suite }}
+      - run: .github/run.sh make ${{ matrix.suite }}
 
   neovim:
     runs-on: ubuntu-24.04
@@ -36,7 +36,7 @@ jobs:
       - run: |
           curl -fsSL --retry 3 https://github.com/neovim/neovim/releases/download/v0.12.0/nvim-linux-x86_64.tar.gz | tar -xz -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
-      - run: make nvim-test
+      - run: .github/run.sh make nvim-test
 
   vscode:
     runs-on: ubuntu-24.04
@@ -51,7 +51,7 @@ jobs:
           curl -fsSL --retry 3 https://update.code.visualstudio.com/1.151.1/linux-x64/stable | tar -xz -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/VSCode-linux-x64/bin" >> "$GITHUB_PATH"
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: xvfb-run -a make vscode-test vsix
+      - run: .github/run.sh xvfb-run -a make vscode-test vsix
       - uses: actions/upload-artifact@v4
         with:
           name: odinls.vsix
@@ -80,7 +80,7 @@ jobs:
           install IDEA https://download.jetbrains.com/idea/idea-2026.1.tar.gz
           install CLION https://download.jetbrains.com/cpp/CLion-2026.1.4.tar.gz
           install RIDER https://download.jetbrains.com/rider/JetBrains.Rider-2026.2.2.tar.gz
-      - run: DOWNLOAD=1 make jetbrains-test jetbrains-zip
+      - run: DOWNLOAD=1 .github/run.sh make jetbrains-test jetbrains-zip
       - uses: actions/upload-artifact@v4
         with:
           name: odinls-jetbrains.zip
