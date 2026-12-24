@@ -41,7 +41,25 @@ make_box :: proc($T: typeid) -> Box(T) {
 	return Box(T){}
 }
 
+Unnamed :: enum { _, Named }
+Kinds :: struct { unnamed: Unnamed }
+
+everything := All{}
+CONSTANT :: All{}
+
+choose :: proc(choice: int, fallback := All{}) {
+	@(static) kept := All{}
+	switch choice {
+	case 0:
+		in_case := Kinds{}
+		fmt.println(in_case)
+	}
+	fmt.println(kept, fallback)
+}
+
 main :: proc() {
+	fmt.println(everything, CONSTANT)
+	choose(0)
 	all := All{}
 	holder := Holder{lives = 3}
 	partly := Holder{x = 1}
@@ -65,7 +83,12 @@ main :: proc() {
 @(private = "file", rodata)
 places := []string {
 	"Box(T){",
-	"All{",
+	"all := All{",
+	"everything := All{",
+	"CONSTANT :: All{",
+	"fallback := All{",
+	"kept := All{",
+	"in_case := Kinds{",
 	"Holder{lives = 3",
 	"Holder{x = 1",
 	"[]Point{{",

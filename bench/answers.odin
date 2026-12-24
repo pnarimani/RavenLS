@@ -19,6 +19,7 @@ HIGHLIGHT_EVERYWHERE :: Benchmark{"edit to highlights of a field used 300 times"
 HIGHLIGHT_IN_A_LONG_PROCEDURE :: Benchmark{"edit to highlights of a variable used 3,000 times", Latency{ANSWER_LIMIT, 200, highlight_in_a_long_procedure}}
 USING_ACTIONS_AFTER_EDIT :: Benchmark{"edit to the actions of a using", Latency{ANSWER_LIMIT, 500, using_actions_after_edit}}
 FILLED_FIELDS_AFTER_EDIT :: Benchmark{"edit to filled struct fields", Latency{ANSWER_LIMIT, 500, filled_fields_after_edit}}
+FILLED_PROCEDURES_AFTER_EDIT :: Benchmark{"edit to filled struct fields of procedures", Latency{ANSWER_LIMIT, 500, filled_procedures_after_edit}}
 
 MORE_IMPORTS :: "import \"core:math/linalg/hlsl\"\nimport vk \"vendor:vulkan\"\n"
 
@@ -103,7 +104,15 @@ using_actions_after_edit :: proc(recorder: ^Recorder) {
 }
 
 filled_fields_after_edit :: proc(recorder: ^Recorder) {
-	LITERAL :: "vk.PhysicalDeviceLimits{"
+	fill_and_resolve(recorder, "vk.PhysicalDeviceLimits{", "maxImageDimension1D = 0")
+}
+
+filled_procedures_after_edit :: proc(recorder: ^Recorder) {
+	fill_and_resolve(recorder, "vk.Device_VTable{", "CmdDraw = nil")
+}
+
+@(private = "file")
+fill_and_resolve :: proc(recorder: ^Recorder, $LITERAL: string, wanted: string) {
 	code := strings.concatenate({MORE_CODE, "fill_the_limits :: proc() {\n\tlimits := " + LITERAL + "}\n}\n"})
 	conversation: Conversation
 	recorder.is_failed ||= !begin_conversation(&conversation, features.ALL, MORE_IMPORTS, code)
@@ -130,7 +139,7 @@ filled_fields_after_edit :: proc(recorder: ^Recorder) {
 			result: []lsp.Code_Action,
 		}
 		recorder.is_failed ||= conversation.answers.count == found || !lsp.decode(conversation.answers.body, &offered)
-		conversation.answers.wanted = "maxImageDimension1D = 0"
+		conversation.answers.wanted = wanted
 		found = conversation.answers.count
 		for action in offered.result {
 			if action.title == "Fill missing struct fields" {
