@@ -866,7 +866,7 @@ check_configuration :: proc(c: ^Program, scope: ^Scope, node: ^ast.Call_Expr) ->
 	return {mode = .Constant, type = basic(.Untyped_String), value = text}
 }
 
-@(private = "file")
+@(private)
 defined_value :: proc(c: ^Program, name: string) -> (value: string, is_defined: bool) {
 	for define in c.settings.defines {
 		if define.name == name {
