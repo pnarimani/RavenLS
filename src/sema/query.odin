@@ -129,7 +129,7 @@ visible_names :: proc(session: ^Session, file: ^syntax.File, offset: int, alloca
 	for scope := place.v.innermost; scope != nil && scope.kind != .File; scope = scope.parent {
 		c.owner = scope.owner
 		#reverse for symbol in scope.symbols {
-			if symbol.kind != .Label && is_visible_at(symbol.visible_from, offset) && !(is_outside && is_out_of_reach(symbol)) {
+			if symbol.kind != .Label && symbol.kind != .Field && is_visible_at(symbol.visible_from, offset) && !(is_outside && is_out_of_reach(symbol)) {
 				collect_name(&names, symbol, .Local)
 			}
 		}

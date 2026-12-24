@@ -275,15 +275,38 @@ resolve_struct :: proc(c: ^Program, scope: ^Scope, node: ^ast.Struct_Type) -> ^T
 	record(c, scope, node, {mode = .Type, type = type}, nil)
 	fields := make([dynamic]^Symbol, 0, node.name_count, c.owner.allocator)
 	if node.fields != nil {
+		inner := create_scope(c, .Record, scope, node)
 		for field in node.fields.list {
 			for name, i in field.names {
 				ident := ident_of(name) or_continue
-				append(&fields, create_field(c, scope, ident, field, i, .Field))
+				symbol := create_field(c, inner, ident, field, i, .Field)
+				append(&fields, symbol)
+				declare_field(inner, symbol, end_of_field(field))
 			}
 		}
 	}
 	(&type.variant.(Struct)).fields = fields[:]
 	return type
+}
+
+@(private = "file")
+declare_field :: proc(scope: ^Scope, symbol: ^Symbol, visible_from: int) {
+	symbol.visible_from = visible_from
+	append(&scope.symbols, symbol)
+	if .Using in symbol.flags {
+		append(&scope.usings, Used_Members{symbol = symbol, visible_from = visible_from})
+	}
+}
+
+@(private = "file")
+end_of_field :: proc(field: ^ast.Field) -> int {
+	switch {
+	case field.default_value != nil:
+		return field.default_value.end.offset
+	case field.type != nil:
+		return field.type.end.offset
+	}
+	return field.end.offset
 }
 
 @(private)
@@ -434,20 +457,11 @@ resolve_bit_field :: proc(c: ^Program, scope: ^Scope, node: ^ast.Bit_Field_Type)
 	type := create_type(c, Bit_Field{node = node, backing = resolve_type(c, scope, node.backing_type)})
 	record(c, scope, node, {mode = .Type, type = type}, nil)
 	fields := make([dynamic]^Symbol, 0, len(node.fields), c.owner.allocator)
+	inner := create_scope(c, .Record, scope, node)
 	for field, i in node.fields {
 		ident := ident_of(field.name) or_continue
-		symbol := new(Symbol, c.owner.allocator)
-		symbol^ = {
-			name     = ident.name,
-			kind     = .Field,
-			ident    = ident,
-			node     = field,
-			index    = i,
-			scope    = scope,
-			file     = scope.file.file,
-			package_ = scope.file.package_,
-		}
-		append(&fields, symbol)
+		visible_from := field.bit_size.end.offset if field.bit_size != nil else field.end.offset
+		append(&fields, declare(inner, {name = ident.name, kind = .Field, ident = ident, node = field, index = i, visible_from = visible_from}))
 	}
 	(&type.variant.(Bit_Field)).fields = fields[:]
 	return type
@@ -486,6 +500,7 @@ declare_record_parameters :: proc(c: ^Program, scope: ^Scope, parameters: ^ast.F
 			ident := ident_of(name) or_continue
 			symbol := create_field(c, scope, ident, field, i, .Parameter)
 			symbol.flags += {.Polymorphic}
+			symbol.visible_from = end_of_field(field)
 			append(&scope.symbols, symbol)
 		}
 	}
@@ -551,13 +566,10 @@ resolve_procedure_type :: proc(c: ^Program, scope: ^Scope, node: ^ast.Proc_Type,
 		bound.flags += {.Static_Name}
 	}
 	if node.params != nil {
-		for field in node.params.list {
-			declare_generics(c, inner, field.type)
-		}
-		procedure.parameters = declare_fields(c, inner, node.params, .Parameter, bindings, node.end.offset)
+		procedure.parameters = declare_parameters(c, inner, node.params, bindings)
 	}
 	if node.results != nil {
-		procedure.results = declare_fields(c, inner, node.results, .Parameter, nil, node.end.offset)
+		procedure.results = declare_parameters(c, inner, node.results, nil)
 		for result in procedure.results {
 			result.flags += {.Result}
 		}
@@ -576,32 +588,32 @@ resolve_procedure_type :: proc(c: ^Program, scope: ^Scope, node: ^ast.Proc_Type,
 }
 
 @(private = "file")
-declare_fields :: proc(c: ^Program, scope: ^Scope, list: ^ast.Field_List, kind: Symbol_Kind, bindings: []Type_Argument, visible_from: int) -> []^Symbol {
-	fields := make([dynamic]^Symbol, 0, len(list.list), c.owner.allocator)
+declare_parameters :: proc(c: ^Program, scope: ^Scope, list: ^ast.Field_List, bindings: []Type_Argument) -> []^Symbol {
+	parameters := make([dynamic]^Symbol, 0, len(list.list), c.owner.allocator)
 	for field in list.list {
+		declare_generics(c, scope, field.type)
 		if len(field.names) == 0 {
 			symbol := new(Symbol, c.owner.allocator)
 			symbol^ = {
-				kind     = kind,
+				kind     = .Parameter,
 				node     = field,
 				scope    = scope,
 				file     = scope.file.file,
 				package_ = scope.file.package_,
 				flags    = field_flags(field),
 			}
-			append(&fields, symbol)
+			append(&parameters, symbol)
 			continue
 		}
 		for name, i in field.names {
 			ident := ident_of(name) or_continue
-			symbol := create_field(c, scope, ident, field, i, kind)
-			_, is_generic_name := name.derived.(^ast.Poly_Type)
-			if !is_generic_name {
-				symbol.visible_from = visible_from
-			} else {
+			symbol := create_field(c, scope, ident, field, i, .Parameter)
+			symbol.visible_from = end_of_field(field)
+			if _, is_generic_name := name.derived.(^ast.Poly_Type); is_generic_name {
 				symbol.flags += {.Polymorphic}
 				for binding in bindings {
 					if binding.name == ident.name {
+						hide_binding(scope, binding.name, symbol.visible_from)
 						symbol.kind = .Type if binding.value == nil else .Constant
 						symbol.type = binding.type
 						symbol.value = binding.value
@@ -609,14 +621,23 @@ declare_fields :: proc(c: ^Program, scope: ^Scope, list: ^ast.Field_List, kind: 
 					}
 				}
 			}
-			append(&fields, symbol)
+			append(&parameters, symbol)
 			append(&scope.symbols, symbol)
 			if .Using in symbol.flags {
-				append(&scope.usings, Used_Members{symbol = symbol, visible_from = visible_from})
+				append(&scope.usings, Used_Members{symbol = symbol, visible_from = scope.node.end.offset})
 			}
 		}
 	}
-	return fields[:]
+	return parameters[:]
+}
+
+@(private = "file")
+hide_binding :: proc(scope: ^Scope, name: string, until: int) {
+	for symbol in scope.symbols {
+		if symbol.ident == nil && symbol.name == name {
+			symbol.visible_from = until
+		}
+	}
 }
 
 @(private = "file")
@@ -627,7 +648,7 @@ declare_generics :: proc(c: ^Program, scope: ^Scope, expression: ^ast.Expr, is_c
 	#partial switch node in expression.derived {
 	case ^ast.Poly_Type:
 		if node.type != nil && find_in_scope(c, scope, node.type.name, -1) == nil {
-			symbol := declare(scope, {name = node.type.name, kind = .Constant if is_count else .Type, state = .Resolved, ident = node.type, node = node, flags = {.Polymorphic}})
+			symbol := declare(scope, {name = node.type.name, kind = .Constant if is_count else .Type, state = .Resolved, ident = node.type, node = node, flags = {.Polymorphic}, visible_from = node.end.offset})
 			symbol.type = basic(.Untyped_Integer) if is_count else create_type(c, Generic{name = node.type.name, symbol = symbol})
 		} else if node.type != nil {
 			symbol := find_in_scope(c, scope, node.type.name, -1)
@@ -635,6 +656,7 @@ declare_generics :: proc(c: ^Program, scope: ^Scope, expression: ^ast.Expr, is_c
 				symbol.ident = node.type
 				symbol.node = node
 				symbol.flags += {.Polymorphic}
+				symbol.visible_from = node.end.offset
 			}
 		}
 		declare_generics(c, scope, node.specialization)

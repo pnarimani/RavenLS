@@ -8,6 +8,7 @@ Scope_Kind :: enum u8 {
 	Signature,
 	Block,
 	Record,
+	Attributes,
 }
 
 @(private)
@@ -85,7 +86,7 @@ is_visible_at :: proc(visible_from, offset: int) -> bool {
 @(private)
 is_out_of_reach :: proc(symbol: ^Symbol) -> bool {
 	if symbol.kind != .Variable || symbol.node == nil {
-		return symbol.kind == .Parameter || symbol.kind == .Variable
+		return symbol.kind == .Parameter || symbol.kind == .Variable || symbol.kind == .Field
 	}
 	declaration, is_declared := symbol.node.derived.(^ast.Value_Decl)
 	if !is_declared {
@@ -139,15 +140,16 @@ find_name :: proc(c: ^Program, start: ^Scope, name: string, offset: int) -> ^Sym
 	if name == "" || name == "_" {
 		return nil
 	}
-	is_outside := false
+	is_outside, sees_all := false, false
 	for scope := start; scope != nil; scope = scope.parent {
 		if scope.kind == .File {
 			return find_from_file(c, scope.file, name)
 		}
-		if found := find_in_scope(c, scope, name, offset, is_outside); found != nil {
+		if found := find_in_scope(c, scope, name, -1 if sees_all else offset, is_outside); found != nil {
 			return found
 		}
 		is_outside ||= scope.kind == .Signature
+		sees_all = scope.kind == .Attributes
 	}
 	return nil
 }

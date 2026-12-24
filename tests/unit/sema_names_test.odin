@@ -346,15 +346,137 @@ main :: proc() {
 }
 
 @(test)
-types_in_a_signature_are_not_hidden_by_its_parameters :: proc(t: ^testing.T) {
+a_parameter_is_visible_after_its_own_type :: proc(t: ^testing.T) {
 	expect_resolution(t, `
 package game
 
-<def: type|list|> :: struct { <def: field|size|>: int }
+<def: type|size|> :: struct { width: int }
 
-grow :: proc(<def: parameter|list|>: ^<ref: type|list|>, other: <ref: type|list|>) -> (size: ^<ref: type|list|>) {
-	<ref: parameter|list|>.<ref: field|size|> += 1
+grow :: proc(<def: parameter|size|>: ^<ref: type|size|>, other: [size_of(<ref: parameter|size|>)]u8, step := size_of(<ref: parameter|size|>)) -> [size_of(<ref: parameter|size|>)]u8 {
+	<ref: parameter|size|>.width += 1
+	return {}
+}
+
+shrink :: proc(other: ^<ref: type|size|>, <def: both|size|>, more: [size_of(<ref: type|size|>)]u8) {
+	_ = <ref: both|size|>
+}
+`)
+}
+
+@(test)
+a_result_is_visible_to_the_results_after_it :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+<def: type|size|> :: struct { width: int }
+
+measure :: proc(a: [size_of(<ref: type|size|>)]u8) -> (<def: result|size|>: <ref: type|size|>, b: [size_of(<ref: result|size|>)]u8) {
 	return
+}
+`)
+}
+
+@(test)
+a_type_parameter_is_visible_after_its_dollar :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+<def: global|T|> :: struct { id: int }
+
+expect :: proc(t: ^<ref: global|T|>, value: $<def: own|T|>, other: <ref: own|T|>) -> <ref: own|T|> {
+	return value
+}
+
+lookup :: proc(table: map[$<def: key|T|>]<ref: key|T|>) {}
+
+special :: proc(items: $<def: list|T|>/[]<ref: global|T|>) {}
+
+main :: proc() {
+	t: T
+	<type: f32|expect(&t, f32(1), 2)|>
+}
+`)
+}
+
+@(test)
+a_constant_parameter_is_visible_after_its_type :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+<def: global|N|> :: 3
+
+fill :: proc(before: [<ref: global|N|>]int, $<def: own|N|>: [<ref: global|N|>]int, after: [len(<ref: own|N|>)]int) {}
+
+Grid :: struct($<def: size|N|>: int, $M: [<ref: size|N|>]int) {
+	cells: [<ref: size|N|>]int,
+}
+`)
+}
+
+@(test)
+a_procedure_type_sees_neither_the_parameters_around_it_nor_the_other_way_round :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+<def: global|x|>: int
+
+outer :: proc(<def: outer|x|>: u8, call: proc(y: [size_of(<ref: global|x|>)]u8)) {}
+
+inner :: proc(call: proc(<def: inner|x|>: u8, y: [size_of(<ref: inner|x|>)]u8), y: [size_of(<ref: global|x|>)]u8) {}
+`)
+}
+
+@(test)
+the_attributes_of_a_procedure_see_its_parameters :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+<def: global|finish|> :: proc(tag: int) {}
+
+@(deferred_in = <ref: parameter|finish|>)
+start :: proc(<def: parameter|finish|>: int) {}
+
+@(deferred_in = <ref: global|finish|>)
+begin :: proc(tag: int) { finish := tag }
+`)
+}
+
+@(test)
+the_library_of_a_foreign_procedure_is_hidden_by_its_parameters :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+foreign import <def: library|engine|> "engine.a"
+
+foreign <ref: library|engine|> {
+	start :: proc "c" (path: cstring) ---
+}
+
+foreign <ref: parameter|engine|> {
+	stop :: proc "c" (<def: parameter|engine|>: int) ---
+}
+`)
+}
+
+@(test)
+a_field_is_visible_to_the_fields_after_it :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+<def: global|size|> :: 4
+
+Box :: struct {
+	before: [<ref: global|size|>]int,
+	<def: field|size|>: [<ref: global|size|>]int,
+	after: [<ref: field|size|>]int,
+	inner: struct { <def: nested|size|>: [<ref: field|size|>]int, cells: [<ref: nested|size|>]int },
+	last: [<ref: field|size|>]int,
+	call: proc() -> [<ref: global|size|>]int,
+}
+
+Flags :: bit_field u32 {
+	<def: bits|size|>: u8 | <ref: global|size|>,
+	other: u8 | <ref: bits|size|>,
 }
 `)
 }
