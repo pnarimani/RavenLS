@@ -269,7 +269,25 @@ is_typing_needed :: proc(found: ^Inlining, value: ^Value_Info, session: ^sema.Se
 	if !value.is_dependent && value.own_type == value.type {
 		return false
 	}
+	if value.is_dependent && is_asked_for_its_type(path) {
+		return true
+	}
 	return !is_typed_by_place({found, value, session, file}, path)
+}
+
+@(private = "file")
+is_asked_for_its_type :: proc(path: []^ast.Node) -> bool {
+	for i := len(path) - 2; i >= 0; i -= 1 {
+		#partial switch parent in path[i].derived {
+		case ^ast.Paren_Expr, ^ast.Unary_Expr, ^ast.Binary_Expr, ^ast.Ternary_If_Expr, ^ast.Ternary_When_Expr:
+		case ^ast.Call_Expr:
+			callee := parent.expr.derived.(^ast.Ident) or_else nil
+			return callee != nil && callee.name == "type_of"
+		case:
+			return false
+		}
+	}
+	return false
 }
 
 @(private = "file")

@@ -493,6 +493,30 @@ extract_variable_keeps_a_string_that_has_to_be_a_constant :: proc(t: ^testing.T)
 }
 
 @(test)
+inline_variable_writes_the_type_that_type_of_asks_for :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE, `
+ package game
+
+ run :: proc() {
+-	co<|>unt := 3
+-	y: type_of(count) = 4
++	y: type_of(int(3)) = 4
+ 	_ = y
+ }
+`)
+	expect_refactoring(t, INLINE, `
+ package game
+
+ run :: proc() {
+-	co<|>unt := 3
+-	y: type_of(count + 1) = 4
++	y: type_of(int(3) + 1) = 4
+ 	_ = y
+ }
+`)
+}
+
+@(test)
 refactorings_know_a_package_of_a_project_from_one_of_the_library :: proc(t: ^testing.T) {
 	expect_refused_refactoring(t, EXTRACT, "receives the code of its arguments", `
 === core/log/log.odin
