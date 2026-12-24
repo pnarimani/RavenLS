@@ -44,7 +44,7 @@ Settings :: struct {
 	reference_count: int,
 }
 
-@(private = "file")
+@(private)
 Config_File :: struct {
 	odin_root:   string,
 	collections: map[string]string,
@@ -71,14 +71,9 @@ load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
 	problems := make([dynamic]string)
 	config: Config_File
 	config_directory: string
-	for root in settings.roots {
-		path := join(root, CONFIG_NAME)
-		content, error := os.read_entire_file(path, context.allocator)
-		if error == nil {
-			config, settings.is_readable = parse_config(content, &problems)
-			config_directory = root
-			break
-		}
+	if content, directory, found := read_config(settings.roots); found {
+		config, settings.is_readable = parse_config(content, &problems)
+		config_directory = directory
 	}
 
 	environment_root := os.get_env("ODIN_ROOT", context.temp_allocator)
@@ -199,7 +194,7 @@ is_odin_root :: proc(path: string) -> bool {
 	return path != "" && os.is_directory(join(path, "core", context.temp_allocator)) && os.is_directory(join(path, "base", context.temp_allocator))
 }
 
-@(private = "file")
+@(private)
 parse_config :: proc(content: []byte, problems: ^[dynamic]string) -> (config: Config_File, ok: bool) {
 	error := json.unmarshal(content, &config, .JSON5, context.allocator, {.Disallow_Unknown_Fields})
 	#partial switch problem in error {

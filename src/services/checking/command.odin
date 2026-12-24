@@ -84,7 +84,7 @@ command_for :: proc(compiler: string, settings: ^workspace.Settings, abilities: 
 		append(&command, strings.concatenate({"-target:", settings.target.name}, allocator))
 	}
 	for collection in settings.collections {
-		if !is_built_in(collection.name) && os.is_directory(collection.path) {
+		if !workspace.is_built_in_collection(collection.name) && os.is_directory(collection.path) {
 			append(&command, strings.concatenate({"-collection:", collection.name, "=", collection.path}, allocator))
 		}
 	}
@@ -117,7 +117,7 @@ is_allowed :: proc(flag: string) -> bool {
 		return false
 	case "-collection":
 		collection, _, _ := strings.partition(flag[len(name) + 1:] if len(flag) > len(name) else "", "=")
-		return !is_built_in(collection)
+		return !workspace.is_built_in_collection(collection)
 	}
 	return !strings.has_prefix(name, "-show-") && !strings.has_prefix(name, "-export-")
 }
@@ -125,11 +125,6 @@ is_allowed :: proc(flag: string) -> bool {
 @(private = "file")
 limits_errors :: proc(flag: string) -> bool {
 	return flag_name(flag) == MAX_ERRORS_FLAG
-}
-
-@(private = "file")
-is_built_in :: proc(collection: string) -> bool {
-	return collection == "base" || collection == "core" || collection == "vendor"
 }
 
 @(private = "file")

@@ -314,7 +314,7 @@ path_of_change :: proc(server: ^Server, directories: ^map[string]string, uri: st
 	return workspace.canonical_path_of_change(directories, path, context.temp_allocator) if is_file else path
 }
 
-@(private = "file")
+@(private)
 file_changed_on_disk :: proc(server: ^Server, path: string) {
 	workspace.forget_source(&server.sources, path)
 	drop_listings(&server.state)

@@ -2,9 +2,11 @@ package unit_tests
 
 import "../../src/lsp"
 import "../../src/request"
+import "../../src/workspace"
 import "../testkit"
 import "core:encoding/json"
 import "core:fmt"
+import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:testing"
@@ -140,6 +142,84 @@ endless_completions_are_cut_and_marked_incomplete :: proc(t: ^testing.T) {
 	testing.expect(t, list.is_incomplete)
 	testing.expect_value(t, len(list.items), lsp.MAX_COMPLETIONS)
 	testing.expect_value(t, list.items[0].label, "item00001")
+}
+
+@(private = "file")
+Greeting :: struct {
+	name: string,
+}
+
+@(private = "file")
+greet :: proc(ctx: ^request.Context, params: Greeting) -> string {
+	return strings.concatenate({"hello ", params.name})
+}
+
+@(private = "file")
+run_command :: proc(client: ^testkit.Client, name: string, argument: string) -> i64 {
+	arguments := make([]json.Value, 1, client.allocator)
+	object := make(json.Object, client.allocator)
+	object["name"] = json.String(argument)
+	arguments[0] = object
+	return testkit.send_request(client, "workspace/executeCommand", lsp.Execute_Command_Params{name, arguments})
+}
+
+@(test)
+a_command_of_a_feature_is_advertised_and_run_with_its_argument :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := connect_providers(t, {
+		{commands = {request.command("test.greet", greet)}},
+		{commands = {request.command("test.again", greet)}},
+	})
+	defer testkit.disconnect(client)
+	options, is_advertised := client.capabilities.execute_command_provider.?
+	testing.expectf(t, is_advertised && slice.equal(options.commands, []string{"test.again", "test.greet"}), "got %q", options.commands)
+
+	answer, _ := testkit.wait_for_answer(client, run_command(client, "test.greet", "you"))
+	testing.expect_value(t, string(answer.result), `"hello you"`)
+	expect_error(client, run_command(client, "test.unknown", "you"), .Invalid_Params)
+}
+
+@(test)
+a_server_without_commands_advertises_none :: proc(t: ^testing.T) {
+	client := connect_providers(t, {{completion = {complete = complete_members}}})
+	defer testkit.disconnect(client)
+	_, is_advertised := client.capabilities.execute_command_provider.?
+	testing.expect(t, !is_advertised)
+	expect_error(client, run_command(client, "test.greet", "you"), .Method_Not_Found)
+}
+
+@(private = "file")
+add_target :: proc(ctx: ^request.Context, params: Greeting) -> Maybe(bool) {
+	root := ctx.view.settings.roots[0]
+	path, _ := os.join_path({root, workspace.CONFIG_NAME}, context.temp_allocator)
+	_ = os.write_entire_file(path, fmt.tprintf(`{{"target": "%s"}}`, params.name))
+	request.report_change(ctx, path)
+	return nil
+}
+
+@(private = "file")
+read_target :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> string {
+	return fmt.aprintf("%v", ctx.view.settings.target)
+}
+
+@(test)
+a_file_that_a_command_reports_as_changed_applies_at_once :: proc(t: ^testing.T) {
+	client := connect_providers(t, {{commands = {request.command("test.target", add_target)}, methods = {request.method("test/target", read_target)}}})
+	defer testkit.disconnect(client)
+	answer, _ := testkit.wait_for_answer(client, run_command(client, "test.target", "freestanding_wasm32"))
+	testing.expect_value(t, answer.error, "")
+	target, _ := testkit.request_result(client, "test/target", document_params(client, "main.odin"), string)
+	testing.expectf(t, strings.contains(target, "wasm32"), "got %s", target)
+}
+
+@(test)
+two_owners_of_one_command_are_refused :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	once := request.Feature {
+		commands = {request.command("test.greet", greet)},
+	}
+	_, problem := request.collect_providers({once, once})
+	testing.expect_value(t, problem, "two features register the command test.greet")
 }
 
 @(test)

@@ -4,6 +4,7 @@ import "../testkit"
 import "core:testing"
 import "core:time"
 
+expect_command_fix :: testkit.expect_command_fix
 expect_completion_edit :: testkit.expect_completion_edit
 expect_completions :: testkit.expect_completions
 expect_declaration :: testkit.expect_declaration
