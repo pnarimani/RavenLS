@@ -737,7 +737,6 @@ invert_if_refuses_what_an_early_exit_would_change :: proc(t: ^testing.T) {
 		{"another 'x'", "count :: proc(ready: bool) -> int {\n\ti<|>f ready {\n\t\tx := 1\n\t\tuse(x)\n\t}\n\treturn x\n}\nx := 3\n"},
 		{"another 'x'", "f :: proc() -> int { return 1 }\nx := 3\nrun :: proc() {\n\ti<|>f x := f(); x > 0 {\n\t\treturn\n\t}\n\tuse(x)\n}\n"},
 		{"the constant 'K'", "K :: 1\nrun :: proc(ready: bool) {\n\tuse(K)\n\ti<|>f ready {\n\t\treturn\n\t}\n\tK :: 2\n\tuse(K)\n}\n"},
-		{"'defer' after the 'if'", "count :: proc(ready: bool, x: int) -> int {\n\ttotal := 0\n\tswitch x {\n\tcase 1:\n\t\ti<|>f ready {\n\t\t\treturn total\n\t\t}\n\t\tdefer total = 5\n\t\twork()\n\t\treturn total\n\t}\n\treturn x\n}\n"},
 	}
 	for refusal in refusals {
 		expect_refused_refactoring(t, INVERT, refusal[0], strings.concatenate({"package game\n\nPoint :: struct { x: int }\n", refusal[1]}, context.temp_allocator))
@@ -943,5 +942,95 @@ count :: proc(ready: bool) -> int {
 	}
 	return make_number()
 }
+`)
+}
+
+@(test)
+invert_if_keeps_a_directive_with_the_code_that_moves :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ run :: proc(ready: bool, x: int) {
+-	i<|>f !ready {
+-		return
+-	}
+-	#partial switch x {
+-	case 1:
+-	}
++	if ready {
++		#partial switch x {
++		case 1:
++		}
++	}
+ }
+`)
+}
+
+@(test)
+invert_if_wraps_code_that_always_leaves :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ run :: proc(items: []int) {
+ 	outer: for item in items {
+ 		for {
+-			i<|>f item < 0 {
+-				break outer
+-			}
+-			use(item)
+-			continue outer
++			if item >= 0 {
++				use(item)
++				continue outer
++			}
++			break outer
+ 		}
+ 	}
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ count :: proc(ready: bool) -> int {
+-	i<|>f !ready {
+-		return 0
+-	}
+-	size := 1
+-	return size
++	if ready {
++		size := 1
++		return size
++	}
++	return 0
+ }
+
+ size :: 3
+`)
+}
+
+@(test)
+invert_if_keeps_a_defer_after_the_check_from_reaching_its_return :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ count :: proc(ready: bool, x: int) -> int {
+ 	total := 0
+ 	switch x {
+ 	case 1:
+-		i<|>f ready {
+-			return total
+-		}
+-		defer total = 5
+-		work()
+-		return total
++		if !ready {
++			defer total = 5
++			work()
++			return total
++		}
++		return total
+ 	}
+ 	return x
+ }
 `)
 }

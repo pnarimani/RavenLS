@@ -4,6 +4,7 @@ import "../../request"
 import "../../sema"
 import "core:fmt"
 import "core:odin/ast"
+import "core:slice"
 import "core:strings"
 
 @(private)
@@ -204,12 +205,12 @@ has_deferred_statement :: proc(ctx: ^request.Context, choice: Choice, statements
 }
 
 @(private)
-check_names :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings, moved: []Declared, later: Mentions, is_followed: bool) -> string {
+check_names :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings, moved: []Declared, later: Mentions, is_followed: bool, leaving: []^ast.Stmt = nil) -> string {
 	if len(moved) == 0 || around.block == nil {
 		return later_uses(moved, later, is_followed)
 	}
 	existing := make(map[string]bool)
-	neighbours := changes_of_others(around.scope, choice.statement)
+	neighbours := changes_of_others(around.scope, leaving if leaving != nil else {choice.statement})
 	for name in neighbours.names {
 		existing[name.name] = true
 	}
@@ -266,10 +267,10 @@ later_uses :: proc(moved: []Declared, later: Mentions, is_followed: bool) -> str
 }
 
 @(private = "file")
-changes_of_others :: proc(statements: []^ast.Stmt, except: ^ast.Stmt) -> Scope_Changes {
+changes_of_others :: proc(statements, leaving: []^ast.Stmt) -> Scope_Changes {
 	others := make([dynamic]^ast.Stmt, 0, len(statements))
 	for statement in statements {
-		if statement != except {
+		if !slice.contains(leaving, statement) {
 			append(&others, statement)
 		}
 	}

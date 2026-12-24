@@ -1,7 +1,6 @@
 package invert_if
 
 import "../../request"
-import "../../sema"
 import "core:fmt"
 import "core:odin/ast"
 import "core:strings"
@@ -38,6 +37,9 @@ guard_of :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings) ->
 	guard.jump = body.statements[count - 1]
 	if source_of(ctx, guard.jump) == source_of(ctx, following[len(following) - 1]) {
 		guard.forms += {.Common_End}
+	}
+	if never_continues(ctx, following[len(following) - 1]) {
+		guard.forms += {.Returns_After}
 	}
 	#partial switch jump in guard.jump.derived {
 	case ^ast.Branch_Stmt:
@@ -85,8 +87,8 @@ plan_wrap :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings, g
 	if name, is_deferred := deferred_call_in(ctx, choice.statement, {choice.init, choice.condition}); is_deferred {
 		return {problem = fmt.aprintf("'%s' runs more code at the end of the 'if'", name)}
 	}
-	first, last := around.following[0], around.following[len(around.following) - 1]
-	if !starts_line(code, first.pos.offset) || line_start(code, first.pos.offset) == line_start(code, body.end) {
+	first, last := statement_start(code, around.following[0]), around.following[len(around.following) - 1]
+	if !starts_line(code, first) || line_start(code, first) == line_start(code, body.end) {
 		return {problem = "the code after the 'if' shares its line with other code"}
 	}
 	to, is_clean := end_of_rest(code, around, last)
@@ -273,9 +275,10 @@ wrap_all :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings, pa
 	code := parts.code
 	body := parts.body
 	only := around.following[0]
-	is_single := len(around.following) == 1 && line_start(code, from) == line_start(code, only.pos.offset) && to == only.end.offset
-	if body.is_inline && is_single && !parts.has_leading_code && is_blank(parts.close_line) && strings.index_byte(source_of(ctx, only), '\n') < 0 {
-		statement := source_of(ctx, only)
+	only_start := statement_start(code, only)
+	is_single := len(around.following) == 1 && line_start(code, from) == line_start(code, only_start) && to == only.end.offset
+	if body.is_inline && is_single && !parts.has_leading_code && is_blank(parts.close_line) && strings.index_byte(code[only_start:only.end.offset], '\n') < 0 {
+		statement := code[only_start:only.end.offset]
 		text := fmt.aprintf("%sdo %s", parts.header, statement) if body.is_do else fmt.aprintf("%s{{ %s }}", parts.header, statement)
 		return {choice.start, to, text}
 	}
@@ -327,24 +330,10 @@ needs_else :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings, 
 			return true
 		}
 	}
-	if len(body.names) == 0 {
-		return false
-	}
-	existing := make(map[string]bool)
-	for name in changes_of(around.scope).names {
-		existing[name.name] = true
-	}
-	elsewhere := mentioned_in(around.scope, choice.statement)
-	mention(&elsewhere, choice.condition)
-	for name in body.names {
-		if name.name in existing || name.is_constant && name.name in elsewhere {
-			return true
-		}
-		if sema.name_in_the_way(&ctx.resolver, ctx.file, choice.start, name.name) != nil {
-			return true
-		}
-	}
-	return false
+	leaving := make([dynamic]^ast.Stmt, 0, len(around.following) + 1)
+	append(&leaving, choice.statement)
+	append(&leaving, ..around.following)
+	return check_names(ctx, choice, around, body.names[:], {}, false, leaving[:]) != ""
 }
 
 @(private = "file")

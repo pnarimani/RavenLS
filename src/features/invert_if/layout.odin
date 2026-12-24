@@ -1,5 +1,6 @@
 package invert_if
 
+import "../../syntax"
 import "core:odin/ast"
 import "core:odin/tokenizer"
 import "core:strings"
@@ -65,6 +66,15 @@ statements_of :: proc(statements: []^ast.Stmt) -> []^ast.Stmt {
 @(private)
 line_start :: proc(code: string, offset: int) -> int {
 	return strings.last_index_byte(code[:offset], '\n') + 1
+}
+
+@(private)
+statement_start :: proc(code: string, statement: ^ast.Node) -> int {
+	offset := syntax.first_offset(statement)
+	line := line_start(code, offset)
+	before := code[line:offset]
+	directive := strings.index_byte(before, '#')
+	return line + directive if directive >= 0 && is_blank(before[:directive]) else offset
 }
 
 @(private)
