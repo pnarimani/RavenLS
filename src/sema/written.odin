@@ -63,6 +63,21 @@ walk_span :: proc(reading: Reading, visitor: ^ast.Visitor) {
 	}
 }
 
+enum_members_written :: proc(reading: Reading, node: ^ast.Enum_Type) -> []^Symbol {
+	finding := reading.in_program.package_.memo[node]
+	if finding == nil || finding.type == nil {
+		return nil
+	}
+	enumeration := variant_of(finding.type, Enum)
+	if enumeration == nil {
+		return nil
+	}
+	for member in enumeration.values {
+		resolve_symbol(reading.c, member)
+	}
+	return enumeration.values
+}
+
 import_declared :: proc(reading: Reading, node: ^ast.Import_Decl) -> ^Symbol {
 	for declaration, i in reading.in_program.table.all {
 		if declaration.node == &node.node {

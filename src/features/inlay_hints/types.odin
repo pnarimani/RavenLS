@@ -24,6 +24,10 @@ hint_declaration :: proc(hinting: ^Hinting, declaration: ^ast.Value_Decl) {
 	}
 	declared := make([]Declared, len(declaration.names), context.temp_allocator)
 	shares_a_value := len(declaration.values) != len(declaration.names)
+	hints := hinting.ctx.view.settings.hints
+	if shares_a_value && .Multiple_Result_Types not_in hints || !shares_a_value && .Declaration_Types not_in hints {
+		return
+	}
 	for name, i in declaration.names {
 		declared[i] = declared_by(hinting, name)
 	}
@@ -160,7 +164,7 @@ is_long :: proc(written: string) -> bool {
 	return utf8.rune_count_in_string(written) > LONGEST_TYPE
 }
 
-@(private = "file")
+@(private)
 cut :: proc(written: string, names: []sema.Spelled_Name) -> (string, []sema.Spelled_Name) {
 	if !is_long(written) {
 		return written, names
