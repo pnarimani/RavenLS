@@ -1,6 +1,7 @@
 package invert_if
 
 import "../../request"
+import "../../syntax"
 import "core:odin/ast"
 
 @(private)
@@ -167,5 +168,5 @@ is_jump :: proc(statement: ^ast.Stmt) -> bool {
 
 @(private)
 source_of :: proc(ctx: ^request.Context, node: ^ast.Node) -> string {
-	return ctx.file.text[node.pos.offset:node.end.offset]
+	return ctx.file.text[node.pos.offset:syntax.last_offset(node)]
 }

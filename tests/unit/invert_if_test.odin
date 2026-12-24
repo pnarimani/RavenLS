@@ -1034,3 +1034,60 @@ invert_if_keeps_a_defer_after_the_check_from_reaching_its_return :: proc(t: ^tes
  }
 `)
 }
+
+@(test)
+invert_if_copies_and_tells_apart_bare_jumps :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ run :: proc(items: []int) {
+ 	for item in items {
+-		i<|>f item > 0 {
+-			use(item)
+-		}
+-		continue
++		if item <= 0 {
++			continue
++		}
++		use(item)
++		continue
+ 	}
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ run :: proc(items: []int) {
+ 	for item in items {
+-		i<|>f item > 0 {
+-			use(item)
+-			continue
+-		}
+-		break
++		if item <= 0 {
++			break
++		}
++		use(item)
++		continue
+ 	}
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ run :: proc(items: []int) {
+ 	for item in items {
+-		i<|>f item <= 0 {
+-			break
+-		}
+-		use(item)
+-		continue
++		if item > 0 {
++			use(item)
++			continue
++		}
++		break
+ 	}
+ }
+`)
+}

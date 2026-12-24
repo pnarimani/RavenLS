@@ -2,6 +2,7 @@ package invert_if
 
 import "../../request"
 import "../../sema"
+import "../../syntax"
 import "core:fmt"
 import "core:odin/ast"
 import "core:slice"
@@ -74,21 +75,22 @@ plan_exit :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings, e
 	is_segment := false
 	if moves_exit {
 		from := next_line(code, body.end)
-		to := line_end(code, exit.copied.end.offset)
-		if !starts_line(code, exit.copied.pos.offset) || !is_trivia(code[exit.copied.end.offset:to]) {
+		copied_end := syntax.last_offset(exit.copied)
+		to := line_end(code, copied_end)
+		if !starts_line(code, exit.copied.pos.offset) || !is_trivia(code[copied_end:to]) {
 			return {problem = "the code after the 'if' shares its line with other code"}
 		}
 		for from < to && is_blank(code[from:line_end(code, from)]) {
 			from = next_line(code, from)
 		}
 		jump = reindented(code, from, to, base, inner)
-		is_segment = from < line_start(code, exit.copied.pos.offset) || to != exit.copied.end.offset
+		is_segment = from < line_start(code, exit.copied.pos.offset) || to != copied_end
 		if !is_segment {
 			jump = strings.trim_left_space(jump)
 		}
 		end = to
 	} else if exit.copied != nil {
-		jump = reindented(code, exit.copied.pos.offset, exit.copied.end.offset, indentation(code, exit.copied.pos.offset), inner)
+		jump = reindented(code, exit.copied.pos.offset, syntax.last_offset(exit.copied), indentation(code, exit.copied.pos.offset), inner)
 	}
 
 	header := header_of(ctx, choice, body, hoisted != nil)

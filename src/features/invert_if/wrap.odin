@@ -1,6 +1,7 @@
 package invert_if
 
 import "../../request"
+import "../../syntax"
 import "core:fmt"
 import "core:odin/ast"
 import "core:strings"
@@ -157,8 +158,9 @@ split_body :: proc(ctx: ^request.Context, parts: ^Parts, jump: ^ast.Stmt) {
 
 @(private = "file")
 end_of_rest :: proc(code: string, around: Surroundings, last: ^ast.Stmt) -> (end: int, ok: bool) {
-	end = line_end(code, last.end.offset)
-	if !is_trivia(code[last.end.offset:end]) {
+	last_end := syntax.last_offset(last)
+	end = line_end(code, last_end)
+	if !is_trivia(code[last_end:end]) {
 		return
 	}
 	#partial switch block in around.block.derived {
@@ -275,10 +277,10 @@ wrap_all :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings, pa
 	code := parts.code
 	body := parts.body
 	only := around.following[0]
-	only_start := statement_start(code, only)
-	is_single := len(around.following) == 1 && line_start(code, from) == line_start(code, only_start) && to == only.end.offset
-	if body.is_inline && is_single && !parts.has_leading_code && is_blank(parts.close_line) && strings.index_byte(code[only_start:only.end.offset], '\n') < 0 {
-		statement := code[only_start:only.end.offset]
+	only_start, only_end := statement_start(code, only), syntax.last_offset(only)
+	is_single := len(around.following) == 1 && line_start(code, from) == line_start(code, only_start) && to == only_end
+	if body.is_inline && is_single && !parts.has_leading_code && is_blank(parts.close_line) && strings.index_byte(code[only_start:only_end], '\n') < 0 {
+		statement := code[only_start:only_end]
 		text := fmt.aprintf("%sdo %s", parts.header, statement) if body.is_do else fmt.aprintf("%s{{ %s }}", parts.header, statement)
 		return {choice.start, to, text}
 	}
