@@ -1,5 +1,6 @@
 package odinls
 
+import com.intellij.execution.ExecutionException
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.process.OSProcessHandler
 import com.intellij.execution.process.ProcessEvent
@@ -87,7 +88,12 @@ private class OdinServer(project: Project, private val root: VirtualFile, privat
 		val output = project.service<OdinOutput>()
 		output.print("Starting $program in ${root.path}")
 		val trace = service<OdinSettings>().trace
-		val process = if (trace == Trace.OFF) super.startServerProcess() else TracedProcess(createCommandLine(), trace, output::print)
+		val process = try {
+			if (trace == Trace.OFF) super.startServerProcess() else TracedProcess(createCommandLine(), trace, output::print)
+		} catch (problem: ExecutionException) {
+			project.service<ServerProblems>().notStarted(program, problem.message)
+			throw problem
+		}
 		process.addProcessListener(reportEndDuringStart())
 		return process.also(output::follow)
 	}

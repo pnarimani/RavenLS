@@ -32,6 +32,13 @@ class ServerProblems(private val project: Project) {
 		)
 	}
 
+	@Synchronized
+	fun notStarted(program: Path, reason: String?) = reportOnce(
+		"The Odin language server at \"$program\" could not be started: $reason",
+		showOutput(),
+		openSettings(),
+	)
+
 	fun stopped(program: Path) = report(
 		"The Odin language server at \"$program\" stopped unexpectedly. The output shows why. Restart it, or build it again with \"make release\".",
 		restart(),

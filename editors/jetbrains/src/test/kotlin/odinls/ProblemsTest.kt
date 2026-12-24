@@ -72,6 +72,19 @@ class ProblemsTest : ServerTestCase() {
 		assertSize(1, messages)
 	}
 
+	fun `test a program that cannot be launched is reported`() {
+		val path = folder.resolve("server.sh")
+		Files.writeString(path, "#!/no/such/shell\n")
+		assertTrue(path.toFile().setExecutable(true))
+		service<OdinSettings>().serverPath = path.toString()
+		open(folder.resolve("project/main.odin"))
+		val message = firstMessage()
+		assertTrue(message.content, "could not be started" in message.content && "$path" in message.content)
+		assertEquals(listOf("Show Output", "Open Settings"), message.actions.map { it.templateText })
+		giveTime(1000)
+		assertSize(1, messages)
+	}
+
 	fun `test a server that is stopped or restarted is not reported`() {
 		val main = open(folder.resolve("project/main.odin"))
 		serverFor(main)
