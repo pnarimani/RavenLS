@@ -5,6 +5,7 @@ import "../syntax"
 import "../usages"
 import "base:runtime"
 import "core:fmt"
+import "core:odin/ast"
 import "core:odin/tokenizer"
 import "core:slice"
 
@@ -114,12 +115,33 @@ check_copy :: proc(checked: ^Check, placed: Placed_Copy, new_file: ^syntax.File,
 		if next < len(after) && after[next].start == expected {
 			new = {after[next], new_session}
 		}
+		if occurrence.written == nil && !names_a_part(occurrence.path) {
+			refusef(plan, "%q is unknown, so the change cannot be checked", source.text[occurrence.start:occurrence.end])
+			return
+		}
 		if new.path == nil || !is_unchanged(plan, &old, &new, &moved) {
 			name := source.text[occurrence.start:occurrence.end]
 			refusef(plan, "%q would mean something else after the change, in %s", name, place_of(plan.search, source, occurrence.start))
 			return
 		}
 	}
+}
+
+@(private = "file")
+names_a_part :: proc(path: []^ast.Node) -> bool {
+	if len(path) < 2 {
+		return false
+	}
+	node := path[len(path) - 1]
+	#partial switch parent in path[len(path) - 2].derived {
+	case ^ast.Selector_Expr:
+		return parent.field == node
+	case ^ast.Implicit_Selector_Expr, ^ast.Attribute:
+		return true
+	case ^ast.Field_Value:
+		return parent.field == node
+	}
+	return false
 }
 
 @(private = "file")

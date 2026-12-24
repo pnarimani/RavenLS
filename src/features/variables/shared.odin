@@ -142,3 +142,18 @@ earlier_parts_problem :: proc(found: ^refactor.Scan, effects: refactor.Effects, 
 	}
 	return nil
 }
+
+@(private)
+runs_later_reason :: proc(callee: string) -> refactor.Reason {
+	return fmt.aprintf("'%s' runs something at the end of the block around it, so the call stays where it is", callee)
+}
+
+@(private)
+unknown_name :: proc(found: ^refactor.Scan, node: ^ast.Node) -> (name: string, is_unknown: bool) {
+	for &used in refactor.names_within(found, node.pos.offset, node.end.offset) {
+		if used.written == nil && !refactor.is_member(&used) {
+			return found.file.text[used.start:used.end], true
+		}
+	}
+	return
+}

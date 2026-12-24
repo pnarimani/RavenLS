@@ -69,6 +69,9 @@ value_info :: proc(found: ^Inlining) -> (info: Value_Info) {
 
 @(private)
 local_problem :: proc(found: ^Inlining, value: ^Value_Info, uses: []usages.Usage) -> refactor.Reason {
+	if value.effects.runs_later != "" {
+		return runs_later_reason(value.effects.runs_later)
+	}
 	for &usage in uses {
 		#partial switch usage.role {
 		case .Write, .Read_Write:

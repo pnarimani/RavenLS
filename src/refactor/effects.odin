@@ -7,6 +7,7 @@ import "core:odin/ast"
 
 Effects :: struct {
 	calls:          string,
+	runs_later:     string,
 	leaves:         string,
 	can_panic:      bool,
 	creates:        bool,
@@ -106,6 +107,9 @@ visit_effects :: proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
 				effects.calls = syntax.source_of(found.file, value.expr)
 			}
 			effects.reads_memory = true
+			if is_run_later(found, value) {
+				effects.runs_later = syntax.source_of(found.file, value.expr)
+			}
 		} else if len(value.args) == 1 && measures_memory(type_of_node(found, value.args[0])) {
 			effects.reads_memory = true
 		}
@@ -251,6 +255,19 @@ measures_memory :: proc(type: ^sema.Type) -> bool {
 		return variant.kind == .Cstring || variant.kind == .Cstring16
 	}
 	return false
+}
+
+is_run_later :: proc(found: ^Scan, call: ^ast.Call_Expr) -> bool {
+	ident := ast.unparen_expr(call.expr)
+	if selector, is_selector := ident.derived.(^ast.Selector_Expr); is_selector {
+		ident = selector.field
+	}
+	name := name_at(found, ident.pos.offset)
+	if name == nil {
+		return false
+	}
+	symbol := name.symbol if name.symbol != nil else name.written
+	return sema.runs_later(found.session, symbol)
 }
 
 is_pure_call :: proc(found: ^Scan, call: ^ast.Call_Expr) -> bool {

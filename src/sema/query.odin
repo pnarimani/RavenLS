@@ -287,6 +287,37 @@ attribute_of :: proc(symbol: ^Symbol, name: string) -> (value: ^ast.Expr, is_set
 	return attribute_value(declaration.attributes[:], name)
 }
 
+runs_later :: proc(session: ^Session, symbol: ^Symbol) -> bool {
+	target := unaliased(symbol)
+	if target == nil {
+		return false
+	}
+	if target.kind != .Group {
+		return is_deferred(target)
+	}
+	members := make([dynamic]^Symbol, context.temp_allocator)
+	collect_members(program_of(session), target, &members, 0)
+	for member in members {
+		if is_deferred(member) {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+is_deferred :: proc(symbol: ^Symbol) -> bool {
+	for name in DEFERRED_ATTRIBUTES {
+		if _, is_set := attribute_of(symbol, name); is_set {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file", rodata)
+DEFERRED_ATTRIBUTES := []string{"deferred_in", "deferred_in_by_ptr", "deferred_in_out", "deferred_in_out_by_ptr", "deferred_none", "deferred_out", "deferred_out_by_ptr"}
+
 is_class_method :: proc(symbol: ^Symbol) -> bool {
 	value, is_set := attribute_of(symbol, "objc_is_class_method")
 	ident := ident_of(value) or_else nil

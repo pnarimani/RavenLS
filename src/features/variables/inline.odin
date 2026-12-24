@@ -168,6 +168,10 @@ is_private_to_file :: proc(found: ^Inlining) -> bool {
 @(private = "file")
 write_inlining :: proc(found: ^Inlining) {
 	value := value_info(found)
+	if unknown, is_unknown := unknown_name(found.found, found.value); is_unknown {
+		refactor.refusef(found.plan, "'%s' in its value is unknown", unknown)
+		return
+	}
 	if found.is_local {
 		uses := make([dynamic]usages.Usage)
 		for &name in found.found.names {

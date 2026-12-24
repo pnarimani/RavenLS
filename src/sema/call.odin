@@ -741,7 +741,7 @@ members_of_group :: proc(c: ^Program, group: ^Symbol) -> []^Symbol {
 	return members[:]
 }
 
-@(private = "file")
+@(private)
 collect_members :: proc(c: ^Program, group: ^Symbol, members: ^[dynamic]^Symbol, depth: int) {
 	resolve_symbol(c, group)
 	if depth > MAX_USING_DEPTH {

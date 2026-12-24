@@ -1,6 +1,7 @@
 package unit_tests
 
 import "../testkit"
+import "core:strings"
 import "core:testing"
 
 EXTRACT :: "Extract variable"
@@ -803,5 +804,68 @@ extract_constant_goes_before_an_unrolled_loop :: proc(t: ^testing.T) {
  		values[i] = i
  	}
  }
+`)
+}
+
+@(test)
+extract_variable_leaves_calls_that_run_something_later :: proc(t: ^testing.T) {
+	for callee in ([]string{"lock", "alias", "either"}) {
+		expect_refused_refactoring(t, EXTRACT, "at the end of the block", strings.concatenate({`
+package game
+
+@(deferred_none = unlock)
+lock :: proc() -> bool { return true }
+other :: proc(count: int) -> bool { return true }
+unlock :: proc() {}
+alias :: lock
+either :: proc{lock, other}
+
+run :: proc() {
+	if <sel|`, callee, `()|> {
+		log()
+	}
+}
+
+log :: proc() {}
+`}, context.temp_allocator))
+	}
+}
+
+@(test)
+extract_variable_takes_nothing_as_safe_in_files_of_other_targets :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT, "", `
+=== game/start_windows.odin
+package game
+
+count := 0
+
+run :: proc() {
+	log(reset(), <sel|count + 1|>)
+}
+
+reset :: proc() -> int { count = 0; return 0 }
+log :: proc(a, b: int) {}
+`)
+}
+
+@(test)
+extract_variable_is_refused_when_a_name_is_unknown :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT, "'lock' is unknown here", `
+=== game/run.odin
+package game
+
+run :: proc() {
+	when ODIN_OS == .Windows {
+		if <sel|negate(lock())|> {}
+	}
+}
+
+negate :: proc(value: bool) -> bool { return !value }
+=== game/lock_windows.odin
+package game
+
+@(deferred_none = unlock)
+lock :: proc() -> bool { return true }
+unlock :: proc() {}
 `)
 }

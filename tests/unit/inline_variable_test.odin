@@ -1,5 +1,6 @@
 package unit_tests
 
+import "core:strings"
 import "core:testing"
 
 INLINE :: "Inline variable"
@@ -625,5 +626,150 @@ inline_variable_writes_no_type_where_the_place_asks_for_the_default :: proc(t: ^
 -	return area[0] < area[2] && area[second] < area[3]
 +	return area[0] < area[2] && area[1] < area[3]
  }
+`)
+}
+
+@(test)
+inline_variable_sees_what_the_branches_of_other_targets_do :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, "it is assigned again", `
+package game
+
+run :: proc() {
+	sp<|>eed := 1
+	when ODIN_OS == .Windows {
+		speed = 2
+	}
+	log(speed)
+}
+
+log :: proc(value: int) {}
+`)
+	expect_refused_refactoring(t, INLINE, "'base' is changed in between", `
+package game
+
+run :: proc() {
+	base := 1
+	sp<|>eed := base + 1
+	when ODIN_OS == .Windows {
+		base = 2
+	}
+	log(speed)
+}
+
+log :: proc(value: int) {}
+`)
+	expect_refused_refactoring(t, INLINE, "is called in between", `
+package game
+
+count := 0
+
+run :: proc() {
+	se<|>en := count
+	when ODIN_OS == .Windows {
+		reset()
+	}
+	log(seen)
+}
+
+reset :: proc() { count = 0 }
+log :: proc(value: int) {}
+`)
+}
+
+@(test)
+inline_variable_takes_nothing_as_safe_in_files_of_other_targets :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, "'base' is changed in between", `
+=== game/start_windows.odin
+package game
+
+run :: proc() {
+	base := 1
+	sp<|>eed := base + 1
+	base = 2
+	log(speed)
+}
+
+log :: proc(value: int) {}
+`)
+	expect_refused_refactoring(t, INLINE, "is called in between", `
+=== game/start_windows.odin
+package game
+
+count := 0
+
+run :: proc() {
+	se<|>en := count
+	reset()
+	log(seen)
+}
+
+reset :: proc() { count = 0 }
+log :: proc(value: int) {}
+`)
+	expect_refused_refactoring(t, INLINE, "", `
+#+build ignore
+package game
+
+run :: proc() {
+	base := 1
+	sp<|>eed := base + 1
+	base = 2
+	log(speed)
+}
+
+log :: proc(value: int) {}
+`)
+}
+
+@(test)
+inline_variable_leaves_calls_that_run_something_later :: proc(t: ^testing.T) {
+	for callee in ([]string{"lock", "alias", "either"}) {
+		expect_refused_refactoring(t, INLINE, "at the end of the block", strings.concatenate({`
+package game
+
+@(deferred_none = unlock)
+lock :: proc() -> bool { return true }
+other :: proc(count: int) -> bool { return true }
+unlock :: proc() {}
+alias :: lock
+either :: proc{lock, other}
+
+run :: proc() {
+	ta<|>ken := `, callee, `()
+	if taken {
+		log()
+	}
+}
+
+log :: proc() {}
+`}, context.temp_allocator))
+	}
+}
+
+@(test)
+inline_variable_is_refused_when_a_name_of_its_value_is_unknown :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, "'missing' in its value is unknown", `
+package game
+
+run :: proc() {
+	sp<|>eed := missing + 1
+	log(speed)
+}
+
+log :: proc(value: int) {}
+`)
+}
+
+@(test)
+inline_variable_is_refused_when_the_copied_type_is_unknown :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, "is unknown, so the change cannot be checked", `
+package game
+
+run :: proc() {
+	sp<|>eed: Missing = 1
+	log(speed)
+}
+
+log :: proc(value: int) {}
 `)
 }

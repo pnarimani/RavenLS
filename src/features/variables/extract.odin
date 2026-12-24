@@ -149,6 +149,12 @@ analyze :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int) -> 
 		return x, "only a constant can be used here", true
 	}
 	x.effects = refactor.effects_of(x.found, x.value)
+	if unknown, is_unknown := unknown_name(x.found, x.value); is_unknown {
+		return x, fmt.aprintf("'%s' is unknown here", unknown), true
+	}
+	if x.effects.runs_later != "" {
+		return x, runs_later_reason(x.effects.runs_later), true
+	}
 	if reason = own_names_problem(&x); reason != nil {
 		return
 	}
