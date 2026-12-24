@@ -61,7 +61,7 @@ class EditingTest : BasePlatformTestCase() {
 	}
 
 	fun `test a comment does not decide between tabs and spaces`() {
-		myFixture.configureByText("main.odin", "/*\n  A header /*\n*/\npackage main\n\nmain :: proc() {\n\trun()\n}\n\nb :: proc() {<caret>\n}\n")
+		myFixture.configureByText("main.odin", "/*\n  A header\n*/\npackage main\n\nmain :: proc() {\n\trun()\n}\n\nb :: proc() {<caret>\n}\n")
 		myFixture.type("\nx")
 		assertTrue(myFixture.editor.document.text, "b :: proc() {\n\tx\n}" in myFixture.editor.document.text)
 	}
