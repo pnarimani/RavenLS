@@ -229,6 +229,10 @@ apply_action :: proc(run: ^Run, path: string, range: lsp.Range, kind: string, ti
 		}
 		lsp.decode(answer.error, &failure)
 		refused[fmt.aprintf("%s, resolving: %s", action.title, general(failure.message))] += 1
+		if len(run.report.differences) < 40 {
+			lines := strings.split_lines(testkit.code_at(run.client, path), context.temp_allocator)
+			append(&run.report.differences, fmt.aprintf("%s:%d: %q at %v: %s", path, range.start.line + 1, lines[range.start.line], range, failure.message))
+		}
 		return
 	}
 	resolved: lsp.Code_Action

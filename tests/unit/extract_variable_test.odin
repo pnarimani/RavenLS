@@ -508,3 +508,27 @@ extract_variable_works_in_a_file_of_another_target :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+extract_constant_from_the_value_of_a_constant :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_CONSTANT, `
+ package game
+ 
+ run :: proc() {
++	VALUE :: 4
+-	LIMIT :: <sel|4|> * 2
++	LIMIT :: VALUE * 2
+ }
+`)
+}
+
+@(test)
+extract_variable_is_not_offered_for_the_type_of_an_assertion :: proc(t: ^testing.T) {
+	expect_no_code_action(t, EXTRACT, `
+package game
+
+run :: proc(value: Maybe(int)) -> int {
+	return value.<sel|?|> or_else 1
+}
+`)
+}

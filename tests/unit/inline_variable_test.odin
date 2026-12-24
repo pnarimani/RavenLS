@@ -485,3 +485,27 @@ run :: proc() {
 }
 `)
 }
+
+@(test)
+inline_variable_wraps_what_must_not_stand_in_a_binary_expression :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE, `
+ package game
+ 
+ run :: proc(value: Maybe(int)) -> (result: int, ok: bool) {
+-	fou<|>nd := value.? or_return
+-	return found * 2, true
++	return (value.? or_return) * 2, true
+ }
+`)
+	expect_refactoring(t, INLINE, `
+ package game
+ 
+ run :: proc(a, b: int) -> bool {
+-	lar<|>ger := a > b
+-	smaller := !larger
+-	return smaller
++	smaller := !(a > b)
++	return smaller
+ }
+`)
+}

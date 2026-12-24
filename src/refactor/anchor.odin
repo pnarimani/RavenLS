@@ -98,6 +98,8 @@ evaluation_of :: proc(path: []^ast.Node, anchor: Anchor, at: int) -> (evaluation
 			}
 		case ^ast.Binary_Expr:
 			evaluation.is_conditional ||= parent.right == child && (parent.op.kind == .Cmp_And || parent.op.kind == .Cmp_Or)
+		case ^ast.Value_Decl:
+			evaluation.needs_constant ||= !parent.is_mutable
 		case ^ast.Ternary_If_Expr:
 			evaluation.is_conditional ||= parent.cond != child
 		case ^ast.Ternary_When_Expr:

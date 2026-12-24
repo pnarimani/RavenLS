@@ -247,6 +247,10 @@ is_value_place :: proc(path: []^ast.Node) -> bool {
 		return parent.field != node
 	case ^ast.Implicit_Selector_Expr:
 		return false
+	case ^ast.Type_Assertion:
+		return parent.type != node
+	case ^ast.Type_Cast:
+		return parent.type != node
 	case ^ast.Field_Value:
 		return parent.field != node
 	case ^ast.Call_Expr:

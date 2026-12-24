@@ -45,7 +45,7 @@ value_info :: proc(found: ^Inlining) -> (info: Value_Info) {
 	if symbol := sema.find_target(session, found.target); symbol != nil {
 		info.type = sema.text_of_type(session, sema.type_of(session, symbol))
 	}
-	info.own_type = sema.text_of_type(session, sema.type_between(session, file, start, end))
+	info.own_type = sema.text_of_type(session, sema.default_type(sema.type_between(session, file, start, end)))
 	info.constant = sema.value_between(session, file, start, end)
 	info.effects = refactor.effects_of(found.found, value)
 

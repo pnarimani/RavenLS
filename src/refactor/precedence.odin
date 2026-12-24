@@ -17,7 +17,7 @@ level_of :: proc(node: ^ast.Node) -> int {
 	#partial switch value in node.derived {
 	case ^ast.Binary_Expr:
 		return operator_level(value.op.kind)
-	case ^ast.Ternary_If_Expr, ^ast.Ternary_When_Expr, ^ast.Or_Else_Expr:
+	case ^ast.Ternary_If_Expr, ^ast.Ternary_When_Expr, ^ast.Or_Else_Expr, ^ast.Or_Return_Expr, ^ast.Or_Branch_Expr:
 		return LOWEST
 	case ^ast.Unary_Expr, ^ast.Type_Cast, ^ast.Auto_Cast:
 		return UNARY
