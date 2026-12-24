@@ -175,3 +175,14 @@ hover_explains_procedures_of_the_language :: proc(t: ^testing.T) {
 		expect_hover(t, source, builtin[2])
 	}
 }
+
+@(test)
+hover_explains_alignment_and_field_tags :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+@(al<|>ign=8)
+speed: int
+`, "```odin\n@(align)\n```\n\nSets the alignment of the variable in bytes.")
+	expect_hover(t, "\npackage game\n\nEntity :: struct {\n\tname: string `"+`js<|>on:"name"`+"`\n}\n", "```odin\njson:\"name\"\n```\n\nThe key in JSON")
+}

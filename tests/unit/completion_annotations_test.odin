@@ -171,6 +171,7 @@ attributes_fit_local_declarations :: proc(t: ^testing.T) {
 attributes_follow_unfinished_and_aliased_declarations :: proc(t: ^testing.T) {
 	expect_at_top(t, "@(<|>)\nf ::", {"private", "deprecated", "require_results", "objc_class", "export", "link_name", "align", "thread_local"}, {"static"})
 	expect_completions(t, "package game\n\nBase :: struct {}\n\n@(<|>)\nT :: Base\n", {"deprecated", "objc_class", "objc_superclass", "objc_ivar", "raddbg_type_view", "private", "tag"}, {"thread_local", "rodata", "export", "link_name", "static", "test"})
+	expect_completions(t, "package game\n\n@(<|>)\nT :: int\n", {"deprecated", "objc_class", "private", "tag"}, {"thread_local", "rodata", "export", "link_name"})
 }
 
 @(test)
@@ -179,4 +180,18 @@ attributes_exclude_declarations_they_cannot_apply_to :: proc(t: ^testing.T) {
 	expect_at_top(t, "@(<|>)\nheal :: proc() -> int { return 1 }", {"require_results", "export"}, {"disabled", "init", "fini"})
 	expect_at_top(t, "@(<|>)\nheal :: proc \"contextless\" () {}", {"init", "fini", "disabled"}, {"require_results"})
 	expect_completions(t, "package game\n\nforeign {\n\t@(<|>)\n\tf :: proc() ---\n}\n", {"private", "deprecated", "cold", "link_name", "no_sanitize_address", "require", "test", "disabled"}, {"export", "no_instrumentation", "default_calling_convention", "static", "align", "require_results"})
+	expect_completions(t, "package game\n\nforeign {\n\t@(<|>)\n\tf :: proc() -> int ---\n}\n", {"require_results", "cold"}, {"export", "no_instrumentation"})
+}
+
+@(test)
+alignment_asks_for_its_value :: proc(t: ^testing.T) {
+	editor := testkit.start_editor(t, {snippets = true})
+	defer testkit.stop_server(editor)
+	expect_completion_edit(editor, "align", `
+ package game
+ 
+-@(al<|>)
++@(align=$1)
+ x: int
+`)
 }

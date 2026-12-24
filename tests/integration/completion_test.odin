@@ -164,3 +164,16 @@ expect_places :: proc(t: ^testing.T, places: Places, offered, in_reach, first: i
 		loc = loc,
 	)
 }
+
+@(test)
+completion_knows_declarations_assembly_directives_and_field_tags :: proc(t: ^testing.T) {
+	expect_completions(t, "package game\n\nBase :: struct {}\n\n@(<|>)\nT :: Base\n", {"deprecated", "objc_class", "tag"}, {"thread_local", "export"})
+	expect_completions(t, "package game\n\n@(<|>)\nspeed: int", {"align", "thread_local", "rodata"}, {"deprecated", "test"})
+	expect_completions(t, "package game\n\n@(<|>)\nc: int : 1", {"private", "tag"}, {"thread_local", "align", "deprecated"})
+	expect_completions(t, "package game\n\nforeign {\n\t@(<|>)\n\tf :: proc() ---\n}\n", {"cold", "link_name", "private"}, {"export", "no_instrumentation"})
+	expect_completions(t, "package game\n\n@(private, <|>)\nheal :: proc() {}\n", {"cold"}, {"test", "private"})
+	expect_completions(t, "package game\n\nmain :: proc() {\n\t@(<|>)\n\tx := 1\n}\n", {"static", "thread_local", "align"}, {"rodata", "private"})
+	expect_completions(t, "package game\n\nmain :: proc() {\n\t@(<|>)\n\tT :: struct {}\n}\n", {"tag", "deprecated", "objc_class"}, {"private", "static"})
+	expect_completions(t, "package game\n\nsum :: asm(a: u64) [ #<|> ] { mov a, a }\n", {"align_stack", "clobber", "preserve", "pure", "volatile"}, {"load", "partial"})
+	expect_completions(t, "package game\n\nEntity :: struct {\n\tname: string `<|>`\n}\n", {"json", "fmt", "cbor"}, {"parse", "health"})
+}

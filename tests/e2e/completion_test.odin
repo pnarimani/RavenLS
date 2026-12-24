@@ -120,3 +120,19 @@ launch_later :: proc() {}
 	expect_completions(client, source, {"free.launch"}, {"far.launch"})
 	testkit.expect_first_completions(client, source, {"launch_all", "free.launch", "free.launch_later"})
 }
+
+@(test)
+the_binary_completes_declarations_assembly_directives_and_field_tags :: proc(t: ^testing.T) {
+	cases := []struct {source: string, includes, excludes: []string}{
+		{"\npackage game\n\nBase :: struct {}\n\n@(<|>)\nT :: Base\n", {"deprecated", "objc_class", "tag"}, {"thread_local", "export"}},
+		{"\npackage game\n\n@(<|>)\nspeed: int", {"align", "rodata"}, {"deprecated", "test"}},
+		{"\npackage game\n\nforeign {\n\t@(<|>)\n\tf :: proc() ---\n}\n", {"cold", "link_name"}, {"export", "no_instrumentation"}},
+		{"\npackage game\n\nsum :: asm(a: u64) [ #<|> ] { mov a, a }\n", {"align_stack", "clobber", "preserve", "pure", "volatile"}, {"load", "partial"}},
+		{"\npackage game\n\nEntity :: struct {\n\tname: string `<|>`\n}\n", {"json", "fmt", "cbor"}, {"parse", "health"}},
+	}
+	for c in cases {
+		client := start_server(t, c.source)
+		expect_completions(client, c.source, c.includes, c.excludes)
+		stop_server(client)
+	}
+}

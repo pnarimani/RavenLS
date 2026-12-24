@@ -31,6 +31,10 @@ offer_texts :: proc(c: ^Completer) {
 	if kind_at(c, last) != .String {
 		return
 	}
+	if is_field_tag(c) {
+		offer_field_tag(c)
+		return
+	}
 	#partial switch kind_at(c, last - 1) {
 	case .Proc:
 		add_values(c, CONVENTIONS)
@@ -48,6 +52,141 @@ offer_texts :: proc(c: ^Completer) {
 		case "default_calling_convention":
 			add_values(c, CONVENTIONS)
 		}
+	}
+}
+
+@(private = "file")
+Tag_Position :: struct {
+	key:              string,
+	used:             map[string]bool,
+	in_value:         bool,
+	key_start, key_end: int,
+}
+
+@(private = "file")
+is_field_tag :: proc(c: ^Completer) -> bool {
+	level := innermost(c)
+	return level.bracket == .Struct || level.bracket == .Bit_Field
+}
+
+@(private = "file")
+tag_position :: proc(c: ^Completer) -> (position: Tag_Position, ok: bool) {
+	last := len(c.lexemes) - 1
+	if last < 0 || c.lexemes[last].kind != .String || !is_field_tag(c) {
+		return
+	}
+	lexeme := c.lexemes[last]
+	text := c.text[lexeme.start:lexeme.end]
+	if len(text) < 1 || text[0] != '`' && text[0] != '"' {
+		return
+	}
+	quote := text[0]
+	content_start := lexeme.start + 1
+	content_end := lexeme.end
+	if len(text) >= 2 && text[len(text) - 1] == quote {
+		content_end = lexeme.end - 1
+	}
+	cursor := c.start + len(c.prefix)
+	if cursor < content_start {
+		cursor = content_start
+	}
+	if cursor > content_end {
+		return
+	}
+	content := c.text[content_start:content_end]
+	pos := cursor - content_start
+	position.used = make(map[string]bool, context.temp_allocator)
+	offset := 0
+	for offset < len(content) {
+		for offset < len(content) && content[offset] == ' ' {
+			offset += 1
+		}
+		if offset >= len(content) {
+			break
+		}
+		if pos < offset {
+			position.key_start = content_start + pos
+			position.key_end = content_start + pos
+			return position, true
+		}
+		key_start := offset
+		for offset < len(content) {
+			ch := content[offset]
+			if ch == ':' || ch == '"' || ch < ' ' || ch == 0x7f {
+				break
+			}
+			offset += 1
+		}
+		key := content[key_start:offset]
+		if pos <= offset {
+			position.key_start = content_start + key_start
+			position.key_end = content_start + offset
+			return position, true
+		}
+		if offset + 1 < len(content) && content[offset] == ':' && content[offset + 1] == '"' {
+			value_start := offset + 2
+			offset = value_start
+			for offset < len(content) {
+				if content[offset] == '\\' {
+					offset += 2
+					continue
+				}
+				if content[offset] == '"' {
+					break
+				}
+				offset += 1
+			}
+			value_end := min(offset, len(content))
+			if pos >= value_start && pos <= value_end {
+				position.key = key
+				position.in_value = true
+				position.key_start = content_start + value_start
+				position.key_end = content_start + value_end
+				return position, true
+			}
+			if key != "" {
+				position.used[key] = true
+			}
+			if offset < len(content) {
+				offset += 1
+				continue
+			}
+			break
+		}
+		break
+	}
+	position.key_start = content_start + pos
+	position.key_end = content_start + pos
+	return position, true
+}
+
+@(private = "file")
+offer_field_tag :: proc(c: ^Completer) {
+	position, ok := tag_position(c)
+	if !ok {
+		return
+	}
+	if position.in_value {
+		if position.key == "json" {
+			offer(c, {label = "omitempty", kind = .Value})
+		}
+		return
+	}
+	expands := c.ctx.client.capabilities.text_document.completion.completion_item.snippets
+	for word, i in documentation.words_of(.Struct_Tag) {
+		if position.used[word.name] {
+			continue
+		}
+		insert := strings.concatenate({word.name, ":\"$1\"" if expands else ":\"\""})
+		offer(c, {
+			label   = word.name,
+			kind    = .Property,
+			insert  = insert,
+			snippet = expands,
+			order   = i32(i),
+			start   = position.key_start,
+			end     = position.key_end,
+		})
 	}
 }
 

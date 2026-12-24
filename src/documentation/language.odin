@@ -13,6 +13,7 @@ Word_Kind :: enum {
 	Analysis,
 	Builtin,
 	Intrinsic,
+	Struct_Tag,
 }
 
 Word :: struct {
@@ -41,6 +42,8 @@ words_of :: proc(kind: Word_Kind) -> []Word {
 		return BUILTINS
 	case .Intrinsic:
 		return INTRINSICS
+	case .Struct_Tag:
+		return STRUCT_TAGS
 	}
 	return nil
 }
@@ -241,6 +244,7 @@ DIRECTIVES := []Word {
 
 @(private = "file", rodata)
 ATTRIBUTES := []Word {
+	{"align", "Sets the alignment of the variable in bytes."},
 	{"builtin", "Makes the name visible everywhere without an import. Only `base:runtime` may use it."},
 	{"cold", "The procedure is rarely called, so the compiler moves it out of the way."},
 	{"default_calling_convention", "The calling convention of all procedures in this `foreign` block."},
@@ -297,6 +301,19 @@ ATTRIBUTES := []Word {
 	{"tag", "Attaches a text to the declaration."},
 	{"test", "The procedure is a test that `odin test` runs."},
 	{"thread_local", "Every thread has a variable of its own."},
+}
+
+@(private = "file", rodata)
+STRUCT_TAGS := []Word {
+	{"args", "How `core:flags` reads this field from the command line."},
+	{"cbor", "The key in CBOR."},
+	{"cbor_tag", "The CBOR tag number or identifier for this field."},
+	{"dynlib", "The symbol to look up in the library for this field, in place of its name."},
+	{"fmt", "How `fmt` prints or reads this field: a verb, with optional flags, width and precision."},
+	{"json", "The key in JSON. `-` skips the field, and `omitempty` after a comma leaves it out when it is empty."},
+	{"jsoncomment", "A comment to write above this field in JSON."},
+	{"raw_union_tag", "The type name to use for this field when formatting a raw union."},
+	{"usage", "The help text for this command-line flag."},
 }
 
 @(private = "file", rodata)
