@@ -165,22 +165,21 @@ const featureChecks: Record<string, (feature: Feature, place: Place) => Promise<
 	},
 
 	'code action': async (feature, { document, position, client }) => {
-		const range = new vscode.Range(position, document.positionAt(document.offsetAt(position) + (feature.select ?? 0)));
+		const selection = new vscode.Selection(position, document.positionAt(document.offsetAt(position) + (feature.select ?? 0)));
+		const editor = await vscode.window.showTextDocument(document);
+		const extract = vscode.CodeActionKind.RefactorExtract.value;
 		let renamed = '';
 		client.middleware.prepareRename = (asked, start, token, next) => {
 			renamed = asked.getText(asked.getWordRangeAtPosition(start));
 			return next(asked, start, token);
 		};
 		await eventually(async () => {
-			const actions = await ask<vscode.CodeAction[]>('vscode.executeCodeActionProvider', document.uri, range);
-			const action = actions.find(({ title }) => title === feature.title);
-			if (action?.edit === undefined) {
-				return '';
+			const offered = await ask<vscode.CodeAction[]>('vscode.executeCodeActionProvider', document.uri, selection, extract);
+			if (offered[0]?.title !== feature.title) {
+				return offered.map(({ title }) => title).join('\n');
 			}
-			await vscode.workspace.applyEdit(action.edit);
-			if (action.command !== undefined) {
-				await vscode.commands.executeCommand(action.command.command, ...action.command.arguments ?? []);
-			}
+			editor.selection = selection;
+			await vscode.commands.executeCommand('editor.action.codeAction', { kind: extract, apply: 'first' });
 			await until(() => renamed !== '', 'the editor does not start to rename');
 			return `renaming ${renamed}`;
 		}, feature.expect);
