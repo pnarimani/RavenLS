@@ -198,6 +198,10 @@ write_use :: proc(found: ^Inlining, value: ^Value_Info, usage: ^usages.Usage, ot
 	if is_typing_needed(found, value, usage.session, file, path) {
 		write_typed(&text, found, value, file, start)
 	} else {
+		if place, is_needless := pointed_to(usage.session, file, path, node); is_needless {
+			node = place
+			first, last = node.pos.offset, node.end.offset
+		}
 		parenthesized := refactor.needs_parentheses(file.text, path, node)
 		if parenthesized {
 			refactor.write(&text, "(")
@@ -208,6 +212,32 @@ write_use :: proc(found: ^Inlining, value: ^Value_Info, usage: ^usages.Usage, ot
 		}
 	}
 	refactor.finish_text(&text)
+}
+
+@(private = "file")
+pointed_to :: proc(session: ^sema.Session, file: ^syntax.File, path: []^ast.Node, value: ^ast.Expr) -> (place: ^ast.Expr, ok: bool) {
+	if len(path) < 2 {
+		return
+	}
+	selector := path[len(path) - 2].derived.(^ast.Selector_Expr) or_return
+	address := value.derived.(^ast.Unary_Expr) or_return
+	if cast(^ast.Node)selector.expr != path[len(path) - 1] || address.op.kind != .And {
+		return
+	}
+	#partial switch operand in address.expr.derived {
+	case ^ast.Ident, ^ast.Selector_Expr:
+		return address.expr, true
+	case ^ast.Index_Expr:
+		type := sema.base_type(sema.type_of_expression(session, file, operand.expr))
+		if type == nil {
+			return
+		}
+		#partial switch _ in type.variant {
+		case sema.Array, sema.Slice, sema.Dynamic_Array:
+			return address.expr, true
+		}
+	}
+	return
 }
 
 @(private = "file")

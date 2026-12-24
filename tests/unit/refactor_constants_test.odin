@@ -574,3 +574,29 @@ inline_variable_leaves_no_semicolon_behind :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+inline_variable_does_not_write_what_the_place_does_anyway :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE, `
+ package game
+
+ use :: proc(value: f32) {}
+
+ run :: proc() {
+-	x<|> := 7
+-	use(f32(x))
++	use(f32(7))
+ }
+`)
+	expect_refactoring(t, INLINE, `
+ package game
+
+ Point :: struct { hp: int }
+
+ run :: proc(ps: []Point, i: int) {
+-	p<|> := &ps[i]
+-	p.hp = 1
++	ps[i].hp = 1
+ }
+`)
+}

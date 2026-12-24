@@ -132,7 +132,7 @@ declaration_problem :: proc(found: ^Inlining) -> refactor.Reason {
 	case len(declaration.values) == 0:
 		return "it has no value where it is declared"
 	case len(declaration.values) != len(declaration.names):
-		return "it is one of several values of a call"
+		return "it is one of several values of one expression"
 	}
 	found.value = declaration.values[found.index]
 	if _, is_undefined := found.value.derived.(^ast.Undef); is_undefined {
