@@ -13,6 +13,7 @@ FORMAT_TIDY_FILE :: Benchmark{"format 5,000 tidy lines after an edit", Latency{1
 FORMAT_UNTIDY_FILE :: Benchmark{"format 5,000 untidy lines after an edit", Latency{10 * time.Millisecond, 500, format_untidy_file}}
 FORMAT_LINE_BREAK :: Benchmark{"format after typing a line break", Latency{5 * time.Millisecond, 1_000, format_after_line_break}}
 FORMAT_BRACE :: Benchmark{"format after typing a closing brace", Latency{5 * time.Millisecond, 1_000, format_after_brace}}
+FORMAT_WIDE_TABLE :: Benchmark{"format a table of 300 rows with 600 columns", Latency{600 * time.Millisecond, 20, format_wide_table}}
 
 @(private = "file")
 URI :: "file:///bench.odin"
@@ -55,11 +56,11 @@ type_and_ask :: proc(editor: ^Editor, recorder: ^Recorder, change: lsp.Content_C
 }
 
 @(private = "file")
-format_file :: proc(recorder: ^Recorder, code: string, least_answer, most_answer: int) {
+format_file :: proc(recorder: ^Recorder, code, after: string, least_answer, most_answer: int) {
 	editor: Editor
 	recorder.is_failed ||= !open_editor(&editor, code)
 	defer server.finish(editor.running)
-	cursor := position_after(code, TYPED_AFTER)
+	cursor := position_after(code, after)
 	for next_sample(recorder) {
 		is_insertion := editor.version % 2 == 0
 		change := lsp.Content_Change {
@@ -73,11 +74,15 @@ format_file :: proc(recorder: ^Recorder, code: string, least_answer, most_answer
 }
 
 format_tidy_file :: proc(recorder: ^Recorder) {
-	format_file(recorder, real_code(), 0, 200_000)
+	format_file(recorder, real_code(), TYPED_AFTER, 0, 200_000)
 }
 
 format_untidy_file :: proc(recorder: ^Recorder) {
-	format_file(recorder, untidy_code(), 300_000, max(int))
+	format_file(recorder, untidy_code(), TYPED_AFTER, 300_000, max(int))
+}
+
+format_wide_table :: proc(recorder: ^Recorder) {
+	format_file(recorder, wide_table(), "[][]int{\n", 10_000, max(int))
 }
 
 format_after_line_break :: proc(recorder: ^Recorder) {
@@ -139,5 +144,26 @@ untidy_code :: proc() -> string {
 			strings.write_string(&result, "\n")
 		}
 	}
+	return strings.to_string(result)
+}
+
+@(private = "file")
+wide_table :: proc() -> string {
+	result := strings.builder_make()
+	digits := [?]u32{10, 100, 1_000, 10_000, 100_000}
+	strings.write_string(&result, "package table\n\nTABLE := [][]int{\n")
+	for row in 0 ..< 300 {
+		strings.write_string(&result, "\t{")
+		for column in 0 ..< 600 {
+			mixed := u32(row * 600 + column) * 2654435761
+			if mixed % 3 == 0 {
+				strings.write_string(&result, "  ")
+			}
+			fmt.sbprint(&result, mixed % digits[(mixed >> 16) % 5])
+			strings.write_string(&result, ", ")
+		}
+		strings.write_string(&result, "},\n")
+	}
+	strings.write_string(&result, "}\n")
 	return strings.to_string(result)
 }

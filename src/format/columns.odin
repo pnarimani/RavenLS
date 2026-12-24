@@ -352,18 +352,13 @@ link_distant_lines :: proc(state: ^State, members: ^[dynamic]Member) {
 @(private = "file")
 link_to_line :: proc(state: ^State, members: ^[dynamic]Member, index: i32, line, other_line: int) -> bool {
 	token := state.tokens[index]
-	for other in state.lines[other_line].first_token + 1 ..< end_of_line(state, other_line) {
-		candidate := state.tokens[other]
-		if candidate.old_column < token.old_column {
-			continue
-		}
-		if candidate.old_column == token.old_column && have_same_part(state, other, index) {
-			link(state, members, other, index, other_line, line, .Left)
-			return state.tokens[index].column != 0
-		}
-		break
+	end := end_of_line(state, other_line)
+	other := first_at_column(state, state.lines[other_line].first_token + 1, end, token.old_column)
+	if other >= end || state.tokens[other].old_column != token.old_column || !have_same_part(state, other, index) {
+		return false
 	}
-	return false
+	link(state, members, other, index, other_line, line, .Left)
+	return state.tokens[index].column != 0
 }
 
 @(private = "file")
@@ -472,10 +467,7 @@ link_lines_above :: proc(state: ^State, members: ^[dynamic]Member, id: i32, star
 	column := &state.columns[id]
 	for line := state.lines[start].sibling; line >= 0; line = state.lines[line].sibling {
 		found := false
-		if has_member_in(state, int(line), id) {
-			return
-		}
-		for index in first_cell(state, int(line)) ..< end_of_line(state, int(line)) {
+		for index in first_candidate(state, int(line), column^) ..< end_of_line(state, int(line)) {
 			token := &state.tokens[index]
 			if token.old_column > max(column.old_start, column.old_end) {
 				break
@@ -501,6 +493,34 @@ link_lines_above :: proc(state: ^State, members: ^[dynamic]Member, id: i32, star
 			return
 		}
 	}
+}
+
+@(private = "file")
+first_at_column :: proc(state: ^State, start, end, column: i32) -> i32 {
+	low, high := start, end
+	for low < high {
+		middle := (low + high) / 2
+		if state.tokens[middle].old_column < column {
+			low = middle + 1
+		} else {
+			high = middle
+		}
+	}
+	return low
+}
+
+@(private = "file")
+first_candidate :: proc(state: ^State, line: int, column: Column) -> i32 {
+	start, end := first_cell(state, line), end_of_line(state, line)
+	found := first_at_column(state, start, end, column.old_start)
+	if column.side == .Left || column.part != .Value {
+		return found
+	}
+	cell := first_at_column(state, start, end, column.old_end) - 1
+	for cell > start && !separates_cells(state, cell) {
+		cell -= 1
+	}
+	return max(min(cell, found), start)
 }
 
 @(private = "file")
