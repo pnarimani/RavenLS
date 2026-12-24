@@ -315,3 +315,20 @@ store :: proc(code: []u8, word: u16) {
 }
 `)
 }
+
+@(test)
+formatting_keeps_blanks_behind_a_bracket_that_line_up_with_the_next_line :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+ main :: proc() {
+ 	b := u8( v        & 31) << 3
+ 	g := u8((v >>  5) & 31) << 3
+ 	r := u8((v >> 10) & 31) << 3
+ 	case_of( 100,   7)
+ 	case_of( 32000, 3)
+-	stray( 1)
++	stray(1)
+ }
+`)
+}
