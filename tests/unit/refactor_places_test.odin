@@ -365,3 +365,55 @@ inline_variable_leaves_an_element_of_append_to_the_type_of_its_array :: proc(t: 
  }
 `)
 }
+
+@(test)
+inline_variable_parenthesizes_a_transmute_and_a_literal_in_a_header :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE, `
+ package game
+
+ run :: proc(a: u8, x: u16) {
+-	wo<|>rd := transmute(u16)[2]u8{a, 1}
+-	if word == x {}
++	if (transmute(u16)[2]u8{a, 1}) == x {}
+ }
+`)
+	expect_refactoring(t, "Inline constant", `
+ package game
+
+ run :: proc() {
+-	LI<|>ST :: [3]int{1, 2, 3}
+-	for x in LIST {
++	for x in ([3]int{1, 2, 3}) {
+ 		_ = x
+ 	}
+ }
+`)
+}
+
+@(test)
+extract_variable_keeps_the_argument_of_an_alias_of_an_intrinsic :: proc(t: ^testing.T) {
+	expect_no_code_action(t, EXTRACT, `
+ package game
+
+ import "base:intrinsics"
+
+ wide :: intrinsics.constant_utf16_cstring
+
+ run :: proc() {
+ 	_ = wide(<sel|"NUL"|>)
+ }
+`)
+}
+
+@(test)
+inline_constant_says_at_once_that_a_library_declares_it :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, "Inline constant", "declared in a library", `
+ package game
+
+ import "core:math"
+
+ run :: proc() {
+ 	_ = math.P<|>I
+ }
+`, at_once = true)
+}

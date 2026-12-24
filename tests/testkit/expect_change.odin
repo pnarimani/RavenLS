@@ -146,7 +146,7 @@ expect_refactoring :: proc(target: Target, title: string, diff: string, name := 
 	expect_code_action(target, lsp.REFACTOR, title, diff, name, loc, is_open, is_indexed = is_indexed)
 }
 
-expect_refused_refactoring :: proc(target: Target, title: string, reason: string, source: string, is_indexed := false, loc := #caller_location) {
+expect_refused_refactoring :: proc(target: Target, title: string, reason: string, source: string, is_indexed := false, at_once := false, loc := #caller_location) {
 	context.allocator = context.temp_allocator
 	t := tester_of(target)
 	project := parse_or_report(t, source, loc)
@@ -169,6 +169,10 @@ expect_refused_refactoring :: proc(target: Target, title: string, reason: string
 		if !strings.contains(disabled.reason, reason) {
 			report(t, loc, "%q is refused for another reason.\nexpected: %s\nactual: %s", title, reason, disabled.reason)
 		}
+		return
+	}
+	if at_once {
+		report(t, loc, "%q should be offered as disabled, because %q", title, reason)
 		return
 	}
 	if action.data != nil {
