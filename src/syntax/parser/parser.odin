@@ -1357,7 +1357,9 @@ parse_switch_stmt :: proc(p: ^Parser) -> ^ast.Stmt {
 		p.block_open = outer_block
 
 		body = new_node(p, ast.Block_Stmt, open.pos, end_pos(close))
+		body.open = open.pos
 		body.stmts = clauses[:]
+		body.close = close.pos
 	} else {
 		error(p, p.curr_tok.pos, "expected '{{', got '%s'", tokenizer.token_to_string(p.curr_tok))
 		body = new_node(p, ast.Block_Stmt, p.curr_tok.pos, p.curr_tok.pos)
