@@ -354,3 +354,30 @@ pair :: proc() -> (found: bool) {
 }
 ` + RETURN_NAMES_ON, .Parameter, false, true)
 }
+
+@(test)
+calls_with_an_optional_second_result_count_once_in_a_list :: proc(t: ^testing.T) {
+	expect_hints(t, `
+package main
+
+maybe :: proc() -> (int, bool) #optional_ok {
+	return 1, true
+}
+
+two :: proc(amount: int, fits: bool) {}
+
+pair :: proc() -> (total: int, found: bool) {
+	return «total =»maybe(), «found =»true
+}
+
+step :: proc() {
+	two(«amount:»maybe(), «fits:»false)
+}
+` + RETURN_NAMES_AND_PARAMETERS)
+}
+
+@(private = "file")
+RETURN_NAMES_AND_PARAMETERS :: `
+=== odinls.json
+{"inlay_hints": {"return_names": true}}
+`

@@ -101,7 +101,7 @@ call_written :: proc(reading: Reading, call: ^ast.Call_Expr) -> (parameters: []^
 
 values_written :: proc(reading: Reading, expression: ^ast.Expr) -> int {
 	finding := reading.in_program.package_.memo[expression]
-	if finding != nil && finding.type != nil {
+	if finding != nil && finding.type != nil && finding.mode != .Optional_Ok {
 		if tuple, is_tuple := finding.type.variant.(Tuple); is_tuple {
 			return len(tuple.types)
 		}
