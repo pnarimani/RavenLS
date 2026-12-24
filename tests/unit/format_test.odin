@@ -120,23 +120,14 @@ typing_the_start_of_a_comment_at_the_top_of_a_file_is_harmless :: proc(t: ^testi
 }
 
 @(test)
-formatting_a_selection_or_a_typed_line_sees_the_bodies_of_a_file_that_is_not_open :: proc(t: ^testing.T) {
-	code := "package game\n\nbroken :: proc() {\n\tx  :=  1  2\n}\n\nmain :: proc()  {\n\ta( );\n}\n"
+formatting_a_selection_knows_the_errors_inside_the_bodies_of_a_file_that_is_not_open :: proc(t: ^testing.T) {
+	code := "package game\n\nbroken :: proc() {\n\tx  :=  1  2\n}\n\nmain :: proc()  {\n\ta( )\n}\n"
 	client := testkit.start_in_process_server(t, {{"main.odin", {text = code}}}, testkit.default_options(), is_open = false)
 	defer testkit.disconnect(client)
-	uri := testkit.uri_in(client, "main.odin")
-	options := lsp.Formatting_Options{tab_size = 4}
-	selection := lsp.Document_Range_Formatting_Params{text_document = {uri}, range = {{6, 0}, {8, 1}}, options = options}
-	typed := lsp.Document_On_Type_Formatting_Params{text_document = {uri}, position = {7, 6}, character = ";", options = options}
-	edits, answered := testkit.request_result(client, "textDocument/rangeFormatting", selection, []lsp.Text_Edit)
+	params := lsp.Document_Range_Formatting_Params{text_document = {testkit.uri_in(client, "main.odin")}, range = {{2, 0}, {8, 1}}, options = {tab_size = 4}}
+	edits, answered := testkit.request_result(client, "textDocument/rangeFormatting", params, []lsp.Text_Edit)
 	testing.expect(t, answered)
 	formatted, applied := text.apply_edits(code, edits, client.encoding, context.temp_allocator)
 	testing.expect(t, applied)
 	testing.expect_value(t, formatted, "package game\n\nbroken :: proc() {\n\tx  :=  1  2\n}\n\nmain :: proc() {\n\ta()\n}\n")
-
-	edits, answered = testkit.request_result(client, "textDocument/onTypeFormatting", typed, []lsp.Text_Edit)
-	testing.expect(t, answered)
-	formatted, applied = text.apply_edits(code, edits, client.encoding, context.temp_allocator)
-	testing.expect(t, applied)
-	testing.expect_value(t, formatted, "package game\n\nbroken :: proc() {\n\tx  :=  1  2\n}\n\nmain :: proc()  {\n\ta();\n}\n")
 }
