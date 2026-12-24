@@ -1,5 +1,7 @@
 package unit_tests
 
+import "../../src/lsp"
+import "../../src/text"
 import "../probes/index_methods"
 import "../testkit"
 import "core:strings"
@@ -655,4 +657,52 @@ a_value_of_a_generic_type_only_goes_where_nothing_is_asked_of_it :: proc(t: ^tes
 	client := testkit.start_indexed_server(t, source)
 	defer testkit.stop_server(client)
 	expect_completions(client, source, {"anything"}, {"floats"})
+}
+
+@(test)
+line_ends_and_a_byte_order_mark_stay_as_they_are :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	head :: "\ufeffpackage game\r\n\r\n"
+	body :: "main :: proc(name: string) {\r\n\tif true {\r\n\t\t"
+	asked := strings.concatenate({head, body, "name.shou\r\n\t}\r\n}\r\n"})
+	files := []testkit.Project_File{{path = "main.odin", source = {text = asked}}, {path = "geometry/geometry.odin", source = {text = "package geometry\r\n\r\nshout :: proc(text: string) {}\r\n"}}}
+	options := testkit.with_index(testkit.default_options())
+	options.odin_root = testkit.fixture_root()
+	client := testkit.start_in_process_server(t, files, options)
+	defer testkit.stop_server(client)
+	testkit.wait_for_index(client)
+	cursor := len(head) + len(body) + len("name.shou")
+	params := lsp.Completion_Params{text_document = {testkit.uri_in(client, "main.odin")}, position = testkit.position_in(client, asked, cursor)}
+	list, _ := testkit.request_result(client, "textDocument/completion", params, lsp.Completion_List)
+	for item in list.items {
+		if item.label == "shout" {
+			edits := make([dynamic]lsp.Text_Edit)
+			append(&edits, item.text_edit.(lsp.Text_Edit))
+			append(&edits, ..item.additional_text_edits)
+			changed, _ := text.apply_edits(asked, edits[:], client.encoding)
+			testing.expect_value(t, changed, strings.concatenate({head, "import \"geometry\"\r\n\r\n", body, "geometry.shout(name)\r\n\t}\r\n}\r\n"}))
+			return
+		}
+	}
+	testing.expect(t, false, "shout is not offered")
+}
+
+@(test)
+a_syntax_error_elsewhere_hides_no_fake_method :: proc(t: ^testing.T) {
+	source := testkit.join_source("=== main.odin\npackage game\n\nshout :: proc(s: string) {}\n\nbroken :: proc() {\n\tx := \n\ty := (1 +\n}\n\nmain :: proc(name: string) {\n\tname.<|>\n}\n")
+	client := testkit.start_indexed_server(t, source)
+	defer testkit.stop_server(client)
+	expect_completions(client, source, {"shout"})
+}
+
+@(test)
+without_an_index_fields_are_still_offered :: proc(t: ^testing.T) {
+	source := testkit.join_source("=== main.odin\npackage game\n\nPlayer :: struct { health: int }\nheal :: proc(p: Player) {}\n\nmain :: proc(player: Player) {\n\tplayer.<|>\n}\n")
+	options := testkit.default_options()
+	options.odin_root = testkit.fixture_root()
+	files, problem := testkit.parse_project(source)
+	testing.expect_value(t, problem, "")
+	client := testkit.start_in_process_server(t, files, options)
+	defer testkit.stop_server(client)
+	expect_completions(client, source, {"health"}, {"heal"})
 }
