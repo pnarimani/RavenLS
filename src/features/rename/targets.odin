@@ -1,5 +1,6 @@
 package rename
 
+import "../../refactor"
 import "../../usages"
 import "core:fmt"
 
@@ -17,7 +18,7 @@ check_other_targets :: proc(plan: ^Plan) {
 	for target in usages.targets_with_variants(plan.search, plan.subject) {
 		comparison := Comparison{plan, target.name}
 		usages.visit_for_target(plan.search, plan.subject, target, &comparison, compare_with_plan)
-		if plan.reason != "" || is_cancelled(plan) {
+		if plan.reason != "" || refactor.is_cancelled(plan) {
 			return
 		}
 	}
@@ -27,9 +28,9 @@ check_other_targets :: proc(plan: ^Plan) {
 compare_with_plan :: proc(usage: ^usages.Usage, comparison: ^Comparison) {
 	plan := comparison.plan
 	is_ours := usages.is_subject(usage.session, usage.written, plan.subject)
-	if usage.file.text[usage.start:usage.end] != plan.subject.name || is_ours == is_planned(plan, usage.file.path, usage.start) {
+	if usage.file.text[usage.start:usage.end] != plan.subject.name || is_ours == refactor.is_planned(plan, usage.file.path, usage.start) {
 		return
 	}
 	meaning := "this one only" if is_ours else "something else"
-	refuse(plan, fmt.aprintf("%q in %s is %s for %s", plan.subject.name, place_of(plan.search, usage.file, usage.start), meaning, comparison.target))
+	refactor.refuse(plan, fmt.aprintf("%q in %s is %s for %s", plan.subject.name, refactor.place_of(plan.search, usage.file, usage.start), meaning, comparison.target))
 }

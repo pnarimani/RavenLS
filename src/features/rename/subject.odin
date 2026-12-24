@@ -3,7 +3,6 @@ package rename
 import "../../sema"
 import "../../syntax"
 import "../../usages"
-import "../../workspace"
 import "core:fmt"
 import "core:odin/ast"
 import "core:odin/tokenizer"
@@ -95,19 +94,6 @@ problem_with_name :: proc(name: string, subject: ^usages.Subject) -> string {
 		}
 	}
 	return ""
-}
-
-@(private)
-place_of :: proc(search: ^usages.Search, file: ^syntax.File, offset: int) -> string {
-	line := strings.count(file.text[:offset], "\n") + 1
-	path := file.path
-	for root in search.view.settings.roots {
-		if workspace.is_inside(path, root) {
-			path = path[len(root) + 1:]
-			break
-		}
-	}
-	return fmt.aprintf("%s:%d", path, line)
 }
 
 @(private)

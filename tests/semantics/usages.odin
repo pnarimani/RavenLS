@@ -36,8 +36,21 @@ COMPARISON_TIMEOUT :: 10 * time.Minute
 USAGE_METHODS := []request.Method{request.method(USAGE_METHOD, compare_usages, speed = .Slow)}
 
 compare_usages_in :: proc(client: ^testkit.Client, directory: string, stride := 1, loc := #caller_location) -> Usage_Report {
-	report, _ := testkit.request_result(client, USAGE_METHOD, Usage_Params{directory, stride}, Usage_Report, loc, COMPARISON_TIMEOUT)
+	answered, _ := testkit.request_result(client, USAGE_METHOD, Usage_Params{directory, stride}, Usage_Report, loc, COMPARISON_TIMEOUT)
+	report := answered
+	report.problem = strings.clone(answered.problem)
+	report.missing = clone_all(answered.missing)
+	report.wrong = clone_all(answered.wrong)
 	return report
+}
+
+@(private = "file")
+clone_all :: proc(texts: []string) -> []string {
+	clones := make([]string, len(texts))
+	for text, i in texts {
+		clones[i] = strings.clone(text)
+	}
+	return clones
 }
 
 start_for_usages :: proc(t: ^testing.T, directory: string) -> ^testkit.Client {

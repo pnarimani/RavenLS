@@ -402,7 +402,6 @@ recorded_type :: proc(c: ^Program, scope: ^Scope, expression: ^ast.Expr) -> ^Typ
 	return check_value(c, scope, expression).type
 }
 
-@(private)
 is_comparison :: proc(kind: tokenizer.Token_Kind) -> bool {
 	#partial switch kind {
 	case .Cmp_Eq, .Not_Eq, .Lt, .Gt, .Lt_Eq, .Gt_Eq:

@@ -2,6 +2,7 @@ package sema
 
 import "core:odin/ast"
 import "core:slice"
+import "core:strings"
 
 @(private)
 MAX_DISTANCE :: 10
@@ -223,16 +224,23 @@ collect_arguments :: proc(c: ^Program, scope: ^Scope, node: ^ast.Call_Expr, rece
 @(private)
 parameter_of :: proc(procedure: ^Procedure, arguments: []Argument, index: int) -> int {
 	if arguments[index].name != nil {
-		for parameter, i in procedure.parameters {
-			if parameter.name == arguments[index].name.name {
-				return i
-			}
-		}
-		return -1
+		return parameter_position(procedure, arguments[index].name.name, 0)
 	}
 	position := 0
 	for argument in arguments[:index] {
 		position += int(argument.name == nil)
+	}
+	return parameter_position(procedure, "", position)
+}
+
+parameter_position :: proc(procedure: ^Procedure, name: string, position: int) -> int {
+	if name != "" {
+		for parameter, i in procedure.parameters {
+			if parameter.name == name {
+				return i
+			}
+		}
+		return -1
 	}
 	for parameter, i in procedure.parameters {
 		if .Variadic in parameter.flags && position >= i {
@@ -285,7 +293,6 @@ type_of_argument :: proc(c: ^Program, parameter: ^Symbol, argument: Argument) ->
 	return type
 }
 
-@(private)
 is_shaped_by_hint :: proc(expression: ^ast.Expr) -> bool {
 	if expression == nil {
 		return false
@@ -741,7 +748,7 @@ members_of_group :: proc(c: ^Program, group: ^Symbol) -> []^Symbol {
 	return members[:]
 }
 
-@(private = "file")
+@(private)
 collect_members :: proc(c: ^Program, group: ^Symbol, members: ^[dynamic]^Symbol, depth: int) {
 	resolve_symbol(c, group)
 	if depth > MAX_USING_DEPTH {
@@ -846,23 +853,41 @@ check_configuration :: proc(c: ^Program, scope: ^Scope, node: ^ast.Call_Expr) ->
 	if !is_ident {
 		return default
 	}
+	text, is_defined := defined_value(c, name.name)
+	if !is_defined {
+		return default
+	}
+	switch text {
+	case "true":
+		return {mode = .Constant, type = basic(.Untyped_Bool), value = true}
+	case "false":
+		return {mode = .Constant, type = basic(.Untyped_Bool), value = false}
+	}
+	if number := parse_integer(text); number != nil {
+		return {mode = .Constant, type = basic(.Untyped_Integer), value = number}
+	}
+	if number := parse_float(text); number != nil {
+		return {mode = .Constant, type = basic(.Untyped_Float), value = number}
+	}
+	return {mode = .Constant, type = basic(.Untyped_String), value = text}
+}
+
+@(private)
+defined_value :: proc(c: ^Program, name: string) -> (value: string, is_defined: bool) {
 	for define in c.settings.defines {
-		if define.name == name.name {
-			switch define.value {
-			case "true":
-				return {mode = .Constant, type = basic(.Untyped_Bool), value = true}
-			case "false":
-				return {mode = .Constant, type = basic(.Untyped_Bool), value = false}
-			}
-			if number := parse_integer(define.value); number != nil {
-				return {mode = .Constant, type = basic(.Untyped_Integer), value = number}
-			}
-			if number := parse_float(define.value); number != nil {
-				return {mode = .Constant, type = basic(.Untyped_Float), value = number}
-			}
-			return {mode = .Constant, type = basic(.Untyped_String), value = define.value}
+		if define.name == name {
+			return define.value, true
 		}
 	}
-	return default
+	for flag in c.settings.check_flags {
+		if !strings.has_prefix(flag, "-define:") {
+			continue
+		}
+		defined, separator, given := strings.partition(flag[len("-define:"):], "=")
+		if defined == name && separator != "" {
+			return given, true
+		}
+	}
+	return "", false
 }
 

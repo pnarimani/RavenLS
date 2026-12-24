@@ -339,3 +339,52 @@ hover_shows_the_way_through_a_field_with_a_tag :: proc(t: ^testing.T) {
 	source := "\npackage game\n\nBase :: struct { x: int }\nPoint :: struct { using base: Base `json:\"b\"` }\n\nmain :: proc(p: Point) { print(p.<|>x) }\n"
 	expect_hover(t, source, "Through `` using base: Base `json:\"b\"` ``")
 }
+
+@(test)
+a_type_is_shown_by_the_name_the_declaration_wrote :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+Vec :: [2]f32
+
+position :: proc() -> Vec { return {} }
+
+main :: proc() {
+	a<|>t := position()
+}
+`, "```odin\nat: Vec = position()\n```")
+}
+
+@(test)
+a_type_is_never_shown_as_a_built_in_type_that_it_is_not :: proc(t: ^testing.T) {
+	expect_hover(t, `
+=== main.odin
+package main
+
+import "c"
+
+main :: proc() {
+	wid<|>th := c.width()
+}
+=== c/c.odin
+package c
+
+int :: i32
+
+width :: proc() -> int { return 1 }
+`, "```odin\nwidth: i32 = c.width()\n```")
+}
+
+@(test)
+hover_knows_the_names_declared_below_a_field_being_typed :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+main :: proc() {
+	m: map[string]int
+	x := m.
+	data, ok := m["a"]
+	_ = da<|>ta
+}
+`, "```odin\ndata: int\n```")
+}

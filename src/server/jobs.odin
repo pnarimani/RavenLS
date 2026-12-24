@@ -47,6 +47,7 @@ start_job :: proc(server: ^Server, method: request.Method, message: lsp.Message,
 	request.begin(&job.ctx, &server.state.client, snapshot.retain(current_view(server)), &server.semantics, &server.providers)
 	job.ctx.output = {server, send_from_request, change_from_request}
 	job.ctx.turns = {job, take_turn}
+	job.ctx.results = &server.results
 
 	{
 		sync.guard(&server.running.mutex)
@@ -143,10 +144,10 @@ run_job :: proc(data: rawptr) {
 	remove_job(&server.running, job)
 	send(server, response)
 	request.end(&job.ctx)
-	had_turn := job.ctx.has_turn
+	had_turn, turn := job.ctx.has_turn, job.ctx.turn
 	arenas.release(&server.messages, arena)
 	if had_turn {
-		give_turn_back(server)
+		give_turn_back(server, turn)
 	}
 }
 

@@ -13,13 +13,15 @@ A package may import only the packages listed next to it, plus `base` and `core`
 | `src/lsp` | Message framing, JSON-RPC, one file of protocol types per feature | `text` |
 | `src/syntax` | Immutable file versions, lazy parsing, nodes at an offset | `arenas`, `text`, `syntax/parser` |
 | `src/syntax/parser` | Altered copy of `core:odin/parser` that produces the same `core:odin/ast` | |
-| `src/workspace` | Config, Odin root, collections, targets, package listing, disk files, reading in bulk | `arenas`, `cancellation`, `syntax` |
+| `src/format` | The formatter: finds the edits for a file, a selection or a typed character, and checks them | `syntax/parser` |
+| `src/workspace` | Config, Odin root, collections, targets, package listing, disk files, reading in bulk | `arenas`, `cancellation`, `format`, `syntax` |
 | `src/index` | The immutable symbol index: reading declarations from a file, versions, queries | `arenas`, `cancellation`, `syntax`, `text`, `workspace` |
 | `src/snapshot` | The `View`: settings, open files, disk files, listings and index at one moment | `index`, `syntax`, `workspace` |
 | `src/sema` | The resolver: a session per request and a cache shared by all of them | `arenas`, `cancellation`, `index`, `snapshot`, `syntax`, `workspace` |
 | `src/documentation` | Declarations as their author wrote them, and doc comments as Markdown or plain text | `lsp`, `sema`, `syntax` |
 | `src/request` | What a handler sees: the context, method and provider registration | everything above, except `arenas`, `tasks` and `threads` |
 | `src/usages` | Every usage of a name, what the code does with it, and whether a new name fits | everything above, except `tasks` and `threads` |
+| `src/refactor` | What refactorings share: planned edits, checking the result, the code that a selection means, names and effects of code, writing types and new names | everything above, except `tasks` and `threads` |
 | `src/features/<name>` | One editor feature | everything above, except `arenas`, `tasks` and `threads` |
 | `src/features` | The table of all features | `request`, `features/<name>` |
 | `src/service` | The contract of a background service | `arenas`, `cancellation`, `index`, `lsp`, `snapshot`, `syntax`, `threads`, `workspace` |
@@ -37,7 +39,9 @@ Features and services never import each other or `server`. A feature sees the wo
 - Slow requests take at most half of the workers, and slow requests and background work together always leave one worker for quick requests. Register references, rename, workspace symbols and the like with `speed = .Slow`.
 - Tasks must not start threads or wait for other tasks.
 - On macOS, the owner, the reader and workers with quick requests run at the user-interactive quality of service. Slow requests run one class lower, and background work at utility. Only the index asks for the class of slow requests: its build because search and auto import are empty until then, and its updates because completion needs the names that were just typed. A task that needs this passes the urgency when it is submitted. If it raised itself, it would first wait for a core at the low class. Waiting workers are always at the highest class so that they wake up quickly. Use `src/threads`, because macOS ignores these classes for threads made by `core:thread`.
-- The **checking** service has two threads of its own, so that indexing cannot delay errors: the publisher merges and sends diagnostics, and the runner starts the compiler.
+- The **checking** service has three threads of its own, so that indexing cannot delay errors: the publisher merges and sends diagnostics, the runner starts the compiler and the greyer finds inactive code. The greyer waits for a pause in typing. In a declaration with syntax errors it adds no greying, and keeps the old one only where the checker still finds the code dead. Ranges follow the text through every place an edit changed.
+- The **refresh** service asks the editor to fetch colours and hints again when a declaration in another file changed, after a quiet moment and at most once a second.
+- Colours and hints are asked for after every edit. Their handlers call `request.take_turn(ctx, .Decoration)` first, so that only one of them runs at a time and completion still finds a warm resolver.
 - A handler runs on one worker. Long loops should call `request.is_cancelled` and return early; the server discards the result.
 - An edit cancels running requests about that file with `ContentModified`. Register a method with `stale = .Answer` to opt out.
 
@@ -272,7 +276,7 @@ Tables of the declarations in each file are shared by all programs.
 The resolver reads files with `snapshot.hold_file(session.files, path)`, never from `workspace.Sources`, so it sees the same versions as the handler.
 
 ### Finding usages and changing names
-`src/usages` finds every usage of a name. Find usages and rename are thin layers over it, and refactorings should be too:
+`src/usages` finds every usage of a name. Find usages, rename and the refactorings are layers over it:
 
 ```odin
 search: usages.Search
@@ -310,6 +314,32 @@ Ask these before you introduce or change a name:
 
 These see names that are hidden by the new one. The other way round, a deeper scope may capture the new name. So check the result as rename does: `usages.begin_edited(&edited, ctx, texts)` starts a search in which files have other texts, although nothing was written. The texts are created one file at a time, when they are needed. Resolve what you changed there, and check that the older usages of the new name still mean the same (`src/features/rename/result.odin`).
 
+### Refactoring
+A refactoring that changes code is planned, checked and only then sent. `src/refactor` has what that takes; `src/features/rename` and `src/features/variables` are built on it.
+
+```odin
+plan: refactor.Plan
+refactor.begin(&plan, &search)
+text := refactor.begin_text(&plan, file, start, end) // replaces file.text[start:end]
+value := refactor.declare(&text, "value")
+refactor.write(&text, " := ")
+refactor.copy_code(&text, ctx.file, from, to)
+refactor.finish_text(&text)
+refactor.check(&plan)
+if plan.reason == "" { edit := refactor.workspace_edit(ctx, &plan) }
+```
+
+- **Edits** of several files are collected in a `Plan`: `add_edit`, `replace`, or a `Text` that is written piece by piece. A plan whose edits overlap is refused. `refuse` keeps the first reason why the change is not possible. `new_text_of` gives the text of a changed file, `new_offset` where an offset ends up.
+- **Checking** (`check`): the changed files are resolved again, although nothing was written. Every name in copied code (`copy_code`), every declared and used name (`declare`, `use`, `refer`) and every older usage of a word in `plan.watched` must mean what was meant, and no syntax error may be new. `plan.also` lists files without edits to check as well. Write code through these procedures, or `check` cannot see it. A name that nobody can resolve is never safe: `check` refuses to copy it, and a feature should refuse it when it offers the action (`names_within` with `written == nil` that is not `is_member`).
+- **Selections:** `select` turns a selection or a cursor into an expression (`path[expression]`) or a run of `statements`, or gives the reason why it is neither.
+- **Names:** `scan` resolves every name of the declaration around an offset, once. `names_in_range` lists the names of a range with their declaration, what is done with them, whether they are declared inside and used afterwards.
+- **Effects:** `effects_of` tells whether code calls, leaves (`or_return`), can panic or creates something, and what it reads. `changes_between` and `changes_before_use` tell whether that may change between two places, `order_changes` whether moving it would change the order of evaluation. All take what they do not know as unsafe: any call may change anything that is not a local whose address was never taken. `sema.storage_of` says which variable a place belongs to and whether a pointer lies in between, `sema.holding_of` the same for one step; use them for every such question. `effects.runs_later` names a call of a `@(deferred_*)` procedure, which must not move, and `effects.of_folder` what reads files relative to the folder it is written in, which must not move to another one. `receives_code` tells that a procedure gets the code of an argument as text (`#caller_expression`).
+- **Places:** `anchor_of` finds where a statement can be added before an expression, `open_line` and `close_line` write it, adding braces where `do`, `else if` or `defer` need them. `evaluation_of` tells whether an expression is evaluated repeatedly, only sometimes, or has to be constant. `needs_parentheses(code, path, value)` tells whether code that replaces `path` needs them.
+- **Values:** `is_value_place` and `use_of_value` tell whether an expression is a value that a name can stand for. `place_type` answers which type the place an expression stands in gives it, for extracting and for inlining alike: a declared type, whether a member of a group or a generic parameter is chosen by it (`is_chosen`), or whether the value is converted there. `context_dependence` and `dependence` tell whether the type of an expression comes from that place (untyped constants, comparisons, `.Red`, `{}`), and `written_type` which type to write when it moves away from there. The compiler computes operators and conversions on constants itself, without wrapping and with other precision: `folds_when_constant` tells whether replacing a variable with its value would make it do so, and `compute_around` how far the result stays the same. `equal_values` finds the expressions that mean the same as one and need the same type. The bodies of closed files are only parsed when the analysis needs them, so get nodes of a file with `sema.bodies_in` and `sema.path_in`, or they are not the ones the analysis knows.
+- **Names and types:** `suggest_name` and `free_name` give a new name, `write_name` and `write_type` write one as the file has to, adding imports, and `copy_qualified` copies code into another package.
+- **Proof on real code:** `tests/semantics/refactorings.odin` applies refactorings at many places of packages, compiles for four targets, runs `main` packages and compares what every name means. `tests/probes/refactor_code` runs it on any package.
+- **Code actions:** offering one runs at every move of the cursor. Without `codeAction/resolve` (`can_resolve_later`) the edit has to be computed right away, so keep the work before it small. `data_of` and `read_data` carry the request over to resolving, `append_disabled` offers an action with the reason why it is not possible, and `rename_command` lets the user rename what was added.
+
 ## Adding a background service
 Create `src/services/<name>/<name>.odin` with a `SERVICE`, and add it to `ALL` in `src/services/services.odin`. All callbacks except `start` and `stop` are optional.
 
@@ -329,7 +359,8 @@ Callbacks run on the owner thread and must return quickly. The `owner` argument 
 The host works on any thread:
 - `service.submit(host, run, data, discard)` runs `run(data, stop)` in the background. Check `stop` with `cancellation.is_cancelled` in long loops. A last argument such as `.Requested` makes it more urgent than other background work.
 - `service.post_to_owner(host, run, data, discard)` runs `run(data, owner)` on the owner thread.
-- `service.notify(host, method, params)` sends a notification to the editor.
+- `service.notify(host, method, params)` sends a notification to the editor, and `service.request(host, id, method)` a request without parameters.
+- `service.inactive_code(host, view, path, stop)` returns what the target does not compile in a file. Services cannot resolve names, so the server does it for them.
 
 Exactly one of `run` and `discard` is called, and it has to free `data`. When the server stops, waiting work is discarded, `stop` is signalled, and posted calls that did not run are discarded.
 
@@ -348,6 +379,7 @@ TERM, HUP, INT and an editor that stops reading end the server in the same way. 
 | `overlay.odin`, `leftovers.odin`, `directory_*.odin` | Unsaved text as files that only the user can read, written only when it changed |
 | `report.odin`, `problem.odin` | The compiler's report as problems with exact ranges, and moving them along with edits |
 | `board.odin` | The problems of every file, and what the editor has been told |
+| `greying.odin` | Asks for the inactive code of open files on a thread of its own. It is published as hints with the tag `Unnecessary` |
 | `failure.odin` | What the user reads when the compiler cannot be used |
 
 ### From an edit to diagnostics
@@ -412,6 +444,16 @@ The server changes the file only for the command `odinls.addCollection`. `worksp
 The compiler is `odin` in the installation, or else the one on the `PATH`. These flags are ignored in `check_flags`, with a message, because they would change what is checked or break the report:
 `-help`, `-json-errors`, `-overlay`, `-no-entry-point`, `-file`, `-workspace`, `-target`, `-error-pos-style`, `-show-*`, `-export-*`, and `-collection` for `base`, `core` and `vendor`.
 
+## How the formatter works
+`src/format` does not print a tree. It scans the words of a file and only changes the gaps between them, so comments and unusual code cannot get lost.
+1. `lay_out` walks over the words once with a stack of open brackets. It finds the role of every word (`-` as a sign or an operator), the space before it and the indentation of its line.
+2. `line_up` finds columns: words on neighbouring lines that started or ended at the same place although one of them has a wide gap. All members of a column move together. Spaces in untidy code line words up by accident, so while a word still moved, the columns are found again on the new places.
+3. `list_edits` compares each gap with the wanted one and creates the smallest edit.
+4. `safety.odin` scans the result and compares it with the original. Declarations, or statements of a procedure, in which an optional word or a line break changed are parsed again, and their trees must be equal.
+
+Locked words keep their gaps, and everything around them adapts. That is how selections, `format off` and declarations with errors work. Selections and typed characters only lay out the declarations around them.
+The parser guesses missing braces from the indentation. Code that is only wrong because of such a guess is formatted if the result parses without errors.
+
 ## Writing a test
 Tests live in `tests/unit`, `tests/integration` and `tests/e2e`. `kit.odin` in each makes the helpers available:
 
@@ -451,9 +493,12 @@ client := testkit.start_in_process_server(t, files, options)
 - `expect_diagnostics` waits until the marked diagnostics are there for the current version, and their messages contain the text in the markers. `expect_no_diagnostics` also waits a moment longer, so that a late error is noticed.
 - `testkit.install_fake_compiler` replaces the compiler with a shell script, for crashes, old versions and slow checks.
 - `includes` and `excludes` check completion labels exactly. `expect_hover` checks for contained text.
+- `expect_formatting` formats the selection `<sel|...|>` or, without one, the whole file, and then expects a second run to change nothing. `expect_formatting_after_typing` needs the cursor behind the typed text. Both reject edits that replace more than they change.
 - A refactoring that takes a `name` must return the command `odinls.rename` with one `{textDocument, position}` argument. The kit then renames the new symbol as an editor would.
 
 Run `make unit ONLY=unit_tests.some_test` for one test, `make test` for all three kinds, and `make all` to add sanitizers and benchmarks.
+
+`make libraries` formats every file of base, core and vendor and prints how much changes and why. `make integration` does the same with every 16th file.
 
 `make tsan` ignores races inside `posix.errno`, listed in `tests/tsan_suppressions.txt`: errno belongs to one thread, but its address is reused when threads end. It also leaves out tests that expect an assertion, because the test runner abandons their thread and that is reported as a leak.
 

@@ -20,6 +20,9 @@ signature_of :: proc(session: ^Session, type: ^Type, allocator := context.alloca
 	if procedure == nil {
 		return
 	}
+	outer := c.shows_aliases
+	c.shows_aliases = true
+	defer c.shows_aliases = outer
 	b := strings.builder_make(allocator)
 	parameters := make([]Signature_Parameter, len(procedure.parameters), allocator)
 	write_convention(&b, procedure)

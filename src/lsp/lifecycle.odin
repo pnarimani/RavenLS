@@ -1,5 +1,7 @@
 package lsp
 
+import "core:encoding/json"
+
 Initialize_Params :: struct {
 	root_uri:          Maybe(string) `json:"rootUri"`,
 	workspace_folders: []Workspace_Folder `json:"workspaceFolders"`,
@@ -44,9 +46,16 @@ Client_Capabilities :: struct {
 		workspace_edit:            struct {
 			document_changes: bool `json:"documentChanges"`,
 		} `json:"workspaceEdit"`,
+		semantic_tokens:           Refresh_Support `json:"semanticTokens"`,
+		inlay_hint:                Refresh_Support `json:"inlayHint"`,
 	},
 	text_document: struct {
 		code_action:         struct {
+			data_support:     bool `json:"dataSupport"`,
+			disabled_support: bool `json:"disabledSupport"`,
+			resolve_support:  struct {
+				properties: []string,
+			} `json:"resolveSupport"`,
 			literal_support: Maybe(Code_Action_Literal_Support) `json:"codeActionLiteralSupport"`,
 		} `json:"codeAction"`,
 		publish_diagnostics: struct {
@@ -73,7 +82,30 @@ Client_Capabilities :: struct {
 		folding_range:       struct {
 			line_folding_only: bool `json:"lineFoldingOnly"`,
 		} `json:"foldingRange"`,
+		semantic_tokens:     Semantic_Tokens_Client `json:"semanticTokens"`,
 	} `json:"textDocument"`,
+}
+
+Refresh_Support :: struct {
+	refresh_support: bool `json:"refreshSupport"`,
+}
+
+Flag_Or_Options :: json.Value
+
+offers :: proc(value: Flag_Or_Options) -> bool {
+	#partial switch given in value {
+	case json.Boolean:
+		return bool(given)
+	case json.Object:
+		return true
+	}
+	return false
+}
+
+option_of :: proc(value: Flag_Or_Options, name: string) -> bool {
+	given, _ := value.(json.Object)
+	set, _ := given[name].(json.Boolean)
+	return bool(set)
 }
 
 Dynamic_Registration :: struct {
@@ -162,10 +194,12 @@ Semantic_Tokens_Options :: struct {
 		token_types:     []string `json:"tokenTypes"`,
 		token_modifiers: []string `json:"tokenModifiers"`,
 	},
-	full:   struct {
-		delta: bool,
-	},
+	full:   Maybe(Semantic_Tokens_Full) `json:"full,omitempty"`,
 	range:  bool,
+}
+
+Semantic_Tokens_Full :: struct {
+	delta: bool,
 }
 
 On_Type_Formatting_Options :: struct {

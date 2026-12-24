@@ -148,7 +148,7 @@ help_with_literal :: proc(ctx: ^request.Context, literal: ^ast.Comp_Lit, offset:
 	}
 	names := make([dynamic]string)
 	label: Label
-	begin_label(&label, sema.text_of_type(session, type) if literal.type == nil else syntax.source_of(ctx.file, literal.type))
+	begin_label(&label, sema.shown_text_of_type(session, type) if literal.type == nil else syntax.source_of(ctx.file, literal.type))
 	add_text(&label, "{")
 	for member in sema.members_of(session, type) {
 		if len(member.path) > 0 {
@@ -156,7 +156,7 @@ help_with_literal :: proc(ctx: ^request.Context, literal: ^ast.Comp_Lit, offset:
 		}
 		add_separator(&label, len(names))
 		append(&names, member.symbol.name)
-		add_parameter(&label, member.symbol.name, ": ", sema.text_of_type(session, sema.type_of(session, member.symbol)))
+		add_parameter(&label, member.symbol.name, ": ", sema.shown_text_of_type(session, sema.type_of(session, member.symbol)))
 	}
 	add_text(&label, "}")
 	if len(names) == 0 {

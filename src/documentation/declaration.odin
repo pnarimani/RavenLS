@@ -134,7 +134,7 @@ write_value :: proc(session: ^sema.Session, b: ^strings.Builder, symbol: ^sema.S
 write_typed_name :: proc(session: ^sema.Session, b: ^strings.Builder, symbol: ^sema.Symbol) {
 	strings.write_string(b, symbol.name)
 	strings.write_string(b, ": ")
-	strings.write_string(b, sema.text_of_type(session, sema.type_of(session, symbol), context.temp_allocator))
+	strings.write_string(b, sema.shown_text_of_type(session, sema.type_of(session, symbol), context.temp_allocator))
 }
 
 @(private = "file")

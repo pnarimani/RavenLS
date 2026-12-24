@@ -58,6 +58,34 @@ checks['diagnostics'] = function(row, buffer)
   end, 50), 'the diagnostic stays after the text is correct again')
 end
 
+checks['inactive code'] = checks['diagnostics']
+
+checks['semantic tokens'] = function(row, buffer)
+  local line, column = unpack(vim.api.nvim_win_get_cursor(0))
+  eventually(function()
+    vim.lsp.semantic_tokens.force_refresh(buffer)
+    vim.wait(200)
+    return vim.iter(vim.lsp.semantic_tokens.get_at_pos(buffer, line - 1, column) or {}):map(function(token)
+      return token.type
+    end):join('\n')
+  end, row.expect)
+end
+
+checks['inlay hints'] = function(row, buffer)
+  vim.lsp.inlay_hint.enable(true, { bufnr = buffer })
+  eventually(function()
+    return vim.iter(vim.lsp.inlay_hint.get({ bufnr = buffer })):map(function(found)
+      local label = found.inlay_hint.label
+      if type(label) == 'string' then
+        return label
+      end
+      return vim.iter(label):map(function(part)
+        return part.value
+      end):join('')
+    end):join('\n')
+  end, row.expect)
+end
+
 checks['definition'] = function(row, buffer)
   local start = vim.api.nvim_win_get_cursor(0)
   eventually(function()
@@ -140,7 +168,7 @@ checks['code action'] = function(row)
   eventually(function()
     vim.lsp.buf.code_action({
       apply = true,
-      range = { start = { line, column }, ['end'] = { line, column + row.select } },
+      range = { start = { line, column }, ['end'] = { line, column + row.select - 1 } },
       filter = function(action)
         return action.title == row.title
       end,

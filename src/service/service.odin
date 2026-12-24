@@ -28,10 +28,22 @@ Host :: struct {
 	procedures: Host_Procedures,
 }
 
+Span :: struct {
+	start, end: int,
+}
+
+Inactive_Code :: struct {
+	file:      syntax.File_Id,
+	spans:     []Span,
+	lingering: []Span,
+}
+
 Host_Procedures :: struct {
+	inactive_code: proc(host: ^Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator: runtime.Allocator) -> Inactive_Code,
 	submit:        proc(host: ^Host, run: proc(data: rawptr, stop: ^cancellation.Token), data: rawptr, discard: proc(data: rawptr)),
 	submit_urgent: proc(host: ^Host, run: proc(data: rawptr, stop: ^cancellation.Token), data: rawptr, discard: proc(data: rawptr), urgency: threads.Urgency),
 	notify:        proc(host: ^Host, method: string, params: any),
+	request:       proc(host: ^Host, id, method: string),
 	post_to_owner: proc(host: ^Host, run: proc(data: rawptr, owner: ^Owner), data: rawptr, discard: proc(data: rawptr)),
 }
 
@@ -45,6 +57,10 @@ Owner_Procedures :: struct {
 	publish_index: proc(owner: ^Owner, new_index: ^index.Snapshot),
 }
 
+inactive_code :: proc(host: ^Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator := context.allocator) -> Inactive_Code {
+	return host.procedures.inactive_code(host, view, path, stop, allocator)
+}
+
 submit :: proc(host: ^Host, run: proc(data: ^$T, stop: ^cancellation.Token), data: ^T, discard: proc(data: ^T), urgency := threads.Urgency.Background) {
 	assert(discard != nil, "background work needs a discard procedure")
 	if urgency == .Background {
@@ -56,6 +72,10 @@ submit :: proc(host: ^Host, run: proc(data: ^$T, stop: ^cancellation.Token), dat
 
 notify :: proc(host: ^Host, method: string, params: any) {
 	host.procedures.notify(host, method, params)
+}
+
+request :: proc(host: ^Host, id, method: string) {
+	host.procedures.request(host, id, method)
 }
 
 post_to_owner :: proc(host: ^Host, run: proc(data: ^$T, owner: ^Owner), data: ^T, discard: proc(data: ^T)) {

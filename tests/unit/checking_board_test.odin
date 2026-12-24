@@ -2,6 +2,7 @@ package unit_tests
 
 import "../../src/arenas"
 import "../../src/lsp"
+import "../../src/service"
 import "../../src/services/checking"
 import "../../src/syntax"
 import "../../src/text"
@@ -119,6 +120,101 @@ compile_file :: proc(trial: ^Board_Trial, file: ^syntax.File, source: string, is
 		result.files = slice.clone([]checking.File_Result{{file, is_library, problems[:]}})
 	}
 	checking.apply_result(&trial.board, result)
+}
+
+@(private = "file")
+grey :: proc(trial: ^Board_Trial, source: string, path := "/game/main.odin", file_id := Maybe(syntax.File_Id){}) {
+	context.allocator = context.temp_allocator
+	marked, problem := testkit.parse_markers(source, []string{"hint", "lingering"})
+	testing.expect_value(trial.t, problem, "")
+	spans, lingering := make([dynamic]service.Span), make([dynamic]service.Span)
+	for range in marked.ranges {
+		append(&lingering if range.label == "lingering" else &spans, service.Span{range.start, range.end})
+	}
+	checking.grey_out(&trial.board, path, {file_id.? or_else trial.current[path].id, spans[:], lingering[:]}, "not compiled")
+}
+
+@(test)
+greyed_code_stays_greyed_while_typing_inside_it :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	type_version(&trial, 1, "package game\nwhen false {\n\ta := 1\n}\n")
+	expect_published(&trial)
+	stale := trial.current["/game/main.odin"].id
+	grey(&trial, "package game\nwhen false <hint: not compiled|{\n\ta := 1\n}|>\n")
+	expect_published(&trial, "/game/main.odin version 1: package game\nwhen false <hint: not compiled|{\n\ta := 1\n}|>\n")
+	type_version(&trial, 2, "package game\nwhen false {\n\ta := 123\n}\n")
+	expect_published(&trial)
+	checking.settle(&trial.board, trial.current["/game/main.odin"].id)
+	expect_published(&trial, "/game/main.odin version 2: package game\nwhen false <hint: not compiled|{\n\ta := 123\n}|>\n")
+	grey(&trial, "package game\nwhen false {\n\ta := 123\n}\n", file_id = stale)
+	expect_published(&trial)
+	grey(&trial, "package game\nwhen false {\n\ta := 123\n}\n")
+	expect_published(&trial, "/game/main.odin version 2: package game\nwhen false {\n\ta := 123\n}\n")
+}
+
+@(test)
+greying_stays_where_the_code_cannot_be_read :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	type_version(&trial, 1, "package game\nwhen false {\n\ta := 1\n}\nwhen true {\n}\n")
+	expect_published(&trial)
+	grey(&trial, "package game\nwhen false <hint: not compiled|{\n\ta := 1\n}|>\nwhen true {\n}\n")
+	clear(&trial.published)
+	type_version(&trial, 2, "package game\nwhen false {\n\ta := 1\n}\nwhen true {\n  \n}\n")
+	clear(&trial.published)
+	grey(&trial, "package game\n<lingering|when false {\n\ta := 1\n}\nwhen true {\n  \n}\n|>")
+	expect_published(&trial)
+	grey(&trial, "package game\n<lingering|when false {\n\ta := 1\n}|>\nwhen true <hint: not compiled|{\n  \n}|>\n")
+	expect_published(&trial, "/game/main.odin version 2: package game\nwhen false <hint: not compiled|{\n\ta := 1\n}|>\nwhen true <hint: not compiled|{\n  \n}|>\n")
+	grey(&trial, "package game\nwhen false {\n\ta := 1\n}\nwhen true {<hint: not compiled|\n  \n|>}\n")
+	expect_published(&trial, "/game/main.odin version 2: package game\nwhen false {\n\ta := 1\n}\nwhen true {\n  \n}\n")
+}
+
+@(test)
+greyed_code_stays_greyed_while_typing_right_beside_it :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	type_version(&trial, 1, "package game\nwhen a {\n}\n")
+	grey(&trial, "package game\nwhen a <hint: not compiled|{\n}|>\n")
+	clear(&trial.published)
+	type_version(&trial, 2, "package game\nwhen a{\n}\n")
+	checking.settle(&trial.board, trial.current["/game/main.odin"].id)
+	expect_published(&trial, "/game/main.odin version 2: package game\nwhen a<hint: not compiled|{\n}|>\n")
+	type_version(&trial, 3, "package game\nwhen a{\n}//x\n")
+	checking.settle(&trial.board, trial.current["/game/main.odin"].id)
+	expect_published(&trial, "/game/main.odin version 3: package game\nwhen a<hint: not compiled|{\n}|>//x\n")
+}
+
+@(test)
+greyed_code_between_the_places_of_one_edit_stays_greyed :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	type_version(&trial, 1, "package game\nname := 1\nwhen a {\n\tb()\n}\nrun :: proc() { name = 2 }\n")
+	grey(&trial, "package game\nname := 1\nwhen a <hint: not compiled|{\n\tb()\n}|>\nrun :: proc() { name = 2 }\n")
+	clear(&trial.published)
+	type_version(&trial, 2, "package game\ntitle := 1\nwhen a {\n\tb()\n}\nrun :: proc() { title = 2 }\n")
+	checking.settle(&trial.board, trial.current["/game/main.odin"].id)
+	expect_published(&trial, "/game/main.odin version 2: package game\ntitle := 1\nwhen a <hint: not compiled|{\n\tb()\n}|>\nrun :: proc() { title = 2 }\n")
+	type_version(&trial, 3, "package game\ntitle := 1\nwhen x {\n\twhen a {\n\t\tb()\n\t}\n}\nrun :: proc() { title = 2 }\n")
+	checking.settle(&trial.board, trial.current["/game/main.odin"].id)
+	expect_published(&trial, "/game/main.odin version 3: package game\ntitle := 1\nwhen x {\n\twhen a <hint: not compiled|{\n\t\tb()\n\t}|>\n}\nrun :: proc() { title = 2 }\n")
+}
+
+@(test)
+closing_a_document_ends_the_greying :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	type_version(&trial, 1, "package game\n")
+	grey(&trial, "<hint: not compiled|package game|>\n")
+	clear(&trial.published)
+	checking.close_document(&trial.board, "/game/main.odin")
+	expect_published(&trial, "/game/main.odin: package game\n")
 }
 
 @(test)

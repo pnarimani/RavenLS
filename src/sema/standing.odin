@@ -166,12 +166,60 @@ name_in_fields :: proc(list: ^ast.Field_List, ident: ^ast.Node) -> string {
 }
 
 type_of_expression :: proc(session: ^Session, file: ^syntax.File, expression: ^ast.Node) -> ^Type {
+	operand, _ := operand_of_expression(session, file, expression)
+	return operand.type
+}
+
+operand_of_expression :: proc(session: ^Session, file: ^syntax.File, expression: ^ast.Node) -> (operand: Operand, ok: bool) {
+	in_program := file_in_program(program_of(session), file)
+	if in_program == nil {
+		return
+	}
+	finding := in_program.package_.memo[expression]
+	if finding == nil {
+		return
+	}
+	return single_value(session.program, operand_of_finding(finding)), true
+}
+
+expected_of_expression :: proc(session: ^Session, file: ^syntax.File, expression: ^ast.Node) -> ^Type {
 	in_program := file_in_program(program_of(session), file)
 	if in_program == nil {
 		return nil
 	}
 	finding := in_program.package_.memo[expression]
-	return single_value(session.program, operand_of_finding(finding)).type if finding != nil else nil
+	return finding.expected if finding != nil else nil
+}
+
+collection_folder :: proc(session: ^Session, name: string) -> string {
+	for collection in program_of(session).settings.collections {
+		if collection.name == name {
+			return collection.path
+		}
+	}
+	return ""
+}
+
+result_type :: proc(session: ^Session, file: ^syntax.File, literal: ^ast.Proc_Lit, index: int) -> ^Type {
+	signature := base_type(type_of_expression(session, file, literal))
+	if signature == nil {
+		return nil
+	}
+	procedure, is_procedure := signature.variant.(Procedure)
+	if !is_procedure {
+		return nil
+	}
+	types := result_types_of(program_of(session), &procedure)
+	return types[index] if index < len(types) else nil
+}
+
+group_of_call :: proc(session: ^Session, file: ^syntax.File, call: ^ast.Call_Expr) -> ^Symbol {
+	in_program := file_in_program(program_of(session), file)
+	if in_program == nil {
+		return nil
+	}
+	resolution, is_resolved := in_program.package_.calls[call]
+	return resolution.group if is_resolved else nil
 }
 
 holds_its_parts :: proc(type: ^Type) -> bool {

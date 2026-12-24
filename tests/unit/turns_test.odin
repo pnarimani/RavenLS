@@ -256,3 +256,45 @@ the_server_stops_while_large_searches_wait :: proc(t: ^testing.T) {
 	expect_text(client, testkit.send_request(client, "test/searchOneFile", document))
 	testkit.disconnect(client)
 }
+
+@(private = "file")
+Held_Search :: struct {
+	entered, open: sync.Sema,
+}
+
+@(private = "file")
+held: Held_Search
+
+@(private = "file")
+hold_the_search :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> string {
+	if !request.take_turn(ctx) {
+		return ""
+	}
+	sync.post(&held.entered)
+	sync.wait(&held.open)
+	return ctx.file.text
+}
+
+@(private = "file")
+decorate :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> string {
+	if !request.take_turn(ctx, .Decoration) {
+		return ""
+	}
+	return ctx.file.text
+}
+
+@(test)
+decorations_do_not_wait_behind_a_large_search :: proc(t: ^testing.T) {
+	methods := []request.Method{request.method("test/decorate", decorate), request.method("test/holdTheSearch", hold_the_search)}
+	options := testkit.default_options()
+	options.features = []request.Feature{{methods = methods}}
+	options.worker_count = 2
+	client := connect(t, "package game\n", options)
+	defer testkit.disconnect(client)
+	document := document_params(client, "main.odin")
+	search := testkit.send_request(client, "test/holdTheSearch", document)
+	sync.wait(&held.entered)
+	expect_text(client, testkit.send_request(client, "test/decorate", document))
+	sync.post(&held.open)
+	expect_text(client, search)
+}

@@ -139,8 +139,8 @@ tester_of :: proc(target: Target) -> ^testing.T {
 }
 
 @(private)
-parse_or_report :: proc(t: ^testing.T, source: string, loc: runtime.Source_Code_Location) -> []Project_File {
-	files, problem := parse_project(source)
+parse_or_report :: proc(t: ^testing.T, source: string, loc: runtime.Source_Code_Location, labels := KNOWN_LABELS) -> []Project_File {
+	files, problem := parse_project(source, labels)
 	if problem != "" {
 		report(t, loc, "the test's code is malformed: %s", problem)
 		return nil

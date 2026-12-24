@@ -2,6 +2,7 @@ package checking
 
 import "../../arenas"
 import "../../lsp"
+import "../../service"
 import "../../syntax"
 import "../../text"
 import "../../workspace"
@@ -61,6 +62,7 @@ Entry :: struct {
 	accepted:       u64,
 	parsed:         Problem_List,
 	found:          Problem_List,
+	greyed:         Problem_List,
 	is_unconfirmed: bool,
 	shows_problems: bool,
 	published:      u64,
@@ -100,6 +102,7 @@ show_document :: proc(board: ^Board, file: ^syntax.File) {
 	if previous.id != file.id {
 		carry_over(&entry.found.items, previous.text, file.text)
 		carry_over(&expected, previous.text, file.text)
+		stretch_over(&entry.greyed.items, previous.text, file.text)
 		move_related(board, previous, file)
 	}
 	is_unchanged := len(parsed.items) == len(entry.parsed.items) && same_problems(expected[:], parsed.items[:])
@@ -125,9 +128,51 @@ close_document :: proc(board: ^Board, path: string) {
 		}
 	}
 	replace_list(board, &entry.parsed, begin_list(board))
+	replace_list(board, &entry.greyed, begin_list(board))
 	entry.is_open = false
 	entry.is_unconfirmed = false
 	publish_entry(board, entry)
+}
+
+grey_out :: proc(board: ^Board, path: string, inactive: service.Inactive_Code, message: string) {
+	entry := board.entries[path]
+	if entry == nil || !entry.is_open || entry.file.id != inactive.file {
+		return
+	}
+	greyed := begin_list(board)
+	for problem in entry.greyed.items {
+		if is_within(problem, inactive.lingering) && !is_blank(entry.file.text, problem.start, problem.end) {
+			add_problem(&greyed, problem)
+		}
+	}
+	for span in inactive.spans {
+		if !is_blank(entry.file.text, span.start, span.end) {
+			add_problem(&greyed, {start = span.start, end = span.end, severity = .Hint, message = message, tags = {.Unnecessary}})
+		}
+	}
+	slice.sort_by(greyed.items[:], proc(a, b: Problem) -> bool {
+		return a.start < b.start
+	})
+	is_unchanged := same_problems(greyed.items[:], entry.greyed.items[:])
+	replace_list(board, &entry.greyed, greyed)
+	if !is_unchanged {
+		publish_entry(board, entry)
+	}
+}
+
+@(private = "file")
+is_within :: proc(problem: Problem, spans: []service.Span) -> bool {
+	for span in spans {
+		if span.start <= problem.start && problem.end <= span.end {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+is_blank :: proc(code: string, start, end: int) -> bool {
+	return strings.trim_space(code[clamp(start, 0, len(code)):clamp(end, 0, len(code))]) == ""
 }
 
 remove_file :: proc(board: ^Board, path: string) {
@@ -231,6 +276,7 @@ entry_for :: proc(board: ^Board, file: ^syntax.File) -> ^Entry {
 	entry.fingerprint = fingerprint_of(file.text)
 	entry.parsed = begin_list(board)
 	entry.found = begin_list(board)
+	entry.greyed = begin_list(board)
 	board.entries[entry.path] = entry
 	return entry
 }
@@ -239,6 +285,7 @@ entry_for :: proc(board: ^Board, file: ^syntax.File) -> ^Entry {
 destroy_entry :: proc(board: ^Board, entry: ^Entry) {
 	arenas.release(&board.pool, entry.parsed.arena)
 	arenas.release(&board.pool, entry.found.arena)
+	arenas.release(&board.pool, entry.greyed.arena)
 	syntax.release(entry.file)
 	delete(entry.path, board.allocator)
 	free(entry, board.allocator)
@@ -340,13 +387,13 @@ same_problems :: proc(a, b: []Problem) -> bool {
 
 @(private = "file")
 move_related :: proc(board: ^Board, old, new: ^syntax.File) {
-	edit := edit_between(old.text, new.text)
+	edits := edits_between(old.text, new.text)
 	for _, entry in board.entries {
 		for &problem in entry.found.items {
 			kept := 0
 			for &related in problem.related {
 				if related.version == old.id {
-					start, end := move_range(edit, related.start, related.end) or_continue
+					start, end := move_range(edits, related.start, related.end) or_continue
 					related.start = start
 					related.end = end
 					related.version = new.id
@@ -397,6 +444,7 @@ visible_problems :: proc(entry: ^Entry) -> []Problem {
 			append(&shown, problem)
 		}
 	}
+	append(&shown, ..entry.greyed.items[:])
 	slice.stable_sort_by(shown[:], proc(a, b: Problem) -> bool {
 		return a.start < b.start
 	})

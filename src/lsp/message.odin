@@ -199,6 +199,22 @@ write_result :: proc(output: ^strings.Builder, result: any) -> bool {
 	case []Selection_Range:
 		write_selection_ranges(output, typed)
 		return true
+	case Semantic_Tokens:
+		write_semantic_tokens(output, typed)
+		return true
+	case Semantic_Tokens_Answer:
+		switch answer in typed {
+		case Semantic_Tokens:
+			write_semantic_tokens(output, answer)
+		case Semantic_Tokens_Delta:
+			write_semantic_tokens_delta(output, answer)
+		case:
+			strings.write_string(output, "null")
+		}
+		return true
+	case []Text_Edit:
+		write_edits(output, typed)
+		return true
 	}
 	return write_value(output, result)
 }
@@ -226,8 +242,10 @@ write_id :: proc(output: ^strings.Builder, id: Request_Id) {
 write_call :: proc(output: ^strings.Builder, method: string, params: any) {
 	strings.write_string(output, `,"method":`)
 	write_value(output, method)
-	strings.write_string(output, `,"params":`)
-	write_value(output, params)
+	if params != nil {
+		strings.write_string(output, `,"params":`)
+		write_value(output, params)
+	}
 }
 
 @(private)

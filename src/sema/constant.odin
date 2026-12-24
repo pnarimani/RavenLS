@@ -104,7 +104,6 @@ size_in_bytes_of_basic :: proc(c: ^Program, type: ^Type) -> int {
 	return 0
 }
 
-@(private)
 as_float :: proc(value: Value) -> (number: f64, ok: bool) {
 	#partial switch found in value {
 	case f64:
@@ -139,7 +138,6 @@ order_of :: proc(a, b: $T) -> int {
 	return -1 if a < b else 1 if a > b else 0
 }
 
-@(private)
 fold_binary :: proc(kind: tokenizer.Token_Kind, left, right: Value, type: ^Type) -> Value {
 	is_compared := is_comparison(kind)
 	#partial switch a in left {

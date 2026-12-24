@@ -17,6 +17,7 @@ Visit :: struct {
 	span:      Span,
 	innermost: ^Scope,
 	offsets:   []int,
+	dead:      ^Dead_Code,
 }
 
 @(private)
@@ -470,6 +471,9 @@ visit_header :: proc(v: ^Visit, parent: ^Scope, node: ^ast.Node, label: ^ast.Exp
 
 @(private = "file")
 visit_when :: proc(v: ^Visit, scope: ^Scope, node: ^ast.When_Stmt) {
+	if v.dead != nil {
+		record_dead(v.c, v.dead, scope, node)
+	}
 	is_met := is_condition_met(v.c, scope, node.cond, is_else = false)
 	if node.body != nil {
 		visit_branch(v, scope, node.body, is_met)

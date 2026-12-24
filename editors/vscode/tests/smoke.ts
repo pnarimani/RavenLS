@@ -102,6 +102,35 @@ const featureChecks: Record<string, (feature: Feature, place: Place) => Promise<
 		await until(() => messages() === '', 'the diagnostic stays after the text is correct again');
 	},
 
+	'inactive code': async (feature, place) => {
+		await featureChecks['diagnostics']!(feature, place);
+	},
+
+	'semantic tokens': async (feature, { document, position }) => {
+		await eventually(async () => {
+			const legend = await ask<vscode.SemanticTokensLegend>('vscode.provideDocumentSemanticTokensLegend', document.uri);
+			const tokens = await ask<vscode.SemanticTokens>('vscode.provideDocumentSemanticTokens', document.uri);
+			let line = 0;
+			let character = 0;
+			for (let at = 0; at < tokens.data.length; at += 5) {
+				line += tokens.data[at]!;
+				character = tokens.data[at] === 0 ? character + tokens.data[at + 1]! : tokens.data[at + 1]!;
+				if (line === position.line && character <= position.character && position.character < character + tokens.data[at + 2]!) {
+					return legend.tokenTypes[tokens.data[at + 3]!] ?? '';
+				}
+			}
+			return '';
+		}, feature.expect);
+	},
+
+	'inlay hints': async (feature, { document }) => {
+		await eventually(async () => {
+			const everything = new vscode.Range(new vscode.Position(0, 0), document.lineAt(document.lineCount - 1).range.end);
+			const hints = await ask<vscode.InlayHint[]>('vscode.executeInlayHintProvider', document.uri, everything);
+			return hints.map(({ label }) => typeof label === 'string' ? label : label.map((part) => part.value).join('')).join('\n');
+		}, feature.expect);
+	},
+
 	'definition': async (feature, { document, position }) => {
 		await eventually(async () => {
 			const found = await ask<(vscode.Location | vscode.LocationLink)[]>('vscode.executeDefinitionProvider', document.uri, position);
@@ -165,22 +194,21 @@ const featureChecks: Record<string, (feature: Feature, place: Place) => Promise<
 	},
 
 	'code action': async (feature, { document, position, client }) => {
-		const range = new vscode.Range(position, document.positionAt(document.offsetAt(position) + (feature.select ?? 0)));
+		const selection = new vscode.Selection(position, document.positionAt(document.offsetAt(position) + (feature.select ?? 0)));
+		const editor = await vscode.window.showTextDocument(document);
+		const extract = vscode.CodeActionKind.RefactorExtract.value;
 		let renamed = '';
 		client.middleware.prepareRename = (asked, start, token, next) => {
 			renamed = asked.getText(asked.getWordRangeAtPosition(start));
 			return next(asked, start, token);
 		};
 		await eventually(async () => {
-			const actions = await ask<vscode.CodeAction[]>('vscode.executeCodeActionProvider', document.uri, range);
-			const action = actions.find(({ title }) => title === feature.title);
-			if (action?.edit === undefined) {
-				return '';
+			const offered = await ask<vscode.CodeAction[]>('vscode.executeCodeActionProvider', document.uri, selection, extract);
+			if (offered[0]?.title !== feature.title) {
+				return offered.map(({ title }) => title).join('\n');
 			}
-			await vscode.workspace.applyEdit(action.edit);
-			if (action.command !== undefined) {
-				await vscode.commands.executeCommand(action.command.command, ...action.command.arguments ?? []);
-			}
+			editor.selection = selection;
+			await vscode.commands.executeCommand('editor.action.codeAction', { kind: extract, apply: 'first' });
 			await until(() => renamed !== '', 'the editor does not start to rename');
 			return `renaming ${renamed}`;
 		}, feature.expect);
@@ -563,7 +591,7 @@ async function type(document: vscode.TextDocument, offset: number, text: string)
 	ensure(isTyped && document.getText().includes(text), 'the editor refuses the edit');
 }
 
-async function ask<Answer extends unknown[] | vscode.CompletionList>(command: string, ...parameters: unknown[]): Promise<Answer> {
+async function ask<Answer extends unknown[] | vscode.CompletionList | vscode.SemanticTokens | vscode.SemanticTokensLegend>(command: string, ...parameters: unknown[]): Promise<Answer> {
 	return vscode.commands.executeCommand<Answer>(command, ...parameters);
 }
 

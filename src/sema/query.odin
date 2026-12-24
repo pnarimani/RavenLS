@@ -92,8 +92,33 @@ value_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) ->
 	return operand_of_finding(finding).value if is_found else nil
 }
 
+value_count_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> int {
+	finding, is_found := finding_between(session, file, start, end)
+	if !is_found {
+		return 1
+	}
+	if finding.mode == .No_Value {
+		return 0
+	}
+	if tuple, is_tuple := exact_variant(finding.type, Tuple); is_tuple && finding.mode == .Value {
+		return len(tuple.types)
+	}
+	return 1
+}
+
+expected_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> ^Type {
+	finding, is_found := finding_between(session, file, start, end)
+	return finding.expected if is_found else nil
+}
+
 type_of :: proc(session: ^Session, symbol: ^Symbol) -> ^Type {
 	return type_of_symbol(program_of(session), symbol) if symbol != nil else nil
+}
+
+is_passed_by_reference :: proc(session: ^Session, symbol: ^Symbol) -> bool {
+	c := program_of(session)
+	size, ok := size_of_type(c, type_of_symbol(c, symbol))
+	return ok && size > 2 * size_of(rawptr)
 }
 
 expected_type_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> ^Type {
@@ -267,6 +292,37 @@ attribute_of :: proc(symbol: ^Symbol, name: string) -> (value: ^ast.Expr, is_set
 	declaration := node_as(symbol.node, ^ast.Value_Decl) or_return
 	return attribute_value(declaration.attributes[:], name)
 }
+
+runs_later :: proc(session: ^Session, symbol: ^Symbol) -> bool {
+	target := unaliased(symbol)
+	if target == nil {
+		return false
+	}
+	if target.kind != .Group {
+		return is_deferred(target)
+	}
+	members := make([dynamic]^Symbol, context.temp_allocator)
+	collect_members(program_of(session), target, &members, 0)
+	for member in members {
+		if is_deferred(member) {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+is_deferred :: proc(symbol: ^Symbol) -> bool {
+	for name in DEFERRED_ATTRIBUTES {
+		if _, is_set := attribute_of(symbol, name); is_set {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file", rodata)
+DEFERRED_ATTRIBUTES := []string{"deferred_in", "deferred_in_by_ptr", "deferred_in_out", "deferred_in_out_by_ptr", "deferred_none", "deferred_out", "deferred_out_by_ptr"}
 
 is_class_method :: proc(symbol: ^Symbol) -> bool {
 	value, is_set := attribute_of(symbol, "objc_is_class_method")
@@ -464,6 +520,15 @@ text_of_origin :: proc(origin: Origin) -> string {
 	return ""
 }
 
+bodies_in :: proc(session: ^Session, file: ^syntax.File) -> syntax.Body_Finder {
+	in_program := file_in_program(program_of(session), file)
+	return bodies_of(in_program.package_) if in_program != nil else syntax.PARSE_AGAIN
+}
+
+path_in :: proc(session: ^Session, file: ^syntax.File, offset: int, allocator := context.allocator) -> []^ast.Node {
+	return syntax.path_at(file, offset, allocator, bodies_in(session, file))
+}
+
 @(private = "file")
 equally_good_candidates :: proc(session: ^Session, file: ^syntax.File, offset: int) -> []Candidate {
 	package_ := file_in_program(session.program, file).package_
@@ -548,7 +613,7 @@ import_at :: proc(c: ^Program, file: ^Package_File, offset: int) -> ^Symbol {
 	return nil
 }
 
-@(private = "file")
+@(private)
 passes_receiver :: proc(package_: ^Package, call: ^ast.Call_Expr) -> bool {
 	selector, is_selector := node_as(call.expr, ^ast.Selector_Expr)
 	if !is_selector || selector.op.kind != .Arrow_Right {

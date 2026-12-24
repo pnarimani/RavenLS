@@ -117,3 +117,48 @@ a_new_line_next_to_a_problem_leaves_it_alone :: proc(t: ^testing.T) {
 +<error: Undeclared name|ss|> ()
 `)
 }
+
+@(test)
+problems_between_the_places_of_one_edit_stay :: proc(t: ^testing.T) {
+	expect_carried_over(t, `
+ package game
+
+-name := "a"
++title := "a"
+ score: int = <error: Cannot convert|"one"|>
+-name = "b"
++title = "b"
+`)
+}
+
+@(test)
+problems_stay_while_their_lines_are_indented_and_wrapped :: proc(t: ^testing.T) {
+	expect_carried_over(t, `
+ package game
+
+ run :: proc() {
+-	x: int = <error: Cannot convert|"one"|>
+-	missing := <error: Undeclared name|nothing|>
++	if true {
++		x: int = <error: Cannot convert|"one"|>
++		missing := <error: Undeclared name|nothing|>
++	}
+ }
+`)
+}
+
+@(test)
+problems_stay_while_their_lines_are_unwrapped :: proc(t: ^testing.T) {
+	expect_carried_over(t, `
+ package game
+
+ run :: proc() {
+-	if true {
+-		x: int = <error: Cannot convert|"one"|>
+-		<warning: Undeclared name|missing|>()
+-	}
++	x: int = <error: Cannot convert|"one"|>
++	<warning: Undeclared name|missing|>()
+ }
+`)
+}

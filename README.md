@@ -7,10 +7,15 @@ It is under construction: this list grows with every feature that lands.
 ## Features
 - Follows your edits as you type, without writing files.
 - Shows syntax errors while you type, and the errors of the Odin compiler soon after, also for text that you have not saved.
+- Formats a whole file, a selection or what you just typed, and checks that the code still means the same.
 - Goes to the definition of a name, in your code and in every collection.
+- Colours names by what they mean: types, parameters, fields, constants, enum values, procedures, packages and more.
+- Shows the types of variables that are declared without one and the names of parameters where an argument does not say it. Types are shown by the names your declarations write, such as `rl.Vector2`, and accepting one writes it into the code.
+- Greys out what your target does not compile: `when` branches that are not taken, and files left out by their name or `#+build` tags. A condition that depends on how you build, such as `ODIN_DEBUG` or a constant of yours made from it, is only greyed out if `check_flags` says so, and what cannot be decided is never greyed.
 - Keeps an index of every declaration in your workspace, `base`, `core`, `vendor`, `shared` and your own collections. More features that use it are being built.
 - After `x.`, also offers every procedure that takes `x` as its first argument, from any package. Accepting one writes `strings.to_upper(x)`, with `&`, `^` or `[:]` where the parameter needs it, and adds the import.
 - Reads `odinls.json` and tells you about mistakes in it.
+- Extracts an expression into a variable or constant and inlines variables and constants, as code actions. The changed code is resolved again before it is sent, and an action that would change what a name means is refused with the reason.
 - Offers to add a folder of your workspace as a collection, when an import names one that is not configured.
 - Neovim: a configuration for the built-in client.
 - VS Code: colours, comments and brackets, and help while editing `odinls.json`.
@@ -128,7 +133,11 @@ Put this file into the folder that you open in the editor. Every setting is opti
 | `target` | The platform to read and check the code for, such as `linux_amd64`. The default is your computer's |
 | `defines` | Values for `#config`: numbers, booleans or strings |
 | `check_flags` | A list of more flags for `odin check`, which finds the errors, such as `-vet`. Some, such as `-debug`, also decide which `when` branches count. Flags that would change what is checked or how it is reported are ignored with a message |
+| `format` | How code is formatted, such as `{"line_width": 120}`. [docs/formatting.md](docs/formatting.md) lists what can be set |
 | `exclude` | A list of folders to leave out of the index and of the search for packages that import an edited one. A name such as `build` leaves out every folder with that name, a path such as `vendored/old` starts at the folder of `odinls.json`. Hidden folders are always left out |
+| `inlay_hint_types` | Show the types of variables declared without one, such as `x := f()`. On by default |
+| `inlay_hint_parameters` | Show the names of parameters before arguments that do not say it themselves. On by default |
+| `grey_inactive_code` | Grey out `when` branches that are not taken and files that the target leaves out. On by default |
 
 Relative paths start at the folder of `odinls.json`.
 

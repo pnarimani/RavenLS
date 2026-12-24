@@ -123,9 +123,9 @@ detail_of :: proc(c: ^Completer, symbol: ^sema.Symbol) -> string {
 		if text := sema.text_of_value(symbol.value); text != "" {
 			return shortened(text)
 		}
-		return type_text(c, type)
+		return sema.shown_text_of_type(c.session, type)
 	case .Variable, .Parameter, .Field, .Asm:
-		return type_text(c, type)
+		return sema.shown_text_of_type(c.session, type)
 	case .Invalid, .Builtin, .Library, .Nil, .Label:
 	}
 	return ""

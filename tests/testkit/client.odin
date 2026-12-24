@@ -8,6 +8,7 @@ import "../../src/service"
 import "../../src/text"
 import "../../src/workspace"
 import "base:runtime"
+import "core:encoding/json"
 import "core:fmt"
 import "core:mem/virtual"
 import "core:slice"
@@ -62,6 +63,10 @@ Options :: struct {
 	folds_characters:   bool,
 	completion_items:   lsp.Completion_Item_Support,
 	editor:             string,
+	eager_code_actions: bool,
+	token_types:        []string,
+	token_modifiers:    []string,
+	wants_refreshes:    bool,
 	more_folders:       []string,
 	lacks_commands:     bool,
 	lacks_literals:     bool,
@@ -75,10 +80,27 @@ ALL_ENCODINGS := []string{"utf-8", "utf-16"}
 ALL_MARKUP := []string{lsp.MARKDOWN, lsp.PLAIN_TEXT}
 
 @(rodata)
+RESOLVED_LATER := []string{"edit"}
+
+@(rodata)
+ALL_TOKEN_TYPES := []string{"namespace", "type", "class", "enum", "interface", "struct", "typeParameter", "parameter", "variable", "property", "enumMember", "event", "function", "method", "macro", "keyword", "modifier", "comment", "string", "number", "regexp", "operator", "decorator", "label"}
+
+@(rodata)
+ALL_TOKEN_MODIFIERS := []string{"declaration", "definition", "readonly", "static", "deprecated", "abstract", "async", "modification", "documentation", "defaultLibrary"}
+
+@(rodata)
 ALL_TAGS := []lsp.Diagnostic_Tag{.Unnecessary, .Deprecated}
 
 default_options :: proc() -> Options {
-	return {features = features.ALL, worker_count = 2, position_encodings = ALL_ENCODINGS, markup = ALL_MARKUP, allocator = runtime.heap_allocator()}
+	return {
+		features = features.ALL,
+		worker_count = 2,
+		position_encodings = ALL_ENCODINGS,
+		markup = ALL_MARKUP,
+		token_types = ALL_TOKEN_TYPES,
+		token_modifiers = ALL_TOKEN_MODIFIERS,
+		allocator = runtime.heap_allocator(),
+	}
 }
 
 create_client :: proc(t: ^testing.T, files: []Project_File, directory := "") -> ^Client {
@@ -223,11 +245,25 @@ initialize :: proc(client: ^Client, options: Options, loc := #caller_location) -
 	params.capabilities.text_document.hover.content_format = options.markup
 	params.capabilities.text_document.signature_help.signature_information.documentation_format = options.markup
 	params.capabilities.text_document.signature_help.signature_information.active_parameter_support = true
+	params.capabilities.text_document.code_action.disabled_support = true
+	if !options.eager_code_actions {
+		params.capabilities.text_document.code_action.data_support = true
+		params.capabilities.text_document.code_action.resolve_support.properties = RESOLVED_LATER
+	}
 	params.capabilities.text_document.completion.completion_item = options.completion_items
 	params.capabilities.text_document.document_symbol.hierarchical = !options.wants_flat_symbols
 	params.capabilities.text_document.folding_range.line_folding_only = !options.folds_characters
 	params.capabilities.text_document.publish_diagnostics.related_information = true
 	params.capabilities.text_document.publish_diagnostics.tag_support.value_set = ALL_TAGS
+	full := make(json.Object)
+	full["delta"] = json.Boolean(true)
+	params.capabilities.text_document.semantic_tokens = {
+		requests        = {range = json.Boolean(true), full = full},
+		token_types     = options.token_types,
+		token_modifiers = options.token_modifiers,
+	}
+	params.capabilities.workspace.semantic_tokens.refresh_support = options.wants_refreshes
+	params.capabilities.workspace.inlay_hint.refresh_support = options.wants_refreshes
 	result := request_result(client, "initialize", params, lsp.Initialize_Result, loc) or_return
 	client.capabilities = result.capabilities
 	client.encoding = .Utf8 if result.capabilities.position_encoding == "utf-8" else .Utf16

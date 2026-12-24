@@ -65,7 +65,7 @@ collect_providers :: proc(features: []Feature, allocator := context.allocator) -
 			code_actions.kinds = slice.clone(code_actions.kinds)
 			append(&providers.code_actions, code_actions)
 			if feature.code_actions.resolve != nil {
-				providers.methods[CODE_ACTION_RESOLVE] = method(CODE_ACTION_RESOLVE, resolve_code_action)
+				providers.methods[CODE_ACTION_RESOLVE] = method(CODE_ACTION_RESOLVE, resolve_code_action, stale = .Cancel_For_Any_Document)
 			}
 		}
 		for command in feature.commands {

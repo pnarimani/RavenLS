@@ -6,16 +6,20 @@ import "completion"
 import "definition"
 import "document_symbols"
 import "folding"
+import "formatting"
 import "highlight"
 import "hover"
 import "imports"
+import "inlay_hints"
 import "links"
 import "paths"
 import "references"
 import "rename"
 import "selection"
+import "semantic_tokens"
 import "signatures"
 import "using_actions"
+import "variables"
 import "workspace_symbols"
 
 ALL := []request.Feature{
@@ -24,15 +28,19 @@ ALL := []request.Feature{
 	definition.FEATURE,
 	document_symbols.FEATURE,
 	folding.FEATURE,
+	formatting.FEATURE,
 	highlight.FEATURE,
 	hover.FEATURE,
 	imports.FEATURE,
+	inlay_hints.FEATURE,
 	links.FEATURE,
 	paths.FEATURE,
 	references.FEATURE,
 	rename.FEATURE,
 	selection.FEATURE,
+	semantic_tokens.FEATURE,
 	signatures.FEATURE,
 	using_actions.FEATURE,
+	variables.FEATURE,
 	workspace_symbols.FEATURE,
 }

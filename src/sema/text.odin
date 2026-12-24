@@ -13,6 +13,14 @@ text_of_type :: proc(session: ^Session, type: ^Type, allocator := context.alloca
 	return strings.to_string(builder)
 }
 
+shown_text_of_type :: proc(session: ^Session, type: ^Type, allocator := context.allocator) -> string {
+	c := program_of(session)
+	outer := c.shows_aliases
+	c.shows_aliases = true
+	defer c.shows_aliases = outer
+	return text_of_type(session, type, allocator)
+}
+
 text_of_definition :: proc(session: ^Session, type: ^Type, allocator := context.allocator) -> string {
 	defined := type
 	for _ in 0 ..< MAX_DEPTH {
@@ -59,6 +67,12 @@ text_of_node :: proc(compound: ^Compound) -> string {
 	return file_of(compound.scope).text[node.pos.offset:node.end.offset]
 }
 
+@(private = "file")
+hides_builtin :: proc(c: ^Program, alias: ^Symbol) -> bool {
+	builtin, is_known := c.universe[alias.name]
+	return is_known && builtin != alias
+}
+
 @(private)
 write_type :: proc(c: ^Program, b: ^strings.Builder, type: ^Type, depth := 0) {
 	if type == nil {
@@ -70,11 +84,25 @@ write_type :: proc(c: ^Program, b: ^strings.Builder, type: ^Type, depth := 0) {
 		return
 	}
 	next := depth + 1
+	if type.alias != nil && c.spelling != nil {
+		spell_alias(c, b, type.alias)
+		return
+	}
+	if type.alias != nil && c.shows_aliases && !hides_builtin(c, type.alias) {
+		strings.write_string(b, type.alias.name)
+		return
+	}
+	if c.spelling != nil && is_cut_or_unwritable(c, b, type) {
+		return
+	}
 	switch variant in type.variant {
 	case Basic:
+		if c.spelling != nil {
+			spell_builtin(c, variant.name)
+		}
 		strings.write_string(b, variant.name)
 	case Named:
-		write_named(c, b, variant, next)
+		write_named(c, type, b, variant, next)
 	case Pointer:
 		write_wrapped(c, b, "^", variant.element, next)
 	case Multi_Pointer:
@@ -87,11 +115,11 @@ write_type :: proc(c: ^Program, b: ^strings.Builder, type: ^Type, depth := 0) {
 		write_wrapped(c, b, "[dynamic]", variant.element, next)
 	case Array:
 		strings.write_string(b, "#simd[" if variant.is_simd else "[")
-		write_count(b, variant.count, variant.generic_count)
+		write_count(c, b, variant.count, variant.generic_count)
 		write_wrapped(c, b, "]", variant.element, next)
 	case Fixed_Dynamic_Array:
 		strings.write_string(b, "[dynamic; ")
-		write_count(b, variant.capacity, variant.generic_capacity)
+		write_count(c, b, variant.capacity, variant.generic_capacity)
 		write_wrapped(c, b, "]", variant.element, next)
 	case Enumerated_Array:
 		strings.write_string(b, "#sparse[" if variant.is_sparse else "[")
@@ -116,7 +144,9 @@ write_type :: proc(c: ^Program, b: ^strings.Builder, type: ^Type, depth := 0) {
 		strings.write_string(b, "}")
 	case Bit_Set:
 		strings.write_string(b, "bit_set[")
-		if variant.is_range {
+		if variant.is_range && (c.spelling != nil || c.shows_aliases) && is_basic(variant.element, .Rune) {
+			fmt.sbprintf(b, "%q..=%q", rune(variant.lower), rune(variant.upper))
+		} else if variant.is_range {
 			fmt.sbprintf(b, "%d..=%d", variant.lower, variant.upper)
 		} else {
 			write_type(c, b, variant.element, next)
@@ -129,9 +159,9 @@ write_type :: proc(c: ^Program, b: ^strings.Builder, type: ^Type, depth := 0) {
 		write_bit_field(c, b, variant, next)
 	case Matrix:
 		strings.write_string(b, "#row_major matrix[" if variant.is_row_major else "matrix[")
-		write_count(b, variant.rows, variant.generic_rows)
+		write_count(c, b, variant.rows, variant.generic_rows)
 		strings.write_string(b, ", ")
-		write_count(b, variant.columns, variant.generic_columns)
+		write_count(c, b, variant.columns, variant.generic_columns)
 		write_wrapped(c, b, "]", variant.element, next)
 	case Procedure:
 		write_procedure(c, b, &type.variant.(Procedure), next)
@@ -141,6 +171,10 @@ write_type :: proc(c: ^Program, b: ^strings.Builder, type: ^Type, depth := 0) {
 			write_type(c, b, element, next)
 		}
 	case Generic:
+		if c.spelling != nil {
+			spell_generic(c, b, variant.name)
+			return
+		}
 		strings.write_string(b, "$")
 		strings.write_string(b, variant.name)
 		if variant.specialization != nil {
@@ -159,14 +193,49 @@ write_separator :: proc(b: ^strings.Builder, index: int) {
 }
 
 @(private = "file")
+is_cut_or_unwritable :: proc(c: ^Program, b: ^strings.Builder, type: ^Type) -> bool {
+	spelling := c.spelling
+	short: string
+	#partial switch variant in type.variant {
+	case Struct:
+		short = "struct {…}"
+	case Union:
+		short = "union {…}"
+	case Enum:
+		short = "enum {…}"
+	case Bit_Field:
+		short = "bit_field {…}"
+	case Procedure:
+		short = "proc(…) -> …" if len(variant.results) > 0 else "proc(…)"
+	case Soa, Soa_Pointer, Tuple:
+		spelling.is_writable = false
+		return false
+	case Bit_Set:
+		spelling.is_writable &&= !variant.is_range || is_basic(variant.element, .Rune)
+		return false
+	case:
+		return false
+	}
+	spelling.is_writable = false
+	if spelling.is_short {
+		strings.write_string(b, short)
+	}
+	return spelling.is_short
+}
+
+@(private = "file")
 write_wrapped :: proc(c: ^Program, b: ^strings.Builder, prefix: string, element: ^Type, depth: int) {
 	strings.write_string(b, prefix)
 	write_type(c, b, element, depth)
 }
 
 @(private = "file")
-write_count :: proc(b: ^strings.Builder, count: i64, generic: ^Type) {
+write_count :: proc(c: ^Program, b: ^strings.Builder, count: i64, generic: ^Type) {
 	if unbound, is_generic_count := exact_variant(generic, Generic); is_generic_count {
+		if c.spelling != nil {
+			spell_generic(c, b, unbound.name)
+			return
+		}
 		strings.write_string(b, "$")
 		strings.write_string(b, unbound.name)
 		return
@@ -175,25 +244,44 @@ write_count :: proc(b: ^strings.Builder, count: i64, generic: ^Type) {
 }
 
 @(private = "file")
-write_named :: proc(c: ^Program, b: ^strings.Builder, named: Named, depth: int) {
-	strings.write_string(b, named.symbol.name if named.symbol != nil else "unknown")
+write_named :: proc(c: ^Program, type: ^Type, b: ^strings.Builder, named: Named, depth: int) {
+	if named.symbol == nil {
+		strings.write_string(b, "unknown")
+	} else if c.spelling != nil {
+		spell_name(c, b, named.symbol, type if len(named.arguments) == 0 else nil)
+	} else {
+		strings.write_string(b, named.symbol.name)
+	}
 	if len(named.arguments) == 0 {
 		return
 	}
 	strings.write_string(b, "(")
+	if c.spelling != nil && c.spelling.is_short {
+		strings.write_string(b, "…)")
+		return
+	}
 	for argument, i in named.arguments {
 		write_separator(b, i)
 		if argument.value == nil && argument.type != nil {
-			if unbound, is_unbound := argument.type.variant.(Generic); is_unbound {
+			if unbound, is_unbound := argument.type.variant.(Generic); is_unbound && c.spelling == nil {
 				strings.write_string(b, "$")
 				strings.write_string(b, unbound.name)
 				continue
 			}
 		}
-		strings.write_string(b, "$")
-		strings.write_string(b, argument.name)
-		strings.write_string(b, "=")
+		if c.spelling == nil {
+			strings.write_string(b, "$")
+			strings.write_string(b, argument.name)
+			strings.write_string(b, "=")
+		}
 		if argument.value != nil {
+			if c.spelling != nil {
+				#partial switch _ in argument.value {
+				case bool, i128:
+				case:
+					c.spelling.is_writable = false
+				}
+			}
 			write_value(c, b, argument.value)
 		} else {
 			write_type(c, b, argument.type, depth)
@@ -207,13 +295,13 @@ write_soa :: proc(c: ^Program, b: ^strings.Builder, soa: Soa, depth: int) {
 	strings.write_string(b, "#soa[")
 	switch soa.kind {
 	case .Fixed:
-		write_count(b, soa.count, soa.generic_count)
+		write_count(c, b, soa.count, soa.generic_count)
 	case .Slice:
 	case .Dynamic:
 		strings.write_string(b, "dynamic")
 	case .Fixed_Dynamic:
 		strings.write_string(b, "dynamic; ")
-		write_count(b, soa.count, soa.generic_count)
+		write_count(c, b, soa.count, soa.generic_count)
 	}
 	write_wrapped(c, b, "]", soa.element, depth)
 }

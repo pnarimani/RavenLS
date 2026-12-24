@@ -32,7 +32,7 @@ explain_word :: proc(sheet: ^Sheet, subject: ^Subject) -> bool {
 			return false
 		case ^ast.Implicit:
 			type := sema.type_between(&subject.ctx.resolver, file, node.pos.offset, node.end.offset)
-			return explain_as(sheet, .Keyword, word, "", strings.concatenate({": ", sema.text_of_type(&subject.ctx.resolver, type)}))
+			return explain_as(sheet, .Keyword, word, "", strings.concatenate({": ", sema.shown_text_of_type(&subject.ctx.resolver, type)}))
 		}
 	}
 	return explain_as(sheet, .Keyword, word, "", "")
