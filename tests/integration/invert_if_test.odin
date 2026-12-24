@@ -9,7 +9,7 @@ import "core:os"
 import "core:strings"
 import "core:testing"
 
-PROGRAMS_WITH_IF :: #config(PROGRAMS_WITH_IF, 2)
+PROGRAMS_WITH_IF :: #config(PROGRAMS_WITH_IF, 4)
 
 @(test)
 inverted_programs_print_the_same :: proc(t: ^testing.T) {
