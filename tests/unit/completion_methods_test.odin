@@ -741,7 +741,7 @@ PADDING :: "`,
 }
 
 @(test)
-a_vector_is_only_made_from_a_power_of_two_of_elements :: proc(t: ^testing.T) {
+a_vector_is_only_made_from_elements_that_fit_in_one :: proc(t: ^testing.T) {
 	header := `
 pack :: proc(v: $A/[$N]$E) -> #simd[N]E {
 	return {}
@@ -749,6 +749,9 @@ pack :: proc(v: $A/[$N]$E) -> #simd[N]E {
 `
 	expect_offered(t, "v: [4]f32\n\tv.<|>", {"pack"}, header = header)
 	expect_offered(t, "v: [3]f32\n\tv.<|>", {}, {"pack"}, header = header)
+	expect_offered(t, "v: [4]rawptr\n\tv.<|>", {"pack"}, header = header)
+	expect_offered(t, "v: [4]string\n\tv.<|>", {}, {"pack"}, header = header)
+	expect_offered(t, "v: [4]u32le\n\tv.<|>", {}, {"pack"}, header = header)
 }
 
 @(test)

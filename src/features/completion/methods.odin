@@ -372,7 +372,16 @@ fails_beyond_the_checker :: proc(receiver: ^Receiver, match: ^index.Receiver_Mat
 		}
 	}
 	lanes, is_counted := strconv.parse_int(length)
-	return is_counted && lanes & (lanes - 1) != 0 && strings.contains(match.signature, "-> #simd[")
+	return is_counted && (lanes & (lanes - 1) != 0 || !can_be_a_lane(element)) && strings.contains(match.signature, "-> #simd[")
+}
+
+@(private = "file")
+can_be_a_lane :: proc(element: string) -> bool {
+	switch element {
+	case "rawptr", "b8", "b16", "b32", "b64":
+		return true
+	}
+	return is_scalar(element)
 }
 
 @(private = "file")
