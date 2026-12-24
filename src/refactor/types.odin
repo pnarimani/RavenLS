@@ -5,6 +5,7 @@ import "../syntax"
 import "core:fmt"
 import "core:odin/ast"
 import "core:os"
+import "core:strings"
 
 @(private = "file")
 MAX_DEPTH :: 12
@@ -171,12 +172,31 @@ write_named :: proc(w: ^Writer, named: sema.Named) -> (reason: Reason) {
 }
 
 @(private = "file")
+write_built_in :: proc(w: ^Writer, name: string) -> (reason: Reason) {
+	switch name {
+	case "Odin_OS_Type":
+		write(w.text, "type_of(ODIN_OS)")
+	case "Odin_Arch_Type":
+		write(w.text, "type_of(ODIN_ARCH)")
+	case "Odin_Endian_Type":
+		write(w.text, "type_of(ODIN_ENDIAN)")
+	case "Odin_Build_Mode_Type":
+		write(w.text, "type_of(ODIN_BUILD_MODE)")
+	case:
+		if strings.has_prefix(name, "Odin_") {
+			return fmt.aprintf("'%s' cannot be named here", name)
+		}
+		write(w.text, name)
+	}
+	return nil
+}
+
+@(private = "file")
 write_reference :: proc(w: ^Writer, symbol: ^sema.Symbol) -> (reason: Reason) {
 	found := sema.name_in_the_way(w.session, w.file, w.at, symbol.name)
 	site, is_declared := sema.declaration_of(w.session, symbol)
 	if !is_declared {
-		write(w.text, symbol.name)
-		return nil
+		return write_built_in(w, symbol.name)
 	}
 	target := sema.Target{site.file.path, site.start}
 	if found != nil && sema.is_target(w.session, found, target) {

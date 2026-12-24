@@ -748,3 +748,16 @@ inline_variable_sees_writes_to_the_fields_of_an_any :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+extract_variable_writes_the_type_of_a_built_in_value :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ wide :: proc(arch: type_of(ODIN_ARCH)) -> bool {
+-	return arch == <sel|.wasm64p32|>
++	wasm: type_of(ODIN_ARCH) = .wasm64p32
++	return arch == wasm
+ }
+`, name = "wasm")
+}
