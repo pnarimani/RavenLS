@@ -2674,7 +2674,35 @@ invert_if_keeps_else_apart_from_a_branch_written_with_do :: proc(t: ^testing.T) 
  run :: proc(ready: bool) {
  	total, other := 0, 1
 -	i<|>f ready {work()}else do total = other
-+	if !ready do total = other else {work()}
++	if !ready { total = other } else {work()}
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ rest :: proc() {}
+ 
+ run :: proc(ready: bool) {
+-	i<|>f ready {
+-		work()
+-	} else do rest()
++	if !ready { rest() } else {
++		work()
++	}
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ rest :: proc() {}
+ 
+ run :: proc(ready: bool) {
+-	i<|>f ready do work()
+-	else do rest()
++	if !ready do rest()
++	else do work()
  }
 `)
 }

@@ -20,6 +20,7 @@ plan_swap :: proc(source: ^Source, choice: Choice) -> (plan: Plan) {
 	unit := indent_unit(code, base, body)
 	start: int
 	new_body: string
+	moved: Body
 	#partial switch _ in choice.otherwise.derived {
 	case ^ast.If_Stmt, ^ast.When_Stmt:
 		start = choice.otherwise.pos.offset
@@ -32,10 +33,12 @@ plan_swap :: proc(source: ^Source, choice: Choice) -> (plan: Plan) {
 		}
 		start = other.start
 		new_body = code[other.start:other.end]
+		moved = other
 	}
 	before := code[body.end:keyword]
-	if before == "" && strings.has_prefix(new_body, "do") {
-		before = " "
+	if moved.is_do && !separates_statements(before) {
+		new_body = in_braces(code, moved)
+		before = " " if before == "" else before
 	}
 	after := code[keyword + len("else"):start]
 	new_else, is_chain := as_else_if(source, choice, body, base, unit)
@@ -57,6 +60,11 @@ plan_swap :: proc(source: ^Source, choice: Choice) -> (plan: Plan) {
 		result = strings.concatenate({header, new_body}) if comments == "" else strings.concatenate({header, new_body, " ", comments})
 	}
 	return {edit = {choice.start, syntax.last_offset(choice.statement), result}}
+}
+
+@(private = "file")
+in_braces :: proc(code: string, body: Body) -> string {
+	return strings.concatenate({"{ ", strings.trim_space(code[body.start + len("do"):body.end]), " }"})
 }
 
 @(private = "file")

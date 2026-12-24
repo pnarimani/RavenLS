@@ -184,6 +184,11 @@ is_trivia :: proc(text: string) -> bool {
 }
 
 @(private)
+separates_statements :: proc(text: string) -> bool {
+	return strings.index_any(text[strings.last_index(text, "*/") + 1:], ";\n") >= 0
+}
+
+@(private)
 keyword_in :: proc(code: string, from, to: int, keyword: tokenizer.Token_Kind) -> (offset: int, ok: bool) {
 	scanner: tokenizer.Tokenizer
 	tokenizer.init(&scanner, code[from:to], "", nil)
