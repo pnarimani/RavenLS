@@ -20,10 +20,10 @@ MAX_CHECKS :: 300
 AFTER_ALL_MEMBERS :: -8 * index.CLASS
 
 @(private = "file")
-SPECIFIC :: 10_000
+SPECIFIC :: 40_000
 
 @(private = "file")
-UNWANTED :: 30_000
+UNWANTED :: 80_000
 
 @(private = "file")
 Tier :: enum i32 {
@@ -32,10 +32,13 @@ Tier :: enum i32 {
 	Workspace,
 	Imported,
 	Home,
+	Popular,
 	Current,
-	Builtin,
 	Declaring,
 }
+
+@(private = "file")
+TIER :: 1_000
 
 @(private = "file")
 Method :: struct {
@@ -63,6 +66,7 @@ Receiver :: struct {
 	builtin:        string,
 	intrinsics:     string,
 	homes:          Homes,
+	popular:        []string,
 }
 
 @(private)
@@ -83,6 +87,7 @@ offer_methods :: proc(c: ^Completer, expression: ^ast.Expr) {
 	receiver.builtin = directory_of_library(c, "base:builtin")
 	receiver.intrinsics = directory_of_library(c, "base:intrinsics")
 	receiver.homes = homes_of(c, receiver.form)
+	receiver.popular = popular_names(receiver.form)
 
 	methods := make([dynamic]Method, context.temp_allocator)
 	seen := make(map[Declared]bool, context.temp_allocator)
@@ -202,7 +207,7 @@ home_paths :: proc(form, element: string) -> [3]string {
 		return {"core:math", "", ""}
 	case strings.has_prefix(form, "complex") || strings.has_prefix(form, "quaternion"):
 		return {"core:math/cmplx", "core:math/linalg", ""}
-	case is_integer_name(form):
+	case is_scalar(form) && form != "bool":
 		return {"core:math", "core:math/bits", ""}
 	}
 	return {}
@@ -211,15 +216,6 @@ home_paths :: proc(form, element: string) -> [3]string {
 @(private = "file")
 is_float :: proc(name: string) -> bool {
 	return name == "f16" || name == "f32" || name == "f64"
-}
-
-@(private = "file")
-is_integer_name :: proc(name: string) -> bool {
-	switch name {
-	case "int", "uint", "uintptr", "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128":
-		return true
-	}
-	return false
 }
 
 @(private = "file")
@@ -300,50 +296,57 @@ is_sure_to_compile :: proc(receiver: ^Receiver, match: ^index.Receiver_Match, fo
 @(private = "file")
 rank_of :: proc(c: ^Completer, receiver: ^Receiver, match: ^index.Receiver_Match) -> (score, order: i32) {
 	pkg := &match.pkg
-	is_loose := match.fit == .Anything || match.fit == .Converted || match.accepts == index.ANYTHING
-	tier, place := tier_of(c, receiver, &match.declaration, is_loose)
-	score = i32(tier) * 1_000 - place
-	if !is_loose {
+	is_loose := match.fit == .Anything || match.fit == .Converted || strings.trim_left(match.accepts, "^") == index.ANYTHING
+	is_loose ||= match.adjustment == .Dereference && is_scalar(strings.trim_left(receiver.form, "^"))
+	tier, place := tier_of(c, receiver, &match.declaration)
+	score = i32(tier) * TIER - place
+	position, is_popular := position_of(receiver, &match.declaration)
+	if !is_loose || is_popular && match.name == "free" {
 		score += SPECIFIC
+		if is_popular {
+			if tier == .Declaring {
+				score += TIER / 2 - position
+			} else if tier != .Current {
+				score = SPECIFIC + i32(Tier.Popular) * TIER - position * 4 - place
+			}
+		}
 	}
 	if match.adjustment != .None {
-		score -= 10
+		score -= 2
 	}
 	if match.fit != .Exact {
-		score -= 5
+		score -= 1
 	}
 	if match.is_grouped {
-		score -= 200 if pkg.directory == receiver.runtime else 50
+		score -= UNWANTED if pkg.directory == receiver.runtime else 3 * TIER / 4
 	}
 	if .Conditional in match.flags {
 		score -= 20
 	}
-	if strings.has_prefix(match.name, "_") {
-		score -= 500
+	if strings.has_prefix(match.name, "_") || strings.has_prefix(match.name, "non_zero_") || strings.has_prefix(match.name, "inf_") || strings.has_prefix(match.name, "nan_") || strings.has_suffix(match.name, "_proc") {
+		score -= TIER
 	}
 	if .Deprecated in match.flags || pkg.directory != receiver.current && index.is_rarely_imported(pkg^) {
 		score -= UNWANTED
 	}
-	if tier != .Current && tier != .Builtin {
+	if tier != .Current {
 		order = folders_of(pkg)
 	}
 	return
 }
 
 @(private = "file")
-tier_of :: proc(c: ^Completer, receiver: ^Receiver, declaration: ^index.Declaration, is_loose: bool) -> (tier: Tier, place: i32) {
+tier_of :: proc(c: ^Completer, receiver: ^Receiver, declaration: ^index.Declaration) -> (tier: Tier, place: i32) {
 	directory := declaration.pkg.directory
 	switch {
-	case directory == receiver.homes.declaring && !is_loose:
+	case directory == receiver.homes.declaring:
 		return .Declaring, 0
-	case directory == receiver.runtime:
-		return .Builtin, 0
 	case directory == receiver.current:
 		return .Current, 0
 	}
 	for home, i in receiver.homes.known {
 		if home == directory {
-			return .Home, i32(i) * 2
+			return .Home, i32(i)
 		}
 	}
 	switch {
@@ -355,6 +358,16 @@ tier_of :: proc(c: ^Completer, receiver: ^Receiver, declaration: ^index.Declarat
 		return .Core, 0
 	}
 	return .Other, 0
+}
+
+@(private = "file")
+position_of :: proc(receiver: ^Receiver, declaration: ^index.Declaration) -> (position: i32, is_popular: bool) {
+	directory := declaration.pkg.directory
+	if directory != receiver.runtime && directory != receiver.homes.declaring && !slice.contains(receiver.homes.known[:], directory) {
+		return
+	}
+	found := slice.linear_search(receiver.popular, declaration.name) or_return
+	return i32(found), true
 }
 
 @(private = "file")
@@ -381,7 +394,9 @@ collect_builtins :: proc(c: ^Completer, receiver: ^Receiver, methods: ^[dynamic]
 		}
 		for &declaration in declarations {
 			if declaration.name == name && declaration.kind == .Procedure {
-				append(methods, Method{declaration = &declaration, required = builtin[1:], is_known = true, score = SPECIFIC + i32(Tier.Builtin) * 1_000 - 1})
+				position, is_popular := slice.linear_search(receiver.popular, name)
+				tier := Tier.Popular if is_popular else Tier.Home
+				append(methods, Method{declaration = &declaration, required = builtin[1:], is_known = true, score = SPECIFIC + i32(tier) * TIER - i32(position) * 4})
 				break
 			}
 		}

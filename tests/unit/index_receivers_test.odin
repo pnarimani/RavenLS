@@ -179,6 +179,11 @@ a_group_without_a_name_lends_its_members_to_nobody :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_member_behind_a_condition_still_belongs_to_its_group :: proc(t: ^testing.T) {
+	expect_methods(t, "package game\n\nclear_text :: proc(text: string) {}\nclear_number :: proc(number: int) {}\nclear :: proc{clear_text where ODIN_DEBUG, clear_number}\n", {type = "string"}, {"clear", "clear_text"})
+}
+
+@(test)
 other_names_of_a_procedure_are_offered_as_well :: proc(t: ^testing.T) {
 	expect_methods(t, `
 === main.odin

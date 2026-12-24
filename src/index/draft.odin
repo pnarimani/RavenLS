@@ -206,7 +206,11 @@ collect_links :: proc(collector: ^Collector, value: ^ast.Expr) {
 	owner := len(collector.declarations) - 1
 	#partial switch node in value.derived {
 	case ^ast.Proc_Group:
-		for member in node.args {
+		for argument in node.args {
+			member := argument
+			if condition, is_binary := argument.derived.(^ast.Binary_Expr); is_binary && condition.op.kind == .Where {
+				member = condition.left
+			}
 			#partial switch named in member.derived {
 			case ^ast.Ident:
 				append(&collector.links, Draft_Link{owner = owner, key = key_of_name(collector.place.directory, named.name)})
