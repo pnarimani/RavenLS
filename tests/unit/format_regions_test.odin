@@ -171,3 +171,20 @@ formatting_repairs_indentation_that_only_the_parser_dislikes :: proc(t: ^testing
 +}
 `)
 }
+
+@(test)
+formatting_leaves_a_list_that_misses_its_operator :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+ half_typed :: proc() {
+   player ,enemy
+   hit( )
+ }
+
+ whole :: proc() {
+-  hit( )
++	hit()
+ }
+`)
+}
