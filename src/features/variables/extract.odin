@@ -157,7 +157,7 @@ analyze :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int) -> 
 	}
 	evaluation := refactor.evaluation_of(x.path, anchor, at)
 	constant := refactor.is_constant(x.found, x.value)
-	x.is_constant = constant && (anchor.is_file_level || evaluation.needs_constant || evaluation.is_case_value || stays_constant(&x))
+	x.is_constant = constant && (anchor.is_file_level || evaluation.needs_constant || evaluation.is_case_value || stays_constant(&x, x.path[:x.at + 1]))
 	if !x.is_constant && anchor.is_file_level {
 		return x, "only a constant can be declared outside of a procedure", !selection.is_cursor
 	}
@@ -197,9 +197,8 @@ analyze :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int) -> 
 	return
 }
 
-@(private = "file")
-stays_constant :: proc(x: ^Extraction) -> bool {
-	path := x.path[:x.at + 1]
+@(private)
+stays_constant :: proc(x: ^Extraction, path: []^ast.Node) -> bool {
 	return refactor.folds_when_constant(x.session, x.file, path) || !refactor.fits_context(x.found, path) || is_given_to_compiler(x, path)
 }
 

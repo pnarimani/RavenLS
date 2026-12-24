@@ -94,7 +94,7 @@ needs_constant :: proc(x: ^Extraction, path: []^ast.Node) -> bool {
 	if evaluation.needs_constant || evaluation.is_case_value {
 		return true
 	}
-	return refactor.is_constant(x.found, path[at]) && refactor.folds_when_constant(x.session, x.file, path)
+	return refactor.is_constant(x.found, path[at]) && stays_constant(x, path)
 }
 
 @(private = "file")

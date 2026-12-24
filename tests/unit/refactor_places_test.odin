@@ -596,6 +596,28 @@ extract_variable_leaves_a_number_that_stands_for_another_type :: proc(t: ^testin
 }
 
 @(test)
+extract_variable_leaves_a_number_that_the_compiler_needs :: proc(t: ^testing.T) {
+	expect_refactoring(t, "Extract variable, replace 2 occurrences", `
+ package game
+
+ import "base:intrinsics"
+
+ fixed :: proc($n: int) {}
+
+ run :: proc(count: ^int) {
+-	count^ += <sel|1|>
++	value := 1
++	count^ += value
+ 	data := intrinsics.alloca(count^, 1)
+ 	fixed(1)
+-	count^ -= 1
++	count^ -= value
+ 	_ = data
+ }
+`)
+}
+
+@(test)
 extract_variable_keeps_a_string_that_has_to_be_a_constant :: proc(t: ^testing.T) {
 	expect_refactoring(t, EXTRACT, `
  package game
