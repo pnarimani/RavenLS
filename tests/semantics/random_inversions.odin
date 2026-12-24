@@ -312,6 +312,8 @@ write_statements :: proc(w: ^Writer, scope: ^Scope, count: int) {
 			line(w, scope, "n += %d // %d", rand.int_max(2), id)
 		case 10:
 			line(w, scope, "context.user_index = %d", id)
+		case 11:
+			line(w, scope, "guard()")
 		case:
 			write_if(w, scope)
 		}

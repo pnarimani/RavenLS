@@ -28,7 +28,7 @@ inverted_programs_print_the_same :: proc(t: ^testing.T) {
 				testing.expectf(t, actual == expected, "seed %d, swap %v, round %d prints something else:\n%s\n--- before\n%s", seed, wants_swap, round, code, original)
 			}
 		}
-		testing.expectf(t, changed > 40, "seed %d: only %d places were inverted", seed, changed)
+		testing.expectf(t, changed > 20, "seed %d: only %d places were inverted", seed, changed)
 	}
 }
 
