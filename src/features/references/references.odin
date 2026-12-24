@@ -13,7 +13,7 @@ FEATURE := request.Feature {
 }
 
 @(private)
-METHODS := []request.Method{request.method("textDocument/references", find_references, speed = .Slow)}
+METHODS := []request.Method{request.method("textDocument/references", find_references)}
 
 @(private)
 Answer :: struct {
@@ -44,6 +44,9 @@ find_references :: proc(ctx: ^request.Context, params: lsp.Reference_Params) -> 
 	defer usages.end(&search)
 	subject, is_found := usages.subject_at(&search, ctx.file, request.offset_at(ctx, params.position))
 	if !is_found {
+		return {}
+	}
+	if subject.reach != .File && !request.take_turn(ctx) {
 		return {}
 	}
 	answer := Answer {

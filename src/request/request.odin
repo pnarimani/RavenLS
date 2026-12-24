@@ -28,6 +28,14 @@ Context :: struct {
 	failure:      Failure,
 	providers:    ^Providers,
 	output:       Output,
+	turns:        Turns,
+	has_turn:     bool,
+	needs_turn:   bool,
+}
+
+Turns :: struct {
+	data: rawptr,
+	take: proc(data: rawptr) -> bool,
 }
 
 begin :: proc(ctx: ^Context, client: ^lsp.Client, view: ^snapshot.View, cache: ^sema.Cache, providers: ^Providers) {
@@ -42,6 +50,22 @@ end :: proc(ctx: ^Context) {
 	sema.end(&ctx.resolver)
 	snapshot.end_files(&ctx.files)
 	snapshot.release(ctx.view)
+}
+
+take_turn :: proc(ctx: ^Context) -> bool {
+	if ctx.turns.take == nil || ctx.has_turn {
+		return true
+	}
+	ctx.has_turn = ctx.turns.take(ctx.turns.data)
+	ctx.needs_turn = !ctx.has_turn
+	return ctx.has_turn
+}
+
+pause :: proc(ctx: ^Context) {
+	sema.end(&ctx.resolver)
+	snapshot.drop_files(&ctx.files)
+	ctx.file = nil
+	ctx.needs_turn = false
 }
 
 is_cancelled :: proc(ctx: ^Context) -> bool {
@@ -111,7 +135,7 @@ run :: proc(ctx: ^Context, method: Method, id: lsp.Request_Id, params, path: str
 	case .Cancelled:
 		return lsp.encode_error(id, .Request_Cancelled, "the request was cancelled")
 	case .Content_Modified:
-		return lsp.encode_error(id, .Content_Modified, "the document changed while the request was running")
+		return lsp.encode_error(id, .Content_Modified, "a document changed while the request was running")
 	case .None:
 	}
 	if ctx.failure.code != .None {

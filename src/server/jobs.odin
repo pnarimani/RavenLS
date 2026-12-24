@@ -5,7 +5,6 @@ import "../cancellation"
 import "../lsp"
 import "../request"
 import "../snapshot"
-import "../tasks"
 import "core:mem/virtual"
 import "core:sync"
 
@@ -17,6 +16,7 @@ Job :: struct {
 	method: request.Method,
 	params: string,
 	path:   string,
+	is_large: bool,
 	ctx:    request.Context,
 }
 
@@ -43,12 +43,13 @@ start_job :: proc(server: ^Server, method: request.Method, message: lsp.Message,
 	}
 	request.begin(&job.ctx, &server.state.client, snapshot.retain(current_view(server)), &server.semantics, &server.providers)
 	job.ctx.output = {server, send_from_request}
+	job.ctx.turns = {job, take_turn}
 
 	{
 		sync.guard(&server.running.mutex)
 		append(&server.running.jobs, job)
 	}
-	tasks.submit(&server.workers, .Slow if method.speed == .Slow else .Interactive, run_job, job)
+	submit_job(job)
 }
 
 @(private)
@@ -62,7 +63,7 @@ cancel_by_id :: proc(running: ^Running_Requests, id: lsp.Request_Id) {
 	sync.guard(&running.mutex)
 	for job in running.jobs {
 		if job.id == id {
-			cancellation.cancel(&job.ctx.cancellation, .Cancelled)
+			cancel_job(job, .Cancelled)
 		}
 	}
 }
@@ -71,8 +72,8 @@ cancel_by_id :: proc(running: ^Running_Requests, id: lsp.Request_Id) {
 cancel_stale :: proc(running: ^Running_Requests, path: string) {
 	sync.guard(&running.mutex)
 	for job in running.jobs {
-		if job.method.stale == .Cancel && job.path == path {
-			cancellation.cancel(&job.ctx.cancellation, .Content_Modified)
+		if job.method.stale == .Cancel_For_Any_Document || job.method.stale == .Cancel && job.path == path {
+			cancel_job(job, .Content_Modified)
 		}
 	}
 }
@@ -81,8 +82,14 @@ cancel_stale :: proc(running: ^Running_Requests, path: string) {
 cancel_all :: proc(running: ^Running_Requests, reason: cancellation.Reason) {
 	sync.guard(&running.mutex)
 	for job in running.jobs {
-		cancellation.cancel(&job.ctx.cancellation, reason)
+		cancel_job(job, reason)
 	}
+}
+
+@(private = "file")
+cancel_job :: proc(job: ^Job, reason: cancellation.Reason) {
+	cancellation.cancel(&job.ctx.cancellation, reason)
+	wake_cancelled(job)
 }
 
 @(private = "file")
@@ -90,17 +97,25 @@ send_from_request :: proc(data: rawptr, body: string) {
 	send((^Server)(data), body)
 }
 
-@(private = "file")
+@(private)
 run_job :: proc(data: rawptr) {
 	job := (^Job)(data)
 	server := job.server
 	arena := job.arena
 	context.allocator = virtual.arena_allocator(arena)
 	response := request.run(&job.ctx, job.method, job.id, job.params, job.path)
+	if job.ctx.needs_turn {
+		wait_for_turn(job)
+		return
+	}
 	remove_job(&server.running, job)
 	send(server, response)
 	request.end(&job.ctx)
+	had_turn := job.ctx.has_turn
 	arenas.release(&server.messages, arena)
+	if had_turn {
+		give_turn_back(server)
+	}
 }
 
 @(private = "file")

@@ -17,7 +17,7 @@ FEATURE := request.Feature {
 @(private)
 METHODS := []request.Method {
 	request.method("textDocument/prepareRename", prepare_rename),
-	request.method("textDocument/rename", rename, speed = .Slow),
+	request.method("textDocument/rename", rename, stale = .Cancel_For_Any_Document),
 }
 
 @(private)
@@ -50,6 +50,9 @@ rename :: proc(ctx: ^request.Context, params: lsp.Rename_Params) -> Maybe(lsp.Wo
 	}
 	if params.new_name == subject.name {
 		return lsp.Workspace_Edit{}
+	}
+	if subject.reach != .File && !request.take_turn(ctx) {
+		return nil
 	}
 	plan := make_plan(&search, &subject, params.new_name)
 	if plan.reason == "" && !request.is_cancelled(ctx) {
@@ -100,8 +103,16 @@ sort_plan :: proc(plan: ^Plan) {
 		return a.path < b.path
 	})
 	for file in plan.files {
-		slice.sort_by(file.edits[:], proc(a, b: Edit) -> bool {
+		slice.stable_sort_by(file.edits[:], proc(a, b: Edit) -> bool {
 			return a.start < b.start
 		})
+		count := 0
+		for edit in file.edits {
+			if count == 0 || file.edits[count - 1].start != edit.start {
+				file.edits[count] = edit
+				count += 1
+			}
+		}
+		resize(&file.edits, count)
 	}
 }
