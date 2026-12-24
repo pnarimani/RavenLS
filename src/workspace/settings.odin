@@ -92,6 +92,7 @@ load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
 	settings.collections = list_collections(settings.odin_root, config_directory, config.collections)
 	settings.defines = list_defines(config.defines, &problems)
 	settings.check_flags = config.check_flags
+	settings.target.subtarget = subtarget_of(settings)
 	settings.excluded = list_excluded(config_directory, config.exclude)
 	settings.problems = problems[:]
 	return settings

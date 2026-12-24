@@ -537,7 +537,7 @@ load_package :: proc(c: ^Program, package_: ^Package) {
 		file.table = take_table(c.session.cache, file.file)
 		file.symbols = make([]^Symbol, len(file.table.all))
 		file.conditions = make([]Activity, len(file.table.conditions))
-		file.is_built = is_built_for(&file.table.declarations, c.settings.target)
+		file.is_built = workspace.belongs_to_target(os.base(file.file.path), syntax.tree(file.file).tags[:], c.settings.target)
 	}
 }
 

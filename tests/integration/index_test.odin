@@ -233,7 +233,128 @@ CONDITIONS :: []string {
 	"size_of(i128) == 16",
 }
 
+@(private = "file")
+TAGS_TO_TRY :: []string {
+	"darwin:generic",
+	"darwin:default",
+	"darwin:Default",
+	"!darwin:default",
+	"!darwin:generic",
+	"darwin:ios",
+	"!darwin:ios",
+	"darwin:iphone",
+	"!darwin:iphone",
+	"darwin:iphonesimulator",
+	"!darwin:iphonesimulator",
+	"darwin:",
+	"darwin,",
+	"linux,",
+	"Darwin",
+	"!Darwin",
+	"darwin !amd64",
+	"!linux !amd64",
+	"darwin, !darwin",
+	"darwin ignore",
+	"ignore, darwin",
+	"!ignore",
+	"linux, darwin:iphone",
+	"darwin:iphone, darwin",
+	"darwin:iphone, linux",
+	"!darwin:iphone, linux",
+	"arm64 darwin:iphone",
+	"!darwin:iphone amd64",
+	"darwin:default arm64",
+	"darwin:default\n#+build arm64",
+	"darwin:iphone\n#+build darwin",
+	"linux:android",
+	"!linux:android",
+	"linux:generic",
+	"linux:default",
+	"windows:generic",
+	"darwin // not for windows",
+	"linux // darwin",
+}
+
+@(private = "file")
+build_tags_of_the_library :: proc(t: ^testing.T) -> []string {
+	found := make([dynamic]string)
+	seen := make(map[string]bool)
+	for collection in ([]string{"base", "core", "vendor"}) {
+		walker := os.walker_create(strings.concatenate({ODIN_ROOT, "/", collection}))
+		defer os.walker_destroy(&walker)
+		for info in os.walker_walk(&walker) {
+			if info.type != .Regular || !strings.has_suffix(info.name, ".odin") {
+				continue
+			}
+			code, _ := os.read_entire_file(info.fullpath, context.allocator)
+			lines := make([dynamic]string)
+			rest := string(code)
+			for line in strings.split_lines_iterator(&rest) {
+				if strings.has_prefix(line, "package ") {
+					break
+				}
+				if strings.has_prefix(line, "#+build ") || line == "#+ignore" {
+					append(&lines, line)
+				}
+			}
+			tags := strings.join(lines[:], "\n")
+			if tags != "" && !seen[tags] {
+				seen[strings.clone(tags)] = true
+				append(&found, strings.clone(tags))
+			}
+		}
+	}
+	testing.expectf(t, len(found) > 60, "only %d kinds of build tags were found", len(found))
+	return found[:]
+}
+
 when .Thread not_in ODIN_SANITIZER_FLAGS {
+	@(test)
+	files_are_built_like_in_the_compiler :: proc(t: ^testing.T) {
+		context.allocator = context.temp_allocator
+		tags := make([dynamic]string)
+		append(&tags, ..build_tags_of_the_library(t))
+		for tag in TAGS_TO_TRY {
+			append(&tags, strings.concatenate({"#+build ", tag}))
+		}
+		append(&tags, "#+ignore", "//+build windows", "//+build linux")
+		directory := testkit.create_directory(nil)
+		defer testkit.remove_directory(directory)
+		codes := make([]string, len(tags))
+		for tag, i in tags {
+			codes[i] = fmt.tprintf("%s\npackage tags\n\nd_%d :: 1\n#panic(\"tag %d;\")\n", tag, i, i)
+			testkit.write_file(directory, fmt.tprintf("f%d.odin", i), codes[i])
+		}
+		pool: arenas.Pool
+		arenas.init(&pool, syntax.ARENA_LIMITS)
+		defer arenas.destroy(&pool)
+		targets := []struct {name, target, subtarget: string} {
+			{"darwin_arm64", "darwin_arm64", ""},
+			{"linux_amd64", "linux_amd64", ""},
+			{"windows_amd64", "windows_amd64", ""},
+			{"js_wasm32", "js_wasm32", ""},
+			{"darwin_arm64:iphone", "darwin_arm64", "iphone"},
+			{"darwin_arm64:iphonesimulator", "darwin_arm64", "iphonesimulator"},
+		}
+		for target in targets {
+			command := make([dynamic]string)
+			append(&command, "odin", "check", directory, "-no-entry-point", "-max-error-count:100000", fmt.tprintf("-target:%s", target.target))
+			if target.subtarget != "" {
+				append(&command, fmt.tprintf("-subtarget:%s", target.subtarget))
+			}
+			_, _, errors, _ := os.process_exec({command = command[:]}, context.allocator)
+			testing.expectf(t, strings.contains(string(errors), "tag "), "%s: the compiler said nothing: %s", target.name, errors)
+			settings: workspace.Settings
+			settings.target, _ = workspace.parse_target(target.name)
+			for tag, i in tags {
+				file := syntax.create(&pool, fmt.tprintf("/work/f%d.odin", i), 1, codes[i])
+				defer syntax.release(file)
+				is_built := len(index.draft_file(file, {directory = "/work"}, &settings).declarations) > 0
+				testing.expectf(t, strings.contains(string(errors), fmt.tprintf("tag %d;", i)) == is_built, "%s: is %q built?", target.name, tag)
+			}
+		}
+	}
+
 	@(test)
 	conditions_are_decided_like_in_the_compiler :: proc(t: ^testing.T) {
 		context.allocator = context.temp_allocator

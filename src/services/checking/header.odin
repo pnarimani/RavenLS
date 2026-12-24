@@ -1,8 +1,6 @@
 package checking
 
 import "../../workspace"
-import "core:odin/ast"
-import "core:odin/parser"
 import "core:odin/tokenizer"
 import "core:strings"
 
@@ -35,17 +33,8 @@ read_header :: proc(code: string, target: workspace.Target, allocator := context
 		enclosure = enclosure_after(line, enclosure)
 	}
 	header.imports = imports[:]
-	header.is_included = strings.trim_space(code) != "" && matches_target(tags, target)
+	header.is_included = strings.trim_space(code) != "" && workspace.matches_build_tags(tags[:], target)
 	return
-}
-
-@(private = "file")
-matches_target :: proc(tags: [dynamic]tokenizer.Token, target: workspace.Target) -> bool {
-	if len(tags) == 0 {
-		return true
-	}
-	parsed := parser.parse_file_tags(ast.File{tags = tags}, context.temp_allocator)
-	return parser.match_build_tags(parsed, {os = target.os, arch = target.arch})
 }
 
 @(private = "file")

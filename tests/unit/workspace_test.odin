@@ -87,7 +87,7 @@ package main
 
 	settings := project.settings
 	testing.expect_value(t, len(settings.problems), 0)
-	testing.expect_value(t, settings.target, workspace.Target{"windows_amd64", .Windows, .amd64})
+	testing.expect_value(t, settings.target, workspace.Target{"windows_amd64", .Windows, .amd64, .Default})
 	testing.expect(t, slice.equal(settings.check_flags, []string{"-vet", "-strict-style"}))
 	testing.expect(t, slice.equal(settings.defines, []workspace.Define{{"DEMO", "true"}, {"LEVELS", "3"}, {"TITLE", "my game"}}))
 
@@ -146,8 +146,23 @@ the_configured_root_wins_over_the_environment :: proc(t: ^testing.T) {
 }
 
 @(test)
+the_subtarget_of_the_check_flags_decides_which_files_are_built :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project: Project
+	open_project(t, &project, `
+=== odinls.json
+{"target": "darwin_arm64", "check_flags": ["-subtarget:iphone"]}
+=== main.odin
+package main
+`)
+	defer close_project(&project)
+
+	testing.expect_value(t, project.settings.target.subtarget, runtime.Odin_Platform_Subtarget_Type.iPhone)
+}
+
+@(test)
 only_files_for_the_target_belong_to_a_package :: proc(t: ^testing.T) {
-	windows := workspace.Target{"windows_amd64", .Windows, .amd64}
+	windows := workspace.Target{"windows_amd64", .Windows, .amd64, .Default}
 	included := []string{
 		"player.odin",
 		"player_windows.odin",

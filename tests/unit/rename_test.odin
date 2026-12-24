@@ -289,6 +289,33 @@ rename_reaches_declarations_and_usages_of_other_targets :: proc(t: ^testing.T) {
 }
 
 @(test)
+rename_reaches_the_variants_of_a_system :: proc(t: ^testing.T) {
+	expect_rename(t, "launch", `
+=== odinls.json
+ {"target": "darwin_arm64"}
+=== game/start_phone.odin
+ #+build darwin:ios
+ package game
+
+-start :: proc() {}
++launch :: proc() {}
+=== game/start_desktop.odin
+ #+build darwin:default
+ package game
+
+-start :: proc() {}
++launch :: proc() {}
+=== main.odin
+ package main
+
+ import "game"
+
+-main :: proc() { game.sta<|>rt() }
++main :: proc() { game.launch() }
+`)
+}
+
+@(test)
 rename_leaves_the_name_of_a_build_setting_alone :: proc(t: ^testing.T) {
 	expect_rename(t, "IS_SLOW", `
  package game

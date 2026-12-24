@@ -4,8 +4,6 @@ import "../syntax"
 import "../text"
 import "../workspace"
 import "core:odin/ast"
-import "core:odin/parser"
-import "core:odin/tokenizer"
 import "core:os"
 import "core:strings"
 
@@ -85,7 +83,7 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 		collector.filter = filter_of_words(file.text)
 	}
 	tags := tags_of_file(file)
-	collector.is_active = is_file_for(file, tags, settings.target) || place.import_path == "base:intrinsics"
+	collector.is_active = is_file_for(file, settings.target) || place.import_path == "base:intrinsics"
 	if !collector.is_active {
 		return collector.draft
 	}
@@ -102,31 +100,12 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 }
 
 is_active :: proc(file: ^syntax.File, target: workspace.Target) -> bool {
-	return is_file_for(file, tags_of_file(file), target)
+	return is_file_for(file, target)
 }
 
 @(private = "file")
-is_file_for :: proc(file: ^syntax.File, tags: parser.File_Tags, target: workspace.Target) -> bool {
-	return workspace.is_package_file(os.base(file.path), target) && parser.match_build_tags(tags, {os = target.os, arch = target.arch}) && !needs_subtarget(syntax.tree(file).tags[:])
-}
-
-@(private = "file")
-needs_subtarget :: proc(tags: []tokenizer.Token) -> bool {
-	for tag in tags {
-		line := strings.trim_prefix(tag.text, "#+build ")
-		if len(line) == len(tag.text) {
-			continue
-		}
-		line, _, _ = strings.partition(line, "//")
-		is_possible := false
-		for alternative in strings.split_iterator(&line, ",") {
-			is_possible ||= !strings.contains_rune(alternative, ':')
-		}
-		if !is_possible {
-			return true
-		}
-	}
-	return false
+is_file_for :: proc(file: ^syntax.File, target: workspace.Target) -> bool {
+	return workspace.belongs_to_target(os.base(file.path), syntax.tree(file).tags[:], target)
 }
 
 @(private = "file")

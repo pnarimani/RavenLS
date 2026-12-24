@@ -33,6 +33,9 @@ OTHER_TARGETS := []string {
 	"js_wasm64p32",
 	"freestanding_arm64",
 	"freestanding_riscv64",
+	"darwin_arm64:iphone",
+	"darwin_arm64:iphonesimulator",
+	"linux_arm64:android",
 }
 
 WORLD_BUDGET :: 32 << 20

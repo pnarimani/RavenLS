@@ -7,9 +7,6 @@ import "core:strconv"
 import "core:strings"
 
 @(private = "file")
-SUBTARGET_FLAG :: "-subtarget:"
-
-@(private = "file")
 Switch :: struct {
 	name: string,
 	flag: string,
@@ -117,18 +114,5 @@ size_of_type :: proc(target: workspace.Target, type: string) -> Value {
 
 @(private = "file")
 subtarget_of :: proc(settings: ^workspace.Settings) -> Enumerator {
-	for flag in settings.check_flags {
-		if !strings.has_prefix(flag, SUBTARGET_FLAG) {
-			continue
-		}
-		switch strings.to_lower(flag[len(SUBTARGET_FLAG):], context.temp_allocator) {
-		case "iphone":
-			return "iPhone"
-		case "iphonesimulator":
-			return "iPhoneSimulator"
-		case "android":
-			return "Android"
-		}
-	}
-	return "Default"
+	return Enumerator(reflect.enum_string(workspace.subtarget_of(settings)))
 }
