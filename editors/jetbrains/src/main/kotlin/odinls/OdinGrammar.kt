@@ -1,13 +1,16 @@
 package odinls
 
-import com.intellij.ide.plugins.PluginManagerCore
-import com.intellij.openapi.extensions.PluginId
+import com.intellij.openapi.extensions.PluginAware
+import com.intellij.openapi.extensions.PluginDescriptor
 import org.jetbrains.plugins.textmate.api.TextMateBundleProvider
 import org.jetbrains.plugins.textmate.api.TextMateBundleProvider.PluginBundle
 
-class OdinGrammar : TextMateBundleProvider {
-	override fun getBundles(): List<PluginBundle> {
-		val plugin = checkNotNull(PluginManagerCore.getPlugin(PluginId.getId("odinls")))
-		return listOf(PluginBundle("Odin", plugin.pluginPath.resolve("textmate")))
+class OdinGrammar : TextMateBundleProvider, PluginAware {
+	private lateinit var plugin: PluginDescriptor
+
+	override fun setPluginDescriptor(pluginDescriptor: PluginDescriptor) {
+		plugin = pluginDescriptor
 	}
+
+	override fun getBundles() = listOf(PluginBundle("Odin", plugin.pluginPath.resolve("textmate")))
 }

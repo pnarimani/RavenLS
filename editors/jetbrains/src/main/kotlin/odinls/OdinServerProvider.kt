@@ -65,7 +65,7 @@ private class OdinServer(project: Project, private val root: VirtualFile, privat
 	}
 
 	override fun createLsp4jClient(handler: LspServerNotificationsHandler) =
-		Lsp4jClient(project.service<OdinOutput>().listenTo(handler))
+		object : Lsp4jClient(project.service<OdinOutput>().listenTo(handler)) {}
 }
 
 fun restartServers(project: Project) {
