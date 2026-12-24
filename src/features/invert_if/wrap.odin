@@ -422,12 +422,7 @@ starts_with_space :: proc(content: string) -> bool {
 
 @(private = "file")
 comment_of_jump :: proc(parts: ^Parts) -> string {
-	at := strings.index(parts.jump_line, "//")
-	block := strings.index(parts.jump_line, "/*")
-	if block >= 0 && (at < 0 || block < at) {
-		at = block
-	}
-	return parts.jump_line[at:] if at >= 0 else ""
+	return comments_in(parts.jump_line)
 }
 
 @(private = "file")

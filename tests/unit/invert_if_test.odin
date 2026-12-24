@@ -3302,3 +3302,22 @@ run :: proc(c: bool) {
 }
 `)
 }
+
+@(test)
+invert_if_takes_no_slashes_of_a_string_for_a_comment :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ 
+ run :: proc(c: bool) -> string {
+-	i<|>f c {
+-		return "http://x"
++	if !c {
++		work()
+ 	}
+-	work()
+ 	return "http://x"
+ }
+`)
+}

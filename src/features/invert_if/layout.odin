@@ -202,6 +202,22 @@ is_trivia :: proc(text: string) -> bool {
 }
 
 @(private)
+comments_in :: proc(text: string) -> string {
+	found := make([dynamic]string)
+	scanner: tokenizer.Tokenizer
+	tokenizer.init(&scanner, text, "", nil)
+	for {
+		token := tokenizer.scan(&scanner)
+		#partial switch token.kind {
+		case .EOF:
+			return strings.join(found[:], " ")
+		case .Comment:
+			append(&found, token.text)
+		}
+	}
+}
+
+@(private)
 separates_statements :: proc(text: string) -> bool {
 	return strings.index_any(text[strings.last_index(text, "*/") + 1:], ";\n") >= 0
 }
