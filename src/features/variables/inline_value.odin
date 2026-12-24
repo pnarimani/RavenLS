@@ -16,6 +16,7 @@ Value_Info :: struct {
 	declared:     string,
 	type:         string,
 	own_type:     string,
+	kind:         ^sema.Type,
 	constant:     sema.Value,
 	needed:       []Needed,
 	effects:      refactor.Effects,
@@ -46,6 +47,7 @@ value_info :: proc(found: ^Inlining) -> (info: Value_Info) {
 	if symbol := sema.find_target(session, found.target); symbol != nil {
 		type := sema.type_of(session, symbol)
 		info.type = sema.text_of_type(session, type)
+		info.kind = type
 		info.is_constant_compound = sema.value_between(session, file, start, end) != nil && sema.holds_its_parts(type)
 	}
 	info.own_type = sema.text_of_type(session, sema.default_type(sema.type_between(session, file, start, end)))
@@ -138,7 +140,7 @@ moved_effects_problem :: proc(found: ^Inlining, value: ^Value_Info, usage: ^usag
 		}
 	}
 	evaluation := refactor.evaluation_of(usage.path, {kind = .Line, statement = statement, at = at}, len(usage.path) - 1)
-	if evaluation.is_conditional || evaluation.is_repeated {
+	if evaluation.is_conditional || evaluation.repeated != nil {
 		return "its value has effects, and it is used where it is evaluated only sometimes or more than once"
 	}
 	list := refactor.statements_of(found.path[at - 1])
@@ -188,6 +190,10 @@ write_use :: proc(found: ^Inlining, value: ^Value_Info, usage: ^usages.Usage, ot
 		refactor.refusef(plan, "'%s' reads relative to the folder it is written in, and it is used in another one", value.effects.of_folder)
 		return
 	}
+	if callee, is_received := refactor.receives_code(usage.session, file, path); is_received {
+		refactor.refusef(plan, "'%s' receives the code of its arguments as text", callee)
+		return
+	}
 	if problem, failed := capture_problem(found, value, usage, start).?; failed {
 		refactor.refuse(plan, problem)
 		return
@@ -200,7 +206,7 @@ write_use :: proc(found: ^Inlining, value: ^Value_Info, usage: ^usages.Usage, ot
 	first, last := node.pos.offset, node.end.offset
 	text := refactor.begin_text(plan, file, start, end)
 	if is_typing_needed(found, value, usage.session, file, path) {
-		write_typed(&text, found, value, file, start)
+		write_typed(&text, found, value, file, start, path)
 	} else {
 		if place, is_needless := pointed_to(usage.session, file, path, node); is_needless {
 			node = place
@@ -267,7 +273,7 @@ is_typing_needed :: proc(found: ^Inlining, value: ^Value_Info, session: ^sema.Se
 }
 
 @(private = "file")
-write_typed :: proc(text: ^refactor.Text, found: ^Inlining, value: ^Value_Info, file: ^syntax.File, at: int) {
+write_typed :: proc(text: ^refactor.Text, found: ^Inlining, value: ^Value_Info, file: ^syntax.File, at: int, path: []^ast.Node) {
 	node := found.value
 	first, last := node.pos.offset, node.end.offset
 	type := found.declaration.type
@@ -282,6 +288,7 @@ write_typed :: proc(text: ^refactor.Text, found: ^Inlining, value: ^Value_Info, 
 		refactor.refuse(found.plan, "the type it needs is not written")
 		return
 	}
+	is_braced := refactor.is_in_header(path)
 	#partial switch literal in node.derived {
 	case ^ast.Implicit_Selector_Expr:
 		write_the_type(text, found, value, file, at)
@@ -289,8 +296,10 @@ write_typed :: proc(text: ^refactor.Text, found: ^Inlining, value: ^Value_Info, 
 		return
 	case ^ast.Comp_Lit:
 		if literal.type == nil {
+			refactor.write(text, "(" if is_braced else "")
 			write_the_type(text, found, value, file, at)
 			write_code(text, found, file, at, first, last)
+			refactor.write(text, ")" if is_braced else "")
 			return
 		}
 	case ^ast.Auto_Cast:
@@ -338,8 +347,13 @@ constant_problem :: proc(found: ^Inlining, value: ^Value_Info, session: ^sema.Se
 	}
 	node := path[len(path) - 1]
 	if value.constant != nil {
-		if reason := range_problem(found, value, session, file, path[len(path) - 2], node); reason != nil {
+		if reason := range_problem(found, value.constant, session, file, path[len(path) - 2], node); reason != nil {
 			return reason
+		}
+	}
+	if value.is_constant_compound {
+		if holder, is_slice := path[len(path) - 2].derived.(^ast.Slice_Expr); is_slice && holder.expr == node {
+			return "a constant cannot be sliced"
 		}
 	}
 	if !found.declaration.is_mutable {
@@ -351,19 +365,35 @@ constant_problem :: proc(found: ^Inlining, value: ^Value_Info, session: ^sema.Se
 		}
 	}
 	if value.constant != nil && refactor.folds_when_constant(session, file, path, value.constant, others) {
-		return "the compiler would compute the expression around it as a constant, which it does not do with the variable"
+		return computed_problem(found, value, session, file, path, others)
 	}
 	return nil
 }
 
 @(private = "file")
-range_problem :: proc(found: ^Inlining, value: ^Value_Info, session: ^sema.Session, file: ^syntax.File, parent, node: ^ast.Node) -> refactor.Reason {
-	number, is_integer := value.constant.(i128)
+computed_problem :: proc(found: ^Inlining, value: ^Value_Info, session: ^sema.Session, file: ^syntax.File, path: []^ast.Node, others: []^ast.Node) -> refactor.Reason {
+	FOLDED :: "the compiler would compute the expression around it as a constant, which it does not do with the variable"
+	result, at, is_same := refactor.compute_around(session, file, path, value.constant, value.kind, value.default_name, others)
+	if !is_same || at == len(path) - 1 {
+		return FOLDED
+	}
+	if at == 0 {
+		return nil
+	}
+	if reason := range_problem(found, result, session, file, path[at - 1], path[at]); reason != nil {
+		return reason
+	}
+	return FOLDED if refactor.folds_when_constant(session, file, path[:at + 1], result, others) else nil
+}
+
+@(private = "file")
+range_problem :: proc(found: ^Inlining, constant: sema.Value, session: ^sema.Session, file: ^syntax.File, parent, node: ^ast.Node) -> refactor.Reason {
+	number, is_integer := constant.(i128)
 	#partial switch holder in parent.derived {
 	case ^ast.Binary_Expr:
 		#partial switch holder.op.kind {
 		case .Quo, .Mod, .Mod_Mod:
-			if holder.right == node && found.declaration.is_mutable && is_zero(value.constant) {
+			if holder.right == node && found.declaration.is_mutable && is_zero(constant) {
 				return "the compiler refuses a division by zero"
 			}
 		}

@@ -165,6 +165,9 @@ analyze :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int) -> 
 		return x, "only a constant can be used here", true
 	}
 	x.effects = refactor.effects_of(x.found, x.value)
+	if callee, is_received := refactor.receives_code(x.session, x.file, x.path); is_received {
+		return x, fmt.aprintf("'%s' receives the code of its arguments as text", callee), true
+	}
 	if x.effects.placed != "" {
 		return x, placed_reason(x.effects.placed), true
 	}
@@ -229,8 +232,14 @@ takes_constant :: proc(x: ^Extraction, call: ^ast.Call_Expr, argument: ^ast.Node
 			position = i
 		}
 	}
-	if operand.symbol != nil && (operand.mode == .Builtin || operand.symbol.builtin == .Intrinsic) {
-		return is_constant_parameter(operand.symbol.name, position)
+	if operand.symbol != nil {
+		symbol := operand.symbol
+		for symbol.alias != nil && symbol.alias != symbol {
+			symbol = symbol.alias
+		}
+		if operand.mode == .Builtin || symbol.builtin == .Intrinsic {
+			return is_constant_parameter(symbol.name, position)
+		}
 	}
 	if operand.mode != .Group {
 		return is_polymorphic_parameter(operand.type, argument, position)
@@ -349,8 +358,10 @@ is_name :: proc(node: ^ast.Expr) -> bool {
 
 @(private = "file")
 evaluation_problem :: proc(x: ^Extraction, evaluation: refactor.Evaluation) -> refactor.Reason {
-	if evaluation.is_repeated {
-		return "a loop evaluates it again every time"
+	if evaluation.repeated != nil {
+		if reason := repeated_problem(x, evaluation); reason != nil {
+			return reason
+		}
 	}
 	if !evaluation.is_conditional {
 		return nil
@@ -362,6 +373,25 @@ evaluation_problem :: proc(x: ^Extraction, evaluation: refactor.Evaluation) -> r
 		return fmt.aprintf("it is only evaluated sometimes, and '%s' would always be checked", x.effects.leaves)
 	case x.effects.can_panic:
 		return "it is only evaluated sometimes, and could fail when it is not needed"
+	}
+	return nil
+}
+
+@(private = "file")
+repeated_problem :: proc(x: ^Extraction, evaluation: refactor.Evaluation) -> refactor.Reason {
+	switch {
+	case evaluation.is_post:
+		return "a loop evaluates it again every time"
+	case x.effects.calls != "":
+		return fmt.aprintf("a loop evaluates it again every time, and '%s' would be called only once", x.effects.calls)
+	case x.effects.leaves != "":
+		return fmt.aprintf("a loop evaluates it again every time, and '%s' would be checked only once", x.effects.leaves)
+	case x.effects.creates:
+		return "a loop creates it again every time"
+	}
+	start, end := syntax.extent_of(evaluation.repeated)
+	if reason := refactor.changes_between(x.found, x.effects, start, end); reason != "" {
+		return fmt.aprintf("a loop evaluates it again every time, and %s", reason)
 	}
 	return nil
 }

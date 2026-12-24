@@ -155,5 +155,5 @@ is_always_reached :: proc(anchor: refactor.Anchor, path: []^ast.Node) -> bool {
 		}
 	}
 	evaluation := refactor.evaluation_of(path, anchor, len(path) - 1)
-	return !evaluation.is_conditional && !evaluation.is_repeated
+	return !evaluation.is_conditional && evaluation.repeated == nil
 }

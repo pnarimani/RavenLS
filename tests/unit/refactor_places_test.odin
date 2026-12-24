@@ -169,3 +169,126 @@ run :: proc() -> string {
 }
 `, is_indexed = true)
 }
+
+@(test)
+refactorings_type_the_value_of_a_bit_field_and_of_a_union_ternary :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+ Flags :: bit_field u8 { kind: u8 | 4 }
+
+ run :: proc() -> Flags {
+-	return Flags{kind = <sel|2|>}
++	value: u8 = 2
++	return Flags{kind = value}
+ }
+`)
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+ Kind :: enum { A, B }
+ Value :: union { int, Kind }
+
+ run :: proc(n: int, flag: bool) -> Value {
+-	return <sel|n if flag else .B|>
++	n2: Value = n if flag else .B
++	return n2
+ }
+`)
+}
+
+@(test)
+refactorings_leave_the_argument_whose_code_is_received :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT, "receives the code of its arguments", `
+ package game
+
+ check :: proc(value: int, code := #caller_expression(value)) {}
+
+ run :: proc(n: int) {
+ 	check(<sel|n * 2|>)
+ }
+`)
+}
+
+@(test)
+inline_variable_leaves_a_group_to_the_type_that_chooses_from_it :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, "group of procedures", `
+ package game
+
+ narrow :: proc(x: f32) {}
+ wide :: proc(x: int) {}
+ take :: proc{narrow, wide}
+
+ run :: proc() {
+ 	f<|>: proc(x: f32) = take
+ 	f(3)
+ }
+`)
+}
+
+@(test)
+inline_variable_does_not_slice_a_constant :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, "cannot be sliced", `
+ package game
+
+ run :: proc() {
+ 	li<|>st: []u8 = {1, 2, 3}
+ 	_ = list[1:]
+ }
+`)
+}
+
+@(test)
+inline_variable_parenthesizes_braces_in_the_header_of_a_loop :: proc(t: ^testing.T) {
+	expect_refactoring(t, "Inline constant", `
+ package game
+
+-LI<|>ST : [3]u8 : {1, 2, 3}
+-
+ run :: proc() {
+-	for x in LIST {
++	for x in ([3]u8{1, 2, 3}) {
+ 		_ = x
+ 	}
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_variable_keeps_the_initial_value_of_a_static_constant :: proc(t: ^testing.T) {
+	expect_refactoring(t, "Extract constant", `
+ package game
+
+ run :: proc() {
+-	@(static) count := <sel|5|>
++	VALUE :: 5
++	@(static) count := VALUE
+ 	count += 1
+ }
+`)
+}
+
+@(test)
+extract_variable_takes_a_bound_that_cannot_change_out_of_a_loop :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+ run :: proc(s: []int) {
+-	for i in 0 ..< <sel|len(s)|> {
++	count := len(s)
++	for i in 0 ..< count {
+ 		_ = i
+ 	}
+ }
+`)
+	expect_refused_refactoring(t, EXTRACT, "is changed in between", `
+ package game
+
+ run :: proc() {
+ 	s := make([dynamic]int)
+ 	for i in 0 ..< <sel|len(s)|> {
+ 		append(&s, i)
+ 	}
+ }
+`)
+}

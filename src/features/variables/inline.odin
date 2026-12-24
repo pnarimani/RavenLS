@@ -7,6 +7,7 @@ import "../../sema"
 import "../../snapshot"
 import "../../syntax"
 import "../../usages"
+import "../../workspace"
 import "core:fmt"
 import "core:odin/ast"
 import "core:os"
@@ -127,6 +128,9 @@ inlining_at :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int)
 
 @(private = "file")
 declaration_problem :: proc(found: ^Inlining) -> refactor.Reason {
+	if !found.is_local && workspace.is_library(found.plan.search.view.settings, os.dir(found.file.path)) {
+		return "it is declared in a library"
+	}
 	declaration := found.declaration
 	switch {
 	case declaration.is_using:
@@ -197,6 +201,20 @@ is_private_to_file :: proc(found: ^Inlining) -> bool {
 }
 
 @(private = "file")
+is_group :: proc(found: ^Inlining) -> bool {
+	#partial switch _ in found.value.derived {
+	case ^ast.Ident, ^ast.Selector_Expr:
+		names := refactor.names_within(found.found, found.value.pos.offset, found.value.end.offset)
+		if len(names) == 0 {
+			return false
+		}
+		written := names[len(names) - 1].written
+		return written != nil && written.kind == .Group
+	}
+	return false
+}
+
+@(private = "file")
 write_inlining :: proc(found: ^Inlining) {
 	value := value_info(found)
 	if value.effects.placed != "" {
@@ -205,6 +223,10 @@ write_inlining :: proc(found: ^Inlining) {
 	}
 	if value.effects.runs_later != "" {
 		refactor.refuse(found.plan, runs_later_reason(value.effects.runs_later))
+		return
+	}
+	if is_group(found) {
+		refactor.refuse(found.plan, "its value is a group of procedures, of which the declared type chooses one")
 		return
 	}
 	if unknown, is_unknown := unknown_name(found.found, found.value); is_unknown {

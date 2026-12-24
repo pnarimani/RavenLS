@@ -441,6 +441,11 @@ element_type :: proc(site: Site, literal: ^ast.Comp_Lit, element: ^ast.Node, is_
 		return variant.element
 	case sema.Map:
 		return variant.key if is_key else variant.value
+	case sema.Bit_Field:
+		if is_pair && !is_key {
+			return member_type(site, literal, pair.field.derived.(^ast.Ident) or_else nil)
+		}
+		return nil
 	case sema.Struct:
 		if is_key {
 			return nil
@@ -618,6 +623,44 @@ sibling_type :: proc(site: Site, signature: ^ast.Proc_Type, call: ^ast.Call_Expr
 		}
 	}
 	return nil
+}
+
+receives_code :: proc(session: ^sema.Session, file: ^syntax.File, path: []^ast.Node) -> (callee: string, ok: bool) {
+	for i := len(path) - 1; i > 0; i -= 1 {
+		call := path[i - 1].derived.(^ast.Call_Expr) or_continue
+		if cast(^ast.Node)call.expr == path[i] {
+			continue
+		}
+		signature := sema.base_type(sema.type_of_expression(session, file, ast.unparen_expr(call.expr)))
+		if signature == nil {
+			continue
+		}
+		procedure := signature.variant.(sema.Procedure) or_continue
+		if takes_code(procedure.node) {
+			return syntax.source_of(file, call.expr), true
+		}
+	}
+	return
+}
+
+@(private = "file")
+takes_code :: proc(signature: ^ast.Proc_Type) -> bool {
+	if signature == nil || signature.params == nil {
+		return false
+	}
+	for field in signature.params.list {
+		value := field.default_value
+		if value == nil {
+			continue
+		}
+		if call, is_call := value.derived.(^ast.Call_Expr); is_call {
+			value = call.expr
+		}
+		if directive, is_directive := value.derived.(^ast.Basic_Directive); is_directive && directive.name == "caller_expression" {
+			return true
+		}
+	}
+	return false
 }
 
 value_of_argument :: proc(argument: ^ast.Expr) -> ^ast.Expr {

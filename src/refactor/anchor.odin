@@ -81,7 +81,8 @@ anchor_in :: proc(parent, node: ^ast.Node) -> (kind: Anchor_Kind, ok: bool) {
 }
 
 Evaluation :: struct {
-	is_repeated:    bool,
+	repeated:       ^ast.Node,
+	is_post:        bool,
 	is_conditional: bool,
 	needs_constant: bool,
 	is_case_value:  bool,
@@ -93,17 +94,22 @@ evaluation_of :: proc(path: []^ast.Node, anchor: Anchor, at: int) -> (evaluation
 		child := path[i + 1]
 		#partial switch parent in path[i].derived {
 		case ^ast.For_Stmt:
-			evaluation.is_repeated ||= parent.cond == child || parent.post == child
+			if parent.cond == child || parent.post == child {
+				evaluation.repeated = parent
+				evaluation.is_post = parent.post == child
+			}
 		case ^ast.Range_Stmt:
 			if parent.expr == child && i + 2 <= at {
 				if bounds, is_range := child.derived.(^ast.Binary_Expr); is_range && is_range_operator(bounds.op.kind) {
-					evaluation.is_repeated ||= bounds.right == path[i + 2]
+					if bounds.right == path[i + 2] {
+						evaluation.repeated = parent
+					}
 				}
 			}
 		case ^ast.Binary_Expr:
 			evaluation.is_conditional ||= parent.right == child && (parent.op.kind == .Cmp_And || parent.op.kind == .Cmp_Or)
 		case ^ast.Value_Decl:
-			evaluation.needs_constant ||= !parent.is_mutable
+			evaluation.needs_constant ||= !parent.is_mutable || is_kept_between_calls(parent)
 		case ^ast.Ternary_If_Expr:
 			evaluation.is_conditional ||= parent.cond != child
 		case ^ast.Ternary_When_Expr:
@@ -121,6 +127,22 @@ evaluation_of :: proc(path: []^ast.Node, anchor: Anchor, at: int) -> (evaluation
 		}
 	}
 	return
+}
+
+@(private = "file")
+is_kept_between_calls :: proc(declaration: ^ast.Value_Decl) -> bool {
+	for attribute in declaration.attributes {
+		for element in attribute.elems {
+			name := element
+			if pair, is_pair := element.derived.(^ast.Field_Value); is_pair {
+				name = pair.field
+			}
+			if ident, is_ident := name.derived.(^ast.Ident); is_ident && (ident.name == "static" || ident.name == "thread_local") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 is_range_operator :: proc(kind: tokenizer.Token_Kind) -> bool {

@@ -10,16 +10,6 @@ inline_variable_refuses_to_let_the_compiler_compute_what_ran_before :: proc(t: ^
 	expect_refused_refactoring(t, INLINE, FOLDED, `
  package game
 
- half :: proc(value: f32) -> f32 { return value }
-
- run :: proc() {
- 	wid<|>th: f32 = 5
- 	_ = half(width / 2)
- }
-`)
-	expect_refused_refactoring(t, INLINE, FOLDED, `
- package game
-
  run :: proc() {
  	x<|> := 5
  	_ = x / 2.0
@@ -760,4 +750,58 @@ extract_variable_writes_the_type_of_a_built_in_value :: proc(t: ^testing.T) {
 +	return arch == wasm
  }
 `, name = "wasm")
+}
+
+@(test)
+inline_variable_lets_the_compiler_compute_the_same_result :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE, `
+ package game
+
+ half :: proc(value: f32) -> f32 { return value }
+
+ run :: proc() {
+-	wid<|>th: f32 = 5
+-	_ = half(width / 2)
++	_ = half(f32(5) / 2)
+ }
+`)
+	expect_refactoring(t, INLINE, `
+ package game
+
+ run :: proc(x: int) -> int {
+-	pad<|>ding := 8
+-	return x + padding * 2
++	return x + 8 * 2
+ }
+`)
+	expect_refactoring(t, INLINE, `
+ package game
+
+ run :: proc() {
+-	co<|>unt := 10
+-	for i in 0 ..< count - 1 {
++	for i in 0 ..< 10 - 1 {
+ 		_ = i
+ 	}
+-	if count > 3 {}
++	if 10 > 3 {}
+ }
+`)
+	expect_refused_refactoring(t, INLINE, "out of range", `
+ package game
+
+ run :: proc() {
+ 	n<|> := 4
+ 	items: [6]int
+ 	_ = items[n + 2]
+ }
+`)
+	expect_refused_refactoring(t, INLINE, "division by zero", `
+ package game
+
+ run :: proc(x: int) {
+ 	n<|> := 4
+ 	_ = x / (n - 4)
+ }
+`)
 }

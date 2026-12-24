@@ -130,6 +130,10 @@ has_bare_braces :: proc(node: ^ast.Node) -> bool {
 		return has_bare_braces(value.expr)
 	case ^ast.Deref_Expr:
 		return has_bare_braces(value.expr)
+	case ^ast.Auto_Cast:
+		return has_bare_braces(value.expr)
+	case ^ast.Type_Cast:
+		return has_bare_braces(value.type) || has_bare_braces(value.expr)
 	case ^ast.Call_Expr:
 		return has_bare_braces(value.expr)
 	case ^ast.Ternary_If_Expr:
@@ -140,7 +144,6 @@ has_bare_braces :: proc(node: ^ast.Node) -> bool {
 	return false
 }
 
-@(private = "file")
 is_in_header :: proc(path: []^ast.Node) -> bool {
 	for i := len(path) - 1; i > 0; i -= 1 {
 		child := path[i]
