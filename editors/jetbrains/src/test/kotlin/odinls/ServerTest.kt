@@ -58,6 +58,19 @@ class ServerTest : ServerTestCase() {
 		}
 	}
 
+	fun `test a restart keeps a server for each root`() {
+		write("project/tools/odinls.json", "{}")
+		serverFor(open(write("project/tools/x.odin")))
+		serverFor(open(folder.resolve("project/main.odin")))
+		val before = servers()
+		restartServers(fixture.project)
+		var roots = emptySet<Path>()
+		eventually("a new server for each root") {
+			roots = servers().filter { it !in before && it.state == LspServerState.Running }.map(::rootOf).toSet()
+			roots == setOf(folder.resolve("project"), folder.resolve("project/tools"))
+		}
+	}
+
 	fun `test nothing starts in an untrusted project until it is trusted`() {
 		withTrustCheck {
 			TrustedProjects.setProjectTrusted(fixture.project, false)

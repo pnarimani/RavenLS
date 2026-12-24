@@ -6,9 +6,12 @@ import com.intellij.execution.process.OSProcessHandler
 import com.intellij.execution.process.ProcessEvent
 import com.intellij.execution.process.ProcessListener
 import com.intellij.ide.trustedProjects.TrustedProjects
+import com.intellij.openapi.application.runReadActionBlocking
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
+import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.util.SystemInfo
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.Lsp4jClient
@@ -114,5 +117,15 @@ private class OdinServer(project: Project, private val root: VirtualFile, privat
 
 fun restartServers(project: Project) {
 	project.service<ServerProblems>().forget()
-	LspServerManager.getInstance(project).stopAndRestartIfNeeded(OdinServerProvider::class.java)
+	val manager = LspServerManager.getInstance(project)
+	manager.stopServers(OdinServerProvider::class.java)
+	val starter = object : LspServerStarter {
+		override fun ensureServerStarted(descriptor: LspServerDescriptor) =
+			manager.ensureServerStarted(OdinServerProvider::class.java, descriptor)
+	}
+	val provider = OdinServerProvider()
+	runReadActionBlocking {
+		val index = ProjectFileIndex.getInstance(project)
+		FileEditorManager.getInstance(project).openFiles.filter(index::isInContent).forEach { provider.fileOpened(project, it, starter) }
+	}
 }
