@@ -165,7 +165,7 @@ plan_extraction :: proc(r: ^Refactoring, start, end: int, variant: Variant) -> (
 		return true
 	}
 	r.subject = subject
-	if subject.reach != .File && !request.take_turn(ctx) {
+	if r.only == nil && subject.reach != .File && !request.take_turn(ctx) {
 		return false
 	}
 	r.signature = slice.clone(procedure.parameters)
@@ -194,6 +194,7 @@ plan_extraction :: proc(r: ^Refactoring, start, end: int, variant: Variant) -> (
 	}
 	addition.index = position_of_parameter(x.procedure, r.has_omissions)
 	places := [][]^ast.Node{x.path}
+	r.renamed_at = x.start
 	if variant == .All {
 		places, reason = occurrences_of(&x)
 		if reason != nil || len(places) < 2 {
@@ -210,6 +211,9 @@ plan_extraction :: proc(r: ^Refactoring, start, end: int, variant: Variant) -> (
 		return !request.is_cancelled(ctx)
 	}
 	drop_unused_imports(r)
+	if r.only != nil {
+		return !request.is_cancelled(ctx)
+	}
 	watch_calls(r)
 	if r.reason == "" && !request.is_cancelled(ctx) {
 		refactor.check(&r.plan)

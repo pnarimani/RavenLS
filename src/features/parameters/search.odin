@@ -37,6 +37,8 @@ Refactoring :: struct {
 	noted:         [dynamic]Noted_Call,
 	signature:     []Parameter,
 	has_omissions: bool,
+	only:          ^syntax.File,
+	renamed_at:    int,
 }
 
 @(private)
@@ -54,7 +56,12 @@ gather :: proc(r: ^Refactoring) -> (ok: bool) {
 		r.visiting = &subjects[i] if i > 0 else nil
 		r.is_in_alias = i == 0 || r.carriers[i - 1].is_ours
 		visited := subjects[i]
-		if !usages.visit(search, &visited, r, collect) || r.reason != "" {
+		if r.only != nil {
+			usages.visit_in_file(search, &visited, r.only, r, collect)
+		} else if !usages.visit(search, &visited, r, collect) {
+			return false
+		}
+		if r.reason != "" {
 			return false
 		}
 		for r.reason == "" && len(subjects) - 1 < len(r.carriers) {
@@ -73,6 +80,9 @@ gather :: proc(r: ^Refactoring) -> (ok: bool) {
 		}
 	}
 	r.visiting = nil
+	if r.only != nil {
+		return true
+	}
 	if !search.is_complete && r.subject.reach != .File {
 		refactor.refuse(r, refactor.INCOMPLETE)
 		return false

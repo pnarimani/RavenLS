@@ -721,16 +721,8 @@ extract_parameter_keeps_a_shift_amount_unsigned_wherever_it_is_written :: proc(t
 }
 
 @(test)
-extract_parameter_is_offered_to_an_editor_that_cannot_resolve :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	options := testkit.with_index(testkit.default_options())
-	options.eager_code_actions = true
-	options.odin_root = testkit.fixture_root()
-	files, _ := testkit.parse_project("package game\n\nrun :: proc() {\n\t_ = f(\n\t\t3,\n\t)\n}\n\nf :: proc(n: int) -> int {\n\ttotal := n\n\ttotal += 10\n\treturn total\n}\n")
-	client := testkit.start_in_process_server(t, files, options)
-	defer testkit.disconnect(client)
-	testkit.wait_for_index(client)
-	expect_refactoring(client, EXTRACT_PARAMETER, diff = `
+extract_parameter_renames_the_new_name_below_a_call_on_several_lines :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "step", diff = `
  package game
 
  run :: proc() {
@@ -741,10 +733,82 @@ extract_parameter_is_offered_to_an_editor_that_cannot_resolve :: proc(t: ^testin
  }
 
 -f :: proc(n: int) -> int {
-+f :: proc(n: int, value: int) -> int {
++f :: proc(n: int, step: int) -> int {
  	total := n
 -	total += <sel|10|>
-+	total += value
++	total += step
+ 	return total
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_renames_the_new_name_after_a_recursive_call_on_the_line :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "step", diff = `
+ package game
+
+-f :: proc(n: int) -> int {
+-	return f(n - 1) + <sel|10|>
++f :: proc(n: int, step: int) -> int {
++	return f(n - 1, 10) + step
+ }
+
+ run :: proc() {
+-	_ = f(3)
++	_ = f(3, 10)
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_renames_the_new_name_below_a_call_through_an_alias :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "step", diff = `
+ package game
+
+ g :: f
+
+ run :: proc() {
+ 	_ = g(
+ 		3,
++		10,
+ 	)
+ }
+
+-f :: proc(n: int) -> int {
++f :: proc(n: int, step: int) -> int {
+ 	total := n
+-	total += <sel|10|>
++	total += step
+ 	return total
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_renames_the_new_name_for_an_editor_that_cannot_resolve :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	options := testkit.with_index(testkit.default_options())
+	options.eager_code_actions = true
+	options.odin_root = testkit.fixture_root()
+	files, _ := testkit.parse_project("package game\n\nrun :: proc() {\n\t_ = f(\n\t\t3,\n\t)\n}\n\nf :: proc(n: int) -> int {\n\ttotal := n\n\ttotal += 10\n\treturn total\n}\n")
+	client := testkit.start_in_process_server(t, files, options)
+	defer testkit.disconnect(client)
+	testkit.wait_for_index(client)
+	expect_refactoring(client, EXTRACT_PARAMETER, name = "step", diff = `
+ package game
+
+ run :: proc() {
+ 	_ = f(
+ 		3,
++		10,
+ 	)
+ }
+
+-f :: proc(n: int) -> int {
++f :: proc(n: int, step: int) -> int {
+ 	total := n
+-	total += <sel|10|>
++	total += step
  	return total
  }
 `)
