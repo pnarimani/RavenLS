@@ -2678,3 +2678,52 @@ invert_if_keeps_else_apart_from_a_branch_written_with_do :: proc(t: ^testing.T) 
  }
 `)
 }
+
+@(test)
+invert_if_keeps_words_apart_where_nothing_separated_them :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ rest :: proc() {}
+ 
+ run :: proc(ready: bool) {
+-	i<|>f(ready){
++	if !ready {
++		rest()
++	}else{
+ 		work()
+-	}else{
+-		rest()
+ 	}
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ 
+ run :: proc(ready: bool) {
+-	i<|>f(ready)do work()
++	if !ready do return
++	work()
+ }
+`)
+	expect_refactoring(t, title = "Invert when", diff = `
+ package game
+ 
+ work :: proc() {}
+ rest :: proc() {}
+ 
+ run :: proc() {
+-	w<|>hen(ODIN_DEBUG){
++	when !ODIN_DEBUG {
++		rest()
++	} else {
+ 		work()
+-	} else {
+-		rest()
+ 	}
+ }
+`)
+}
