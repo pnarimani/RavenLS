@@ -7,6 +7,7 @@ It is under construction: this list grows with every feature that lands.
 ## Features
 - Follows your edits as you type, without writing files.
 - Shows syntax errors while you type, and the errors of the Odin compiler soon after, also for text that you have not saved.
+- Formats a whole file, a selection or what you just typed, and checks that the code still means the same.
 - Goes to the definition of a name, in your code and in every collection.
 - Keeps an index of every declaration in your workspace, `base`, `core`, `vendor`, `shared` and your own collections. More features that use it are being built.
 - Reads `odinls.json` and tells you about mistakes in it.
@@ -127,6 +128,7 @@ Put this file into the folder that you open in the editor. Every setting is opti
 | `target` | The platform to read and check the code for, such as `linux_amd64`. The default is your computer's |
 | `defines` | Values for `#config`: numbers, booleans or strings |
 | `check_flags` | A list of more flags for `odin check`, which finds the errors, such as `-vet`. Some, such as `-debug`, also decide which `when` branches count. Flags that would change what is checked or how it is reported are ignored with a message |
+| `format` | How code is formatted, such as `{"line_width": 120}`. [docs/formatting.md](docs/formatting.md) lists what can be set |
 | `exclude` | A list of folders to leave out of the index and of the search for packages that import an edited one. A name such as `build` leaves out every folder with that name, a path such as `vendored/old` starts at the folder of `odinls.json`. Hidden folders are always left out |
 
 Relative paths start at the folder of `odinls.json`.

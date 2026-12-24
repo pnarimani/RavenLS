@@ -13,7 +13,8 @@ A package may import only the packages listed next to it, plus `base` and `core`
 | `src/lsp` | Message framing, JSON-RPC, one file of protocol types per feature | `text` |
 | `src/syntax` | Immutable file versions, lazy parsing, nodes at an offset | `arenas`, `text`, `syntax/parser` |
 | `src/syntax/parser` | Altered copy of `core:odin/parser` that produces the same `core:odin/ast` | |
-| `src/workspace` | Config, Odin root, collections, targets, package listing, disk files, reading in bulk | `arenas`, `cancellation`, `syntax` |
+| `src/format` | The formatter: finds the edits for a file, a selection or a typed character, and checks them | `syntax/parser` |
+| `src/workspace` | Config, Odin root, collections, targets, package listing, disk files, reading in bulk | `arenas`, `cancellation`, `format`, `syntax` |
 | `src/index` | The immutable symbol index: reading declarations from a file, versions, queries | `arenas`, `cancellation`, `syntax`, `text`, `workspace` |
 | `src/snapshot` | The `View`: settings, open files, disk files, listings and index at one moment | `index`, `syntax`, `workspace` |
 | `src/sema` | The resolver: a session per request and a cache shared by all of them | `arenas`, `cancellation`, `index`, `snapshot`, `syntax`, `workspace` |
@@ -411,6 +412,16 @@ The server changes the file only for the command `odinls.addCollection`. `worksp
 The compiler is `odin` in the installation, or else the one on the `PATH`. These flags are ignored in `check_flags`, with a message, because they would change what is checked or break the report:
 `-help`, `-json-errors`, `-overlay`, `-no-entry-point`, `-file`, `-workspace`, `-target`, `-error-pos-style`, `-show-*`, `-export-*`, and `-collection` for `base`, `core` and `vendor`.
 
+## How the formatter works
+`src/format` does not print a tree. It scans the words of a file and only changes the gaps between them, so comments and unusual code cannot get lost.
+1. `lay_out` walks over the words once with a stack of open brackets. It finds the role of every word (`-` as a sign or an operator), the space before it and the indentation of its line.
+2. `line_up` finds columns: words on neighbouring lines that started or ended at the same place although one of them has a wide gap. All members of a column move together. Spaces in untidy code line words up by accident, so while a word still moved, the columns are found again on the new places.
+3. `list_edits` compares each gap with the wanted one and creates the smallest edit.
+4. `safety.odin` scans the result and compares it with the original. Declarations, or statements of a procedure, in which an optional word or a line break changed are parsed again, and their trees must be equal.
+
+Locked words keep their gaps, and everything around them adapts. That is how selections, `format off` and declarations with errors work. Selections and typed characters only lay out the declarations around them.
+The parser guesses missing braces from the indentation. Code that is only wrong because of such a guess is formatted if the result parses without errors.
+
 ## Writing a test
 Tests live in `tests/unit`, `tests/integration` and `tests/e2e`. `kit.odin` in each makes the helpers available:
 
@@ -450,9 +461,12 @@ client := testkit.start_in_process_server(t, files, options)
 - `expect_diagnostics` waits until the marked diagnostics are there for the current version, and their messages contain the text in the markers. `expect_no_diagnostics` also waits a moment longer, so that a late error is noticed.
 - `testkit.install_fake_compiler` replaces the compiler with a shell script, for crashes, old versions and slow checks.
 - `includes` and `excludes` check completion labels exactly. `expect_hover` checks for contained text.
+- `expect_formatting` formats the selection `<sel|...|>` or, without one, the whole file, and then expects a second run to change nothing. `expect_formatting_after_typing` needs the cursor behind the typed text. Both reject edits that replace more than they change.
 - A refactoring that takes a `name` must return the command `odinls.rename` with one `{textDocument, position}` argument. The kit then renames the new symbol as an editor would.
 
 Run `make unit ONLY=unit_tests.some_test` for one test, `make test` for all three kinds, and `make all` to add sanitizers and benchmarks.
+
+`make libraries` formats every file of base, core and vendor and prints how much changes and why. `make integration` does the same with every 16th file.
 
 `make tsan` ignores races inside `posix.errno`, listed in `tests/tsan_suppressions.txt`: errno belongs to one thread, but its address is reused when threads end. It also leaves out tests that expect an assertion, because the test runner abandons their thread and that is reported as a leak.
 

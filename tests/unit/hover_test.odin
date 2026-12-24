@@ -339,3 +339,17 @@ hover_shows_the_way_through_a_field_with_a_tag :: proc(t: ^testing.T) {
 	source := "\npackage game\n\nBase :: struct { x: int }\nPoint :: struct { using base: Base `json:\"b\"` }\n\nmain :: proc(p: Point) { print(p.<|>x) }\n"
 	expect_hover(t, source, "Through `` using base: Base `json:\"b\"` ``")
 }
+
+@(test)
+hover_knows_the_names_declared_below_a_field_being_typed :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+main :: proc() {
+	m: map[string]int
+	x := m.
+	data, ok := m["a"]
+	_ = da<|>ta
+}
+`, "```odin\ndata: int\n```")
+}
