@@ -215,6 +215,11 @@ note_boxing :: proc(found: ^Scan, value: ^ast.Expr) {
 	if value == nil {
 		return
 	}
+	#partial switch _ in value.derived {
+	case ^ast.Ident, ^ast.Selector_Expr, ^ast.Index_Expr, ^ast.Matrix_Index_Expr, ^ast.Deref_Expr, ^ast.Type_Assertion, ^ast.Paren_Expr:
+	case:
+		return
+	}
 	expected := sema.base_type(sema.expected_of_expression(found.session, found.file, value))
 	if expected == nil {
 		return

@@ -470,7 +470,7 @@ is_equal :: proc(search: ^Equal_Search, node: ^ast.Expr) -> bool {
 		if name.has_target != other.has_target || name.target != other.target {
 			return false
 		}
-		if type_of_name(found, &name) != type_of_name(found, other) {
+		if !is_typed_alike(found, &name, other) {
 			return false
 		}
 	}
@@ -478,15 +478,20 @@ is_equal :: proc(search: ^Equal_Search, node: ^ast.Expr) -> bool {
 }
 
 @(private = "file")
-type_of_name :: proc(found: ^Scan, name: ^Name) -> string {
-	if len(name.path) == 0 {
-		return ""
+is_typed_alike :: proc(found: ^Scan, first, second: ^Name) -> bool {
+	if len(first.path) == 0 || len(second.path) == 0 {
+		return len(first.path) == len(second.path)
 	}
-	return sema.text_of_type(found.session, type_of_node(found, name.path[len(name.path) - 1]), context.temp_allocator)
+	a := type_of_node(found, first.path[len(first.path) - 1])
+	b := type_of_node(found, second.path[len(second.path) - 1])
+	return a == b || sema.text_of_type(found.session, a, context.temp_allocator) == sema.text_of_type(found.session, b, context.temp_allocator)
 }
 
 @(private = "file")
 is_same_code :: proc(first, second: string) -> bool {
+	if first == second {
+		return true
+	}
 	a, b: tokenizer.Tokenizer
 	ignore :: proc(position: tokenizer.Pos, message: string, arguments: ..any) {}
 	tokenizer.init(&a, first, "", ignore)
