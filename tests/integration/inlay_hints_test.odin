@@ -23,3 +23,19 @@ draw :: proc() {
 }
 `)
 }
+
+@(test)
+hints_follow_value_expansion_and_compression :: proc(t: ^testing.T) {
+	expect_hints(t, `
+package game
+
+Position :: struct { x: int, y: f32 }
+
+main :: proc(position: Position) {
+	x«: int», y«: f32» := **position
+	mixed«: struct {v0: int, v1: string}» := compress_values(1, "a")
+	numbers«: [2]int» := compress_values(1, 2)
+	_ = x; _ = y; _ = mixed; _ = numbers
+}
+`)
+}

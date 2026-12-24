@@ -1,5 +1,6 @@
 package sema
 
+import "core:fmt"
 import "core:odin/ast"
 import "core:slice"
 import "core:strings"
@@ -169,7 +170,7 @@ check_builtin_call :: proc(c: ^Program, scope: ^Scope, node: ^ast.Call_Expr, sym
 		if hint != nil {
 			return {mode = .Value, type = hint}
 		}
-		return {mode = .Value, type = array_of(c, default_type(first.type), i64(len(operands)))}
+		return compress_values_of(c, operands[:])
 	case .Min, .Max, .Abs, .Clamp:
 		return check_extremum(c, builtin.builtin, operands[:])
 	case .Soa_Zip:
@@ -256,7 +257,7 @@ check_complex :: proc(operands: []Operand, hint: ^Type, kinds: [Float_Kind]Basic
 	return {mode = .Constant, type = basic(.Untyped_Complex if default == .Complex128 else .Untyped_Quaternion)}
 }
 
-@(private = "file")
+@(private)
 expand_values_of :: proc(c: ^Program, type: ^Type) -> Operand {
 	types := make([dynamic]^Type, 0, 8, context.temp_allocator)
 	if array := variant_of(type, Array); array != nil {
@@ -271,6 +272,38 @@ expand_values_of :: proc(c: ^Program, type: ^Type) -> Operand {
 		return {mode = .Value, type = types[0]}
 	}
 	return {mode = .Value, type = tuple_of(c, ..types[:])}
+}
+
+@(private = "file")
+compress_values_of :: proc(c: ^Program, operands: []Operand) -> Operand {
+	if len(operands) == 0 {
+		return INVALID
+	}
+	if len(operands) == 1 {
+		return {mode = .Value, type = default_type(operands[0].type)}
+	}
+	same := true
+	for operand in operands[1:] {
+		if !are_identical(c, operands[0].type, operand.type) {
+			same = false
+			break
+		}
+	}
+	if same {
+		return {mode = .Value, type = array_of(c, default_type(operands[0].type), i64(len(operands)))}
+	}
+	fields := make([]^Symbol, len(operands), c.owner.allocator)
+	for operand, i in operands {
+		field := new(Symbol, c.owner.allocator)
+		field^ = {
+			name  = fmt.aprintf("v%d", i, allocator = c.owner.allocator),
+			kind  = .Field,
+			state = .Resolved,
+			type  = default_type(operand.type),
+		}
+		fields[i] = field
+	}
+	return {mode = .Value, type = create_type(c, Struct{fields = fields})}
 }
 
 @(private = "file")

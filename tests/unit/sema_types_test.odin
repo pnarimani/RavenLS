@@ -378,6 +378,52 @@ main :: proc(numbers: []f32, entity: Entity) {
 }
 
 @(test)
+double_star_expands_the_values_of_a_record_or_array :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+Position :: struct { x: int, y: f32 }
+
+main :: proc(position: Position, values: [2]string) {
+	x, y := **position
+	<type: int|x|>
+	<type: f32|y|>
+	first, second := **values
+	<type: string|first|>
+	<type: string|second|>
+}
+`)
+}
+
+@(test)
+compress_values_makes_an_array_for_one_type_and_a_struct_for_many :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+Pair :: struct { first: int, second: string }
+
+main :: proc() {
+	numbers := compress_values(1, 2, 3)
+	<type: [3]int|numbers|>
+	names := compress_values("a", "b")
+	<type: [2]string|names|>
+	typed := compress_values(i64(1), i64(2))
+	<type: [2]i64|typed|>
+	mixed := compress_values(1, "a")
+	<type: struct {v0: int, v1: string}|mixed|>
+	<type: int|mixed.v0|>
+	<type: string|mixed.v1|>
+	untyped_and_typed := compress_values(int(1), 2)
+	<type: struct {v0: int, v1: int}|untyped_and_typed|>
+	one := compress_values(1)
+	<type: int|one|>
+	chosen: Pair = compress_values(1, "a")
+	<type: Pair|chosen|>
+}
+`)
+}
+
+@(test)
 matrices_multiply_to_matrices :: proc(t: ^testing.T) {
 	expect_resolution(t, `
 package game

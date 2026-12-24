@@ -35,3 +35,31 @@ main :: proc() {
 }
 `)
 }
+
+@(test)
+inlay_hints_show_the_results_of_expansion_and_compression :: proc(t: ^testing.T) {
+	source := `
+package main
+
+Position :: struct { x: int, y: f32 }
+
+main :: proc(position: Position) {
+	x, y := **position
+	mixed := compress_values(1, "a")
+	_, _, _ = x, y, mixed
+}
+`
+	client := start_server(t, source)
+	defer stop_server(client)
+	expect_hints(client, `
+package main
+
+Position :: struct { x: int, y: f32 }
+
+main :: proc(position: Position) {
+	x«: int», y«: f32» := **position
+	mixed«: struct {v0: int, v1: string}» := compress_values(1, "a")
+	_, _, _ = x, y, mixed
+}
+`)
+}
