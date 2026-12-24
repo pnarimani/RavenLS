@@ -4,6 +4,7 @@ import "../../src/arenas"
 import "../../src/format"
 import "../../src/syntax"
 import "../../src/tasks"
+import "base:runtime"
 import "core:fmt"
 import "core:hash"
 import "core:mem/virtual"
@@ -17,6 +18,28 @@ import "core:strings"
 import "core:testing"
 
 LIBRARY_STEP :: #config(LIBRARY_STEP, 16)
+
+@(private = "file")
+STYLES := [?]format.Style {
+	{indents_with_spaces = true, tab_width = 4, max_blank_lines = 2},
+	{indents_with_spaces = true, tab_width = 2, max_blank_lines = 2},
+	{indents_with_spaces = true, tab_width = 8, max_blank_lines = 2},
+	{tab_width = 1, max_blank_lines = 2},
+	{tab_width = 8, max_blank_lines = 2},
+	{tab_width = 4, max_blank_lines = 0},
+	{tab_width = 4, max_blank_lines = 1},
+	{tab_width = 4, max_blank_lines = 2, line_width = 100},
+	{tab_width = 4, max_blank_lines = 2, line_width = 40},
+	{tab_width = 4, max_blank_lines = 2, line_width = 20},
+	{tab_width = 4, max_blank_lines = 2, sorts_imports = true},
+	{tab_width = 4, max_blank_lines = 2, alignment = .Always},
+	{tab_width = 4, max_blank_lines = 2, alignment = .Never},
+	{tab_width = 4, max_blank_lines = 2, keeps_braces = true},
+	{tab_width = 4, max_blank_lines = 2, keeps_semicolons = true},
+	{tab_width = 4, max_blank_lines = 2, keeps_last_commas = true},
+	{indents_with_spaces = true, tab_width = 2, max_blank_lines = 1, alignment = .Always, line_width = 100, sorts_imports = true},
+	{tab_width = 8, max_blank_lines = 0, alignment = .Never, line_width = 40, keeps_braces = true, keeps_semicolons = true, keeps_last_commas = true},
+}
 
 @(private = "file")
 Reason :: enum {
@@ -40,6 +63,7 @@ Library_File :: struct {
 	line_count:    int,
 	changed_lines: int,
 	reasons:       [Reason]int,
+	style_lines:   [len(STYLES)]int,
 }
 
 @(test)
@@ -69,30 +93,55 @@ formatting_the_libraries_changes_no_meaning_and_settles_at_once :: proc(t: ^test
 }
 
 @(test)
-no_style_changes_the_meaning_of_the_libraries :: proc(t: ^testing.T) {
+every_style_keeps_the_meaning_of_the_libraries_and_settles_at_once :: proc(t: ^testing.T) {
 	files := format_libraries(t, check_other_styles)
 	defer delete(files)
-	for file in files {
-		testing.expectf(t, file.problem == "", "%s: %s", file.path, file.problem)
+	expect_no_problems(t, files)
+	when LIBRARY_STEP == 1 {
+		for style, i in STYLES {
+			changed_files, changed_lines: int
+			for file in files {
+				changed_files += int(file.style_lines[i] > 0)
+				changed_lines += file.style_lines[i]
+			}
+			fmt.printfln("%5d files and %7d lines change with %v", changed_files, changed_lines, style)
+		}
 	}
+}
+
+@(test)
+every_shape_of_a_library_file_survives_formatting :: proc(t: ^testing.T) {
+	files := format_libraries(t, check_shapes)
+	defer delete(files)
+	expect_no_problems(t, files)
 }
 
 @(test)
 formatting_code_that_breaks_off_keeps_every_word :: proc(t: ^testing.T) {
 	files := format_libraries(t, check_cut_file)
 	defer delete(files)
-	for file in files {
-		testing.expectf(t, file.problem == "", "%s: %s", file.path, file.problem)
-	}
+	expect_no_problems(t, files)
 }
 
 @(test)
 formatting_untidy_code_changes_no_meaning :: proc(t: ^testing.T) {
 	files := format_libraries(t, check_untidy_file)
 	defer delete(files)
+	expect_no_problems(t, files)
+}
+
+@(private = "file")
+expect_no_problems :: proc(t: ^testing.T, files: []Library_File, loc := #caller_location) {
+	failed := 0
 	for file in files {
-		testing.expectf(t, file.problem == "", "%s: %s", file.path, file.problem)
+		if file.problem != "" {
+			failed += 1
+			if failed <= 20 {
+				testing.expectf(t, false, "%s: %s", file.path, file.problem, loc = loc)
+			}
+		}
 	}
+	testing.expectf(t, failed == 0, "%d of %d files have a problem", failed, len(files), loc = loc)
 }
 
 @(private = "file")
@@ -176,30 +225,240 @@ check_library_file :: proc(data: rawptr) {
 
 @(private = "file")
 check_other_styles :: proc(data: rawptr) {
-	STYLES :: [?]format.Style {
-		{tab_width = 4, max_blank_lines = 1, alignment = .Always, line_width = 100},
-		{tab_width = 2, max_blank_lines = 0, alignment = .Never, indents_with_spaces = true, sorts_imports = true},
-		{tab_width = 8, max_blank_lines = 9, line_width = 40, keeps_braces = true, keeps_semicolons = true, keeps_last_commas = true},
+	file := (^Library_File)(data)
+	work: Work
+	begin_work(&work, file.path)
+	defer virtual.arena_destroy(&work.arena)
+	scratch: virtual.Arena
+	defer virtual.arena_destroy(&scratch)
+	context.allocator = virtual.arena_allocator(&scratch)
+	for style, i in STYLES {
+		defer virtual.arena_free_all(&scratch)
+		edits, ok := format_like_the_server(file, work.code, style)
+		if !ok {
+			report_problem(file, "the formatter refused its own result for %v", style)
+			return
+		}
+		formatted := format.apply(work.code, edits)
+		if problem := difference_between(work.code, formatted, style.sorts_imports); problem != "" {
+			report_problem(file, "%s with %v", problem, style)
+			return
+		}
+		if again, _ := format_like_the_server(file, formatted, style); len(again) > 0 {
+			report_problem(file, "formatting twice changes line %d again with %v", strings.count(formatted[:again[0].start], "\n") + 1, style)
+			return
+		}
+		file.style_lines[i] = changed_lines_of(work.code, edits)
 	}
+}
+
+@(private = "file")
+report_problem :: proc(file: ^Library_File, format_string: string, arguments: ..any) {
+	message := fmt.tprintf(format_string, ..arguments)
+	file.problem = strings.clone(message, runtime.heap_allocator())
+}
+
+@(private = "file")
+formatted_like_the_server :: proc(file: ^Library_File, code: string) -> string {
+	edits, ok := format_like_the_server(file, code)
+	if !ok {
+		report_problem(file, "the formatter refused its own result")
+	}
+	return format.apply(code, edits)
+}
+
+@(private = "file")
+check_shapes :: proc(data: rawptr) {
 	file := (^Library_File)(data)
 	work: Work
 	begin_work(&work, file.path)
 	defer virtual.arena_destroy(&work.arena)
 	context.allocator = virtual.arena_allocator(&work.arena)
-	for style in STYLES {
-		edits, ok := format_like_the_server(file, work.code, style)
+
+	code, _ := strings.replace_all(work.code, "\r\n", "\n")
+	formatted := formatted_like_the_server(file, code)
+
+	with_returns, _ := strings.replace_all(code, "\n", "\r\n")
+	expected_returns, _ := strings.replace_all(formatted, "\n", "\r\n")
+	if formatted_like_the_server(file, with_returns) != expected_returns {
+		report_problem(file, "carriage returns change the result")
+	}
+	if formatted_like_the_server(file, strings.concatenate({BYTE_ORDER_MARK, code})) != strings.concatenate({BYTE_ORDER_MARK, formatted}) {
+		report_problem(file, "a byte order mark changes the result")
+	}
+	if formatted_like_the_server(file, strings.trim_right(code, "\n")) != formatted {
+		report_problem(file, "a missing line break at the end changes the result")
+	}
+
+	untidy := with_other_gaps(code)
+	check_region_turned_off(file, code, untidy)
+	check_broken_declaration(file, untidy)
+	check_missing_brace(file, untidy)
+	check_selections(file, code, untidy)
+	check_typing(file, code, untidy)
+}
+
+@(private = "file")
+difference_from_either :: proc(tidy, code, formatted: string) -> string {
+	problem := difference_between(code, formatted)
+	if problem == "the tree is different" && tree_of(code).error_count > 0 && tree_of(formatted) == tree_of(tidy) {
+		return ""
+	}
+	return problem
+}
+
+@(private = "file")
+BYTE_ORDER_MARK :: "\ufeff"
+
+@(private = "file")
+check_formatted_and_settled :: proc(file: ^Library_File, tidy, code, what: string) -> (formatted: string) {
+	formatted = formatted_like_the_server(file, code)
+	if problem := difference_from_either(tidy, code, formatted); problem != "" {
+		report_problem(file, "%s: %s", what, problem)
+	} else if again, _ := format_like_the_server(file, formatted); len(again) > 0 {
+		report_problem(file, "%s: formatting twice changes line %d again", what, strings.count(formatted[:again[0].start], "\n") + 1)
+	}
+	return
+}
+
+@(private = "file")
+free_line_starts :: proc(code: string) -> []int {
+	starts := make([dynamic]int)
+	state: tokenizer.Tokenizer
+	tokenizer.init(&state, code, "", nil)
+	end := 0
+	for {
+		token := tokenizer.scan(&state)
+		start := token.pos.offset if token.kind != .EOF else len(code)
+		if start < end {
+			continue
+		}
+		for i in end ..< start {
+			if code[i] == '\n' && (i == 0 || code[i - 1] != '\\') {
+				append(&starts, i + 1)
+			}
+		}
+		if token.kind == .EOF {
+			return starts[:]
+		}
+		end = start + len(token.text)
+	}
+}
+
+@(private = "file")
+with_region_turned_off :: proc(code: string, first_line, last_line: int) -> (marked, region: string) {
+	starts := free_line_starts(code)
+	first, last := starts[first_line], starts[last_line]
+	return strings.concatenate({code[:first], "// odinls: format off\n", code[first:last], "// odinls: format on\n", code[last:]}), code[first:last]
+}
+
+@(private = "file")
+check_region_turned_off :: proc(file: ^Library_File, tidy, code: string) {
+	lines := len(free_line_starts(code))
+	if lines < 8 {
+		return
+	}
+	marked_tidy, _ := with_region_turned_off(tidy, lines / 3, lines * 2 / 3)
+	marked, region := with_region_turned_off(code, lines / 3, lines * 2 / 3)
+	formatted := check_formatted_and_settled(file, marked_tidy, marked, "a region that is turned off")
+	if !strings.contains(formatted, region) {
+		report_problem(file, "a region that is turned off was changed")
+	}
+}
+
+@(private = "file")
+check_broken_declaration :: proc(file: ^Library_File, code: string) {
+	HEADER_END :: "{\n"
+	at, found := 0, -1
+	for found < 0 {
+		declaration := strings.index(code[at:], ":: proc")
+		if declaration < 0 {
+			return
+		}
+		at += declaration + 2
+		line_end := strings.index_byte(code[at:], '\n') + at
+		if line_end > at && strings.has_suffix(code[:line_end + 1], HEADER_END) && at > len(code) / 3 {
+			found = line_end + 1
+		}
+	}
+	close := strings.index(code[found - 1:], "\n}\n")
+	line_start := strings.last_index_byte(code[:found - 1], '\n') + 1
+	if close < 0 || code[line_start] == ' ' || code[line_start] == '\t' {
+		return
+	}
+	broken := strings.concatenate({code[:found], "\tbroken  :=  1  2\n", code[found:]})
+	declaration_end := found - 1 + close + len("\n}\n") + len("\tbroken  :=  1  2\n")
+	formatted := formatted_like_the_server(file, broken)
+	if !slice.equal(words_of(broken), words_of(formatted)) {
+		report_problem(file, "a word was lost or changed beside a syntax error")
+	}
+	if !strings.contains(formatted, broken[line_start:declaration_end]) {
+		report_problem(file, "a declaration with a syntax error was changed")
+	}
+	if again, _ := format_like_the_server(file, formatted); len(again) > 0 {
+		report_problem(file, "beside a syntax error, formatting twice changes line %d again", strings.count(formatted[:again[0].start], "\n") + 1)
+	}
+}
+
+@(private = "file")
+check_missing_brace :: proc(file: ^Library_File, code: string) {
+	middle := len(code) / 2
+	brace := strings.index_byte(code[middle:], '}')
+	if brace < 0 {
+		return
+	}
+	broken := strings.concatenate({code[:middle + brace], code[middle + brace + 1:]})
+	formatted := formatted_like_the_server(file, broken)
+	if !slice.equal(words_of(broken), words_of(formatted)) {
+		report_problem(file, "a word was lost or changed where a brace is missing")
+	}
+}
+
+@(private = "file")
+check_selections :: proc(file: ^Library_File, tidy, code: string) {
+	starts := free_line_starts(code)
+	if len(starts) < 8 {
+		return
+	}
+	for part in 1 ..= 5 {
+		first := starts[len(starts) * part / 7]
+		last := starts[min(len(starts) * part / 7 + part * 3, len(starts) - 1)]
+		if last <= first {
+			continue
+		}
+		edits, ok := format.edits_in(code, {first, last}, format.DEFAULT_STYLE)
+		formatted := format.apply(code, edits)
 		if !ok {
-			file.problem = fmt.tprintf("the formatter refused its own result for %v", style)
-			return
+			report_problem(file, "the formatter refused its own result for a selection")
+		} else if problem := difference_from_either(tidy, code, formatted); problem != "" {
+			report_problem(file, "a selection: %s", problem)
 		}
-		formatted := format.apply(work.code, edits)
-		if !style.sorts_imports {
-			file.problem = difference_between(work.code, formatted)
-		} else if len(words_of(work.code)) != len(words_of(formatted)) {
-			file.problem = "sorting imports lost a word"
+		for edit in edits {
+			if edit.start < first - 1 || edit.end > last {
+				report_problem(file, "formatting a selection changes line %d outside of it", strings.count(code[:edit.start], "\n") + 1)
+			}
 		}
-		if file.problem != "" {
-			return
+	}
+}
+
+@(private = "file")
+check_typing :: proc(file: ^Library_File, tidy, code: string) {
+	starts := free_line_starts(code)
+	if len(starts) < 8 {
+		return
+	}
+	for part in 1 ..= 5 {
+		offset := starts[len(starts) * part / 7]
+		typed := format.edits_after_typing(code, '\n', offset)
+		if problem := difference_from_either(tidy, code, format.apply(code, typed)); problem != "" {
+			report_problem(file, "after a line break: %s", problem)
+		}
+		brace := strings.index_byte(code[offset:], '}')
+		if brace >= 0 {
+			typed = format.edits_after_typing(code, '}', offset + brace + 1)
+			if problem := difference_from_either(tidy, code, format.apply(code, typed)); problem != "" {
+				report_problem(file, "after a closing brace: %s", problem)
+			}
 		}
 	}
 }
@@ -241,7 +500,13 @@ check_untidy_file :: proc(data: rawptr) {
 		file.problem = "the formatter refused its own result for untidy code"
 		return
 	}
-	file.problem = difference_between(work.code, format.apply(untidy, edits))
+	formatted := format.apply(untidy, edits)
+	file.problem = difference_between(work.code, formatted)
+	if file.problem == "" {
+		if again, _ := format_like_the_server(file, formatted); len(again) > 0 {
+			report_problem(file, "formatting untidy code twice changes line %d again", strings.count(formatted[:again[0].start], "\n") + 1)
+		}
+	}
 }
 
 @(private = "file")
@@ -278,8 +543,12 @@ with_other_gaps :: proc(code: string) -> string {
 }
 
 @(private = "file")
-difference_between :: proc(old_code, new_code: string) -> string {
+difference_between :: proc(old_code, new_code: string, may_reorder := false) -> string {
 	old_words, new_words := words_of(old_code), words_of(new_code)
+	if may_reorder {
+		slice.sort(old_words)
+		slice.sort(new_words)
+	}
 	for word, i in old_words {
 		if i >= len(new_words) || new_words[i] != word {
 			return fmt.aprintf("word %d is no longer %q", i, word, allocator = context.temp_allocator)
@@ -368,17 +637,25 @@ tree_of :: proc(code: string) -> (result: Tree) {
 }
 
 @(private = "file")
-count_changes :: proc(file: ^Library_File, code: string, edits: []format.Edit) {
+changed_lines_of :: proc(code: string, edits: []format.Edit) -> (changed: int) {
 	line, counted_line, at := 0, -1, 0
 	for edit in edits {
 		line += strings.count(code[at:edit.start], "\n")
 		at = edit.start
 		if line != counted_line {
-			file.changed_lines += 1
+			changed += 1
 			counted_line = line
 		}
 		removed_lines := strings.count(code[edit.start:edit.end], "\n")
-		file.changed_lines += max(removed_lines - 1, 0)
+		changed += max(removed_lines - 1, 0)
+	}
+	return
+}
+
+@(private = "file")
+count_changes :: proc(file: ^Library_File, code: string, edits: []format.Edit) {
+	file.changed_lines = changed_lines_of(code, edits)
+	for edit in edits {
 		file.reasons[reason_for(code, edit)] += 1
 	}
 }
