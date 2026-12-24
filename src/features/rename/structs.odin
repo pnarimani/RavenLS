@@ -1,6 +1,7 @@
 package rename
 
 import "../../sema"
+import "../../refactor"
 import "../../usages"
 import "base:runtime"
 import "core:fmt"
@@ -18,7 +19,7 @@ check_identical_structs :: proc(plan: ^Plan) {
 	}
 	names := names_of_fields(structure)
 	for path in usages.candidates(search, subject, subject.name) {
-		if is_cancelled(plan) {
+		if refactor.is_cancelled(plan) {
 			return
 		}
 		runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
@@ -27,11 +28,11 @@ check_identical_structs :: proc(plan: ^Plan) {
 			continue
 		}
 		for found in sema.occurrences_of(usages.session_for(search, other), other, subject.name, context.temp_allocator) {
-			if is_planned(plan, path, found.start) {
+			if refactor.is_planned(plan, path, found.start) {
 				continue
 			}
 			if identical := anonymous_struct_around(found.path); identical != nil && names_of_fields(identical, context.temp_allocator) == names {
-				refuse(plan, fmt.aprintf("the struct in %s would no longer be the same type", place_of(search, other, found.start)))
+				refactor.refuse(plan, fmt.aprintf("the struct in %s would no longer be the same type", refactor.place_of(search, other, found.start)))
 				return
 			}
 		}

@@ -1,5 +1,6 @@
 package rename
 
+import "../../refactor"
 import "../../usages"
 import "../../workspace"
 import "core:fmt"
@@ -13,7 +14,7 @@ check_program :: proc(plan: ^Plan) {
 				shown = directory[len(root) + 1:] if len(directory) > len(root) else "the workspace folder"
 			}
 		}
-		refuse(plan, fmt.aprintf("the package in %s is already named %q, and a program needs different names", shown, plan.new_name))
+		refactor.refuse(plan, fmt.aprintf("the package in %s is already named %q, and a program needs different names", shown, plan.new_name))
 		return
 	}
 }
