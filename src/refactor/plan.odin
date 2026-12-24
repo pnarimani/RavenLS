@@ -138,8 +138,15 @@ new_offset :: proc(plan: ^Plan, path: string, offset: int) -> int {
 	if edits == nil {
 		return offset
 	}
+	first, _ := slice.binary_search_by(edits.edits[:], offset, proc(edit: Edit, offset: int) -> slice.Ordering {
+		return .Greater if edit.start >= offset else .Less
+	})
 	moved := offset
-	for edit in edits.edits {
+	if first > 0 {
+		last := edits.edits[first - 1]
+		moved += last.moved + len(last.text) - last.end
+	}
+	for edit in edits.edits[first:] {
 		if edit.start == offset && edit.name_at >= 0 {
 			return moved + edit.name_at
 		}

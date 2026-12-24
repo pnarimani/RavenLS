@@ -4,11 +4,25 @@ import "../sema"
 import "../syntax"
 import "core:fmt"
 import "core:odin/ast"
+import "core:slice"
 
 Change_Kind :: enum u8 {
 	Variable,
 	Memory,
 	Call,
+}
+
+First_Change :: struct {
+	key:    Change_Key,
+	at:     int,
+	reason: string,
+}
+
+Change_Key :: struct {
+	reads:          rawptr,
+	count, from:    int,
+	reads_memory:   bool,
+	reads_anything: bool,
 }
 
 Change :: struct {
@@ -20,32 +34,43 @@ Change :: struct {
 }
 
 changes_between :: proc(found: ^Scan, effects: Effects, from, to: int) -> (reason: string) {
-	for change in found.changes {
-		if change.at <= from || change.at > to {
-			continue
-		}
+	key := Change_Key{raw_data(effects.reads), len(effects.reads), from, effects.reads_memory, effects.reads_anything}
+	if found.first_change.key != key {
+		found.first_change = first_change(found, effects, from)
+		found.first_change.key = key
+	}
+	return found.first_change.reason if found.first_change.at <= to else ""
+}
+
+@(private = "file")
+first_change :: proc(found: ^Scan, effects: Effects, from: int) -> First_Change {
+	start, _ := slice.binary_search_by(found.changes[:], from, proc(change: Change, from: int) -> slice.Ordering {
+		return .Greater if change.at > from else .Less
+	})
+	is_exposed := may_be_changed(found, effects)
+	for change in found.changes[start:] {
 		if change.kind == .Variable {
 			for read in effects.reads {
 				if read.target == change.target {
-					return fmt.aprintf("'%s' is changed in between", read.name)
+					return {at = change.at, reason = fmt.aprintf("'%s' is changed in between", read.name)}
 				}
 			}
 			if effects.reads_anything {
-				return fmt.aprintf("'%s' is changed in between", change.name)
+				return {at = change.at, reason = fmt.aprintf("'%s' is changed in between", change.name)}
 			}
-			if change.is_assignment && found.escaped[change.target.offset] && may_be_changed(found, effects) {
-				return fmt.aprintf("the assignment to '%s' may change what is read", change.name)
+			if change.is_assignment && is_exposed && found.escaped[change.target.offset] {
+				return {at = change.at, reason = fmt.aprintf("the assignment to '%s' may change what is read", change.name)}
 			}
 			continue
 		}
-		if may_be_changed(found, effects) {
+		if is_exposed {
 			if change.kind == .Call {
-				return fmt.aprintf("'%s' is called in between and may change what is read", change.name)
+				return {at = change.at, reason = fmt.aprintf("'%s' is called in between and may change what is read", change.name)}
 			}
-			return fmt.aprintf("the assignment to '%s' may change what is read", change.name)
+			return {at = change.at, reason = fmt.aprintf("the assignment to '%s' may change what is read", change.name)}
 		}
 	}
-	return ""
+	return {at = max(int)}
 }
 
 changes_before_use :: proc(found: ^Scan, effects: Effects, from: int, path: []^ast.Node) -> (reason: string) {
@@ -121,6 +146,10 @@ collect_changes :: proc(found: ^Scan) {
 	found.aliases = make(map[int]bool)
 	visitor := ast.Visitor{visit_changes, found}
 	syntax.walk_with_bodies(&visitor, found.file, found.declaration, sema.bodies_in(found.session, found.file))
+	slice.stable_sort_by(found.changes[:], proc(a, b: Change) -> bool {
+		return a.at < b.at
+	})
+	found.first_change.key.from = -1
 }
 
 @(private = "file")

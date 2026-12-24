@@ -22,6 +22,19 @@ Check :: struct {
 	declared: []sema.Target,
 }
 
+@(private = "file")
+Source_Range :: struct {
+	path:       string,
+	start, end: int,
+}
+
+@(private = "file")
+Source :: struct {
+	file:    ^syntax.File,
+	session: ^sema.Session,
+	found:   []sema.Occurrence,
+}
+
 check :: proc(plan: ^Plan) {
 	sort(plan)
 	usages.release_packages(plan.search)
@@ -76,12 +89,28 @@ check_file :: proc(checked: ^Check, path: string) {
 	if found := plan.by_path[path]; found != nil {
 		edits = found.edits[:]
 	}
+	sources := make(map[Source_Range]Source, context.temp_allocator)
+	offsets := make([dynamic]int, context.temp_allocator)
 	for edit in edits {
 		for copied in edit.copies {
-			check_copy(checked, Placed_Copy{copied, path, edit.moved + copied.at}, new_file, new_session)
+			source := source_of_copy(checked, &sources, copied)
+			for occurrence in source.found {
+				append(&offsets, occurrence.start - copied.start + edit.moved + copied.at)
+			}
 		}
 		for used in edit.uses {
-			check_use(checked, used, edit.moved + used.at, old_file, edit.start, new_file, new_session)
+			append(&offsets, edit.moved + used.at)
+		}
+	}
+	slice.sort(offsets[:])
+	after := sema.occurrences_at(new_session, new_file, offsets[:], context.temp_allocator)
+	for edit in edits {
+		for copied in edit.copies {
+			placed := Placed_Copy{copied, path, edit.moved + copied.at}
+			check_copy(checked, placed, source_of_copy(checked, &sources, copied), after, new_session)
+		}
+		for used in edit.uses {
+			check_use(checked, used, edit.moved + used.at, old_file, edit.start, after, new_file, new_session)
 		}
 	}
 	old_session := usages.session_for(plan.search, old_file)
@@ -91,37 +120,45 @@ check_file :: proc(checked: ^Check, path: string) {
 }
 
 @(private = "file")
-check_copy :: proc(checked: ^Check, placed: Placed_Copy, new_file: ^syntax.File, new_session: ^sema.Session) {
+source_of_copy :: proc(checked: ^Check, sources: ^map[Source_Range]Source, copied: Copy) -> Source {
+	range := Source_Range{copied.path, copied.start, copied.end}
+	if source, is_known := sources[range]; is_known {
+		return source
+	}
+	source: Source
+	source.file = usages.file_at(checked.plan.search, copied.path)
+	source.session = usages.session_for(checked.plan.search, source.file)
+	offsets := identifiers_in(source.file.text, copied.start, copied.end)
+	source.found = sema.occurrences_at(source.session, source.file, offsets, context.temp_allocator)
+	sources[range] = source
+	return source
+}
+
+@(private = "file")
+occurrence_starting_at :: proc(found: []sema.Occurrence, offset: int) -> (occurrence: sema.Occurrence, ok: bool) {
+	at := slice.binary_search_by(found, offset, proc(occurrence: sema.Occurrence, offset: int) -> slice.Ordering {
+		return slice.cmp(occurrence.start, offset)
+	}) or_return
+	return found[at], true
+}
+
+@(private = "file")
+check_copy :: proc(checked: ^Check, placed: Placed_Copy, source: Source, after: []sema.Occurrence, new_session: ^sema.Session) {
 	plan := checked.plan
-	source := usages.file_at(plan.search, placed.copy.path)
-	offsets := identifiers_in(source.text, placed.copy.start, placed.copy.end)
-	if len(offsets) == 0 {
-		return
-	}
-	before := sema.occurrences_at(usages.session_for(plan.search, source), source, offsets, context.temp_allocator)
-	for &offset in offsets {
-		offset += placed.at - placed.copy.start
-	}
-	after := sema.occurrences_at(new_session, new_file, offsets, context.temp_allocator)
-	next := 0
-	for occurrence in before {
-		expected := occurrence.start + placed.at - placed.copy.start
-		for next < len(after) && after[next].start < expected {
-			next += 1
-		}
+	for occurrence in source.found {
 		moved := placed
-		old := usages.Resolved{occurrence, usages.session_for(plan.search, source)}
+		old := usages.Resolved{occurrence, source.session}
 		new: usages.Resolved
-		if next < len(after) && after[next].start == expected {
-			new = {after[next], new_session}
+		if found, is_found := occurrence_starting_at(after, occurrence.start + placed.at - placed.copy.start); is_found {
+			new = {found, new_session}
 		}
 		if occurrence.written == nil && !names_a_part(occurrence.path) {
-			refusef(plan, "%q is unknown, so the change cannot be checked", source.text[occurrence.start:occurrence.end])
+			refusef(plan, "%q is unknown, so the change cannot be checked", source.file.text[occurrence.start:occurrence.end])
 			return
 		}
 		if new.path == nil || !is_unchanged(plan, &old, &new, &moved) {
-			name := source.text[occurrence.start:occurrence.end]
-			refusef(plan, "%q would mean something else after the change, in %s", name, place_of(plan.search, source, occurrence.start))
+			name := source.file.text[occurrence.start:occurrence.end]
+			refusef(plan, "%q would mean something else after the change, in %s", name, place_of(plan.search, source.file, occurrence.start))
 			return
 		}
 	}
@@ -145,7 +182,7 @@ names_a_part :: proc(path: []^ast.Node) -> bool {
 }
 
 @(private = "file")
-check_use :: proc(checked: ^Check, used: Use, at: int, old_file: ^syntax.File, place: int, new_file: ^syntax.File, new_session: ^sema.Session) {
+check_use :: proc(checked: ^Check, used: Use, at: int, old_file: ^syntax.File, place: int, after: []sema.Occurrence, new_file: ^syntax.File, new_session: ^sema.Session) {
 	plan := checked.plan
 	expected: sema.Target
 	if declared, is_new := used.declared.?; is_new {
@@ -153,7 +190,7 @@ check_use :: proc(checked: ^Check, used: Use, at: int, old_file: ^syntax.File, p
 	} else {
 		expected = moved_target(plan, used.target)
 	}
-	found, is_found := sema.occurrence_at(new_session, new_file, at, context.temp_allocator)
+	found, is_found := occurrence_starting_at(after, at)
 	if is_found {
 		if target, is_declared := sema.target_of(new_session, found.written, context.temp_allocator); is_declared && target == expected {
 			return
@@ -188,9 +225,15 @@ check_word :: proc(checked: ^Check, word: string, edits: []Edit, old_file: ^synt
 
 @(private = "file")
 is_in_new_text :: proc(edits: []Edit, offset: int) -> bool {
-	for edit in edits {
-		if edit.moved <= offset && offset < edit.moved + len(edit.text) {
+	after, _ := slice.binary_search_by(edits, offset, proc(edit: Edit, offset: int) -> slice.Ordering {
+		return .Greater if edit.moved > offset else .Less
+	})
+	#reverse for edit in edits[:after] {
+		if offset < edit.moved + len(edit.text) {
 			return true
+		}
+		if len(edit.text) > 0 {
+			break
 		}
 	}
 	return false
@@ -198,12 +241,10 @@ is_in_new_text :: proc(edits: []Edit, offset: int) -> bool {
 
 @(private = "file")
 is_replaced :: proc(edits: []Edit, offset: int) -> bool {
-	for edit in edits {
-		if edit.start <= offset && offset < edit.end {
-			return true
-		}
-	}
-	return false
+	after, _ := slice.binary_search_by(edits, offset, proc(edit: Edit, offset: int) -> slice.Ordering {
+		return .Greater if edit.start > offset else .Less
+	})
+	return after > 0 && offset < edits[after - 1].end
 }
 
 identifiers_in :: proc(code: string, start, end: int, allocator := context.temp_allocator) -> []int {

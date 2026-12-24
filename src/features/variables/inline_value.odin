@@ -24,9 +24,10 @@ Value_Info :: struct {
 
 @(private = "file")
 Needed :: struct {
-	name:      string,
-	target:    sema.Target,
-	is_import: bool,
+	name:         string,
+	target:       sema.Target,
+	is_import:    bool,
+	is_only_such: bool,
 }
 
 @(private)
@@ -62,12 +63,26 @@ value_info :: proc(found: ^Inlining) -> (info: Value_Info) {
 			is_inside := name.target.path == file.path && name.target.offset >= range[0] && name.target.offset < range[1]
 			if name.has_target && !refactor.is_member(&name) && !is_inside {
 				is_import := name.written != nil && name.written.kind == .Import
-				append(&needed, Needed{file.text[name.start:name.end], name.target, is_import})
+				text := file.text[name.start:name.end]
+				append(&needed, Needed{text, name.target, is_import, is_only_such(found, text, name.target)})
 			}
 		}
 	}
 	info.needed = needed[:]
 	return
+}
+
+@(private = "file")
+is_only_such :: proc(found: ^Inlining, text: string, target: sema.Target) -> bool {
+	if !found.is_local || strings.contains(found.file.text[found.found.start:found.found.end], "using") {
+		return false
+	}
+	for &name in found.found.names {
+		if !refactor.is_member(&name) && found.file.text[name.start:name.end] == text && (!name.has_target || name.target != target) {
+			return false
+		}
+	}
+	return true
 }
 
 @(private)
@@ -264,7 +279,7 @@ capture_problem :: proc(found: ^Inlining, value: ^Value_Info, usage: ^usages.Usa
 		return nil
 	}
 	for needed in value.needed {
-		if needed.is_import && usage.file.path != found.file.path {
+		if needed.is_only_such || needed.is_import && usage.file.path != found.file.path {
 			continue
 		}
 		meant := sema.name_in_the_way(usage.session, usage.file, at, needed.name)

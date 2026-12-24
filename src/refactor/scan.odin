@@ -21,6 +21,7 @@ Scan :: struct {
 	names:       []Name,
 	changes:     [dynamic]Change,
 	escaped:     map[int]bool,
+	first_change: First_Change,
 	aliases:     map[int]bool,
 }
 
