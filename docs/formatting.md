@@ -26,6 +26,8 @@ The defaults follow `base`, `core` and `vendor`, and change 1.4 % of their lines
 | `trailing_commas` | `add` adds a comma after the last element if the closing bracket has its own line, or `keep` | `add` |
 | `sort_imports` | `true` sorts imports by path. Blank lines, comments on their own line and attributes separate groups | `false` |
 
+A line that goes on with an expression after an operator, a comma or an assignment gets one level more if it is indented like the line it continues. Deeper indentation stays.
+
 What the formatter leaves to you:
 - line breaks in lists, calls and expressions
 - `a+b` or `a + b`, and the same for other arithmetic, ranges, slices and `=` in arguments and literals

@@ -399,7 +399,7 @@ The compiler is `odin` in the installation, or else the one on the `PATH`. These
 ## How the formatter works
 `src/format` does not print a tree. It scans the words of a file and only changes the gaps between them, so comments and unusual code cannot get lost.
 1. `lay_out` walks over the words once with a stack of open brackets. It finds the role of every word (`-` as a sign or an operator), the space before it and the indentation of its line.
-2. `line_up` finds columns: words on neighbouring lines that started or ended at the same place although one of them has a wide gap. All members of a column move together.
+2. `line_up` finds columns: words on neighbouring lines that started or ended at the same place although one of them has a wide gap. All members of a column move together. Spaces in untidy code line words up by accident, so while a word still moved, the columns are found again on the new places.
 3. `list_edits` compares each gap with the wanted one and creates the smallest edit.
 4. `safety.odin` scans the result and compares it with the original. Declarations, or statements of a procedure, in which an optional word or a line break changed are parsed again, and their trees must be equal.
 
