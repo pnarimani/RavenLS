@@ -3,6 +3,7 @@ package odinls
 import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.notification.Notification
 import com.intellij.notification.Notifications
+import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.util.io.NioFiles
 import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess
 import com.intellij.openapi.components.service
@@ -71,6 +72,19 @@ class ServerTest : ServerTestCase() {
 			roots = servers().filter { it !in before && it.state == LspServerState.Running }.map(::rootOf).toSet()
 			roots == setOf(folder.resolve("project"), folder.resolve("project/tools"))
 		}
+	}
+
+	fun `test a restart does not look for the server while the UI thread waits`() {
+		val output = fixture.project.service<OdinOutput>()
+		service<OdinSettings>().serverPath = "/no/such/odinls"
+		open(folder.resolve("project/main.odin"))
+		eventually("the first report") { "/no/such/odinls" in output.text }
+		service<OdinSettings>().serverPath = "/no/such/other"
+		WriteAction.run<RuntimeException> {
+			restartServers(fixture.project)
+			assertFalse(output.text, "/no/such/other" in output.text)
+		}
+		eventually("the report of the restart") { "/no/such/other" in output.text }
 	}
 
 	fun `test the output keeps a limited amount of text`() {

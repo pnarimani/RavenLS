@@ -6,7 +6,8 @@ import com.intellij.execution.process.OSProcessHandler
 import com.intellij.execution.process.ProcessEvent
 import com.intellij.execution.process.ProcessListener
 import com.intellij.ide.trustedProjects.TrustedProjects
-import com.intellij.openapi.application.runReadActionBlocking
+import com.intellij.openapi.application.ModalityState
+import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.fileEditor.FileEditorManager
@@ -26,9 +27,11 @@ import com.intellij.platform.lsp.api.customization.LspCustomization
 import com.intellij.platform.lsp.api.customization.LspFormattingSupport
 import com.intellij.platform.lsp.api.lsWidget.LspServerWidgetItem
 import com.intellij.util.EnvironmentUtil
+import com.intellij.util.concurrency.AppExecutorUtil
 import com.intellij.util.execution.ParametersListUtil
 import org.eclipse.lsp4j.InitializeResult
 import java.nio.file.Path
+import java.util.concurrent.Callable
 import java.util.concurrent.atomic.AtomicBoolean
 
 class OdinServerProvider : LspServerSupportProvider {
@@ -119,13 +122,22 @@ fun restartServers(project: Project) {
 	project.service<ServerProblems>().forget()
 	val manager = LspServerManager.getInstance(project)
 	manager.stopServers(OdinServerProvider::class.java)
-	val starter = object : LspServerStarter {
-		override fun ensureServerStarted(descriptor: LspServerDescriptor) =
-			manager.ensureServerStarted(OdinServerProvider::class.java, descriptor)
+	ReadAction.nonBlocking(Callable { serversForOpenFiles(project) })
+		.expireWhen { project.isDisposed }
+		.coalesceBy(OdinServerProvider::class.java, project)
+		.finishOnUiThread(ModalityState.any()) { found -> found.forEach { manager.ensureServerStarted(OdinServerProvider::class.java, it) } }
+		.submit(AppExecutorUtil.getAppExecutorService())
+}
+
+private fun serversForOpenFiles(project: Project): List<LspServerDescriptor> {
+	val found = mutableListOf<LspServerDescriptor>()
+	val collect = object : LspServerStarter {
+		override fun ensureServerStarted(descriptor: LspServerDescriptor) {
+			found += descriptor
+		}
 	}
 	val provider = OdinServerProvider()
-	runReadActionBlocking {
-		val index = ProjectFileIndex.getInstance(project)
-		FileEditorManager.getInstance(project).openFiles.filter(index::isInContent).forEach { provider.fileOpened(project, it, starter) }
-	}
+	val index = ProjectFileIndex.getInstance(project)
+	FileEditorManager.getInstance(project).openFiles.filter(index::isInContent).forEach { provider.fileOpened(project, it, collect) }
+	return found
 }
