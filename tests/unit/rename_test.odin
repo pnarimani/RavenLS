@@ -1329,3 +1329,43 @@ measure :: proc(area: int) {
 }
 `)
 }
+
+@(test)
+rename_is_not_bothered_by_blank_constants_that_keep_a_name :: proc(t: ^testing.T) {
+	expect_rename(t, "labor", `
+ package game
+
+-wo<|>rk :: proc() -> int { return 1 }
++labor :: proc() -> int { return 1 }
+-_ :: work
++_ :: labor
+
+ main :: proc() {
+-	_ = work()
++	_ = labor()
+ 	for _ in 0 ..< 2 {}
+ }
+`)
+	expect_rename(t, "labor", `
+=== game/a.odin
+ package game
+
+-wo<|>rk :: proc() -> int { return 1 }
++labor :: proc() -> int { return 1 }
+
+ main :: proc() {
+-	_ = work()
++	_ = labor()
+ }
+=== game/b.odin
+ package game
+
+ import work "../tools"
+
+ _ :: work
+=== tools/tools.odin
+ package tools
+
+ sharpen :: proc() {}
+`)
+}

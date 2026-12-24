@@ -159,10 +159,14 @@ visit_file :: proc(search: ^Search, subject: ^Subject, word, path: string, words
 		if occurrence.symbol == nil && !search.uses_one_target {
 			note_unknown(&doubts, file, subject, &occurrence)
 		}
-		if is_subject(resolver, occurrence.symbol, subject) || is_subject(resolver, occurrence.written, subject) {
+		is_ours := is_subject(resolver, occurrence.symbol, subject) || is_subject(resolver, occurrence.written, subject)
+		if is_ours {
 			report(occurrence, file, resolver, visitor)
 		}
-		if carrier := carrier_of(&occurrence); carrier != "" && can_be_grouped(subject.kind) && !slice.contains(words[:], carrier) {
+		if !can_be_grouped(subject.kind) || !can_carry(occurrence.symbol, is_ours) {
+			continue
+		}
+		if carrier := carrier_of(&occurrence); carrier != "" && !slice.contains(words[:], carrier) {
 			append(words, strings.clone(carrier))
 		}
 	}
@@ -185,6 +189,11 @@ report :: proc(occurrence: sema.Occurrence, file: ^syntax.File, session: ^sema.S
 @(private = "file")
 can_be_grouped :: proc(kind: sema.Symbol_Kind) -> bool {
 	return kind == .Procedure || kind == .Asm
+}
+
+@(private = "file")
+can_carry :: proc(symbol: ^sema.Symbol, is_ours: bool) -> bool {
+	return is_ours || symbol == nil || symbol.kind == .Group
 }
 
 @(private)
@@ -211,7 +220,7 @@ carrier_of :: proc(occurrence: ^sema.Occurrence) -> string {
 			for value, i in holder.values {
 				if value == node && !holder.is_mutable && i < len(holder.names) {
 					ident, is_ident := holder.names[i].derived.(^ast.Ident)
-					return ident.name if is_ident else ""
+					return ident.name if is_ident && ident.name != "_" else ""
 				}
 			}
 			return ""
