@@ -42,11 +42,8 @@ expect_no_diagnostics :: proc(client: ^Client, source: string, timeout := DIAGNO
 expect_diagnostics_throughout :: proc(client: ^Client, source: string, loc := #caller_location) {
 	context.allocator = client.allocator
 	files := parse_or_report(client.t, source, loc)
-	for receive_diagnostics(client, 4 * QUIET_TIME) {
-		if !diagnostics_match(client, files) {
-			break
-		}
-	}
+	for are_diagnostics_outdated(client, files) && receive_diagnostics(client, DIAGNOSTICS_TIMEOUT) {}
+	for diagnostics_match(client, files) && receive_diagnostics(client, 4 * QUIET_TIME) {}
 	check_diagnostics(client, files, 0, loc)
 }
 
@@ -85,6 +82,18 @@ receive_diagnostics :: proc(client: ^Client, timeout: time.Duration) -> bool {
 		client.diagnostics[document_path(client, params.uri)] = {params.version, params.diagnostics}
 	}
 	return true
+}
+
+@(private = "file")
+are_diagnostics_outdated :: proc(client: ^Client, files: []Project_File) -> bool {
+	for file in files {
+		document, is_open := client.documents[file.path]
+		version, has_version := client.diagnostics[file.path].version.?
+		if is_open && has_version && version != document.version {
+			return true
+		}
+	}
+	return false
 }
 
 @(private = "file")

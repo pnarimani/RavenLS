@@ -1,0 +1,29 @@
+name: Odin
+description: Installs the Odin release that the language server is developed with
+runs:
+  using: composite
+  steps:
+    - id: cache
+      uses: actions/cache@v4
+      with:
+        path: ~/odin
+        key: odin-${{ runner.os }}-${{ runner.arch }}-dev-2026-12
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        case "$RUNNER_OS" in
+        Linux) system=linux-amd64 checksum=ba6a84b22abf05827792352b859a573ddca5c25c7fd1743ca9194609b11fec01 ;;
+        macOS) system=macos-arm64 checksum=bb143e9cfcab34212fe431d40d8b728d75e6d1fd6491d7c0fa91cf97e07ec1fe ;;
+        esac
+        curl -fsSL --retry 3 -o "$RUNNER_TEMP/odin.tar.gz" "https://github.com/odin-lang/Odin/releases/download/dev-2026-12/odin-$system-dev-2026-12.tar.gz"
+        echo "$checksum  $RUNNER_TEMP/odin.tar.gz" | shasum -a 256 -c
+        mkdir -p "$RUNNER_TEMP/odin" ~/odin
+        tar -xzf "$RUNNER_TEMP/odin.tar.gz" -C "$RUNNER_TEMP/odin"
+        compiler=$(find "$RUNNER_TEMP/odin" -maxdepth 3 -type f -name odin | head -1)
+        cp -R "$(dirname "$compiler")/." ~/odin/
+    - shell: bash
+      run: |
+        echo "$HOME/odin" >> "$GITHUB_PATH"
+        "$HOME/odin/odin" version
+        "$HOME/odin/odin" root
