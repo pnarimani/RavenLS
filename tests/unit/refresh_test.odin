@@ -2,7 +2,9 @@ package unit_tests
 
 import "../../src/services/refresh"
 import "../testkit"
+import "core:fmt"
 import "core:testing"
+import "core:time"
 
 @(private = "file")
 open_refreshed :: proc(t: ^testing.T, source: string) -> ^testkit.Client {
@@ -68,4 +70,47 @@ LIMIT :: 1
 	defer testkit.disconnect(client)
 	testkit.change_on_disk(client, "third.odin", "package main\n\nLIMIT :: 2\n")
 	expect_refresh(client)
+}
+
+@(test)
+typing_without_a_pause_does_not_put_the_refresh_off_forever :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := open_refreshed(t, `=== main.odin
+package main
+=== other.odin
+package main
+`)
+	defer testkit.disconnect(client)
+	refreshed := false
+	for i in 0 ..< 30 {
+		testkit.change_document(client, "other.odin", fmt.tprintf("package main\n\nLIMIT_%d :: 1\n", i))
+		_, asked := testkit.wait_for_call(client, .Request, "workspace/inlayHint/refresh", 150 * time.Millisecond)
+		if refreshed = asked; refreshed {
+			break
+		}
+	}
+	testing.expect(t, refreshed, "no refresh came while the declarations kept changing")
+}
+
+@(test)
+a_comment_between_declarations_asks_for_no_refresh :: proc(t: ^testing.T) {
+	client := open_refreshed(t, `=== main.odin
+package main
+=== other.odin
+package main
+
+LIMIT :: 1
+
+helper :: proc() {}
+`)
+	defer testkit.disconnect(client)
+	testkit.type_in_editor(client, `=== other.odin
+ package main
+ 
+ LIMIT :: 1
+ 
++// about helper
+ helper :: proc() {}
+`)
+	expect_no_refresh(client)
 }

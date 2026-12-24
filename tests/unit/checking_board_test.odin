@@ -174,6 +174,22 @@ greying_stays_where_the_code_cannot_be_read :: proc(t: ^testing.T) {
 }
 
 @(test)
+greyed_code_stays_greyed_while_typing_right_beside_it :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	type_version(&trial, 1, "package game\nwhen a {\n}\n")
+	grey(&trial, "package game\nwhen a <hint: not compiled|{\n}|>\n")
+	clear(&trial.published)
+	type_version(&trial, 2, "package game\nwhen a{\n}\n")
+	checking.settle(&trial.board, trial.current["/game/main.odin"].id)
+	expect_published(&trial, "/game/main.odin version 2: package game\nwhen a<hint: not compiled|{\n}|>\n")
+	type_version(&trial, 3, "package game\nwhen a{\n}//x\n")
+	checking.settle(&trial.board, trial.current["/game/main.odin"].id)
+	expect_published(&trial, "/game/main.odin version 3: package game\nwhen a<hint: not compiled|{\n}|>//x\n")
+}
+
+@(test)
 closing_a_document_ends_the_greying :: proc(t: ^testing.T) {
 	trial: Board_Trial
 	begin_board(&trial, t)

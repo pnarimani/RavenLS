@@ -46,11 +46,14 @@ stretch_over :: proc(problems: ^[dynamic]Problem, old_code, new_code: string) {
 	kept := 0
 	for problem in problems {
 		moved := problem
-		if problem.start < edit.start && edit.old_end < problem.end {
+		switch {
+		case problem.start < edit.start && edit.old_end < problem.end:
 			moved.end += edit.shift
-		} else if start, end, is_untouched := move_range(edit, problem.start, problem.end); is_untouched {
-			moved.start, moved.end = start, end
-		} else {
+		case problem.end <= edit.start:
+		case problem.start >= edit.old_end:
+			moved.start += edit.shift
+			moved.end += edit.shift
+		case:
 			continue
 		}
 		problems[kept] = moved
