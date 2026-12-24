@@ -100,8 +100,9 @@ a_list_wrapped_on_a_hung_line_gets_spaces_past_the_hanging :: proc(t: ^testing.T
 	code := "package game\n\nmain :: proc() {\n\tif has(name) ||\n\t   has(label, \"a long enough text\", more) {\n\t}\n}\n"
 	style := format.DEFAULT_STYLE
 	style.line_width = 30
+	style.indents_with_spaces = true
 	once := format.apply(code, format.edits_of(code, style))
-	testing.expect(t, !strings.contains(once, " \t"))
+	testing.expect(t, !strings.contains(once, "\t"))
 	testing.expect_value(t, format.apply(once, format.edits_of(once, style)), once)
 }
 
