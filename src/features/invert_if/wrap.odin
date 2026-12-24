@@ -63,8 +63,22 @@ leaves_to_the_code_after_it :: proc(source: ^Source, choice: Choice, around: Sur
 @(private = "file")
 has_fallthrough :: proc(statements: []^ast.Stmt) -> bool {
 	for statement in statements {
-		if branch, is_branch := statement.derived.(^ast.Branch_Stmt); is_branch && branch.tok.kind == .Fallthrough {
-			return true
+		if statement == nil {
+			continue
+		}
+		#partial switch node in statement.derived {
+		case ^ast.Branch_Stmt:
+			if node.tok.kind == .Fallthrough {
+				return true
+			}
+		case ^ast.Block_Stmt:
+			if has_fallthrough(node.stmts) {
+				return true
+			}
+		case ^ast.When_Stmt:
+			if has_fallthrough({node.body, node.else_stmt}) {
+				return true
+			}
 		}
 	}
 	return false

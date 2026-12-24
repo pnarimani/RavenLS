@@ -3256,3 +3256,27 @@ invert_if_finds_the_do_of_a_branch_past_a_comment_that_says_do :: proc(t: ^testi
  }
 `)
 }
+
+@(test)
+invert_if_sees_a_fallthrough_inside_a_when :: proc(t: ^testing.T) {
+	expect_no_code_action(t, INVERT, `
+package game
+
+use :: proc(v: int) {}
+
+run :: proc(n: int, c: bool) {
+	switch n {
+	case 1:
+		i<|>f c {
+			break
+		}
+		use(1)
+		when true {
+			fallthrough
+		}
+	case:
+		use(2)
+	}
+}
+`)
+}
