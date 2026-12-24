@@ -2727,3 +2727,25 @@ invert_if_keeps_words_apart_where_nothing_separated_them :: proc(t: ^testing.T) 
  }
 `)
 }
+
+@(test)
+invert_if_leaves_no_code_behind_a_return_that_moves :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ work :: proc() {}
+
+ run :: proc(n: int) {
+-	i<|>f n != 3 {
+-		return
++	if n == 3 {
++		work()
++		return
+ 	} else {
+-		work()
+ 		return
+ 	}
+ 	defer work()
+ }
+`)
+}

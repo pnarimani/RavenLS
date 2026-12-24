@@ -64,8 +64,11 @@ else_exit_of :: proc(source: ^Source, choice: Choice, around: Surroundings) -> (
 	if exit.moved == 0 || len(leaving) == 0 || !never_continues(source, leaving[len(leaving) - 1]) {
 		return
 	}
-	if len(around.following) == 0 && falls_off(body.statements[exit.moved - 1], around) {
+	last := body.statements[exit.moved - 1]
+	if len(around.following) == 0 && falls_off(last, around) {
 		exit.moved -= 1
+	} else if len(around.following) > 0 && !around.is_else_if && never_continues(source, last) {
+		return
 	}
 	return exit, exit.moved > 0
 }
