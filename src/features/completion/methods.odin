@@ -238,7 +238,7 @@ collect_matches :: proc(c: ^Completer, receiver: ^Receiver, form: string, method
 		method.is_known = is_sure_to_compile(receiver, &match, form)
 		tier: Tier
 		method.score, method.order, tier = rank_of(c, receiver, &match)
-		if tier == .Other && !method.is_known && len(c.prefix) < TYPED_TO_LOOK_FAR {
+		if tier == .Other && match.pkg.directory != receiver.runtime && !method.is_known && len(c.prefix) < TYPED_TO_LOOK_FAR {
 			c.is_incomplete = true
 			continue
 		}
