@@ -446,6 +446,18 @@ collect_problems :: proc(runner: ^Runner, view: ^snapshot.View, result: ^Result,
 	if len(changed) > 0 {
 		return changed[:]
 	}
+	for repeated in repeated_missing_imports(&seen, result.covered, report) {
+		if repeated.file not_in grouped {
+			grouped[repeated.file] = make([dynamic]Problem, allocator)
+			append(&order, repeated.file)
+		}
+		problem := repeated.problem
+		problem.message = strings.clone(problem.message, allocator)
+		append(&grouped[repeated.file], problem)
+		if !slice.contains(broken[:], repeated.file.path) {
+			append(broken, repeated.file.path)
+		}
+	}
 
 	files := make([]File_Result, len(order), allocator)
 	for file, i in order {
@@ -453,6 +465,79 @@ collect_problems :: proc(runner: ^Runner, view: ^snapshot.View, result: ^Result,
 	}
 	result.files = files
 	return nil
+}
+
+@(private = "file")
+Missing_Import :: struct {
+	file:    ^syntax.File,
+	problem: Problem,
+}
+
+@(private = "file")
+repeated_missing_imports :: proc(seen: ^Sources_Seen, covered: []string, report: format.Diagnostics) -> []Missing_Import {
+	MISSING :: SYNTAX_PREFIX + "Path does not exist: "
+	Place :: struct {
+		file:      ^syntax.File,
+		directory: string,
+	}
+	settings := seen.view.settings
+	missing := make(map[string]bool)
+	reported_places := make(map[Place]bool)
+	for reported in report.errors {
+		if reported.pos.file == "" || len(reported.msgs) == 0 || !strings.has_prefix(reported.msgs[0], MISSING) {
+			continue
+		}
+		file := file_seen(seen, reported.pos.file)
+		if file == nil {
+			continue
+		}
+		path := strings.trim_space(reported.msgs[0][len(MISSING):])
+		directory := workspace.resolve_import(settings, os.dir(file.path), path, context.temp_allocator) or_continue
+		missing[directory] = true
+		reported_places[{file, directory}] = true
+	}
+
+	found := make([dynamic]Missing_Import)
+	if len(missing) == 0 {
+		return nil
+	}
+	for directory in covered {
+		node := find_node(&seen.runner.graph, directory)
+		if node == nil || node.is_library {
+			continue
+		}
+		for recorded in node.files {
+			if !recorded.is_included || !imports_any(recorded, missing) {
+				continue
+			}
+			file := file_seen(seen, recorded.path)
+			if file == nil {
+				continue
+			}
+			for imported in syntax.list_imports(file, context.temp_allocator) {
+				target := workspace.resolve_import(settings, directory, imported.path, context.temp_allocator) or_continue
+				place := Place{file, target}
+				if target not_in missing || place in reported_places {
+					continue
+				}
+				reported_places[place] = true
+				start, end := range_at(file.text, imported.declaration.pos.offset)
+				message := strings.concatenate({MISSING[len(SYNTAX_PREFIX):], imported.path})
+				append(&found, Missing_Import{file, {start = start, end = end, severity = .Error, is_syntax = true, message = message}})
+			}
+		}
+	}
+	return found[:]
+}
+
+@(private = "file")
+imports_any :: proc(file: Code_File, directories: map[string]bool) -> bool {
+	for imported in file.imports {
+		if imported.directory in directories {
+			return true
+		}
+	}
+	return false
 }
 
 @(private = "file")
