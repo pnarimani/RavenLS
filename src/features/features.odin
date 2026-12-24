@@ -1,6 +1,7 @@
 package features
 
 import "../request"
+import "collections"
 import "completion"
 import "definition"
 import "document_symbols"
@@ -18,6 +19,7 @@ import "using_actions"
 import "workspace_symbols"
 
 ALL := []request.Feature{
+	collections.FEATURE,
 	completion.FEATURE,
 	definition.FEATURE,
 	document_symbols.FEATURE,

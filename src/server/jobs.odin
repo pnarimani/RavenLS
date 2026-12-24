@@ -4,8 +4,10 @@ import "../arenas"
 import "../cancellation"
 import "../lsp"
 import "../request"
+import "../service"
 import "../snapshot"
 import "core:mem/virtual"
+import "core:strings"
 import "core:sync"
 
 @(private)
@@ -43,7 +45,7 @@ start_job :: proc(server: ^Server, method: request.Method, message: lsp.Message,
 		job.path = document_path_in(server, message.params)
 	}
 	request.begin(&job.ctx, &server.state.client, snapshot.retain(current_view(server)), &server.semantics, &server.providers)
-	job.ctx.output = {server, send_from_request}
+	job.ctx.output = {server, send_from_request, change_from_request}
 	job.ctx.turns = {job, take_turn}
 
 	{
@@ -96,6 +98,35 @@ cancel_job :: proc(job: ^Job, reason: cancellation.Reason) {
 @(private = "file")
 send_from_request :: proc(data: rawptr, body: string) {
 	send((^Server)(data), body)
+}
+
+@(private = "file")
+Reported_Change :: struct {
+	server: ^Server,
+	path:   string,
+}
+
+@(private = "file")
+change_from_request :: proc(data: rawptr, path: string) {
+	server := (^Server)(data)
+	change := new(Reported_Change, server.allocator)
+	change^ = {server, strings.clone(path, server.allocator)}
+	deliver(&server.inbox, {call = {apply_change, discard_change, change}})
+}
+
+@(private = "file")
+apply_change :: proc(data: rawptr, owner: ^service.Owner) {
+	change := (^Reported_Change)(data)
+	file_changed_on_disk(change.server, change.path)
+	discard_change(data)
+}
+
+@(private = "file")
+discard_change :: proc(data: rawptr) {
+	change := (^Reported_Change)(data)
+	allocator := change.server.allocator
+	delete(change.path, allocator)
+	free(change, allocator)
 }
 
 @(private)
