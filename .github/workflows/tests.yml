@@ -1,8 +1,6 @@
 name: Tests
 
 on:
-  push:
-    branches: [main, feature/github-actions]
   pull_request:
   workflow_dispatch:
 
@@ -11,17 +9,22 @@ permissions:
 
 concurrency:
   group: tests-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: true
 
 jobs:
   server:
     name: ${{ matrix.suite }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.system }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        suite: [unit, integration, e2e, libraries, semantics, asan-unit, asan-integration, asan-e2e, tsan-unit, tsan-integration, tsan-e2e]
+        suite: [unit, integration, e2e, libraries, semantics, asan-unit, asan-integration, asan-e2e]
+        system: [ubuntu-24.04]
+        include:
+          - {suite: tsan-unit, system: macos-15}
+          - {suite: tsan-integration, system: macos-15}
+          - {suite: tsan-e2e, system: macos-15}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/odin
