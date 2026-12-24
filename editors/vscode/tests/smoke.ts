@@ -525,7 +525,7 @@ async function type(document: vscode.TextDocument, offset: number, text: string)
 	ensure(isTyped && document.getText().includes(text), 'the editor refuses the edit');
 }
 
-async function ask<Answer extends unknown[] | vscode.CompletionList>(command: string, ...parameters: unknown[]): Promise<Answer> {
+async function ask<Answer extends unknown[] | vscode.CompletionList | vscode.SemanticTokens | vscode.SemanticTokensLegend>(command: string, ...parameters: unknown[]): Promise<Answer> {
 	return vscode.commands.executeCommand<Answer>(command, ...parameters);
 }
 
