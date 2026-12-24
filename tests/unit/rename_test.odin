@@ -799,3 +799,48 @@ main :: proc() {
 }
 `)
 }
+
+@(test)
+rename_does_not_give_a_type_parameter_the_name_of_its_neighbours :: proc(t: ^testing.T) {
+	expect_refused_rename(t, "used", `"used" is already declared in main.odin:3`, `
+package game
+
+Pool :: struct($<|>N: int) { items: [N]int, used: int }
+`)
+	expect_refused_rename(t, "N", `"N" is already declared in main.odin:3`, `
+package game
+
+Pool :: struct($N: int) { items: [N]int, us<|>ed: int }
+`)
+	expect_refused_rename(t, "call", `"call" is already declared in main.odin:3`, `
+package game
+
+each :: proc(call: proc(x: $<|>T)) {}
+`)
+}
+
+@(test)
+rename_keeps_the_names_in_a_signature_and_a_struct :: proc(t: ^testing.T) {
+	expect_refused_rename(t, "data", `"data" would mean something else in main.odin:5`, `
+package game
+
+Hea<|>der :: struct { cells: [16]u8 }
+
+encode :: proc(data: u8) -> [size_of(Header)]u8 { return {} }
+`)
+	expect_refused_rename(t, "value", `"value" would mean something else in main.odin:4`, `
+package game
+
+No<|>de :: struct { data: int }
+List :: struct { value: int, next: ^Node }
+`)
+	expect_rename(t, "entity", `
+ package game
+
+-Ent<|>ity :: struct { hp: int }
++entity :: struct { hp: int }
+ 
+-hurt :: proc(entity: ^Entity) {}
++hurt :: proc(entity: ^entity) {}
+`)
+}

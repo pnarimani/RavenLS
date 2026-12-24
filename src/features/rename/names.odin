@@ -109,6 +109,9 @@ declared_with_parameter :: proc(session: ^sema.Session, file: ^syntax.File, offs
 		return
 	}
 	#reverse for node, i in occurrence.path {
+		if record, is_record := node.derived.(^ast.Struct_Type); is_record {
+			return name_in_list(record.fields, name)
+		}
 		signature, is_signature := node.derived.(^ast.Proc_Type)
 		if !is_signature {
 			continue
@@ -262,6 +265,12 @@ check_record :: proc(holders: ^Holders, session: ^sema.Session, file: ^syntax.Fi
 					refuse_declared(plan, site.file, site.start)
 				}
 				return
+			}
+			if structure, is_structure := node.derived.(^ast.Struct_Type); is_structure {
+				if offset, is_parameter := name_in_list(structure.poly_params, plan.new_name); is_parameter {
+					refuse_declared(plan, file, offset)
+					return
+				}
 			}
 			if i > 0 {
 				if declaration, is_named := path[i - 1].derived.(^ast.Value_Decl); is_named {

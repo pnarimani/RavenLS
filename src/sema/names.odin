@@ -33,7 +33,9 @@ name_in_the_way :: proc(session: ^Session, file: ^syntax.File, offset: int, name
 				}
 			}
 		}
-		break
+		if .Polymorphic not_in declared.flags {
+			break
+		}
 	}
 	c.owner = place.file.package_
 	return find_name(c, start, name, offset)
