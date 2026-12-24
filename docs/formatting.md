@@ -30,7 +30,7 @@ A line that goes on with an expression after an operator, a comma or an assignme
 
 What the formatter leaves to you:
 - line breaks in lists, calls and expressions
-- `a+b` or `a + b`, and the same for other arithmetic, ranges, slices and `=` in arguments and literals
+- `a+b` or `a + b`, and the same for other arithmetic, ranges, slices and `=` in arguments, literals and enum values
 - `Point{1, 2}` or `Point {1, 2}`
 - blank lines between statements up to the limit
 - the space before a comment at the end of a line

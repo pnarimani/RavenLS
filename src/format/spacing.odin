@@ -47,7 +47,7 @@ role_of :: proc(state: ^State, index: int) -> Role {
 	case .Mul, .Quo, .Mod, .Mod_Mod, .Or, .And_Not, .Shl, .Shr, .Range_Half, .Range_Full:
 		return operator_role(state, index)
 	case .Eq:
-		if previous.kind != .Colon && scope.kind not_in STATEMENTS && scope.kind not_in (bit_set[Scope_Kind]{.Fields, .Parameters}) {
+		if previous.kind != .Colon && scope.kind not_in STATEMENTS && scope.kind != .Parameters {
 			return operator_role(state, index)
 		}
 		return .Spaced_Operator

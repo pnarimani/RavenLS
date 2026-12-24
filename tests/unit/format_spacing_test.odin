@@ -276,3 +276,18 @@ main :: proc() {
 }
 `)
 }
+
+@(test)
+enum_values_written_without_spaces_stay_dense :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+ Key :: enum {
+ 	Up=0,
+-	Down =1,
++	Down = 1,
+-	Left= 2 - 1,
++	Left = 2 - 1,
+ }
+`)
+}
