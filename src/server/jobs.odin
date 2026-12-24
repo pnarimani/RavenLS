@@ -16,8 +16,9 @@ Job :: struct {
 	method: request.Method,
 	params: string,
 	path:   string,
-	is_large: bool,
 	ctx:    request.Context,
+
+	is_large: bool,
 }
 
 @(private)

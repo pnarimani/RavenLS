@@ -43,8 +43,14 @@ wait_until_cancelled :: proc(ctx: ^request.Context, params: lsp.Text_Document_Pa
 }
 
 @(private = "file")
+search_until_cancelled :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> int {
+	return wait_until_cancelled(ctx, params) if request.take_turn(ctx) else 0
+}
+
+@(private = "file")
 METHODS := []request.Method {
 	request.method("test/searchEverything", search_everything),
+	request.method("test/searchUntilCancelled", search_until_cancelled),
 	request.method("test/searchOneFile", search_one_file),
 	request.method("test/changeEverything", wait_until_cancelled, stale = .Cancel_For_Any_Document),
 	request.method("test/changeOneFile", wait_until_cancelled),
@@ -102,4 +108,17 @@ a_change_to_any_document_ends_a_request_that_changes_all_of_them :: proc(t: ^tes
 	expect_error(client, everything, .Content_Modified)
 	testkit.notify(client, "$/cancelRequest", lsp.Cancel_Params{one_file})
 	expect_error(client, one_file, .Request_Cancelled)
+}
+
+@(test)
+the_server_stops_while_large_searches_wait :: proc(t: ^testing.T) {
+	options := testkit.default_options()
+	options.features = FEATURES
+	client := connect(t, "package game\n", options)
+	document := document_params(client, "main.odin")
+	for _ in 0 ..< 6 {
+		testkit.send_request(client, "test/searchUntilCancelled", document)
+	}
+	expect_text(client, testkit.send_request(client, "test/searchOneFile", document))
+	testkit.disconnect(client)
 }
