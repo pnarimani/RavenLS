@@ -34,6 +34,23 @@
 			"items": {"type": "string"},
 			"examples": [["-vet", "-strict-style"]]
 		},
+		"format": {
+			"type": "object",
+			"description": "How the formatter lays out code. Every setting is optional, and the defaults follow base, core and vendor. The tab size of the editor is ignored, so that everybody in a project gets the same result.",
+			"additionalProperties": false,
+			"properties": {
+				"indentation": {"enum": ["tabs", "spaces"], "description": "What lines are indented with. The default is tabs."},
+				"tab_width": {"type": "integer", "minimum": 1, "maximum": 16, "description": "The spaces per level, and the width of a tab when columns are aligned. The default is 4."},
+				"max_blank_lines": {"type": "integer", "minimum": 0, "maximum": 100, "description": "The most blank lines in a row. The default is 2."},
+				"line_width": {"type": "integer", "anyOf": [{"const": 0}, {"minimum": 20, "maximum": 1000}], "description": "Longer lines put each element of their widest list on its own line. The default is 0, which means no limit."},
+				"sort_imports": {"type": "boolean", "description": "Whether imports are sorted by path. The default is false."},
+				"alignment": {"enum": ["keep", "always", "never"], "description": "keep keeps columns that are aligned, always aligns every group, never removes alignment. The default is keep."},
+				"braces": {"enum": ["attached", "keep"], "description": "Whether { and else move up to their statement. The default is attached."},
+				"semicolons": {"enum": ["remove", "keep"], "description": "Whether semicolons that a line break replaces are removed. The default is remove."},
+				"trailing_commas": {"enum": ["add", "keep"], "description": "Whether the last element of a list gets a comma if the closing bracket has its own line. The default is add."}
+			},
+			"examples": [{"line_width": 120, "max_blank_lines": 1}]
+		},
 		"exclude": {
 			"type": "array",
 			"description": "Folders to leave out of the index and of the search for packages that import an edited one. A name leaves out every folder with that name, a path starts at this file. Hidden folders are always left out.",

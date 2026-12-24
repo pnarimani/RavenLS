@@ -62,14 +62,8 @@ write_completion_item :: proc(output: ^strings.Builder, item: Completion_Item) -
 		write_edit(output, edit)
 	}
 	if len(item.additional_text_edits) > 0 {
-		strings.write_string(output, `,"additionalTextEdits":[`)
-		for edit, i in item.additional_text_edits {
-			if i > 0 {
-				strings.write_byte(output, ',')
-			}
-			write_edit(output, edit)
-		}
-		strings.write_byte(output, ']')
+		strings.write_string(output, `,"additionalTextEdits":`)
+		write_edits(output, item.additional_text_edits)
 	}
 	for character, i in item.commit_characters {
 		strings.write_string(output, `,"commitCharacters":[` if i == 0 else `,`)
@@ -101,6 +95,20 @@ write_data :: proc(output: ^strings.Builder, data: json.Value) -> bool {
 		return true
 	}
 	return write_value(output, data)
+}
+
+@(private)
+write_edits :: proc(output: ^strings.Builder, edits: []Text_Edit) {
+	EXPECTED_EDIT_LENGTH :: 112
+	reserve(&output.buf, strings.builder_len(output^) + len(edits) * EXPECTED_EDIT_LENGTH)
+	strings.write_byte(output, '[')
+	for edit, i in edits {
+		if i > 0 {
+			strings.write_byte(output, ',')
+		}
+		write_edit(output, edit)
+	}
+	strings.write_byte(output, ']')
 }
 
 @(private)

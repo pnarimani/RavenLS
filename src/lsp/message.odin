@@ -212,6 +212,9 @@ write_result :: proc(output: ^strings.Builder, result: any) -> bool {
 			strings.write_string(output, "null")
 		}
 		return true
+	case []Text_Edit:
+		write_edits(output, typed)
+		return true
 	}
 	return write_value(output, result)
 }

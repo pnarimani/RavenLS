@@ -122,6 +122,11 @@ mistakes_in_the_configuration_are_explained :: proc(t: ^testing.T) {
 		{`{"odin_root": "/no/such/odin"}`, `"/no/such/odin" is not an Odin installation`},
 		{`{"defines": {"A": [1]}}`, `define "A" must be a number, a boolean or a string`},
 		{`{"colections": {}}`, `unknown setting "colections"`},
+		{`{"format": {"indentation": "dots"}}`, `format setting "indentation" must be one of ["tabs", "spaces"]`},
+		{`{"format": {"tab_width": 99}}`, `format setting "tab_width" must be between 1 and 16`},
+		{`{"format": {"line_width": 5}}`, `format setting "line_width" must be between 20 and 1000`},
+		{`{"format": {"tab_width": "4"}}`, `format setting "tab_width" must be between 1 and 16`},
+		{`{"format": {"alignment": ""}}`, `format setting "alignment" must be one of ["keep", "always", "never"]`},
 	}
 	for c in cases {
 		project: Project
@@ -130,6 +135,16 @@ mistakes_in_the_configuration_are_explained :: proc(t: ^testing.T) {
 		found := len(project.settings.problems) == 1 && strings.contains(project.settings.problems[0], c.problem)
 		testing.expectf(t, found, "%s: expected a problem about %q, got %q", c.config, c.problem, project.settings.problems)
 	}
+}
+
+@(test)
+format_settings_that_are_null_count_as_unset :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project: Project
+	open_project(t, &project, "\n=== odinls.json\n{\"format\": {\"line_width\": null, \"braces\": null, \"tab_width\": 2.0}}\n")
+	defer close_project(&project)
+	testing.expectf(t, len(project.settings.problems) == 0, "%q", project.settings.problems)
+	testing.expect_value(t, project.settings.style.tab_width, 2)
 }
 
 @(test)

@@ -10,6 +10,8 @@ expect_definition :: testkit.expect_definition
 expect_definition_in_library :: testkit.expect_definition_in_library
 expect_diagnostics :: testkit.expect_diagnostics
 expect_accepted_hints :: testkit.expect_accepted_hints
+expect_formatting :: testkit.expect_formatting
+expect_formatting_after_typing :: testkit.expect_formatting_after_typing
 expect_highlights :: testkit.expect_highlights
 expect_hint_detail :: testkit.expect_hint_detail
 expect_hint_target :: testkit.expect_hint_target
@@ -28,6 +30,7 @@ expect_offered_fixes :: testkit.expect_offered_fixes
 expect_no_completions :: testkit.expect_no_completions
 expect_no_diagnostics :: testkit.expect_no_diagnostics
 expect_no_definition :: testkit.expect_no_definition
+expect_no_formatting :: testkit.expect_no_formatting
 expect_no_hover :: testkit.expect_no_hover
 expect_no_hover_text :: testkit.expect_no_hover_text
 expect_signatures :: testkit.expect_signatures

@@ -354,3 +354,17 @@ main :: proc() {
 }
 `, "```odin\nat: Vec = position()\n```")
 }
+
+@(test)
+hover_knows_the_names_declared_below_a_field_being_typed :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+main :: proc() {
+	m: map[string]int
+	x := m.
+	data, ok := m["a"]
+	_ = da<|>ta
+}
+`, "```odin\ndata: int\n```")
+}
