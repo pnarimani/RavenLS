@@ -26,6 +26,7 @@ Feature :: struct {
 	methods:      []Method,
 	completion:   Completion_Provider,
 	code_actions: Code_Action_Provider,
+	commands:     []Method,
 	advertise:    proc(capabilities: ^lsp.Server_Capabilities, client: ^lsp.Client),
 }
 

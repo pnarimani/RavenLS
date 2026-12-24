@@ -1,6 +1,7 @@
 package request
 
 import "../lsp"
+import "core:encoding/json"
 import "core:fmt"
 import "core:slice"
 import "core:strings"
@@ -9,9 +10,10 @@ COMPLETION :: "textDocument/completion"
 COMPLETION_RESOLVE :: "completionItem/resolve"
 CODE_ACTION :: "textDocument/codeAction"
 CODE_ACTION_RESOLVE :: "codeAction/resolve"
+EXECUTE_COMMAND :: "workspace/executeCommand"
 
 @(private = "file", rodata)
-SHARED_METHODS := []string{COMPLETION, COMPLETION_RESOLVE, CODE_ACTION, CODE_ACTION_RESOLVE}
+SHARED_METHODS := []string{COMPLETION, COMPLETION_RESOLVE, CODE_ACTION, CODE_ACTION_RESOLVE, EXECUTE_COMMAND}
 
 Completion_Provider :: struct {
 	complete:           proc(ctx: ^Context, params: lsp.Completion_Params) -> lsp.Completion_List,
@@ -29,6 +31,7 @@ Providers :: struct {
 	methods:      map[string]Method,
 	completion:   [dynamic]Completion_Provider,
 	code_actions: [dynamic]Code_Action_Provider,
+	commands:     map[string]Method,
 	advertisers:  [dynamic]proc(capabilities: ^lsp.Server_Capabilities, client: ^lsp.Client),
 }
 
@@ -37,6 +40,7 @@ collect_providers :: proc(features: []Feature, allocator := context.allocator) -
 	providers.methods = make(map[string]Method)
 	providers.completion = make([dynamic]Completion_Provider)
 	providers.code_actions = make([dynamic]Code_Action_Provider)
+	providers.commands = make(map[string]Method)
 	providers.advertisers = make([dynamic]proc(capabilities: ^lsp.Server_Capabilities, client: ^lsp.Client))
 	for feature in features {
 		for method in feature.methods {
@@ -64,6 +68,12 @@ collect_providers :: proc(features: []Feature, allocator := context.allocator) -
 				providers.methods[CODE_ACTION_RESOLVE] = method(CODE_ACTION_RESOLVE, resolve_code_action)
 			}
 		}
+		for command in feature.commands {
+			if command.name in providers.commands {
+				problem = fmt.tprintf("two features register the command %s", command.name)
+			}
+			providers.commands[command.name] = command
+		}
 		if feature.advertise != nil {
 			append(&providers.advertisers, feature.advertise)
 		}
@@ -73,6 +83,9 @@ collect_providers :: proc(features: []Feature, allocator := context.allocator) -
 	}
 	if len(providers.code_actions) > 0 {
 		providers.methods[CODE_ACTION] = method(CODE_ACTION, offer_code_actions)
+	}
+	if len(providers.commands) > 0 {
+		providers.methods[EXECUTE_COMMAND] = {name = EXECUTE_COMMAND, stale = .Answer, run = execute_command}
 	}
 	return
 }
@@ -87,6 +100,7 @@ destroy_providers :: proc(providers: Providers) {
 	delete(providers.methods)
 	delete(providers.completion)
 	delete(providers.code_actions)
+	delete(providers.commands)
 	delete(providers.advertisers)
 }
 
@@ -108,6 +122,14 @@ advertise :: proc(providers: Providers, capabilities: ^lsp.Server_Capabilities, 
 		}
 		capabilities.code_action_provider = lsp.Code_Action_Options{kinds[:], CODE_ACTION_RESOLVE in providers.methods}
 	}
+	if len(providers.commands) > 0 {
+		names := make([dynamic]string)
+		for name in providers.commands {
+			append(&names, name)
+		}
+		slice.sort(names[:])
+		capabilities.execute_command_provider = lsp.Execute_Command_Options{names[:]}
+	}
 }
 
 is_code_action_wanted :: proc(kind: string, only: []string) -> bool {
@@ -120,6 +142,25 @@ is_code_action_wanted :: proc(kind: string, only: []string) -> bool {
 		}
 	}
 	return false
+}
+
+@(private = "file")
+execute_command :: proc(ctx: ^Context, id: lsp.Request_Id, raw_params: string) -> (response: string) {
+	params: lsp.Execute_Command_Params
+	if !lsp.decode(raw_params, &params) {
+		fail(ctx, .Invalid_Params, "the parameters do not fit this method")
+		return ""
+	}
+	command, is_known := ctx.providers.commands[params.command]
+	if !is_known {
+		fail(ctx, .Invalid_Params, "this server has no such command")
+		return ""
+	}
+	argument: []byte
+	if len(params.arguments) > 0 {
+		argument, _ = json.marshal(params.arguments[0])
+	}
+	return command.run(ctx, id, string(argument))
 }
 
 @(private = "file")
