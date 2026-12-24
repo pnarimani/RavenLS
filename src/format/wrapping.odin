@@ -82,13 +82,21 @@ break_widest_list :: proc(state: ^State, scanned: []Token, start, end: int) -> b
 	if best_width == 0 {
 		return false
 	}
+	names_share_types := declares_fields(scanned[best_opener:best_closer + 1])
 	depth := 0
+	has_type := false
 	for index in best_opener ..= best_closer {
 		kind := scanned[index].kind
 		if is_closing(kind) {
 			depth -= 1
 		}
-		starts_list_line := index == best_opener + 1 || depth == 1 && scanned[index - 1].kind == .Comma || index == best_closer
+		follows_comma := depth == 1 && scanned[index - 1].kind == .Comma
+		shares_the_type := follows_comma && names_share_types && !has_type
+		if follows_comma {
+			has_type = false
+		}
+		has_type ||= depth == 1 && kind == .Colon
+		starts_list_line := index == best_opener + 1 || follows_comma && !shares_the_type || index == best_closer
 		if index > best_opener && starts_list_line {
 			scanned[index].starts_line = true
 			scanned[index].is_wrapped = true
@@ -99,6 +107,23 @@ break_widest_list :: proc(state: ^State, scanned: []Token, start, end: int) -> b
 		}
 	}
 	return true
+}
+
+@(private = "file")
+declares_fields :: proc(list: []Token) -> bool {
+	depth, colons := 0, 0
+	for token in list {
+		if is_opening(token.kind) {
+			depth += 1
+		} else if is_closing(token.kind) {
+			depth -= 1
+		} else if depth == 1 && token.kind == .Question {
+			return false
+		} else if depth == 1 && token.kind == .Colon {
+			colons += 1
+		}
+	}
+	return colons > 0
 }
 
 @(private = "file")

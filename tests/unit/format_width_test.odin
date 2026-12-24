@@ -75,3 +75,40 @@ table := [?][3]int{
 {"format": {"line_width": 30}}
 `)
 }
+
+@(test)
+names_that_share_a_type_stay_on_one_line :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+=== main.odin
+ package game
+
+-merge :: proc(first, second: $T/[]$E, count: int) -> (low, high: int, ok: bool) {
++merge :: proc(
++	first, second: $T/[]$E,
++	count: int,
++) -> (low, high: int, ok: bool) {
+ }
+
+-Vector :: struct {x, y, z: f32, length_of_the_vector: f32}
++Vector :: struct {
++	x, y, z: f32,
++	length_of_the_vector: f32,
++}
+=== odinls.json
+ {"format": {"line_width": 30}}
+`)
+	expect_formatting(t, `
+=== main.odin
+ package game
+
+ main :: proc() {
+-	spawn(first, is_alive ? second : third)
++	spawn(
++		first,
++		is_alive ? second : third,
++	)
+ }
+=== odinls.json
+ {"format": {"line_width": 30}}
+`)
+}
