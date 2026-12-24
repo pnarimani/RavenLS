@@ -25,6 +25,22 @@ extract_variable_names_it_after_the_field_and_offers_to_rename_it :: proc(t: ^te
 }
 
 @(test)
+extract_variable_is_not_kept_from_a_name_by_the_field_it_reads :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ Player :: struct { health: int }
+ 
+ run :: proc(player: Player) {
+-	total := player.hea<|>lth * 2
++	health := player.health
++	total := health * 2
+ 	_ = total
+ }
+`)
+}
+
+@(test)
 extract_variable_takes_the_selected_expression :: proc(t: ^testing.T) {
 	expect_refactoring(t, EXTRACT, `
  package game

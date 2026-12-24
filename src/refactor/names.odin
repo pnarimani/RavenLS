@@ -221,8 +221,8 @@ is_name_free :: proc(found: ^Scan, at: int, name: string, declared: []index.Decl
 	if !is_identifier(name) {
 		return false
 	}
-	for used in found.names {
-		if found.file.text[used.start:used.end] == name {
+	for &used in found.names {
+		if !is_member(&used) && found.file.text[used.start:used.end] == name {
 			return false
 		}
 	}
