@@ -51,7 +51,7 @@ accept_in_package :: proc(root, argument: string, total: ^Totals) {
 		fmt.printfln("%-32s %s", argument, problem)
 		return
 	}
-	testkit.write_file(project, workspace.CONFIG_NAME, fmt.aprintf(`{{"odin_root": %q}}`, root))
+	testkit.write_file(project, workspace.CONFIG_NAME, fmt.aprintf(`{{"odin_root": %q, "inlay_hints": {{"declaration_types": true, "multiple_result_types": true, "loop_types": true}}}}`, root))
 	t: testing.T
 	options := testkit.with_index(testkit.default_options())
 	options.worker_count = 4
