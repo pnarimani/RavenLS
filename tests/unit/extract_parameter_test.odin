@@ -948,3 +948,95 @@ extract_parameter_writes_constants_that_still_fit :: proc(t: ^testing.T) {
  }
 `, is_indexed = true)
 }
+
+@(test)
+extract_parameter_passes_a_nil_pointer_on :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "missing", diff = `
+ package game
+
+-f :: proc(p: ^int) -> bool {
+-	return <sel|p == nil|>
++f :: proc(p: ^int, missing: bool) -> bool {
++	return missing
+ }
+
+ run :: proc() {
+-	_ = f(nil)
++	_ = f(nil, (^int)(nil) == nil)
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_passes_a_nil_slice_on :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "missing", diff = `
+ package game
+
+-f :: proc(p: []int) -> bool {
+-	return <sel|p == nil|>
++f :: proc(p: []int, missing: bool) -> bool {
++	return missing
+ }
+
+ run :: proc() {
+-	_ = f(nil)
++	_ = f(nil, []int(nil) == nil)
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_passes_a_nil_multi_pointer_on :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "missing", diff = `
+ package game
+
+-f :: proc(p: [^]u8) -> bool {
+-	return <sel|p == nil|>
++f :: proc(p: [^]u8, missing: bool) -> bool {
++	return missing
+ }
+
+ run :: proc() {
+-	_ = f(nil)
++	_ = f(nil, ([^]u8)(nil) == nil)
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_passes_a_nil_procedure_on :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "missing", diff = `
+ package game
+
+-f :: proc(p: proc()) -> bool {
+-	return <sel|p == nil|>
++f :: proc(p: proc(), missing: bool) -> bool {
++	return missing
+ }
+
+ run :: proc() {
+-	_ = f(nil)
++	_ = f(nil, (proc())(nil) == nil)
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_passes_a_nil_default_on :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "missing", diff = `
+ package game
+
+ Table :: map[string]int
+
+-f :: proc(table: Table = nil) -> bool {
+-	return <sel|table == nil|>
++f :: proc(missing: bool, table: Table = nil) -> bool {
++	return missing
+ }
+
+ run :: proc() {
+-	_ = f()
++	_ = f(map[string]int(nil) == nil)
+ }
+`, is_indexed = true)
+}

@@ -513,6 +513,14 @@ conversion :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call, resolved
 	if wanted == nil {
 		return "", "", "the type of an argument is unknown"
 	}
+	if ident, is_ident := argument.derived.(^ast.Ident); is_ident && ident.name == "nil" {
+		type_text, failure := type_at_call(r, work, call, wanted)
+		if failure != "" {
+			return "", "", failure
+		}
+		is_wrapped := strings.has_prefix(type_text, "^") || strings.has_prefix(type_text, "[^]") || strings.has_prefix(type_text, "proc")
+		return fmt.aprintf("(%s)(" if is_wrapped else "%s(", type_text), ")", ""
+	}
 	session := work.session if file == work.file else usages.session_for(r.search, file)
 	found, is_scanned := refactor.scan(session, file, argument.pos.offset)
 	default_name: string
@@ -535,11 +543,10 @@ conversion :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call, resolved
 		if default_name == name {
 			return
 		}
-		written := refactor.begin_text(&r.plan, work.file, call.call.pos.offset, call.call.pos.offset)
-		if failure, failed := refactor.write_type(&written, work.session, work.file, wanted, call.call.pos.offset).?; failed {
+		type_text, failure := type_at_call(r, work, call, wanted)
+		if failure != "" {
 			return "", "", failure
 		}
-		type_text := strings.to_string(written.builder)
 		#partial switch value in argument.derived {
 		case ^ast.Implicit_Selector_Expr, ^ast.Comp_Lit:
 			return type_text, "", ""
@@ -551,4 +558,13 @@ conversion :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call, resolved
 		return "", "", fmt.aprintf("the argument '%s' is not of the type of its parameter", file.text[argument.pos.offset:argument.end.offset])
 	}
 	return
+}
+
+@(private = "file")
+type_at_call :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call, type: ^sema.Type) -> (written: string, failure: string) {
+	text := refactor.begin_text(&r.plan, work.file, call.call.pos.offset, call.call.pos.offset)
+	if problem, failed := refactor.write_type(&text, work.session, work.file, type, call.call.pos.offset).?; failed {
+		return "", problem
+	}
+	return strings.to_string(text.builder), ""
 }
