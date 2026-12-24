@@ -106,7 +106,7 @@ analyze :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int) -> 
 	}
 	x.file, x.path, x.at = file, selection.path[:at + 1], at
 	expression := cast(^ast.Expr)x.path[at]
-	if !is_value_place(x.path) {
+	if !refactor.is_value_place(x.path) {
 		return
 	}
 	x.value = ast.unparen_expr(expression)
@@ -131,7 +131,7 @@ analyze :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int) -> 
 		return x, "the expression has several values", true
 	}
 	is_offered = true
-	if reason = use_of_value(&x); reason != nil {
+	if reason = refactor.use_of_value(x.found, x.path); reason != nil {
 		return
 	}
 	anchor, anchor_reason := refactor.anchor_of(x.path, at)
@@ -169,7 +169,7 @@ analyze :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int) -> 
 			return
 		}
 	}
-	x.type, reason = written_type(&x)
+	x.type, x.written_as, reason = refactor.written_type(x.found, x.path)
 	return
 }
 
@@ -223,178 +223,6 @@ is_name :: proc(node: ^ast.Expr) -> bool {
 	#partial switch _ in node.derived {
 	case ^ast.Ident, ^ast.Selector_Expr:
 		return true
-	}
-	return false
-}
-
-@(private)
-is_value_place :: proc(path: []^ast.Node) -> bool {
-	node := path[len(path) - 1]
-	#partial switch value in node.derived {
-	case ^ast.Field_Value, ^ast.Ellipsis, ^ast.Undef, ^ast.Proc_Lit, ^ast.Proc_Group:
-		return false
-	case ^ast.Ident:
-		if value.name == "nil" || value.name == "_" {
-			return false
-		}
-	case ^ast.Binary_Expr:
-		if refactor.is_range_operator(value.op.kind) {
-			return false
-		}
-	case ^ast.Call_Expr:
-		if value.inlining != .None {
-			return false
-		}
-	}
-	for ancestor in path[:len(path) - 1] {
-		#partial switch holder in ancestor.derived {
-		case ^ast.Attribute, ^ast.Import_Decl, ^ast.Foreign_Import_Decl:
-			return false
-		case ^ast.Call_Expr:
-			if _, is_directive := ast.unparen_expr(holder.expr).derived.(^ast.Basic_Directive); is_directive {
-				return false
-			}
-		}
-	}
-	at := len(path) - 1
-	for at > 0 {
-		if _, is_paren := path[at - 1].derived.(^ast.Paren_Expr); !is_paren {
-			break
-		}
-		at -= 1
-	}
-	if at == 0 {
-		return false
-	}
-	if _, is_statement := path[at - 1].derived.(^ast.Expr_Stmt); is_statement {
-		return false
-	}
-	#partial switch parent in path[len(path) - 2].derived {
-	case ^ast.Selector_Expr:
-		return parent.field != node
-	case ^ast.Implicit_Selector_Expr:
-		return false
-	case ^ast.Type_Assertion:
-		return parent.type != node
-	case ^ast.Type_Cast:
-		return parent.type != node
-	case ^ast.Field_Value:
-		return parent.field != node
-	case ^ast.Call_Expr:
-		return parent.expr != node
-	case ^ast.Value_Decl:
-		for name in parent.names {
-			if name == node {
-				return false
-			}
-		}
-		return parent.type != node
-	case ^ast.Branch_Stmt:
-		return false
-	}
-	return true
-}
-
-@(private)
-use_of_value :: proc(x: ^Extraction) -> refactor.Reason {
-	at := x.at
-	for at > 0 {
-		if _, is_paren := x.path[at - 1].derived.(^ast.Paren_Expr); !is_paren {
-			break
-		}
-		at -= 1
-	}
-	node := x.path[at]
-	if at == 0 {
-		return nil
-	}
-	#partial switch parent in x.path[at - 1].derived {
-	case ^ast.Or_Else_Expr:
-		if parent.x == node {
-			return "'or_else' needs the second value of the expression"
-		}
-	case ^ast.Or_Return_Expr:
-		return "'or_return' needs the last value of the expression"
-	case ^ast.Or_Branch_Expr:
-		return "the expression after it needs its last value"
-	case ^ast.Value_Decl:
-		if len(parent.names) > 1 && len(parent.values) == 1 {
-			return "the declaration takes several values of the expression"
-		}
-	case ^ast.Assign_Stmt:
-		if len(parent.lhs) > 1 && len(parent.rhs) == 1 {
-			return "the assignment takes several values of the expression"
-		}
-	}
-	return place_use(x)
-}
-
-@(private = "file")
-place_use :: proc(x: ^Extraction) -> refactor.Reason {
-	at := x.at
-	for at > 0 && sema.holding_of(x.session, x.file, x.path[at - 1], x.path[at]) != .Elsewhere {
-		at -= 1
-	}
-	if at == 0 {
-		return nil
-	}
-	top := x.path[at]
-	#partial switch parent in x.path[at - 1].derived {
-	case ^ast.Assign_Stmt:
-		for target in parent.lhs {
-			if target == top {
-				return "it is assigned to"
-			}
-		}
-		if at > 1 {
-			if _, is_switch := x.path[at - 2].derived.(^ast.Type_Switch_Stmt); is_switch && is_by_reference(parent.lhs) {
-				return "the switch refers to it"
-			}
-		}
-	case ^ast.Unary_Expr:
-		if parent.op.kind == .And {
-			return "its address is taken"
-		}
-	case ^ast.Slice_Expr:
-		if parent.expr == top && holds_parts(x, top) {
-			return "it is sliced, which needs the array itself"
-		}
-	case ^ast.Range_Stmt:
-		if parent.expr == top && (is_by_reference(parent.vals) || holds_parts(x, top) && is_stored(x.value)) {
-			return "the loop works on it in place"
-		}
-	case ^ast.Selector_Call_Expr:
-		if parent.expr == top {
-			return "the call may change it"
-		}
-	}
-	return nil
-}
-
-@(private = "file")
-holds_parts :: proc(x: ^Extraction, node: ^ast.Node) -> bool {
-	type := refactor.type_of_node(x.found, node)
-	return type != nil && sema.holds_its_parts(type)
-}
-
-@(private = "file")
-is_stored :: proc(value: ^ast.Expr) -> bool {
-	#partial switch _ in value.derived {
-	case ^ast.Call_Expr, ^ast.Comp_Lit, ^ast.Basic_Lit, ^ast.Binary_Expr:
-		return false
-	}
-	return true
-}
-
-@(private = "file")
-is_by_reference :: proc(names: []^ast.Expr) -> bool {
-	for name in names {
-		if name == nil {
-			continue
-		}
-		if reference, is_unary := name.derived.(^ast.Unary_Expr); is_unary && reference.op.kind == .And {
-			return true
-		}
 	}
 	return false
 }

@@ -35,7 +35,7 @@ value_info :: proc(found: ^Inlining) -> (info: Value_Info) {
 	value := ast.unparen_expr(found.value)
 	found.value = value
 	start, end := value.pos.offset, value.end.offset
-	info.default_name, info.is_dependent = context_dependence(session, found.found, value)
+	info.default_name, info.is_dependent = refactor.context_dependence(found.found, value)
 	if ident, is_ident := value.derived.(^ast.Ident); is_ident && ident.name == "nil" {
 		info.is_dependent = true
 	}
@@ -212,10 +212,10 @@ is_typing_needed :: proc(found: ^Inlining, value: ^Value_Info, session: ^sema.Se
 		return false
 	}
 	expected := expected_at_use(session, file, path)
-	if expected != nil && value.default_name == value.type && !fits_default(expected, value.default_name) {
+	if expected != nil && value.default_name == value.type && !refactor.fits_default(expected, value.default_name) {
 		expected = nil
 	}
-	if expected != nil && !is_open_type(expected) {
+	if expected != nil && !refactor.is_open_type(expected) {
 		return sema.text_of_type(session, expected, context.temp_allocator) != value.type
 	}
 	return !value.is_dependent || value.default_name != value.type
@@ -226,7 +226,7 @@ expected_at_use :: proc(session: ^sema.Session, file: ^syntax.File, path: []^ast
 	node := path[len(path) - 1]
 	if len(path) > 1 {
 		if index, is_index := path[len(path) - 2].derived.(^ast.Index_Expr); is_index && index.index == cast(^ast.Expr)node {
-			return key_type(sema.type_between(session, file, index.expr.pos.offset, index.expr.end.offset))
+			return refactor.key_type(sema.type_between(session, file, index.expr.pos.offset, index.expr.end.offset))
 		}
 	}
 	start, end := node.pos.offset, node.end.offset

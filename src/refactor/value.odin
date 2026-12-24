@@ -1,0 +1,375 @@
+package refactor
+
+import "../sema"
+import "../syntax"
+import "base:runtime"
+import "core:odin/ast"
+import "core:odin/tokenizer"
+import "core:reflect"
+import "core:slice"
+
+is_value_place :: proc(path: []^ast.Node) -> bool {
+	node := path[len(path) - 1]
+	#partial switch value in node.derived {
+	case ^ast.Field_Value, ^ast.Ellipsis, ^ast.Undef, ^ast.Proc_Lit, ^ast.Proc_Group:
+		return false
+	case ^ast.Ident:
+		if value.name == "nil" || value.name == "_" {
+			return false
+		}
+	case ^ast.Binary_Expr:
+		if is_range_operator(value.op.kind) {
+			return false
+		}
+	case ^ast.Call_Expr:
+		if value.inlining != .None {
+			return false
+		}
+	}
+	for ancestor in path[:len(path) - 1] {
+		#partial switch holder in ancestor.derived {
+		case ^ast.Attribute, ^ast.Import_Decl, ^ast.Foreign_Import_Decl:
+			return false
+		case ^ast.Call_Expr:
+			if _, is_directive := ast.unparen_expr(holder.expr).derived.(^ast.Basic_Directive); is_directive {
+				return false
+			}
+		}
+	}
+	at := len(path) - 1
+	for at > 0 {
+		if _, is_paren := path[at - 1].derived.(^ast.Paren_Expr); !is_paren {
+			break
+		}
+		at -= 1
+	}
+	if at == 0 {
+		return false
+	}
+	if _, is_statement := path[at - 1].derived.(^ast.Expr_Stmt); is_statement {
+		return false
+	}
+	#partial switch parent in path[len(path) - 2].derived {
+	case ^ast.Selector_Expr:
+		return parent.field != node
+	case ^ast.Implicit_Selector_Expr:
+		return false
+	case ^ast.Type_Assertion:
+		return parent.type != node
+	case ^ast.Type_Cast:
+		return parent.type != node
+	case ^ast.Field_Value:
+		return parent.field != node
+	case ^ast.Call_Expr:
+		return parent.expr != node
+	case ^ast.Value_Decl:
+		for name in parent.names {
+			if name == node {
+				return false
+			}
+		}
+		return parent.type != node
+	case ^ast.Branch_Stmt:
+		return false
+	}
+	return true
+}
+
+use_of_value :: proc(found: ^Scan, path: []^ast.Node) -> Reason {
+	at := len(path) - 1
+	for at > 0 {
+		if _, is_paren := path[at - 1].derived.(^ast.Paren_Expr); !is_paren {
+			break
+		}
+		at -= 1
+	}
+	node := path[at]
+	if at == 0 {
+		return nil
+	}
+	#partial switch parent in path[at - 1].derived {
+	case ^ast.Or_Else_Expr:
+		if parent.x == node {
+			return "'or_else' needs the second value of the expression"
+		}
+	case ^ast.Or_Return_Expr:
+		return "'or_return' needs the last value of the expression"
+	case ^ast.Or_Branch_Expr:
+		return "the expression after it needs its last value"
+	case ^ast.Value_Decl:
+		if len(parent.names) > 1 && len(parent.values) == 1 {
+			return "the declaration takes several values of the expression"
+		}
+	case ^ast.Assign_Stmt:
+		if len(parent.lhs) > 1 && len(parent.rhs) == 1 {
+			return "the assignment takes several values of the expression"
+		}
+	}
+	return place_use(found, path)
+}
+
+@(private = "file")
+place_use :: proc(found: ^Scan, path: []^ast.Node) -> Reason {
+	at := len(path) - 1
+	value := ast.unparen_expr(cast(^ast.Expr)path[at])
+	for at > 0 && sema.holding_of(found.session, found.file, path[at - 1], path[at]) != .Elsewhere {
+		at -= 1
+	}
+	if at == 0 {
+		return nil
+	}
+	top := path[at]
+	#partial switch parent in path[at - 1].derived {
+	case ^ast.Assign_Stmt:
+		for target in parent.lhs {
+			if target == top {
+				return "it is assigned to"
+			}
+		}
+		if at > 1 {
+			if _, is_switch := path[at - 2].derived.(^ast.Type_Switch_Stmt); is_switch && is_by_reference(parent.lhs) {
+				return "the switch refers to it"
+			}
+		}
+	case ^ast.Unary_Expr:
+		if parent.op.kind == .And {
+			return "its address is taken"
+		}
+	case ^ast.Slice_Expr:
+		if parent.expr == top && holds_parts(found, top) {
+			return "it is sliced, which needs the array itself"
+		}
+	case ^ast.Range_Stmt:
+		if parent.expr == top && (is_by_reference(parent.vals) || holds_parts(found, top) && is_stored(value)) {
+			return "the loop works on it in place"
+		}
+	case ^ast.Selector_Call_Expr:
+		if parent.expr == top {
+			return "the call may change it"
+		}
+	}
+	return nil
+}
+
+@(private = "file")
+holds_parts :: proc(found: ^Scan, node: ^ast.Node) -> bool {
+	type := type_of_node(found, node)
+	return type != nil && sema.holds_its_parts(type)
+}
+
+@(private = "file")
+is_stored :: proc(value: ^ast.Expr) -> bool {
+	#partial switch _ in value.derived {
+	case ^ast.Call_Expr, ^ast.Comp_Lit, ^ast.Basic_Lit, ^ast.Binary_Expr:
+		return false
+	}
+	return true
+}
+
+@(private = "file")
+is_by_reference :: proc(names: []^ast.Expr) -> bool {
+	for name in names {
+		if name == nil {
+			continue
+		}
+		if reference, is_unary := name.derived.(^ast.Unary_Expr); is_unary && reference.op.kind == .And {
+			return true
+		}
+	}
+	return false
+}
+
+context_dependence :: proc(found: ^Scan, node: ^ast.Expr) -> (default_name: string, is_dependent: bool) {
+	if node == nil {
+		return
+	}
+	#partial switch value in node.derived {
+	case ^ast.Basic_Lit:
+		#partial switch value.tok.kind {
+		case .Integer:
+			return "int", true
+		case .Float:
+			return "f64", true
+		case .String:
+			return "string", true
+		case .Rune:
+			return "rune", true
+		case .Imag:
+			return "complex128", true
+		}
+	case ^ast.Ident:
+		return untyped_constant(found, value)
+	case ^ast.Selector_Expr:
+		return untyped_constant(found, value.field)
+	case ^ast.Implicit_Selector_Expr, ^ast.Auto_Cast:
+		return "", true
+	case ^ast.Comp_Lit:
+		return "", value.type == nil
+	case ^ast.Paren_Expr:
+		return context_dependence(found, value.expr)
+	case ^ast.Unary_Expr:
+		if value.op.kind != .And {
+			return context_dependence(found, value.expr)
+		}
+	case ^ast.Ternary_If_Expr:
+		return both_dependent(found, value.x, value.y)
+	case ^ast.Ternary_When_Expr:
+		return both_dependent(found, value.x, value.y)
+	case ^ast.Binary_Expr:
+		#partial switch value.op.kind {
+		case .Shl, .Shr:
+			return context_dependence(found, value.left)
+		case .Cmp_Eq, .Not_Eq, .Lt, .Gt, .Lt_Eq, .Gt_Eq, .In, .Not_In:
+			if _, is_untyped := both_dependent(found, value.left, value.right); is_untyped {
+				return "bool", true
+			}
+			return
+		}
+		return both_dependent(found, value.left, value.right)
+	}
+	return
+}
+
+@(private = "file")
+both_dependent :: proc(found: ^Scan, left, right: ^ast.Expr) -> (default_name: string, is_dependent: bool) {
+	first := context_dependence(found, left) or_return
+	second := context_dependence(found, right) or_return
+	if second == "f64" || first == "" {
+		return second, true
+	}
+	return first, true
+}
+
+@(private = "file")
+untyped_constant :: proc(found: ^Scan, ident: ^ast.Ident) -> (default_name: string, is_dependent: bool) {
+	name := name_at(found, ident.pos.offset)
+	if name == nil || name.written == nil || name.written.kind != .Constant {
+		return
+	}
+	type := sema.type_of(found.session, name.written)
+	if type == nil {
+		return
+	}
+	basic := sema.default_type(type)
+	if basic == type {
+		return
+	}
+	return sema.text_of_type(found.session, basic), true
+}
+
+is_open_type :: proc(type: ^sema.Type) -> bool {
+	#partial switch variant in type.variant {
+	case sema.Generic:
+		return true
+	case sema.Basic:
+		return variant.name == "any" || sema.default_type(type) != type
+	}
+	return false
+}
+
+@(private = "file")
+Equal_Search :: struct {
+	found:   ^Scan,
+	value:   ^ast.Expr,
+	kind:    typeid,
+	code:    string,
+	names:   []Name,
+	type:    string,
+	stack:   [dynamic]^ast.Node,
+	matches: [dynamic][]^ast.Node,
+}
+
+equal_values :: proc(found: ^Scan, value: ^ast.Expr) -> [][]^ast.Node {
+	start, end := value.pos.offset, value.end.offset
+	search := Equal_Search {
+		found   = found,
+		value   = value,
+		kind    = reflect.union_variant_typeid(value.derived),
+		code    = found.file.text[start:end],
+		names   = names_within(found, start, end),
+		type    = sema.text_of_type(found.session, sema.type_of_expression(found.session, found.file, value)),
+		stack   = make([dynamic]^ast.Node),
+		matches = make([dynamic][]^ast.Node),
+	}
+	visitor := ast.Visitor{visit_equal, &search}
+	syntax.walk_with_bodies(&visitor, found.file, found.declaration, sema.bodies_in(found.session, found.file))
+	return search.matches[:]
+}
+
+@(private = "file")
+visit_equal :: proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
+	search := (^Equal_Search)(visitor.data)
+	if node == nil {
+		pop(&search.stack)
+		return nil
+	}
+	append(&search.stack, node)
+	if reflect.union_variant_typeid(node.derived) == search.kind && is_equal(search, cast(^ast.Expr)node) {
+		path := make([dynamic]^ast.Node, 0, len(search.stack))
+		append(&path, ..search.stack[:])
+		for len(path) > 1 {
+			if _, is_paren := path[len(path) - 2].derived.(^ast.Paren_Expr); !is_paren {
+				break
+			}
+			pop(&path)
+		}
+		if is_value_place(path[:]) && use_of_value(search.found, path[:]) == nil {
+			append(&search.matches, path[:])
+			pop(&search.stack)
+			return nil
+		}
+	}
+	return visitor
+}
+
+@(private = "file")
+is_equal :: proc(search: ^Equal_Search, node: ^ast.Expr) -> bool {
+	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
+	found := search.found
+	start, end := node.pos.offset, node.end.offset
+	if !is_same_code(search.code, found.file.text[start:end]) {
+		return false
+	}
+	names := names_within(found, start, end)
+	if len(names) != len(search.names) {
+		return false
+	}
+	for &name, i in names {
+		other := &search.names[i]
+		if is_member(&name) {
+			continue
+		}
+		if name.has_target != other.has_target || name.target != other.target {
+			return false
+		}
+	}
+	return sema.text_of_type(found.session, sema.type_of_expression(found.session, found.file, node), context.temp_allocator) == search.type
+}
+
+@(private = "file")
+is_same_code :: proc(first, second: string) -> bool {
+	a, b: tokenizer.Tokenizer
+	ignore :: proc(position: tokenizer.Pos, message: string, arguments: ..any) {}
+	tokenizer.init(&a, first, "", ignore)
+	tokenizer.init(&b, second, "", ignore)
+	for {
+		left, right := next_token(&a), next_token(&b)
+		if left.kind != right.kind || left.text != right.text {
+			return false
+		}
+		if left.kind == .EOF {
+			return true
+		}
+	}
+}
+
+@(private = "file")
+next_token :: proc(scanner: ^tokenizer.Tokenizer) -> tokenizer.Token {
+	skipped := []tokenizer.Token_Kind{.Comment, .Semicolon}
+	for {
+		token := tokenizer.scan(scanner)
+		if !slice.contains(skipped, token.kind) {
+			return token
+		}
+	}
+}
