@@ -184,6 +184,15 @@ trim :: proc(search: ^Search, file: ^syntax.File) {
 	}
 }
 
+release_packages :: proc(search: ^Search) {
+	sema.trim(search.resolver, 0)
+	for world in search.worlds {
+		destroy_world(world)
+	}
+	clear(&search.worlds)
+	search.load = {}
+}
+
 Resolved :: struct {
 	using occurrence: sema.Occurrence,
 	session:          ^sema.Session,

@@ -18,6 +18,7 @@ check_result :: proc(plan: ^Plan) {
 	if plan.subject.is_package {
 		return
 	}
+	usages.release_packages(plan.search)
 	edited: usages.Search
 	usages.begin_edited(&edited, plan.search.ctx, {is_edited, create_edited_file, plan})
 	defer usages.end(&edited)
