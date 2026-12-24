@@ -546,3 +546,33 @@ memory_does_not_grow_over_thousands_of_edits :: proc(t: ^testing.T) {
 		}
 	}
 }
+
+@(test)
+a_missing_folder_is_shown_in_every_file_that_imports_it :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := open_with_compiler(t, "exit 0", `
+=== app/main.odin
+package app
+
+import "../game"
+import "../mat"
+=== game/player.odin
+package game
+
+import "../mat"
+`)
+	defer testkit.disconnect(client)
+	testkit.replace_fake_compiler(client, testkit.compiler_error(client, "game/player.odin", "package game\n\n<error|import \"../mat\"|>\n", "Syntax Error: Path does not exist: ../mat"))
+	testkit.change_document(client, "app/main.odin", "package app\n\nimport \"../game\"\nimport \"../mat\" \n")
+	expect_diagnostics(client, `
+=== app/main.odin
+package app
+
+import "../game"
+<error: Path does not exist: ../mat|import "../mat"|> 
+=== game/player.odin
+package game
+
+<error: Path does not exist: ../mat|import "../mat"|>
+`)
+}
