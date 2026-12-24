@@ -73,7 +73,7 @@ search :: proc(rows: [][]int) {
 	outer := 1
 	<ref|outer|>: for row in rows {
 		for cell in row {
-			if cell == outer { continue <ref|ou<|>ter|> }
+			if cell == 1 { continue <ref|ou<|>ter|> }
 			break <ref|outer|>
 		}
 	}
