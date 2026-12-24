@@ -1,11 +1,11 @@
 package odinls
 
 import com.intellij.openapi.project.Project
-import com.intellij.openapi.project.guessProjectDir
+import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VirtualFile
 
 fun rootOf(project: Project, file: VirtualFile): VirtualFile? =
-	file.takeUnless(::isBelowOdinRoot)?.let(::markedRoot) ?: project.guessProjectDir()
+	file.takeUnless(::isBelowOdinRoot)?.let(::markedRoot) ?: project.basePath?.let(LocalFileSystem.getInstance()::findFileByPath)
 
 private fun markedRoot(file: VirtualFile): VirtualFile? =
 	foldersAbove(file).find { it.findChild("odinls.json") != null } ?: foldersAbove(file).find { it.findChild(".git") != null }

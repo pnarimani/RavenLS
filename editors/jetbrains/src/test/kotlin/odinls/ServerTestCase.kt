@@ -27,13 +27,13 @@ abstract class ServerTestCase : UsefulTestCase() {
 
 	override fun setUp() {
 		super.setUp()
+		folder = Files.createTempDirectory("odinls").toRealPath()
+		FileUtil.copyDir(EDITORS.resolve("tests/project").toFile(), folder.resolve("project").toFile())
 		val factory = IdeaTestFixtureFactory.getFixtureFactory()
-		val builder = factory.createFixtureBuilder(name)
+		val builder = factory.createFixtureBuilder("project", folder, true)
 		builder.addModule(EmptyModuleFixtureBuilder::class.java)
 		fixture = factory.createCodeInsightFixture(builder.fixture, TempDirTestFixtureImpl())
 		fixture.setUp()
-		folder = Path.of(fixture.tempDirPath).toRealPath()
-		FileUtil.copyDir(EDITORS.resolve("tests/project").toFile(), folder.resolve("project").toFile())
 		for (name in listOf("project", "other")) {
 			PsiTestUtil.addContentRoot(fixture.module, file(Files.createDirectories(folder.resolve(name))))
 		}
