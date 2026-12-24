@@ -2749,3 +2749,70 @@ invert_if_leaves_no_code_behind_a_return_that_moves :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+invert_if_leaves_no_code_behind_a_loop_jump_or_a_panic_that_moves :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ 
+ run :: proc(n: int) {
+ 	for {
+-		i<|>f n != 3 {
+-			continue
++		if n == 3 {
++			work()
++			break
+ 		} else {
+-			work()
+-			break
++			continue
+ 		}
+ 		defer work()
+ 	}
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ 
+ run :: proc(n: int) {
+-	i<|>f n != 3 {
+-		return
++	if n == 3 {
++		work()
++		panic("three")
+ 	} else {
+-		work()
+-		panic("three")
++		return
+ 	}
+ 	defer work()
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ 
+ run :: proc(ready: bool, n: int) {
+ 	if ready {
+ 		return
+-	} else i<|>f n != 3 {
+-		return
+-	} else {
+-		work()
+-		return
++	} else {
++		if n == 3 {
++			work()
++			return
++		}
++		return
+ 	}
+ 	defer work()
+ }
+`)
+}
