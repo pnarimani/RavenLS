@@ -150,6 +150,7 @@ For `import gui "kit:ui"` or `foreign import lib "kit:lib/kit.a"` without a coll
 | --- | --- |
 | `make test` | Unit, integration and end-to-end tests |
 | `make unit ONLY=unit_tests.some_test` | One test. `integration` and `e2e` work the same way |
+| `make asan-integration PART=1/4` | A quarter of the integration tests, as GitHub runs them. `integration` and `tsan-integration` work the same way |
 | `make asan`, `make tsan` | The tests with the address and the thread sanitizer |
 | `make bench` | Benchmarks, which fail if one is slower or larger than its limit |
 | `make all` | All of the above |
