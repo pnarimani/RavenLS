@@ -146,10 +146,17 @@ expect_refactoring :: proc(target: Target, title: string, diff: string, name := 
 	expect_code_action(target, lsp.REFACTOR, title, diff, name, loc, is_open, is_indexed = is_indexed)
 }
 
-expect_refused_refactoring :: proc(target: Target, title: string, reason: string, source: string, loc := #caller_location) {
+expect_refused_refactoring :: proc(target: Target, title: string, reason: string, source: string, is_indexed := false, loc := #caller_location) {
 	context.allocator = context.temp_allocator
 	t := tester_of(target)
-	session, ok := begin_session(target, parse_or_report(t, source, loc), loc)
+	project := parse_or_report(t, source, loc)
+	session: Session
+	ok: bool
+	if is_indexed {
+		session, ok = begin_indexed_session(target, project, loc)
+	} else {
+		session, ok = begin_session(target, project, loc)
+	}
 	defer end_session(session)
 	if !ok {
 		return
