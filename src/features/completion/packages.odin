@@ -4,6 +4,7 @@ import "../../index"
 import "../../lsp"
 import "../../request"
 import "../../sema"
+import "../../syntax"
 import "../../workspace"
 import "core:odin/ast"
 import "core:strings"
@@ -97,6 +98,9 @@ kinds_for :: proc(slot: Slot) -> bit_set[index.Kind;u16] {
 
 @(private)
 is_importable :: proc(c: ^Completer, pkg: ^index.Package) -> bool {
+	if directory, is_taken := c.package_names[pkg.name]; is_taken && directory != pkg.directory {
+		return false
+	}
 	return pkg.is_for_target && !pkg.is_outside && pkg.name != "main" && !index.is_importer(c.importers, pkg.directory)
 }
 
@@ -209,7 +213,7 @@ offer_declarations :: proc(c: ^Completer, pkg: ^index.Package, access: Access, e
 	}
 }
 
-@(private = "file")
+@(private)
 find_visible :: proc(c: ^Completer, name: string) -> ^sema.Symbol {
 	for visible in c.visible {
 		if visible.symbol.name == name {
@@ -233,7 +237,15 @@ access_to :: proc(c: ^Completer, pkg: ^index.Package) -> (access: Access) {
 @(private)
 find_imports :: proc(c: ^Completer) {
 	c.imports = request.read_import_names(c.ctx, c.ctx.file)
-	c.importers = index.importers_of(c.ctx.view.index, workspace.directory_of(c.ctx.file.path), context.temp_allocator)
+	own_directory := workspace.directory_of(c.ctx.file.path)
+	c.importers = index.importers_of(c.ctx.view.index, own_directory, context.temp_allocator)
+	c.package_names = make(map[string]string, context.temp_allocator)
+	c.package_names[syntax.tree(c.ctx.file).pkg_name] = own_directory
+	for directory in c.imports.known {
+		if pkg, is_found := index.find_package(c.ctx.view.index, directory); is_found {
+			c.package_names[pkg.name] = directory
+		}
+	}
 	for visible in c.visible {
 		if visible.symbol.kind == .Import {
 			continue

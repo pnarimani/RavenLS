@@ -581,3 +581,78 @@ an_import_under_another_name_is_the_only_one_that_counts :: proc(t: ^testing.T) 
 	defer testkit.stop_server(client)
 	expect_completions(client, source, {"to_upper", "contains"}, {"only_in_the_fixture"})
 }
+
+@(test)
+a_builtin_that_the_package_declares_again_is_not_offered :: proc(t: ^testing.T) {
+	for header in ([]string{"", "#+private\n"}) {
+		source := testkit.join_source("=== main.odin\n", header, "package game\n\nshout :: proc(s: string) {}\n\nmain :: proc(name: string) {\n\tname.<|>\n}\n=== other.odin\npackage game\n\nlen :: proc(values: []int) -> int { return 0 }\n")
+		client := testkit.start_indexed_server(t, source)
+		defer testkit.stop_server(client)
+		expect_completions(client, source, {"shout"}, {"len"})
+	}
+}
+
+@(test)
+names_that_share_a_type_are_separate_arguments :: proc(t: ^testing.T) {
+	expect_method(t, "join", `
+=== main.odin
+ package game
+
+ join :: proc(first, second: string) {}
+
+ main :: proc(name: string) {
+-	name.joi<|>
++	join(name, ${1:second})$0
+ }
+`, snippets = true)
+}
+
+@(test)
+a_local_name_hides_the_builtin :: proc(t: ^testing.T) {
+	source := testkit.join_source("=== main.odin\npackage game\n\nshout :: proc(s: string) {}\n\nmain :: proc(name: string) {\n\tlen := 3\n\tname.<|>\n}\n")
+	client := testkit.start_indexed_server(t, source)
+	defer testkit.stop_server(client)
+	expect_completions(client, source, {"shout"}, {"len"})
+}
+
+@(test)
+procedures_that_cannot_be_called_from_here_are_left_out :: proc(t: ^testing.T) {
+	source := testkit.join_source("=== main.odin\npackage game\n\nshout :: proc(s: string) {}\n@(enable_target_feature = \"sse4.2\")\nfast :: proc(s: string) {}\n\nmain :: proc(name: string) {\n\tname.<|>\n}\n=== phone.odin\n#+build darwin:ios\npackage game\n\ntouch :: proc(s: string) {}\n=== other/game/game.odin\npackage game\n\ntwin :: proc(s: string) {}\n=== first/tools/tools.odin\npackage tools\n\nhammer :: proc(n: int) {}\n=== second/tools/tools.odin\npackage tools\n\nsaw :: proc(s: string) {}\n")
+	client := testkit.start_indexed_server(t, source)
+	defer testkit.stop_server(client)
+	expect_completions(client, source, {"shout", "saw"}, {"fast", "touch", "twin"})
+}
+
+@(test)
+a_package_that_shares_its_name_with_an_import_is_left_out :: proc(t: ^testing.T) {
+	source := testkit.join_source("=== main.odin\npackage game\n\nimport \"first/tools\"\n\nmain :: proc(name: string) {\n\ttools.hammer(1)\n\tname.<|>\n}\n=== first/tools/tools.odin\npackage tools\n\nhammer :: proc(n: int) {}\nchisel :: proc(s: string) {}\n=== second/tools/tools.odin\npackage tools\n\nsaw :: proc(s: string) {}\n")
+	client := testkit.start_indexed_server(t, source)
+	defer testkit.stop_server(client)
+	expect_completions(client, source, {"chisel"}, {"saw"})
+}
+
+@(test)
+nothing_is_offered_for_a_value_of_an_unknown_parameter_type :: proc(t: ^testing.T) {
+	for value in ([]string{"value", "same(value)"}) {
+		source := testkit.join_source("=== main.odin\npackage game\n\nshout :: proc(s: string) {}\nanything :: proc(x: $T) {}\nsame :: proc(x: $T) -> T { return x }\n\ntry :: proc(value: $V) {\n\t", value, ".<|>\n}\n")
+		client := testkit.start_indexed_server(t, source)
+		defer testkit.stop_server(client)
+		expect_completions(client, source, nil, {"shout", "anything", "same"})
+	}
+}
+
+@(test)
+an_inlined_procedure_is_not_offered_inside_itself :: proc(t: ^testing.T) {
+	source := testkit.join_source("=== main.odin\npackage game\n\nshout :: proc(s: string) {}\n\nbounce :: #force_inline proc(name: string) {\n\tname.<|>\n}\n")
+	client := testkit.start_indexed_server(t, source)
+	defer testkit.stop_server(client)
+	expect_completions(client, source, {"shout"}, {"bounce"})
+}
+
+@(test)
+a_value_of_a_generic_type_only_goes_where_nothing_is_asked_of_it :: proc(t: ^testing.T) {
+	source := testkit.join_source("=== main.odin\npackage game\n\nfloats :: proc(x: $T) where T == f32 {}\nanything :: proc(x: $T) {}\n\ntry :: proc(item: $P/^$T) {\n\titem.<|>\n}\n")
+	client := testkit.start_indexed_server(t, source)
+	defer testkit.stop_server(client)
+	expect_completions(client, source, {"anything"}, {"floats"})
+}

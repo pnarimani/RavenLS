@@ -43,6 +43,7 @@ Completer :: struct {
 	imports:       request.Import_Names,
 	importers:     index.Importers,
 	import_edits:  map[request.New_Import][]lsp.Text_Edit,
+	package_names: map[string]string,
 	is_incomplete: bool,
 }
 

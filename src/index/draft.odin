@@ -5,6 +5,7 @@ import "../text"
 import "../workspace"
 import "core:odin/ast"
 import "core:odin/parser"
+import "core:odin/tokenizer"
 import "core:os"
 import "core:strings"
 
@@ -106,7 +107,26 @@ is_active :: proc(file: ^syntax.File, target: workspace.Target) -> bool {
 
 @(private = "file")
 is_file_for :: proc(file: ^syntax.File, tags: parser.File_Tags, target: workspace.Target) -> bool {
-	return workspace.is_package_file(os.base(file.path), target) && parser.match_build_tags(tags, {os = target.os, arch = target.arch})
+	return workspace.is_package_file(os.base(file.path), target) && parser.match_build_tags(tags, {os = target.os, arch = target.arch}) && !needs_subtarget(syntax.tree(file).tags[:])
+}
+
+@(private = "file")
+needs_subtarget :: proc(tags: []tokenizer.Token) -> bool {
+	for tag in tags {
+		line := strings.trim_prefix(tag.text, "#+build ")
+		if len(line) == len(tag.text) {
+			continue
+		}
+		line, _, _ = strings.partition(line, "//")
+		is_possible := false
+		for alternative in strings.split_iterator(&line, ",") {
+			is_possible ||= !strings.contains_rune(alternative, ':')
+		}
+		if !is_possible {
+			return true
+		}
+	}
+	return false
 }
 
 @(private = "file")

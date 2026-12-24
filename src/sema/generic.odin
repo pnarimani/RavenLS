@@ -293,7 +293,7 @@ forget_instance :: proc(c: ^Program, symbol: ^Symbol, type: ^Type) {
 }
 
 @(private)
-are_clauses_met :: proc(c: ^Program, symbol: ^Symbol, scope: ^Scope) -> bool {
+are_clauses_met :: proc(c: ^Program, symbol: ^Symbol, scope: ^Scope, must_be_known := false) -> bool {
 	if symbol == nil {
 		return true
 	}
@@ -307,7 +307,8 @@ are_clauses_met :: proc(c: ^Program, symbol: ^Symbol, scope: ^Scope) -> bool {
 	}
 	for clause in literal.where_clauses {
 		operand := check_value(c, scope, clause)
-		if is_met, is_constant := operand.value.(bool); is_constant && !is_met {
+		is_met, is_constant := operand.value.(bool)
+		if is_constant && !is_met || !is_constant && must_be_known {
 			return false
 		}
 	}

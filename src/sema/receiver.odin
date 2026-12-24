@@ -18,6 +18,7 @@ Receiver :: struct {
 	package_:    ^Package,
 	scope:       ^Scope,
 	path:        string,
+	inlined:     string,
 }
 
 receiver_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> (receiver: Receiver, ok: bool) {
@@ -40,8 +41,11 @@ receiver_between :: proc(session: ^Session, file: ^syntax.File, start, end: int)
 		if tuple, is_tuple := exact_variant(operand.type, Tuple); is_tuple && operand.mode == .Value && len(tuple.types) != 1 {
 			return
 		}
+		if operand.mode == .Optional_Ok && is_intrinsic_call(c, place.file.package_, node) || has_generic_argument(place.file.package_, node) {
+			return
+		}
 		operand = single_value(c, operand)
-		if operand.type == nil {
+		if operand.type == nil || is(operand.type, Generic) {
 			return
 		}
 		receiver.operand = operand
@@ -53,6 +57,7 @@ receiver_between :: proc(session: ^Session, file: ^syntax.File, start, end: int)
 		receiver.can_address = can_address(place.file.package_, expression)
 		receiver.can_slice = receiver.can_address && !is_compound_literal(expression)
 		receiver.in_body, receiver.has_context = surroundings_of(c, file, place.path[:i], start)
+		receiver.inlined = inlined_name(place.path[:i])
 		form := strings.builder_make(context.temp_allocator)
 		if !write_form(c, &form, receiver.type, &receiver.is_local, 0) {
 			return
@@ -125,7 +130,8 @@ try_receiver :: proc(c: ^Program, receiver: Receiver, symbol: ^Symbol, operand: 
 	}
 	if procedure.is_generic && candidate.type != type {
 		instance := variant_of(candidate.type, Procedure)
-		if instance == nil || !are_clauses_met(c, symbol, instance.scope) {
+		is_unbound := strings.contains_rune(receiver.form, '$')
+		if instance == nil || !are_clauses_met(c, symbol, instance.scope, is_unbound) {
 			return
 		}
 	}
@@ -136,6 +142,24 @@ try_receiver :: proc(c: ^Program, receiver: Receiver, symbol: ^Symbol, operand: 
 		}
 	}
 	return found[:], len(procedure.parameters) > 1, !c.is_aborted
+}
+
+@(private = "file")
+is_intrinsic_call :: proc(c: ^Program, package_: ^Package, node: ^ast.Node) -> bool {
+	call := node_as(node, ^ast.Call_Expr) or_return
+	callee := package_.memo[call.expr]
+	return callee != nil && callee.symbol != nil && is_intrinsics(c, callee.symbol.package_)
+}
+
+@(private = "file")
+has_generic_argument :: proc(package_: ^Package, node: ^ast.Node) -> bool {
+	call := node_as(node, ^ast.Call_Expr) or_return
+	for argument in call.args {
+		if finding := package_.memo[argument]; finding != nil && finding.type != nil && is(finding.type, Generic) {
+			return true
+		}
+	}
+	return false
 }
 
 @(private = "file")
@@ -173,6 +197,23 @@ surroundings_of :: proc(c: ^Program, file: ^syntax.File, path: []^ast.Node, offs
 		return true, has_context
 	}
 	return
+}
+
+@(private = "file")
+inlined_name :: proc(path: []^ast.Node) -> string {
+	#reverse for node, i in path {
+		literal := node_as(node, ^ast.Proc_Lit) or_continue
+		if literal.inlining != .Inline || i == 0 {
+			return ""
+		}
+		declaration := node_as(path[i - 1], ^ast.Value_Decl) or_else nil
+		if declaration == nil || len(declaration.names) != 1 {
+			return ""
+		}
+		name := node_as(declaration.names[0], ^ast.Ident) or_else nil
+		return name.name if name != nil else ""
+	}
+	return ""
 }
 
 @(private = "file")

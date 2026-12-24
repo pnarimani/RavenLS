@@ -24,6 +24,8 @@ flags_of_attributes :: proc(attributes: []^ast.Attribute, inherited: Flags) -> F
 				flags += {.Test}
 			case "builtin":
 				flags += {.Builtin}
+			case "enable_target_feature", "require_target_feature":
+				flags += {.Needs_Target_Feature}
 			}
 		}
 	}

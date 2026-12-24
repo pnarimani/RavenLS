@@ -240,10 +240,13 @@ collect_matches :: proc(c: ^Completer, receiver: ^Receiver, form: string, method
 
 @(private = "file")
 is_offerable :: proc(c: ^Completer, receiver: ^Receiver, declaration: ^index.Declaration) -> bool {
-	if .Test in declaration.flags || declaration.name == "main" {
+	if declaration.flags & {.Test, .Needs_Target_Feature} != {} || declaration.name == "main" {
 		return false
 	}
 	directory := declaration.pkg.directory
+	if directory == receiver.current && declaration.name == receiver.inlined {
+		return false
+	}
 	switch directory {
 	case receiver.current:
 		return true
@@ -252,7 +255,7 @@ is_offerable :: proc(c: ^Completer, receiver: ^Receiver, declaration: ^index.Dec
 	case receiver.runtime:
 		return .Builtin in declaration.flags
 	}
-	return is_importable(c, &declaration.pkg)
+	return !strings.contains(declaration.pkg.import_path, "/_") && is_importable(c, &declaration.pkg)
 }
 
 @(private = "file")
@@ -506,6 +509,11 @@ offer_method :: proc(c: ^Completer, receiver: ^Receiver, method: ^Method, requir
 		order       = method.order,
 	}
 	qualifier: string
+	if directory := declaration.pkg.directory; directory == receiver.current || directory == receiver.runtime || directory == receiver.builtin {
+		if is_shadowed(c, receiver, declaration.name, directory) {
+			return
+		}
+	}
 	switch declaration.pkg.directory {
 	case receiver.current:
 	case receiver.runtime, receiver.builtin:
@@ -543,6 +551,15 @@ offer_method :: proc(c: ^Completer, receiver: ^Receiver, method: ^Method, requir
 }
 
 @(private = "file")
+is_shadowed :: proc(c: ^Completer, receiver: ^Receiver, name, directory: string) -> bool {
+	symbol := find_visible(c, name)
+	if symbol == nil || symbol.scope != nil && symbol.scope.kind != .File {
+		return symbol != nil
+	}
+	return directory != receiver.current && symbol.package_ != nil && symbol.package_.directory == receiver.current
+}
+
+@(private = "file")
 edit_of :: proc(c: ^Completer, start, end: int, text: string) -> lsp.Text_Edit {
 	return {request.range_of(c.ctx, c.ctx.file, start, end), text}
 }
@@ -575,10 +592,10 @@ required_after_first :: proc(signature: string) -> []string {
 		return nil
 	}
 	first, _, _ := strings.partition(signature[open + 1:], ":")
+	first, _, _ = strings.partition(first, ",")
 	first = strings.trim_space(first)
 	if word := strings.last_index_byte(first, ' '); word >= 0 {
 		first = first[word + 1:]
 	}
-	first, _, _ = strings.partition(first, ",")
 	return names[1:] if names[0] == strings.trim_left(first, "$") else names
 }
