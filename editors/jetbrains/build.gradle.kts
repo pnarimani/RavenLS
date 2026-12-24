@@ -121,6 +121,7 @@ tasks {
 			home.mkdirs()
 		}
 		environment("HOME", home.path)
+		environment("CFFIXED_USER_HOME", home.path)
 		systemProperty("java.io.tmpdir", temporary.path)
 		systemProperty("user.home", home.path)
 		systemProperty("java.util.prefs.PreferencesFactory", "odinls.MemoryPreferences")
