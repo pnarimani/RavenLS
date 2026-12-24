@@ -117,4 +117,6 @@ formatting_keeps_a_byte_order_mark :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	code := "\ufeffpackage game\n\nx  := 1\n"
 	testing.expect_value(t, format.apply(code, format.edits_of(code)), "\ufeffpackage game\n\nx := 1\n")
+	below_blank_lines := "\ufeff\n  /*\n  notes\n  */\npackage game\n"
+	testing.expect_value(t, format.apply(below_blank_lines, format.edits_of(below_blank_lines)), "\ufeff/*\n  notes\n  */\npackage game\n")
 }

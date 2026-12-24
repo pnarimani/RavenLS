@@ -34,7 +34,7 @@ scan :: proc(code: string, allocator := context.allocator) -> []Token {
 	state: parser.Tokenizer
 	parser.init_tokenizer(&state, code, "", nil)
 	state.flags = {.Insert_Semicolon}
-	end := 0
+	end := length_of_byte_order_mark(code)
 	last := -1
 	for {
 		scanned := parser.scan(&state)
@@ -62,6 +62,12 @@ scan :: proc(code: string, allocator := context.allocator) -> []Token {
 		}
 		end = int(token.end)
 	}
+}
+
+@(private)
+length_of_byte_order_mark :: proc(code: string) -> int {
+	BYTE_ORDER_MARK :: "\ufeff"
+	return len(BYTE_ORDER_MARK) if strings.has_prefix(code, BYTE_ORDER_MARK) else 0
 }
 
 @(private = "file")

@@ -145,7 +145,7 @@ lay_out :: proc(state: ^State) {
 list_edits :: proc(state: ^State) -> []Edit {
 	edits := make([dynamic]Edit)
 	line := -1
-	previous_end := 0
+	previous_end := length_of_byte_order_mark(state.code)
 	for token, index in state.tokens {
 		old_gap := state.code[previous_end:token.start]
 		start := previous_end
