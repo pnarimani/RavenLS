@@ -373,7 +373,7 @@ run :: proc(items: [3]int) {
 	_ = items[at]
 }
 `)
-	expect_refused_refactoring(t, INLINE, "does not fit", `
+	expect_refused_refactoring(t, INLINE, "as a constant", `
 package game
 
 run :: proc() {
@@ -381,7 +381,7 @@ run :: proc() {
 	_ = u8(large)
 }
 `)
-	expect_refused_refactoring(t, INLINE, "does not fit", `
+	expect_refused_refactoring(t, INLINE, "as a constant", `
 package game
 
 run :: proc() {
@@ -520,8 +520,8 @@ inline_variable_knows_that_offset_of_names_a_field :: proc(t: ^testing.T) {
  
  run :: proc() -> int {
 -	of<|>fset := offset_of(Entry, str)
--	return int(offset) + 1
-+	return int(offset_of(Entry, str)) + 1
+-	return int(offset)
++	return int(offset_of(Entry, str))
  }
 `)
 }

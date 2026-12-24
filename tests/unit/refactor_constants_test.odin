@@ -1,0 +1,259 @@
+package unit_tests
+
+import "core:testing"
+
+@(private = "file")
+FOLDED :: "as a constant"
+
+@(test)
+inline_variable_refuses_to_let_the_compiler_compute_what_ran_before :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, FOLDED, `
+ package game
+
+ half :: proc(value: f32) -> f32 { return value }
+
+ run :: proc() {
+ 	wid<|>th: f32 = 5
+ 	_ = half(width / 2)
+ }
+`)
+	expect_refused_refactoring(t, INLINE, FOLDED, `
+ package game
+
+ run :: proc() {
+ 	x<|> := 5
+ 	_ = x / 2.0
+ }
+`)
+	expect_refused_refactoring(t, INLINE, FOLDED, `
+ package game
+
+ run :: proc() {
+ 	x<|> := 1
+ 	_ = x + 'a'
+ }
+`)
+	expect_refused_refactoring(t, INLINE, FOLDED, `
+ package game
+
+ run :: proc() {
+ 	x<|>: u8 = 1
+ 	_ = -x
+ }
+`)
+	expect_refused_refactoring(t, INLINE, FOLDED, `
+ package game
+
+ run :: proc() {
+ 	x<|>: u8 = 200
+ 	_ = x + 50 + 50
+ }
+`)
+	expect_refused_refactoring(t, INLINE, FOLDED, `
+ package game
+
+ run :: proc() {
+ 	x<|> := 1
+ 	_ = x << 63
+ }
+`)
+	expect_refused_refactoring(t, INLINE, FOLDED, `
+ package game
+
+ run :: proc() {
+ 	ratio<|> := 2.7
+ 	_ = int(ratio)
+ }
+`)
+	expect_refused_refactoring(t, INLINE, FOLDED, `
+ package game
+
+ run :: proc() {
+ 	b<|>: u8 = 100
+ 	_ = u8(200) + b
+ }
+`)
+	expect_refused_refactoring(t, INLINE, FOLDED, `
+ package game
+
+ run :: proc() {
+ 	n<|>: u16 = 100
+ 	_ = (n * n * n) % 1000
+ }
+`)
+	expect_refused_refactoring(t, INLINE, FOLDED, `
+ package game
+
+ run :: proc() {
+ 	x<|> := size_of(int)
+ 	_ = x / 3.0
+ }
+`)
+	expect_refused_refactoring(t, INLINE, FOLDED, `
+ package game
+
+ show :: proc(value: any) {}
+
+ run :: proc() {
+ 	x<|> := 7
+ 	show(min(x, 9.0))
+ }
+`)
+	expect_refused_refactoring(t, INLINE, FOLDED, `
+ package game
+
+ N :: 5
+
+ run :: proc() -> f64 {
+ 	n<|> := N
+ 	return n / 2.0
+ }
+`)
+	expect_refused_refactoring(t, INLINE, FOLDED, `
+ package game
+
+ run :: proc() {
+ 	u<|>: Maybe(int) = 5
+ 	v, ok := u.?
+ 	_, _ = v, ok
+ }
+`)
+	expect_refused_refactoring(t, INLINE, FOLDED, `
+ package game
+
+ Value :: union { int, f32 }
+
+ run :: proc() {
+ 	u<|>: Value = 5
+ 	switch v in u {
+ 	case int:
+ 	case f32:
+ 	}
+ }
+`)
+	expect_refused_refactoring(t, INLINE, FOLDED, `
+ package game
+
+ run :: proc(n: int) {
+ 	one<|> := 1
+ 	switch n {
+ 	case 1:
+ 	case one:
+ 	}
+ }
+`)
+}
+
+@(test)
+inline_variable_refuses_what_a_constant_cannot_do :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, "indexed with a variable", `
+ package game
+
+ run :: proc() {
+ 	s<|> := [3]int{4, 5, 6}
+ 	for i in 0 ..< 3 {
+ 		_ = s[i]
+ 	}
+ }
+`)
+	expect_refused_refactoring(t, INLINE, "indexed with a variable", `
+ package game
+
+ E :: enum { A, B }
+
+ run :: proc(e: E) {
+ 	na<|>mes := [E]string{.A = "a", .B = "b"}
+ 	_ = names[e]
+ }
+`)
+	expect_refused_refactoring(t, INLINE, "address is taken", `
+ package game
+
+ run :: proc() {
+ 	xs<|> := [3]int{4, 5, 6}
+ 	_ = xs[:]
+ }
+`)
+	expect_refused_refactoring(t, INLINE, "out of range", `
+ package game
+
+ run :: proc(items: []int) {
+ 	at<|> := -1
+ 	_ = items[at]
+ }
+`)
+}
+
+@(test)
+inline_variable_keeps_the_type_where_the_place_does_not_give_it :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE, `
+ package game
+
+ run :: proc() {
+-	wid<|>th: [3]f32 = 1
+-	doubled := width
++	doubled := ([3]f32)(1)
+ 	_ = doubled
+ }
+`)
+	expect_refactoring(t, INLINE, `
+ package game
+
+ run :: proc() {
+-	co<|>unt := 7
+-	ratio := f32(count)
++	ratio := f32(7)
+ 	_ = ratio
+ }
+`)
+	expect_refactoring(t, INLINE, `
+ package game
+
+ half :: proc(value: f32) -> f32 { return value }
+
+ run :: proc(total: u8) {
+-	st<|>ep: u8 = 3
+-	_ = total + step
++	_ = total + 3
+ }
+`)
+}
+
+@(test)
+inline_variable_sees_writes_to_memory_that_another_value_shares :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, "may change what is read", `
+ package game
+
+ run :: proc() {
+ 	buffer := [4]u8{'a', 'b', 'c', 'd'}
+ 	s := string(buffer[:])
+ 	c<|> := s[0]
+ 	buffer[0] = 'x'
+ 	_ = c
+ }
+`)
+	expect_refused_refactoring(t, INLINE, "may change what is read", `
+ package game
+
+ run :: proc() {
+ 	x := 1
+ 	p := &x
+ 	old<|> := p^
+ 	x = 2
+ 	_ = old
+ }
+`)
+}
+
+@(test)
+inline_variable_does_not_move_a_loop_bound_into_the_loop :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, "in between", `
+ package game
+
+ run :: proc(xs: ^[dynamic]int) {
+ 	for i, n<|> := 0, len(xs); i < n; i += 1 {
+ 		append(xs, i)
+ 	}
+ }
+`)
+}

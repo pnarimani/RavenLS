@@ -201,6 +201,8 @@ context_dependence :: proc(found: ^Scan, node: ^ast.Expr) -> (default_name: stri
 		return untyped_constant(found, value)
 	case ^ast.Selector_Expr:
 		return untyped_constant(found, value.field)
+	case ^ast.Call_Expr:
+		return built_in_constant(found, value)
 	case ^ast.Implicit_Selector_Expr, ^ast.Auto_Cast:
 		return "", true
 	case ^ast.Comp_Lit:
@@ -231,10 +233,67 @@ context_dependence :: proc(found: ^Scan, node: ^ast.Expr) -> (default_name: stri
 }
 
 @(private = "file")
+built_in_constant :: proc(found: ^Scan, call: ^ast.Call_Expr) -> (default_name: string, is_dependent: bool) {
+	if !is_constant(found, call) {
+		return
+	}
+	callee := ast.unparen_expr(call.expr)
+	if directive, is_directive := callee.derived.(^ast.Basic_Directive); is_directive {
+		if directive.name == "config" && len(call.args) == 2 {
+			return context_dependence(found, call.args[1])
+		}
+		return
+	}
+	ident := callee.derived.(^ast.Ident) or_return
+	name := name_at(found, ident.pos.offset)
+	if name == nil || name.written == nil || name.written.kind != .Builtin {
+		return
+	}
+	switch name.written.name {
+	case "size_of", "align_of", "len", "cap":
+		return "int", true
+	case "min", "max", "abs", "clamp", "complex", "quaternion", "real", "imag", "jmag", "kmag", "conj":
+	case:
+		return
+	}
+	for argument in call.args {
+		part := context_dependence(found, value_of_argument(argument)) or_return
+		if default_name == "" || rank_of(part) > rank_of(default_name) {
+			default_name = part
+		}
+	}
+	switch name.written.name {
+	case "complex":
+		return "complex128", true
+	case "quaternion":
+		return "quaternion256", true
+	case "real", "imag", "jmag", "kmag":
+		return "f64", true
+	}
+	return default_name, default_name != ""
+}
+
+rank_of :: proc(default_name: string) -> int {
+	switch default_name {
+	case "int":
+		return 1
+	case "rune":
+		return 2
+	case "f64":
+		return 3
+	case "complex128":
+		return 4
+	case "quaternion256":
+		return 5
+	}
+	return 0
+}
+
+@(private = "file")
 both_dependent :: proc(found: ^Scan, left, right: ^ast.Expr) -> (default_name: string, is_dependent: bool) {
 	first := context_dependence(found, left) or_return
 	second := context_dependence(found, right) or_return
-	if second == "f64" || first == "" {
+	if first == "" || rank_of(second) > rank_of(first) {
 		return second, true
 	}
 	return first, true

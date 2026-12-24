@@ -12,10 +12,11 @@ Change_Kind :: enum u8 {
 }
 
 Change :: struct {
-	at:     int,
-	kind:   Change_Kind,
-	target: sema.Target,
-	name:   string,
+	at:            int,
+	kind:          Change_Kind,
+	target:        sema.Target,
+	name:          string,
+	is_assignment: bool,
 }
 
 changes_between :: proc(found: ^Scan, effects: Effects, from, to: int) -> (reason: string) {
@@ -31,6 +32,9 @@ changes_between :: proc(found: ^Scan, effects: Effects, from, to: int) -> (reaso
 			}
 			if effects.reads_anything {
 				return fmt.aprintf("'%s' is changed in between", change.name)
+			}
+			if change.is_assignment && found.escaped[change.target.offset] && may_be_changed(found, effects) {
+				return fmt.aprintf("the assignment to '%s' may change what is read", change.name)
 			}
 			continue
 		}
@@ -57,14 +61,18 @@ changes_before_use :: proc(found: ^Scan, effects: Effects, from: int, path: []^a
 			}
 		}
 		start, end := syntax.extent_of(node)
+		if loop, is_loop := node.derived.(^ast.For_Stmt); is_loop && child != cast(^ast.Node)loop.init {
+			declares := loop.init != nil && loop.init.pos.offset < from && from <= loop.init.end.offset
+			if start > from || declares {
+				if reason = changes_between(found, effects, max(start, from), end); reason != "" {
+					return
+				}
+			}
+		}
 		if start <= from {
 			continue
 		}
 		#partial switch statement in node.derived {
-		case ^ast.For_Stmt:
-			if child != cast(^ast.Node)statement.init {
-				reason = changes_between(found, effects, start, end)
-			}
 		case ^ast.Range_Stmt:
 			if child != cast(^ast.Node)statement.expr || is_read_again(found, statement.expr, path[i + 1:]) {
 				reason = changes_between(found, effects, start, end)
@@ -206,7 +214,7 @@ visit_exits :: proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
 note_results :: proc(results: ^Results, at: int) {
 	found := results.found
 	for name in results.names {
-		append(&found.changes, Change{at = at, kind = .Variable, target = {found.file.path, name.pos.offset}, name = name.name})
+		append(&found.changes, Change{at = at, kind = .Variable, target = {found.file.path, name.pos.offset}, name = name.name, is_assignment = true})
 	}
 }
 
@@ -231,7 +239,7 @@ note_aliases :: proc(found: ^Scan, names: []^ast.Expr, source: ^ast.Expr, statem
 note_write :: proc(found: ^Scan, target: ^ast.Expr, at: int) {
 	storage := sema.storage_of(found.session, found.file, target)
 	if changed, is_own := own_variable(found, storage.holder); is_own && !storage.is_through {
-		append(&found.changes, Change{at = at, kind = .Variable, target = changed, name = storage.holder.name})
+		append(&found.changes, Change{at = at, kind = .Variable, target = changed, name = storage.holder.name, is_assignment = true})
 		if !storage.is_entry {
 			return
 		}

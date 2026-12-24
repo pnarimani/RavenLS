@@ -1,0 +1,200 @@
+package refactor
+
+import "../sema"
+import "../syntax"
+import "core:odin/ast"
+import "core:slice"
+
+folds_when_constant :: proc(session: ^sema.Session, file: ^syntax.File, path: []^ast.Node, constant: sema.Value = nil, also: []^ast.Node = nil) -> bool {
+	for i := len(path) - 1; i > 0; i -= 1 {
+		node := path[i]
+		#partial switch parent in path[i - 1].derived {
+		case ^ast.Paren_Expr, ^ast.Field_Value:
+		case ^ast.Unary_Expr:
+			if parent.op.kind == .And {
+				return false
+			}
+			if parent.op.kind != .Not {
+				return true
+			}
+		case ^ast.Binary_Expr:
+			other := parent.right if parent.left == node else parent.left
+			#partial switch parent.op.kind {
+			case .Cmp_And, .Cmp_Or:
+				if !is_folded(session, file, other, also) {
+					return false
+				}
+			case .Ellipsis, .Range_Half, .Range_Full:
+				return false
+			case:
+				return is_folded(session, file, other, also)
+			}
+		case ^ast.Ternary_If_Expr:
+			if !are_folded(session, file, []^ast.Expr{parent.x, parent.cond, parent.y}, node, also) {
+				return false
+			}
+		case ^ast.Ternary_When_Expr:
+			if !are_folded(session, file, []^ast.Expr{parent.x, parent.cond, parent.y}, node, also) {
+				return false
+			}
+		case ^ast.Type_Cast:
+			if parent.tok.kind == .Transmute || !keeps_value(session, file, parent, constant) {
+				return true
+			}
+		case ^ast.Auto_Cast, ^ast.Type_Assertion:
+			return true
+		case ^ast.Call_Expr:
+			if parent.expr == node {
+				return false
+			}
+			switch {
+			case is_conversion(session, file, parent):
+				if !keeps_value(session, file, parent, constant) {
+					return true
+				}
+			case is_computed_from_arguments(session, file, parent):
+				return are_folded(session, file, parent.args, node, also)
+			case:
+				return false
+			}
+		case ^ast.Index_Expr:
+			return parent.expr == node && !is_folded(session, file, parent.index, also)
+		case ^ast.Assign_Stmt:
+			if i < 2 {
+				return false
+			}
+			_, is_switched := path[i - 2].derived.(^ast.Type_Switch_Stmt)
+			return is_switched
+		case ^ast.Case_Clause:
+			for value in parent.list {
+				if cast(^ast.Node)value == node {
+					return true
+				}
+			}
+			return false
+		case:
+			return false
+		}
+	}
+	return false
+}
+
+is_computed_from_arguments :: proc(session: ^sema.Session, file: ^syntax.File, call: ^ast.Call_Expr) -> bool {
+	operand, ok := sema.operand_of_expression(session, file, ast.unparen_expr(call.expr))
+	if !ok || operand.mode != .Builtin || operand.symbol == nil {
+		return false
+	}
+	switch operand.symbol.name {
+	case "len", "cap", "min", "max", "abs", "clamp", "complex", "quaternion", "real", "imag", "jmag", "kmag", "conj":
+		return true
+	}
+	return false
+}
+
+@(private = "file")
+is_conversion :: proc(session: ^sema.Session, file: ^syntax.File, call: ^ast.Call_Expr) -> bool {
+	operand, ok := sema.operand_of_expression(session, file, ast.unparen_expr(call.expr))
+	return ok && operand.mode == .Type && len(call.args) == 1
+}
+
+@(private = "file")
+keeps_value :: proc(session: ^sema.Session, file: ^syntax.File, conversion: ^ast.Node, constant: sema.Value) -> bool {
+	if constant == nil {
+		return true
+	}
+	base := sema.base_type(sema.type_of_expression(session, file, conversion))
+	if base == nil {
+		return false
+	}
+	basic := base.variant.(sema.Basic) or_return
+	#partial switch value in constant {
+	case i128:
+		if lowest, highest, is_limited := integer_limits(base); is_limited {
+			return lowest <= value && value <= highest
+		}
+		return .Float in basic.families && abs(value) <= exact_integers(basic)
+	case f64:
+		return .Float in basic.families && (basic.size == 8 || basic.size == 4 && f64(f32(value)) == value)
+	case string:
+		return .String in basic.families
+	case bool:
+		return .Boolean in basic.families
+	}
+	return false
+}
+
+@(private = "file")
+exact_integers :: proc(basic: sema.Basic) -> i128 {
+	switch basic.size {
+	case 2:
+		return 1 << 11
+	case 4:
+		return 1 << 24
+	}
+	return 1 << 53
+}
+
+integer_limits :: proc(type: ^sema.Type) -> (lowest, highest: i128, ok: bool) {
+	base := sema.base_type(type)
+	if base == nil {
+		return
+	}
+	basic := base.variant.(sema.Basic) or_return
+	if basic.size > 8 || !is_integer_name(basic.name) {
+		return
+	}
+	bits := uint(basic.size * 8) if basic.size > 0 else 32
+	if basic.name[0] == 'u' || basic.name == "byte" {
+		return 0, i128(1) << bits - 1, true
+	}
+	return -(i128(1) << (bits - 1)), i128(1) << (bits - 1) - 1, true
+}
+
+@(private = "file")
+is_integer_name :: proc(name: string) -> bool {
+	switch name {
+	case "byte", "int", "uint", "uintptr", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64":
+		return true
+	}
+	return false
+}
+
+@(private = "file")
+is_folded :: proc(session: ^sema.Session, file: ^syntax.File, node: ^ast.Node, also: []^ast.Node) -> bool {
+	if slice.contains(also, node) {
+		return true
+	}
+	#partial switch value in node.derived {
+	case ^ast.Paren_Expr:
+		return is_folded(session, file, value.expr, also)
+	}
+	if operand, ok := sema.operand_of_expression(session, file, node); ok && (operand.mode == .Constant || operand.mode == .Type) {
+		return true
+	}
+	if len(also) == 0 {
+		return false
+	}
+	#partial switch value in node.derived {
+	case ^ast.Unary_Expr:
+		return value.op.kind != .And && is_folded(session, file, value.expr, also)
+	case ^ast.Binary_Expr:
+		return is_folded(session, file, value.left, also) && is_folded(session, file, value.right, also)
+	case ^ast.Type_Cast:
+		return is_folded(session, file, value.expr, also)
+	case ^ast.Call_Expr:
+		if is_conversion(session, file, value) || is_computed_from_arguments(session, file, value) {
+			return are_folded(session, file, value.args, nil, also)
+		}
+	}
+	return false
+}
+
+@(private = "file")
+are_folded :: proc(session: ^sema.Session, file: ^syntax.File, nodes: []$T, except: ^ast.Node, also: []^ast.Node) -> bool {
+	for node in nodes {
+		if cast(^ast.Node)node != except && !is_folded(session, file, node, also) {
+			return false
+		}
+	}
+	return true
+}

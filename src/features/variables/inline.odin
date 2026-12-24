@@ -191,8 +191,12 @@ write_inlining :: proc(found: ^Inlining) {
 			refactor.refuse(found.plan, reason)
 			return
 		}
+		nodes := make([]^ast.Node, len(uses))
+		for usage, i in uses {
+			nodes[i] = usage.path[len(usage.path) - 1]
+		}
 		for &usage in uses {
-			write_use(found, &value, &usage)
+			write_use(found, &value, &usage, nodes)
 			if found.plan.reason != "" {
 				return
 			}

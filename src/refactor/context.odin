@@ -238,3 +238,8 @@ argument_context :: proc(found: ^Scan, call: ^ast.Call_Expr, node: ^ast.Node) ->
 	}
 	return hinted(found, node)
 }
+
+value_of_argument :: proc(argument: ^ast.Expr) -> ^ast.Expr {
+	pair, is_pair := argument.derived.(^ast.Field_Value)
+	return pair.value if is_pair else argument
+}
