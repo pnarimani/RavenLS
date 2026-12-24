@@ -1167,3 +1167,22 @@ invert_if_does_not_repeat_a_return_after_a_when_that_always_returns :: proc(t: ^
  }
 `)
 }
+
+@(test)
+invert_if_keeps_the_return_with_a_defer_of_the_body :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ count :: proc(ready: bool) -> (n: int) {
+-	i<|>f !ready {
+-		defer n += 1
++	if ready {
++		work()
+ 		return
+ 	}
+-	work()
++	defer n += 1
+ 	return
+ }
+`)
+}
