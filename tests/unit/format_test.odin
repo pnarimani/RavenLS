@@ -25,6 +25,29 @@ formatting_ends_the_file_with_one_line_break :: proc(t: ^testing.T) {
 }
 
 @(test)
+formatting_indents_the_next_line_of_an_unfinished_expression :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+
+ ready :: proc() {
+ 	total := health +
+-	armor
++		armor
+ 	if total > 0 &&
+-	alive {
++		alive {
+ 		spawn(health,
+-		armor)
++			armor)
+ 	}
+ 	numbers := []int{1, 2,
+-	3, 4}
++		3, 4}
+ }
+`)
+}
+
+@(test)
 formatting_adds_the_missing_last_line_break :: proc(t: ^testing.T) {
 	client := testkit.start_in_process_server(t, {{"main.odin", {text = "package game\n\nscore := 1"}}}, testkit.default_options())
 	defer testkit.disconnect(client)

@@ -92,7 +92,7 @@ indentation_of :: proc(state: ^State, index: int, old: string) -> Indentation {
 			return {}
 		}
 	} else if scope.hangs {
-		return continue_line(state, base, old)
+		return continue_expression(state, base, old)
 	} else if is_closing(kind) {
 		return base.indentation
 	} else if starts_element(state, scope, next) {
@@ -109,7 +109,28 @@ indentation_of :: proc(state: ^State, index: int, old: string) -> Indentation {
 			return element.indentation
 		}
 	}
-	return continue_line(state, element, old)
+	return continue_expression(state, element, old)
+}
+
+@(private = "file")
+continue_expression :: proc(state: ^State, owner: ^Line, old: string) -> Indentation {
+	indentation := continue_line(state, owner, old)
+	if indentation == owner.indentation && leaves_expression_open(state.previous.kind) {
+		indentation.levels += 1
+	}
+	return indentation
+}
+
+@(private = "file")
+leaves_expression_open :: proc(kind: tokenizer.Token_Kind) -> bool {
+	if is_closing(kind) || kind == .Pointer || kind == .Colon || kind == .Semicolon {
+		return false
+	}
+	#partial switch kind {
+	case .B_Operator_Begin ..= .B_Operator_End, .In, .Not_In, .Or_Else:
+		return true
+	}
+	return false
 }
 
 @(private = "file")
