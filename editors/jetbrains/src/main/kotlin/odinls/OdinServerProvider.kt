@@ -2,6 +2,8 @@ package odinls
 
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.process.OSProcessHandler
+import com.intellij.execution.process.ProcessEvent
+import com.intellij.execution.process.ProcessListener
 import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
@@ -23,6 +25,7 @@ import com.intellij.util.EnvironmentUtil
 import com.intellij.util.execution.ParametersListUtil
 import org.eclipse.lsp4j.InitializeResult
 import java.nio.file.Path
+import java.util.concurrent.atomic.AtomicBoolean
 
 class OdinServerProvider : LspServerSupportProvider {
 	override fun fileOpened(project: Project, file: VirtualFile, serverStarter: LspServerStarter) {
@@ -33,7 +36,6 @@ class OdinServerProvider : LspServerSupportProvider {
 			project.service<ServerProblems>().missing(setting)
 			return
 		}
-		project.service<ServerProblems>()
 		val roots = project.service<OdinRoots>()
 		if (file.isOdin) roots.enter(file)
 		roots.rootOf(file)?.let { serverStarter.ensureServerStarted(OdinServer(project, it, program)) }
@@ -50,8 +52,12 @@ class OdinServerProvider : LspServerSupportProvider {
 	)
 }
 
-class OdinServer(project: Project, private val root: VirtualFile, val program: Path) :
+private class OdinServer(project: Project, private val root: VirtualFile, private val program: Path) :
 	LspServerDescriptor(project, "odinls", root) {
+	@Volatile
+	private var isInitialized = false
+	private val isEndReported = AtomicBoolean()
+
 	override val lspCustomization = object : LspCustomization() {
 		override val commandsCustomizer = OdinCommands()
 		override val formattingCustomizer = object : LspFormattingSupport() {
@@ -60,8 +66,14 @@ class OdinServer(project: Project, private val root: VirtualFile, val program: P
 	}
 
 	override val lspServerListener = object : LspServerListener {
-		override fun serverInitialized(params: InitializeResult) =
+		override fun serverInitialized(params: InitializeResult) {
+			isInitialized = true
 			project.service<ServerProblems>().checkVersion(program, params.serverInfo?.version)
+		}
+
+		override fun serverStopped(shutdownNormally: Boolean) {
+			if (!shutdownNormally) reportEnd()
+		}
 	}
 
 	override fun isSupportedFile(file: VirtualFile) = file.isOdin && project.service<OdinRoots>().rootOf(file) == root
@@ -78,7 +90,18 @@ class OdinServer(project: Project, private val root: VirtualFile, val program: P
 		output.print("Starting $program in ${root.path}")
 		val trace = service<OdinSettings>().trace
 		val process = if (trace == Trace.OFF) super.startServerProcess() else TracedProcess(createCommandLine(), trace, output::print)
+		process.addProcessListener(reportEndDuringStart())
 		return process.also(output::follow)
+	}
+
+	private fun reportEndDuringStart() = object : ProcessListener {
+		override fun processTerminated(event: ProcessEvent) {
+			if (!isInitialized) reportEnd()
+		}
+	}
+
+	private fun reportEnd() {
+		if (isEndReported.compareAndSet(false, true)) project.service<ServerProblems>().stopped(program)
 	}
 
 	override fun createLsp4jClient(handler: LspServerNotificationsHandler) =

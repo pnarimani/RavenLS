@@ -3,32 +3,17 @@ package odinls
 import com.intellij.notification.Notification
 import com.intellij.notification.NotificationAction
 import com.intellij.notification.NotificationType
-import com.intellij.openapi.Disposable
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.openapi.project.Project
-import com.intellij.platform.lsp.api.LspServer
-import com.intellij.platform.lsp.api.LspServerManager
-import com.intellij.platform.lsp.api.LspServerManagerListener
-import com.intellij.platform.lsp.api.LspServerState
 import java.nio.file.Path
 
 private const val OLDEST_VERSION = "0.1.0"
 
 @Service(Service.Level.PROJECT)
-class ServerProblems(private val project: Project) : Disposable {
+class ServerProblems(private val project: Project) {
 	private val reported = mutableSetOf<String>()
-
-	init {
-		val listener = object : LspServerManagerListener {
-			override fun serverStateChanged(lspServer: LspServer) {
-				val descriptor = lspServer.descriptor as? OdinServer ?: return
-				if (lspServer.state == LspServerState.ShutdownUnexpectedly) stopped(descriptor.program)
-			}
-		}
-		LspServerManager.getInstance(project).addLspServerManagerListener(listener, this, false)
-	}
 
 	@Synchronized
 	fun missing(setting: String) = reportOnce(
@@ -47,7 +32,7 @@ class ServerProblems(private val project: Project) : Disposable {
 		)
 	}
 
-	private fun stopped(program: Path) = report(
+	fun stopped(program: Path) = report(
 		"The Odin language server at \"$program\" stopped unexpectedly. The output shows why. Restart it, or build it again with \"make release\".",
 		restart(),
 		showOutput(),
@@ -56,8 +41,6 @@ class ServerProblems(private val project: Project) : Disposable {
 
 	@Synchronized
 	fun forget() = reported.clear()
-
-	override fun dispose() {}
 
 	private fun reportOnce(text: String, vararg actions: NotificationAction) {
 		if (reported.add(text)) report(text, *actions)
