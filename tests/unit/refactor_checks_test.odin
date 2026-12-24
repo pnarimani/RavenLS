@@ -112,7 +112,6 @@ refactorings_see_that_a_thread_local_variable_keeps_what_calls_write :: proc(t: 
  run :: proc(depth: int) {
  	@(thread_local) calls: int
  	o<|>ld := calls
- 	calls = 0
  	if depth > 0 {
  		run(depth - 1)
  	}

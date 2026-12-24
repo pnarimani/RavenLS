@@ -436,3 +436,27 @@ refactorings_see_that_comparing_a_union_reads_the_strings_it_holds :: proc(t: ^t
  }
 `)
 }
+
+@(test)
+refactorings_see_writes_to_locals_that_outlive_the_call :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, CHANGED, `
+ package game
+
+ next :: proc() -> int {
+ 	@(static) counter: int
+ 	i<|>d := counter
+ 	counter += 1
+ 	return id
+ }
+`)
+	expect_refused_refactoring(t, INLINE, CHANGED, `
+ package game
+
+ next :: proc() -> int {
+ 	@(thread_local) counter: int
+ 	i<|>d := counter
+ 	counter += 1
+ 	return id
+ }
+`)
+}

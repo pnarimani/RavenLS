@@ -232,10 +232,11 @@ note_read :: proc(found: ^Scan, effects: ^Effects, ident: ^ast.Ident) {
 @(private = "file")
 note_variable :: proc(found: ^Scan, effects: ^Effects, symbol: ^sema.Symbol) {
 	target, is_own := own_variable(found, symbol)
-	if !is_own || is_static(symbol) {
+	if !is_own {
 		effects.reads_memory = true
 		return
 	}
+	effects.reads_memory ||= is_static(symbol)
 	append(&effects.reads, Read{symbol.name, target})
 }
 
