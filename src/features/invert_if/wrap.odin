@@ -133,8 +133,10 @@ plan_wrap :: proc(source: ^Source, choice: Choice, around: Surroundings, guard: 
 		}
 	}
 	moved := changes_of(around.following)
-	if around.is_in_when && len(moved.names) > 0 {
-		return {problem = fmt.aprintf("code after the 'when' would no longer see '%s'", moved.names[0].name)}
+	if around.is_in_when {
+		if problem := check_leaving_when(source, around, moved); problem != "" {
+			return {problem = problem}
+		}
 	}
 	if problem := check_hoisting(around, choice, moved.names[:]); problem != "" {
 		return {problem = problem}
@@ -154,6 +156,19 @@ plan_wrap :: proc(source: ^Source, choice: Choice, around: Surroundings, guard: 
 		return {edit = wrap_and_return(source, choice, around, &parts, guard, from, to, declared[:])}
 	}
 	return {problem = problem}
+}
+
+@(private = "file")
+check_leaving_when :: proc(source: ^Source, around: Surroundings, moved: Scope_Changes) -> string {
+	switch {
+	case len(moved.names) > 0:
+		return fmt.aprintf("code after the 'when' would no longer see '%s'", moved.names[0].name)
+	case moved.sets_context:
+		return "the 'context' set after the 'if' would no longer reach the code after the 'when'"
+	case moved.uses:
+		return "the 'using' after the 'if' would no longer reach the code after the 'when'"
+	}
+	return deferred_in_statements(source, around.block, around.following, moved.defers, "a 'defer' after the 'if' would run before the code after the 'when'")
 }
 
 @(private = "file")

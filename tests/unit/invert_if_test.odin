@@ -3010,3 +3010,19 @@ invert_if_keeps_the_else_that_closes_it_in_front_of_another_else :: proc(t: ^tes
  }
 `)
 }
+
+@(test)
+invert_if_keeps_what_is_set_up_in_a_when_until_the_end_of_its_scope :: proc(t: ^testing.T) {
+	refused := []struct {
+		reason, code: string,
+	} {
+		{"'defer'", "run :: proc(c: bool) {\n\twhen true {\n\t\ti<|>f c {\n\t\t\treturn\n\t\t}\n\t\tdefer use(1)\n\t\tuse(2)\n\t}\n\tuse(3)\n}\n"},
+		{"'context'", "run :: proc(c: bool) {\n\twhen true {\n\t\ti<|>f c {\n\t\t\treturn\n\t\t}\n\t\tcontext.user_index = 5\n\t}\n\tuse(context.user_index)\n}\n"},
+		{"'using'", "S :: struct { a: int }\nrun :: proc(c: bool, s: S) {\n\twhen true {\n\t\ti<|>f c {\n\t\t\treturn\n\t\t}\n\t\tusing s\n\t}\n\tuse(3)\n}\n"},
+		{"'defer'", "leave :: proc() {}\n@(deferred_none = leave)\nscope :: proc() {}\nrun :: proc(c: bool) {\n\twhen true {\n\t\ti<|>f c {\n\t\t\treturn\n\t\t}\n\t\tscope()\n\t}\n\tuse(3)\n}\n"},
+		{"'defer'", "run :: proc(values: []int) {\n\tfor v in values {\n\t\twhen true {\n\t\t\ti<|>f v == 1 {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tdefer use(v)\n\t\t\tuse(2)\n\t\t}\n\t\tuse(3)\n\t}\n}\n"},
+	}
+	for entry in refused {
+		expect_refused_refactoring(t, INVERT, entry.reason, strings.concatenate({"package game\n\nuse :: proc(v: int) {}\n\n", entry.code}))
+	}
+}
