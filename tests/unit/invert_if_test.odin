@@ -3341,3 +3341,25 @@ invert_if_keeps_the_comment_beside_the_brace_of_a_body_that_moves_out :: proc(t:
  }
 `)
 }
+
+@(test)
+invert_if_keeps_the_comments_behind_a_jump_it_drops :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ 
+ run :: proc(values: []bool) {
+ 	for c in values {
+-		i<|>f c {
+-			work()
++		if !c {
+ 			continue
+-			// why
+ 		}
++		work()
++		// why
+ 	}
+ }
+`)
+}

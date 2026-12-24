@@ -255,7 +255,7 @@ moved_body :: proc(code: string, body: Body, count: int, from, to, nl: string) -
 		jump := body.statements[count]
 		start := statement_start(code, jump)
 		jump_end := syntax.last_offset(jump)
-		comment = strings.trim_space(code[jump_end:max(jump_end, min(line_end_past_comments(code, jump_end), body.to))])
+		comment = strings.trim_space(strings.trim_left(code[jump_end:max(jump_end, body.to)], " \t\r\n;"))
 		if starts_line(code, start) && line_start(code, start) > body.from {
 			end = end_of_line_before(code, start)
 		} else {
