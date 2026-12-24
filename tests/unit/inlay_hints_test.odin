@@ -19,7 +19,7 @@ step :: proc(table: map[string]int) {
 	player«: Player», found«: bool» := find()
 	score«: int» := table["x"] or_else 0
 	name«: string» := player.name
-	for item«: rune», index«: int» in name {
+	for item«: rune», index in name {
 		_, _ = item, index
 	}
 	for key«: string», value«: int» in table {
@@ -370,5 +370,134 @@ open :: proc() -> ^syntax.File { return nil }
 package syntax
 
 File :: struct {}
+`)
+}
+
+@(test)
+second_answers_and_indexes_have_no_type_hint :: proc(t: ^testing.T) {
+	expect_hints(t, `
+package main
+
+step :: proc(table: map[string]int, list: []string, value: any, letters: string, sizes: map[int]int) {
+	count«: int», seen := table["x"]
+	number, fits := value.(int)
+	for item«: string», index in list {
+		_, _ = item, index
+	}
+	for letter«: rune», at in letters {
+		_, _ = letter, at
+	}
+	for key«: int», amount«: int» in sizes {
+		_, _ = key, amount
+	}
+	_, _, _, _ = count, seen, number, fits
+}
+`)
+}
+
+@(test)
+parameter_names_that_add_nothing_are_left_out :: proc(t: ^testing.T) {
+	expect_hints(t, `
+package main
+
+Color :: distinct [4]u8
+
+RED :: Color{255, 0, 0, 255}
+
+Player :: struct {}
+
+draw :: proc(color: Color, size: int) {}
+
+send :: proc(buf: []u8, player: ^Player) {}
+
+lerp :: proc(a: f32, b: f32, p0: int) {}
+
+step :: proc(hero: ^Player, buf: [8]u8, from: f32, count: int) {
+	draw(RED, «size:»4)
+	draw(Color{1, 2, 3, 4}, «size:»4)
+	send(buf[:], hero)
+	send(buf[1:], hero)
+	lerp(from, from, count)
+	lerp(«a:»1, «b:»2, «p0:»3)
+}
+`)
+}
+
+@(test)
+loops_over_a_type_have_no_type_hint :: proc(t: ^testing.T) {
+	expect_hints(t, `
+package main
+
+Side :: enum {
+	Left,
+	Right,
+}
+
+step :: proc() {
+	for side in Side {
+		_ = side
+	}
+}
+`)
+}
+
+@(test)
+several_results_count_as_several_arguments :: proc(t: ^testing.T) {
+	expect_hints(t, `
+package main
+
+pair :: proc() -> (int, int) { return 1, 2 }
+
+move :: proc(first, second, distance: int) {}
+
+step :: proc() {
+	move(pair(), «distance:»10)
+}
+`)
+}
+
+@(test)
+a_setting_that_nobody_knows_leaves_hints_on :: proc(t: ^testing.T) {
+	expect_hints(t, `=== main.odin
+package main
+
+get :: proc() -> int { return 1 }
+
+step :: proc() {
+	value«: int» := get()
+	_ = value
+}
+=== odinls.json
+{"no_such_setting": true}
+`)
+}
+
+@(test)
+private_types_and_shadowed_packages_are_not_inserted :: proc(t: ^testing.T) {
+	expect_accepted_hints(t, `=== main.odin
+ package main
+ 
+ import "lib"
+ 
+ public :: proc() -> lib.Public {
+ 	return {}
+ }
+ 
+ step :: proc() {
+ 	secret := lib.make_private()
+ 	lib := 1
+ 	value := public()
+ }
+=== lib/lib.odin
+ package lib
+ 
+ Public :: struct {}
+ 
+ @(private)
+ Private :: struct {}
+ 
+ make_private :: proc() -> Private {
+ 	return {}
+ }
 `)
 }

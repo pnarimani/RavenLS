@@ -109,6 +109,43 @@ is_type_written :: proc(reading: Reading, expression: ^ast.Expr) -> bool {
 	return finding != nil && finding.mode == .Type
 }
 
+is_list_written :: proc(reading: Reading, expression: ^ast.Expr) -> bool {
+	finding := reading.in_program.package_.memo[unwrapped(expression)]
+	if finding == nil {
+		return false
+	}
+	type := base_type(dereferenced(finding.type))
+	if type == nil {
+		return false
+	}
+	#partial switch variant in type.variant {
+	case Array, Slice, Dynamic_Array, Fixed_Dynamic_Array, Enumerated_Array, Soa, Enum:
+		return true
+	case Basic:
+		return .String in variant.families
+	}
+	return false
+}
+
+type_name_written :: proc(reading: Reading, expression: ^ast.Expr) -> string {
+	finding := reading.in_program.package_.memo[expression]
+	if finding == nil || finding.type == nil {
+		return ""
+	}
+	type := finding.type
+	if pointer, is_pointer := type.variant.(Pointer); is_pointer && type.alias == nil {
+		type = pointer.element
+	}
+	if type == nil {
+		return ""
+	}
+	if type.alias != nil {
+		return type.alias.name
+	}
+	named, is_named := type.variant.(Named)
+	return named.symbol.name if is_named && named.symbol != nil else ""
+}
+
 is_runtime :: proc(reading: Reading, package_: ^Package) -> bool {
 	return package_ == runtime_package(reading.c)
 }

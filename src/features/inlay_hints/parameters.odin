@@ -20,13 +20,14 @@ hint_arguments :: proc(hinting: ^Hinting, call: ^ast.Call_Expr) {
 			return
 		}
 		parameter := parameters[position]
-		if !says_itself(parameter, argument) {
+		values := sema.values_written(hinting.reading, argument)
+		if values == 1 && !says_itself(parameter, argument) && !type_says_it(hinting, parameter, argument) {
 			add_parameter_hint(hinting, parameter, argument)
 		}
 		if .Variadic in parameter.flags || .C_Variadic in parameter.flags || is_variadic && position == len(parameters) - 1 {
 			return
 		}
-		position += sema.values_written(hinting.reading, argument)
+		position += values
 	}
 }
 
@@ -61,7 +62,7 @@ says_itself :: proc(parameter: ^sema.Symbol, argument: ^ast.Expr) -> bool {
 	if literal, is_literal := argument.derived.(^ast.Basic_Lit); is_literal && literal.tok.kind == .String && name == "fmt" {
 		return true
 	}
-	if len(name) == 1 && !is_bare_value(argument) {
+	if says_nothing(name) && !is_bare_value(argument) {
 		return true
 	}
 	said := last_word(argument)
@@ -70,6 +71,32 @@ says_itself :: proc(parameter: ^sema.Symbol, argument: ^ast.Expr) -> bool {
 	}
 	before := len(said) - len(name)
 	return before == 0 || said[before - 1] == '_' || said[before] >= 'A' && said[before] <= 'Z' && said[before - 1] >= 'a' && said[before - 1] <= 'z'
+}
+
+@(private = "file")
+says_nothing :: proc(name: string) -> bool {
+	for character in name[1:] {
+		if character < '0' || character > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+@(private = "file")
+type_says_it :: proc(hinting: ^Hinting, parameter: ^sema.Symbol, argument: ^ast.Expr) -> bool {
+	#partial switch _ in argument.derived {
+	case ^ast.Basic_Lit, ^ast.Implicit_Selector_Expr:
+		return false
+	}
+	return is_same_word(sema.type_name_written(hinting.reading, argument), parameter.name)
+}
+
+@(private = "file")
+is_same_word :: proc(type_name, name: string) -> bool {
+	written, _ := strings.remove_all(type_name, "_", context.temp_allocator)
+	wanted, _ := strings.remove_all(name, "_", context.temp_allocator)
+	return written != "" && strings.equal_fold(written, wanted)
 }
 
 @(private = "file")
@@ -96,6 +123,10 @@ last_word :: proc(argument: ^ast.Expr) -> string {
 		case ^ast.Auto_Cast:
 			written = node.expr
 		case ^ast.Type_Assertion:
+			written = node.expr
+		case ^ast.Slice_Expr:
+			written = node.expr
+		case ^ast.Index_Expr:
 			written = node.expr
 		case:
 			return ""

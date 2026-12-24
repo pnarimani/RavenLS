@@ -36,7 +36,7 @@ hint_declaration :: proc(hinting: ^Hinting, declaration: ^ast.Value_Decl) {
 		if !shares_a_value && is_obvious(hinting, value) {
 			continue
 		}
-		if shares_a_value && (is_obvious_of_two(hinting, value, i) || found.ident.name == "ok" && is_boolean(found.type)) {
+		if shares_a_value && (is_obvious_of_two(hinting, value, i) || is_second_answer(value, i) || found.ident.name == "ok" && is_boolean(found.type)) {
 			continue
 		}
 		add_type_hint(hinting, found, annotation)
@@ -52,7 +52,8 @@ hint_loop :: proc(hinting: ^Hinting, values: []^ast.Expr, expression: ^ast.Expr)
 			written = unary.expr
 		}
 		found := declared_by(hinting, written)
-		if found.type == nil || is_counting && is_plain_int(found.type) || i == 0 && sema.is_type_written(hinting.reading, expression) {
+		is_index := i == 1 && sema.is_list_written(hinting.reading, expression)
+		if found.type == nil || (is_counting || is_index) && is_plain_int(found.type) || i == 0 && sema.is_type_written(hinting.reading, expression) {
 			continue
 		}
 		add_type_hint(hinting, found, nil)
@@ -224,6 +225,13 @@ value_as :: proc(expression: ^ast.Expr, $T: typeid) -> (T, bool) {
 		return nil, false
 	}
 	return written.derived.(T)
+}
+
+@(private = "file")
+is_second_answer :: proc(value: ^ast.Expr, index: int) -> bool {
+	_, is_assertion := value_as(value, ^ast.Type_Assertion)
+	_, is_lookup := value_as(value, ^ast.Index_Expr)
+	return index == 1 && (is_assertion || is_lookup)
 }
 
 @(private = "file")
