@@ -633,3 +633,19 @@ delete_parameter_refuses_calls_it_cannot_change :: proc(t: ^testing.T) {
  }
 `, is_indexed = true)
 }
+
+@(test)
+delete_parameter_refuses_a_variant_that_is_another_name_for_a_procedure :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, DELETE_PARAMETER, "another variant of 'f' is not written out as a procedure, in game/a_linux.odin:5", `
+=== game/a_windows.odin
+ package game
+
+ f :: proc(<|>a: int) {}
+=== game/a_linux.odin
+ package game
+
+ g :: proc(a: int) {}
+
+ f :: g
+`, is_indexed = true)
+}

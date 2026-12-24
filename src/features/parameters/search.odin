@@ -405,7 +405,27 @@ find_in_file :: proc(r: ^Refactoring, file: ^syntax.File) -> (work: File_Work, o
 		syntax.walk_with_bodies(&visitor, file, declaration, syntax.PARSE_AGAIN)
 	}
 	work = {file, usages.session_for(r.search, file), search.calls[:], search.declarations[:]}
-	return work, len(search.calls) == len(search.wanted) && len(search.declarations) == wanted_declarations
+	if len(search.declarations) != wanted_declarations {
+		refactor.refusef(r, "another variant of '%s' is not written out as a procedure, in %s", r.subject.name, refactor.place_of(r.search, file, unwritten_variant(r, file, search.declarations[:])))
+		return work, false
+	}
+	return work, len(search.calls) == len(search.wanted)
+}
+
+@(private = "file")
+unwritten_variant :: proc(r: ^Refactoring, file: ^syntax.File, written: []Found_Declaration) -> int {
+	next: for site in r.variants {
+		if site.path != file.path {
+			continue
+		}
+		for declaration in written {
+			if declaration.procedure.name.pos.offset == site.offset {
+				continue next
+			}
+		}
+		return site.offset
+	}
+	return 0
 }
 
 @(private = "file")
