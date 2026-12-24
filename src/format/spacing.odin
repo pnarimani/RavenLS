@@ -78,7 +78,7 @@ role_of :: proc(state: ^State, index: int) -> Role {
 operator_role :: proc(state: ^State, index: int) -> Role {
 	token := state.tokens[index]
 	next := state.tokens[index + 1]
-	is_dense := token.start == state.tokens[index - 1].end && next.start == token.end
+	is_dense := next.start == token.end && (index == 0 || token.start == state.tokens[index - 1].end)
 	return .Dense_Operator if is_dense else .Spaced_Operator
 }
 

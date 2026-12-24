@@ -79,3 +79,29 @@ formatting_a_file_that_is_not_open_sees_its_procedure_bodies :: proc(t: ^testing
 	testing.expect(t, applied)
 	testing.expect_value(t, formatted, "package game\n\nbroken :: proc() {\n\tx  :=  1  2\n}\n\nmain :: proc() {\n\tif ready {\n\t\ta()\n\t}\n}\n")
 }
+
+@(test)
+formatting_survives_a_file_that_starts_with_an_operator :: proc(t: ^testing.T) {
+	for code in ([]string{"/\n", "/", "*\n", "|\n", "<<\n", "%;", "\ufeff/\n", "// a comment\n/\n", ".\n", "->\n"}) {
+		expect_formatting_of_any_text(t, code)
+	}
+}
+
+@(private = "file")
+expect_formatting_of_any_text :: proc(t: ^testing.T, code: string) {
+	context.allocator = context.temp_allocator
+	edits := format.edits_of(code)
+	formatted := format.apply(code, edits)
+	testing.expectf(t, format.means_the_same(code, formatted), "%q became %q", code, formatted)
+	format.edits_after_typing(code, '\n', len(code))
+	format.edits_in(code, {0, len(code)})
+}
+
+@(test)
+typing_the_start_of_a_comment_at_the_top_of_a_file_is_harmless :: proc(t: ^testing.T) {
+	expect_formatting_after_typing(t, "\n", `
+ /
+-<|>
++	
+`)
+}
