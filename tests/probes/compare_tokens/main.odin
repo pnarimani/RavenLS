@@ -2,6 +2,7 @@ package main
 
 import "../../../src/lsp"
 import "../../../src/workspace"
+import "../../semantics"
 import "../../testkit"
 import "core:fmt"
 import export "core:odin/tool-format"
@@ -61,7 +62,7 @@ main :: proc() {
 }
 
 compare_package :: proc(project, name, directory: string, total: ^Tally) {
-	answers, problem := ask_compiler(directory)
+	answers, problem := semantics.ask_compiler(directory, "")
 	if problem != "" {
 		fmt.printfln("%s: %s", name, problem)
 		return
@@ -171,29 +172,6 @@ accepts :: proc(answers: ^export.Semantics, entity: ^export.Entity, ours: testki
 
 is_word :: proc(character: byte) -> bool {
 	return character == '_' || character >= 0x80 || ('0' <= character && character <= '9') || ('a' <= character && character <= 'z') || ('A' <= character && character <= 'Z')
-}
-
-ask_compiler :: proc(directory: string) -> (answers: export.Semantics, problem: string) {
-	output, error := os.create_temp_file("", "odinls-semantics-*", {})
-	if error != nil {
-		return {}, "could not create a temporary file"
-	}
-	path := strings.clone(os.name(output))
-	os.close(output)
-	defer os.remove(path)
-	command := []string{"odin", "check", directory, "-no-entry-point", "-export-semantics:json", fmt.aprintf("-export-semantics-file:%s", path)}
-	_, _, errors, run_error := os.process_exec({command = command}, context.allocator)
-	if run_error != nil {
-		return {}, "could not run the compiler"
-	}
-	content, read_error := os.read_entire_file(path, context.allocator)
-	if read_error != nil || len(content) == 0 {
-		return {}, fmt.aprintf("the compiler exported nothing: %s", string(errors)[:min(len(errors), 300)])
-	}
-	if export.unmarshal_semantics(content, &answers) != nil {
-		return {}, "the export is unreadable"
-	}
-	return
 }
 
 root_of_compiler :: proc() -> string {
