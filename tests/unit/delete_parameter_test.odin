@@ -594,3 +594,42 @@ delete_parameter_waits_for_the_index :: proc(t: ^testing.T) {
  f :: proc(<|>a: int) {}
 `)
 }
+
+@(test)
+delete_parameter_refuses_calls_it_cannot_change :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, DELETE_PARAMETER, "a syntax error in game/b.odin", `
+=== game/a.odin
+ package game
+
+ f :: proc(<|>a: int) {}
+=== game/b.odin
+ package game
+
+ g :: proc() {
+ 	f(1
+ }
+`, is_indexed = true)
+	expect_refused_refactoring(t, DELETE_PARAMETER, "used as a value", `
+ package game
+
+ Box :: struct {
+ 	grow: proc(box: ^Box, by: int),
+ }
+
+ grow :: proc(box: ^Box, <|>by: int) {}
+
+ run :: proc(box: ^Box) {
+ 	box.grow = grow
+ 	box->grow(1)
+ }
+`, is_indexed = true)
+	expect_refused_refactoring(t, DELETE_PARAMETER, "foreign", `
+ package game
+
+ foreign import lib "system:c"
+
+ foreign lib {
+ 	f :: proc(<|>a: i32) ---
+ }
+`, is_indexed = true)
+}
