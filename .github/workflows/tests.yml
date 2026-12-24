@@ -1,0 +1,87 @@
+name: Tests
+
+on:
+  push:
+    branches: [main, feature/github-actions]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  server:
+    name: ${{ matrix.suite }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [unit, integration, e2e, libraries, semantics, asan-unit, asan-integration, asan-e2e, tsan-unit, tsan-integration, tsan-e2e]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/odin
+      - run: make ${{ matrix.suite }}
+
+  neovim:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/odin
+      - run: |
+          curl -fsSL --retry 3 https://github.com/neovim/neovim/releases/download/v0.12.0/nvim-linux-x86_64.tar.gz | tar -xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
+      - run: make nvim-test
+
+  vscode:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/odin
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 25
+      - run: |
+          curl -fsSL --retry 3 https://update.code.visualstudio.com/1.151.1/linux-x64/stable | tar -xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/VSCode-linux-x64/bin" >> "$GITHUB_PATH"
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: xvfb-run -a make vscode-test vsix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: odinls.vsix
+          path: bin/odinls.vsix
+
+  jetbrains:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/odin
+      - uses: actions/cache@v4
+        with:
+          path: |
+            bin/gradle/caches
+            bin/gradle/wrapper
+            bin/jetbrains/build/verifier
+          key: gradle-${{ hashFiles('editors/jetbrains/build.gradle.kts', 'editors/jetbrains/gradle/wrapper/gradle-wrapper.properties') }}
+      - run: |
+          set -euo pipefail
+          install() {
+            mkdir -p "$RUNNER_TEMP/$1"
+            curl -fsSL --retry 3 "$2" | tar -xz --strip-components=1 -C "$RUNNER_TEMP/$1"
+            echo "$1=$RUNNER_TEMP/$1" >> "$GITHUB_ENV"
+          }
+          install IDEA https://download.jetbrains.com/idea/idea-2026.1.tar.gz
+          install CLION https://download.jetbrains.com/cpp/CLion-2026.1.4.tar.gz
+          install RIDER https://download.jetbrains.com/rider/JetBrains.Rider-2026.2.2.tar.gz
+      - run: DOWNLOAD=1 make jetbrains-test jetbrains-zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: odinls-jetbrains.zip
+          path: bin/odinls-jetbrains.zip

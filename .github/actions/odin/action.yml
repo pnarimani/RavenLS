@@ -1,0 +1,25 @@
+name: Odin
+description: Installs the Odin release that the language server is developed with
+runs:
+  using: composite
+  steps:
+    - id: cache
+      uses: actions/cache@v4
+      with:
+        path: ~/odin
+        key: odin-linux-amd64-dev-2026-12
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        curl -fsSL --retry 3 -o "$RUNNER_TEMP/odin.tar.gz" https://github.com/odin-lang/Odin/releases/download/dev-2026-12/odin-linux-amd64-dev-2026-12.tar.gz
+        echo "ba6a84b22abf05827792352b859a573ddca5c25c7fd1743ca9194609b11fec01  $RUNNER_TEMP/odin.tar.gz" | sha256sum -c
+        mkdir -p "$RUNNER_TEMP/odin" ~/odin
+        tar -xzf "$RUNNER_TEMP/odin.tar.gz" -C "$RUNNER_TEMP/odin"
+        compiler=$(find "$RUNNER_TEMP/odin" -maxdepth 3 -type f -name odin | head -1)
+        cp -R "$(dirname "$compiler")/." ~/odin/
+    - shell: bash
+      run: |
+        echo "$HOME/odin" >> "$GITHUB_PATH"
+        "$HOME/odin/odin" version
+        "$HOME/odin/odin" root
