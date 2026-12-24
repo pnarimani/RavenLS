@@ -48,6 +48,7 @@ begin :: proc(ctx: ^Context, client: ^lsp.Client, view: ^snapshot.View, cache: ^
 
 end :: proc(ctx: ^Context) {
 	sema.end(&ctx.resolver)
+	release_file(ctx)
 	snapshot.end_files(&ctx.files)
 	snapshot.release(ctx.view)
 }
@@ -63,9 +64,17 @@ take_turn :: proc(ctx: ^Context) -> bool {
 
 pause :: proc(ctx: ^Context) {
 	sema.end(&ctx.resolver)
+	release_file(ctx)
 	snapshot.drop_files(&ctx.files)
-	ctx.file = nil
 	ctx.needs_turn = false
+}
+
+@(private = "file")
+release_file :: proc(ctx: ^Context) {
+	if ctx.file != nil {
+		syntax.release(ctx.file)
+		ctx.file = nil
+	}
 }
 
 is_cancelled :: proc(ctx: ^Context) -> bool {
@@ -124,8 +133,10 @@ run :: proc(ctx: ^Context, method: Method, id: lsp.Request_Id, params, path: str
 	if method.needs_document && !is_cancelled(ctx) {
 		if path == "" {
 			fail(ctx, .Invalid_Params, "the parameters name no document")
-		} else if ctx.file = file_at(ctx, path); ctx.file == nil {
+		} else if file := file_at(ctx, path); file == nil {
 			fail(ctx, .Invalid_Params, "the document is neither open nor readable")
+		} else {
+			ctx.file = syntax.retain(file)
 		}
 	}
 	if !is_cancelled(ctx) && ctx.failure.code == .None {

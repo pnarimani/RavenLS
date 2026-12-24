@@ -152,9 +152,21 @@ refuse :: proc(ctx: ^request.Context, params: struct {}) -> int {
 }
 
 @(private = "file")
+read_after_trimming :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> string {
+	directory := strings.clone(os.dir(ctx.file.path))
+	workspace.limit_sources(ctx.view.sources, 1)
+	sema.trim(&ctx.resolver, 0)
+	for name in ([]string{"other.odin", "third.odin"}) {
+		request.file_at(ctx, testkit.path_in(directory, name))
+	}
+	return ctx.file.text
+}
+
+@(private = "file")
 TEST_METHODS := []request.Method {
 	request.method("test/readDocument", read_document),
 	request.method("test/readPath", read_path),
+	request.method("test/readAfterTrimming", read_after_trimming),
 	request.method("test/countDeclarations", count_declarations),
 	request.method("test/waitUntilCancelled", wait_until_cancelled),
 	request.method("test/readBehindDoor", read_document_behind_a_door, .Answer),
@@ -887,4 +899,12 @@ a_cancelled_result_is_not_written :: proc(t: ^testing.T) {
 	method := request.method("test/late", answer_too_late)
 	ctx: request.Context
 	testing.expect_value(t, method.run(&ctx, i64(1), ""), "")
+}
+
+@(test)
+a_request_keeps_its_file_while_others_are_released :: proc(t: ^testing.T) {
+	client := connect(t, "\n=== main.odin\npackage game\n=== other.odin\npackage other\n=== third.odin\npackage third\n", test_options())
+	defer testkit.disconnect(client)
+	content, _ := testkit.request_result(client, "test/readAfterTrimming", document_params(client, "main.odin"), string)
+	testing.expect_value(t, content, "package game\n")
 }
