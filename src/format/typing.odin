@@ -42,14 +42,14 @@ edits_after_line_break :: proc(code: string, tokens: []Token, offset: int, style
 	above := code[above_start:line_start - 1]
 	line := code[line_start:line_end]
 	window := window_around(code, tokens, {above_start, line_end}, style, known)
-	if strings.trim_space(line) != "" {
+	if !is_blank_line(line) {
 		edits, _ := edits_in_window(window, whole_lines(code, {above_start, line_end}))
 		return edits
 	}
 
 	edits := make([dynamic]Edit)
 	below, below_start := window, line_start
-	if strings.trim_space(above) != "" {
+	if !is_blank_line(above) {
 		edits_above, _ := edits_in_window(window, {above_start, line_start})
 		append(&edits, ..edits_above)
 		for edit in edits_above {
@@ -68,6 +68,11 @@ edits_after_line_break :: proc(code: string, tokens: []Token, offset: int, style
 	}
 	replace_gap(&edits, line_start, strings.trim_right(line, "\r"), indentation)
 	return edits[:]
+}
+
+@(private = "file")
+is_blank_line :: proc(line: string) -> bool {
+	return strings.trim_left(line, " \t\r") == ""
 }
 
 @(private = "file")

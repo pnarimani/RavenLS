@@ -182,3 +182,11 @@ a_file_typed_without_an_indenting_editor_ends_up_formatted :: proc(t: ^testing.T
 	}
 	testing.expect_value(t, code, finished)
 }
+
+@(test)
+a_line_break_behind_a_character_that_is_not_a_blank_keeps_it :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	code := "package a\n\nf :: proc() {\n\t\u00a0\n"
+	formatted := format.apply(code, format.edits_after_typing(code, '\n', len(code)))
+	testing.expectf(t, strings.contains(formatted, "\u00a0"), "%q", formatted)
+}
