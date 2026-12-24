@@ -1,5 +1,6 @@
 package unit_tests
 
+import "../../src/lsp"
 import "../testkit"
 import "core:strings"
 import "core:testing"
@@ -489,7 +490,7 @@ fill_fields_is_not_offered_where_there_is_nothing_to_fill :: proc(t: ^testing.T)
 		"u := {<|>}",
 		"p: Point<|>",
 		"run :: proc() {\n\tp := Point{}\n\t_ = p<|>\n}",
-		"Holder :: struct { call: proc() }\nh := Holder{call = proc() {\n\t<|>\n}}",
+		"Holder :: struct { call: proc(), count: int }\nh := Holder{call = proc() {\n\t<|>\n}}",
 	}) {
 		expect_no_code_action(t, FILL, strings.concatenate({HEADER, code, "\n"}, context.temp_allocator))
 	}
@@ -543,5 +544,45 @@ fill_fields_gives_the_edit_at_once_to_an_editor_that_cannot_ask_later :: proc(t:
  
 -p := Point{x = 1<|>}
 +p := Point{x = 1, y = 0}
+`)
+}
+
+@(test)
+fill_fields_is_refused_for_a_file_that_changed_since_it_was_offered :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	CODE :: "package game\n\nPoint :: struct { x, y: int }\n\np := Point{}\n"
+	files, _ := testkit.parse_project(CODE)
+	client := testkit.start_in_process_server(t, files, testkit.default_options())
+	defer testkit.disconnect(client)
+	place := lsp.Position{4, 11}
+	params := lsp.Code_Action_Params {
+		text_document = {testkit.uri_in(client, "main.odin")},
+		range         = {place, place},
+	}
+	params.ctx.only = {lsp.REFACTOR_REWRITE}
+	actions, _ := testkit.request_result(client, "textDocument/codeAction", params, []lsp.Code_Action)
+	if !testing.expect_value(t, len(actions), 1) {
+		return
+	}
+	testkit.change_document(client, "main.odin", strings.concatenate({CODE, "\n"}))
+	answer, _ := testkit.wait_for_answer(client, testkit.send_request(client, "codeAction/resolve", actions[0]))
+	testing.expectf(t, strings.contains(answer.error, "changed"), "got %v", answer)
+}
+
+@(test)
+fill_fields_breaks_up_a_literal_in_a_do_body_which_still_parses :: proc(t: ^testing.T) {
+	expect_refactoring(t, FILL, `
+ package game
+ 
+ Point :: struct { x, y: int }
+ 
+ run :: proc(ready: bool) {
+ 	p: Point
+-	if ready do p = Point{<|>}
++	if ready do p = Point{
++		x = 0,
++		y = 0,
++	}
+ }
 `)
 }
