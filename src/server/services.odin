@@ -3,11 +3,13 @@ package server
 import "../cancellation"
 import "../index"
 import "../lsp"
+import "../sema"
 import "../service"
 import "../snapshot"
 import "../syntax"
 import "../tasks"
 import "../threads"
+import "base:runtime"
 
 @(private)
 Running_Service :: struct {
@@ -30,7 +32,7 @@ init_host :: proc(server: ^Server) {
 		allocator = server.allocator,
 		index_pool = &server.indexes,
 		server = server,
-		procedures = {submit = submit_background_work, submit_urgent = submit_urgent_work, notify = notify_client, post_to_owner = post_call},
+		procedures = {inactive_code = find_inactive_code, submit = submit_background_work, submit_urgent = submit_urgent_work, notify = notify_client, request = request_of_client, post_to_owner = post_call},
 	}
 }
 
@@ -114,6 +116,26 @@ tell_file_changed :: proc(server: ^Server, path: string) {
 }
 
 @(private = "file")
+find_inactive_code :: proc(host: ^service.Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator: runtime.Allocator) -> (inactive: service.Inactive_Code) {
+	server := (^Server)(host.server)
+	files := snapshot.begin_files(view)
+	defer snapshot.end_files(&files)
+	file := snapshot.hold_file(&files, path)
+	if file == nil {
+		return
+	}
+	session := new(sema.Session, context.temp_allocator)
+	session^ = sema.begin(&files, &server.semantics, stop)
+	defer sema.end(session)
+	spans := sema.inactive_code(session, file, context.temp_allocator)
+	inactive = {file.id, make([]service.Span, len(spans), allocator)}
+	for span, i in spans {
+		inactive.spans[i] = {span.start, span.end}
+	}
+	return
+}
+
+@(private = "file")
 submit_background_work :: proc(host: ^service.Host, run: proc(data: rawptr, stop: ^cancellation.Token), data: rawptr, discard: proc(data: rawptr)) {
 	submit_urgent_work(host, run, data, discard, .Background)
 }
@@ -146,6 +168,11 @@ discard_background_work :: proc(data: rawptr) {
 @(private = "file")
 notify_client :: proc(host: ^service.Host, method: string, params: any) {
 	send((^Server)(host.server), lsp.encode_notification(method, params, context.temp_allocator))
+}
+
+@(private = "file")
+request_of_client :: proc(host: ^service.Host, id, method: string) {
+	send((^Server)(host.server), lsp.encode_request(id, method, nil, context.temp_allocator))
 }
 
 @(private = "file")

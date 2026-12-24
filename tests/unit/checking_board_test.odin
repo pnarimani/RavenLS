@@ -2,6 +2,7 @@ package unit_tests
 
 import "../../src/arenas"
 import "../../src/lsp"
+import "../../src/service"
 import "../../src/services/checking"
 import "../../src/syntax"
 import "../../src/text"
@@ -119,6 +120,50 @@ compile_file :: proc(trial: ^Board_Trial, file: ^syntax.File, source: string, is
 		result.files = slice.clone([]checking.File_Result{{file, is_library, problems[:]}})
 	}
 	checking.apply_result(&trial.board, result)
+}
+
+@(private = "file")
+grey :: proc(trial: ^Board_Trial, source: string, path := "/game/main.odin", file_id := Maybe(syntax.File_Id){}) {
+	context.allocator = context.temp_allocator
+	marked, problem := testkit.parse_markers(source)
+	testing.expect_value(trial.t, problem, "")
+	spans := make([]service.Span, len(marked.ranges))
+	for range, i in marked.ranges {
+		spans[i] = {range.start, range.end}
+	}
+	checking.grey_out(&trial.board, path, {file_id.? or_else trial.current[path].id, spans}, "not compiled")
+}
+
+@(test)
+greyed_code_stays_greyed_while_typing_inside_it :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	type_version(&trial, 1, "package game\nwhen false {\n\ta := 1\n}\n")
+	expect_published(&trial)
+	stale := trial.current["/game/main.odin"].id
+	grey(&trial, "package game\nwhen false <hint: not compiled|{\n\ta := 1\n}|>\n")
+	expect_published(&trial, "/game/main.odin version 1: package game\nwhen false <hint: not compiled|{\n\ta := 1\n}|>\n")
+	type_version(&trial, 2, "package game\nwhen false {\n\ta := 123\n}\n")
+	expect_published(&trial)
+	checking.settle(&trial.board, trial.current["/game/main.odin"].id)
+	expect_published(&trial, "/game/main.odin version 2: package game\nwhen false <hint: not compiled|{\n\ta := 123\n}|>\n")
+	grey(&trial, "package game\nwhen false {\n\ta := 123\n}\n", file_id = stale)
+	expect_published(&trial)
+	grey(&trial, "package game\nwhen false {\n\ta := 123\n}\n")
+	expect_published(&trial, "/game/main.odin version 2: package game\nwhen false {\n\ta := 123\n}\n")
+}
+
+@(test)
+closing_a_document_ends_the_greying :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	type_version(&trial, 1, "package game\n")
+	grey(&trial, "<hint: not compiled|package game|>\n")
+	clear(&trial.published)
+	checking.close_document(&trial.board, "/game/main.odin")
+	expect_published(&trial, "/game/main.odin: package game\n")
 }
 
 @(test)

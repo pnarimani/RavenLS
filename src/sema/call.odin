@@ -2,6 +2,7 @@ package sema
 
 import "core:odin/ast"
 import "core:slice"
+import "core:strings"
 
 @(private)
 MAX_DISTANCE :: 10
@@ -846,23 +847,41 @@ check_configuration :: proc(c: ^Program, scope: ^Scope, node: ^ast.Call_Expr) ->
 	if !is_ident {
 		return default
 	}
+	text, is_defined := defined_value(c, name.name)
+	if !is_defined {
+		return default
+	}
+	switch text {
+	case "true":
+		return {mode = .Constant, type = basic(.Untyped_Bool), value = true}
+	case "false":
+		return {mode = .Constant, type = basic(.Untyped_Bool), value = false}
+	}
+	if number := parse_integer(text); number != nil {
+		return {mode = .Constant, type = basic(.Untyped_Integer), value = number}
+	}
+	if number := parse_float(text); number != nil {
+		return {mode = .Constant, type = basic(.Untyped_Float), value = number}
+	}
+	return {mode = .Constant, type = basic(.Untyped_String), value = text}
+}
+
+@(private = "file")
+defined_value :: proc(c: ^Program, name: string) -> (value: string, is_defined: bool) {
 	for define in c.settings.defines {
-		if define.name == name.name {
-			switch define.value {
-			case "true":
-				return {mode = .Constant, type = basic(.Untyped_Bool), value = true}
-			case "false":
-				return {mode = .Constant, type = basic(.Untyped_Bool), value = false}
-			}
-			if number := parse_integer(define.value); number != nil {
-				return {mode = .Constant, type = basic(.Untyped_Integer), value = number}
-			}
-			if number := parse_float(define.value); number != nil {
-				return {mode = .Constant, type = basic(.Untyped_Float), value = number}
-			}
-			return {mode = .Constant, type = basic(.Untyped_String), value = define.value}
+		if define.name == name {
+			return define.value, true
 		}
 	}
-	return default
+	for flag in c.settings.check_flags {
+		if !strings.has_prefix(flag, "-define:") {
+			continue
+		}
+		defined, separator, given := strings.partition(flag[len("-define:"):], "=")
+		if defined == name && separator != "" {
+			return given, true
+		}
+	}
+	return "", false
 }
 

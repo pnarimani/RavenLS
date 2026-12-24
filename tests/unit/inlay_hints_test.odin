@@ -297,3 +297,17 @@ step :: proc() {
 hints_count_utf16_columns_with_crlf_lines :: proc(t: ^testing.T) {
 	expect_hints(t, "\ufeffpackage main\r\n\r\nget :: proc(amount: int, other: int) -> int {\r\n\treturn 0\r\n}\r\n\r\nstep :: proc() {\r\n\t/* 😀 häh */ wert«: int» := get(«amount:»1, «other:»2)\r\n}\r\n")
 }
+
+@(test)
+one_letter_parameters_only_name_numbers_and_constants :: proc(t: ^testing.T) {
+	expect_hints(t, `
+package main
+
+place :: proc(s: string, x: int, b: bool) {}
+
+step :: proc(name: string, count: int, flag: bool) {
+	place(name, count, flag)
+	place("a", «x:»-2, «b:»true)
+}
+`)
+}

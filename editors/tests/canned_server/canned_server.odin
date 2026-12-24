@@ -16,6 +16,12 @@ HEAL :: "heal"
 SIGNATURE :: "heal :: proc(amount: int)"
 EXTRACTED :: "value"
 
+@(rodata)
+TOKEN_TYPES := []string{"function"}
+
+@(rodata)
+TAGS := []lsp.Diagnostic_Tag{.Unnecessary}
+
 FEATURES := []request.Feature {
 	{
 		methods = {
@@ -27,6 +33,8 @@ FEATURES := []request.Feature {
 			request.method("textDocument/formatting", format),
 			request.method("textDocument/rangeFormatting", format_range),
 			request.method("workspace/symbol", find_symbol),
+			request.method("textDocument/semanticTokens/full", colour_heal),
+			request.method("textDocument/inlayHint", hint_total),
 		},
 		completion = {complete = complete, trigger_characters = {"."}},
 		code_actions = {offer = extract_variable, kinds = {lsp.REFACTOR_EXTRACT}},
@@ -38,6 +46,11 @@ FEATURES := []request.Feature {
 			capabilities.range_formatting_provider = true
 			capabilities.workspace_symbol_provider = true
 			capabilities.rename_provider = lsp.Rename_Options{true}
+			capabilities.inlay_hint_provider = true
+			capabilities.semantic_tokens_provider = lsp.Semantic_Tokens_Options {
+				legend = {token_types = TOKEN_TYPES, token_modifiers = {}},
+				full   = lsp.Semantic_Tokens_Full{},
+			}
 		},
 	},
 }
@@ -59,7 +72,7 @@ main :: proc() {
 
 report_syntax_error :: proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File) {
 	_ = owner
-	diagnostics: [1]lsp.Diagnostic
+	diagnostics: [2]lsp.Diagnostic
 	count := 0
 	if extra := strings.index(file.text, "(5("); extra >= 0 {
 		diagnostics[0] = {
@@ -69,7 +82,42 @@ report_syntax_error :: proc(data: rawptr, owner: ^service.Owner, file: ^syntax.F
 		}
 		count = 1
 	}
+	if start := strings.index(file.text, "when false {"); start >= 0 {
+		diagnostics[count] = {
+			range    = text.range_at(file.text, file.lines, start, start + len("when false {"), .Utf16),
+			severity = .Hint,
+			message  = "not compiled for this target",
+			tags     = TAGS,
+		}
+		count += 1
+	}
 	service.notify((^service.Host)(data), "textDocument/publishDiagnostics", lsp.Publish_Diagnostics_Params{uri = file.uri, diagnostics = diagnostics[:count]})
+}
+
+colour_heal :: proc(ctx: ^request.Context, _: lsp.Text_Document_Params) -> (tokens: lsp.Semantic_Tokens) {
+	data := make([dynamic]u32)
+	previous: lsp.Position
+	for start in places_of(ctx.file.text, HEAL) {
+		position := request.range_of(ctx, ctx.file, start, start).start
+		column := position.character - (previous.character if position.line == previous.line else 0)
+		append(&data, u32(position.line - previous.line), u32(column), u32(len(HEAL)), 0, 0)
+		previous = position
+	}
+	tokens.data = data[:]
+	return
+}
+
+hint_total :: proc(ctx: ^request.Context, _: Range_Params) -> []lsp.Inlay_Hint {
+	places := places_of(ctx.file.text, "total")
+	if len(places) == 0 {
+		return {}
+	}
+	hints := make([]lsp.Inlay_Hint, 1)
+	label := make([]lsp.Inlay_Hint_Label_Part, 1)
+	label[0] = {value = ": int"}
+	end := places[0] + len("total")
+	hints[0] = {position = request.range_of(ctx, ctx.file, end, end).start, label = label, kind = .Type}
+	return hints
 }
 
 hover :: proc(ctx: ^request.Context, params: lsp.Text_Document_Position_Params) -> Maybe(lsp.Hover) {

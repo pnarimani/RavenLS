@@ -43,12 +43,25 @@ is_bare_constant :: proc(argument: ^ast.Expr) -> bool {
 }
 
 @(private = "file")
+is_bare_value :: proc(argument: ^ast.Expr) -> bool {
+	written := argument
+	if unary, is_unary := written.derived.(^ast.Unary_Expr); is_unary {
+		written = unary.expr
+	}
+	literal, is_literal := written.derived.(^ast.Basic_Lit)
+	return is_literal && literal.tok.kind != .String && literal.tok.kind != .Rune || is_bare_constant(written)
+}
+
+@(private = "file")
 says_itself :: proc(parameter: ^sema.Symbol, argument: ^ast.Expr) -> bool {
 	name := parameter.name
 	if name == "" || name == "_" || name == "args" || parameter.kind == .Type {
 		return true
 	}
 	if literal, is_literal := argument.derived.(^ast.Basic_Lit); is_literal && literal.tok.kind == .String && name == "fmt" {
+		return true
+	}
+	if len(name) == 1 && !is_bare_value(argument) {
 		return true
 	}
 	said := last_word(argument)

@@ -9,6 +9,7 @@ expect_definition :: testkit.expect_definition
 expect_definition_in_library :: testkit.expect_definition_in_library
 expect_diagnostics :: testkit.expect_diagnostics
 expect_highlights :: testkit.expect_highlights
+expect_hints :: testkit.expect_hints
 expect_hover :: testkit.expect_hover
 expect_library_references :: testkit.expect_library_references
 expect_first_completions :: testkit.expect_first_completions
@@ -41,6 +42,7 @@ expect_selections :: testkit.expect_selections
 expect_source_action :: testkit.expect_source_action
 expect_symbol_search :: testkit.expect_symbol_search
 expect_symbols :: testkit.expect_symbols
+expect_tokens :: testkit.expect_tokens
 expect_type_definition :: testkit.expect_type_definition
 start_indexed_server :: testkit.start_indexed_server
 start_server :: testkit.start_server

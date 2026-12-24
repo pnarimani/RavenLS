@@ -80,9 +80,10 @@ expect_range_tokens :: proc(target: Target, source: string, loc := #caller_locat
 	}
 }
 
-expect_token_delta :: proc(t: ^testing.T, source, diff: string, loc := #caller_location) {
+expect_token_delta :: proc(target: Target, source, diff: string, loc := #caller_location) {
 	context.allocator = context.temp_allocator
-	session, ok := begin_session(t, parse_or_report(t, source, loc), loc)
+	t := tester_of(target)
+	session, ok := begin_session(target, parse_or_report(t, source, loc), loc)
 	defer end_session(session)
 	if !ok {
 		return

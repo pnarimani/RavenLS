@@ -38,6 +38,27 @@ carry_over :: proc(problems: ^[dynamic]Problem, old_code, new_code: string) {
 	resize(problems, kept)
 }
 
+stretch_over :: proc(problems: ^[dynamic]Problem, old_code, new_code: string) {
+	if old_code == new_code {
+		return
+	}
+	edit := edit_between(old_code, new_code)
+	kept := 0
+	for problem in problems {
+		moved := problem
+		if problem.start < edit.start && edit.old_end < problem.end {
+			moved.end += edit.shift
+		} else if start, end, is_untouched := move_range(edit, problem.start, problem.end); is_untouched {
+			moved.start, moved.end = start, end
+		} else {
+			continue
+		}
+		problems[kept] = moved
+		kept += 1
+	}
+	resize(problems, kept)
+}
+
 @(private)
 Edit_Span :: struct {
 	start, old_end:   int,
