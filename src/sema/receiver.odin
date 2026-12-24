@@ -205,7 +205,7 @@ surroundings_of :: proc(c: ^Program, path: []^ast.Node, offset: int) -> (in_body
 	return
 }
 
-@(private = "file")
+@(private)
 is_given_context :: proc(scopes: []^ast.Node, offset: int) -> bool {
 	for node in scopes {
 		#partial switch scope in node.derived {
