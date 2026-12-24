@@ -1,56 +1,68 @@
 package odinls
 
-import com.intellij.codeInsight.navigation.actions.GotoDeclarationHandler
 import com.intellij.markdown.utils.doc.DocMarkdownToHtmlConverter
 import com.intellij.model.Pointer
+import com.intellij.model.Symbol
+import com.intellij.model.psi.ImplicitReferenceProvider
+import com.intellij.model.psi.PsiSymbolReference
+import com.intellij.navigation.NavigatableSymbol
+import com.intellij.openapi.actionSystem.ActionManager
+import com.intellij.openapi.actionSystem.AnAction
+import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.actionSystem.CommonDataKeys
+import com.intellij.openapi.actionSystem.IdeActions
+import com.intellij.openapi.actionSystem.ex.AnActionListener
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.readAction
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.editor.Document
-import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.fileEditor.FileDocumentManager
-import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.FileEditorManagerEvent
 import com.intellij.openapi.fileEditor.FileEditorManagerListener
-import com.intellij.openapi.fileEditor.OpenFileDescriptor
-import com.intellij.openapi.progress.util.ProgressIndicatorUtils
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ProjectFileIndex
+import com.intellij.openapi.util.TextRange
+import com.intellij.openapi.util.text.StringUtil
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.backend.documentation.DocumentationResult
+import com.intellij.platform.backend.documentation.DocumentationSymbol
 import com.intellij.platform.backend.documentation.DocumentationTarget
 import com.intellij.platform.backend.documentation.DocumentationTargetProvider
+import com.intellij.platform.backend.navigation.NavigationRequest
+import com.intellij.platform.backend.navigation.NavigationTarget
 import com.intellij.platform.backend.presentation.TargetPresentation
 import com.intellij.platform.lsp.api.LspServer
 import com.intellij.platform.lsp.api.LspServerManager
 import com.intellij.platform.lsp.api.LspServerState
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
-import com.intellij.psi.PsiManager
-import com.intellij.psi.impl.FakePsiElement
-import com.intellij.util.concurrency.AppExecutorUtil
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.withTimeoutOrNull
 import org.eclipse.lsp4j.DefinitionParams
 import org.eclipse.lsp4j.HoverParams
 import org.eclipse.lsp4j.Position
 import org.eclipse.lsp4j.Range
-import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 
 private const val TIMEOUT = 5000
 
-fun isLibraryFile(project: Project, file: VirtualFile) = file.isOdin && !ProjectFileIndex.getInstance(project).isInContent(file)
+fun isLibraryFile(project: Project, file: VirtualFile) =
+	file.isOdin && file.isInLocalFileSystem && !ProjectFileIndex.getInstance(project).isInContent(file)
 
 @Service(Service.Level.PROJECT)
 class LibraryOrigins(private val project: Project) {
 	private val roots = ConcurrentHashMap<VirtualFile, VirtualFile>()
 
-	fun cameFrom(file: VirtualFile, from: VirtualFile) {
-		if (!isLibraryFile(project, file) || !from.isOdin) return
+	@Volatile
+	var askedIn: VirtualFile? = null
+
+	fun selected(file: VirtualFile, from: VirtualFile) {
+		val isAskedFor = from == askedIn
+		askedIn = null
+		if (!isLibraryFile(project, file) || !from.isOdin || !from.isInLocalFileSystem) return
 		val root = (if (isLibraryFile(project, from)) roots[from] else rootOf(project, from)) ?: return
-		roots[file] = root
+		if (isAskedFor) roots[file] = root else roots.putIfAbsent(file, root)
 	}
 
 	fun serverFor(file: VirtualFile): LspServer? {
@@ -65,7 +77,17 @@ class LibrarySelected : FileEditorManagerListener {
 	override fun selectionChanged(event: FileEditorManagerEvent) {
 		val from = event.oldFile ?: return
 		val file = event.newFile ?: return
-		event.manager.project.service<LibraryOrigins>().cameFrom(file, from)
+		event.manager.project.service<LibraryOrigins>().selected(file, from)
+	}
+}
+
+class LibraryAsked : AnActionListener {
+	private val declarations = setOf(IdeActions.ACTION_GOTO_DECLARATION, IdeActions.ACTION_GOTO_TYPE_DECLARATION)
+
+	override fun beforeActionPerformed(action: AnAction, event: AnActionEvent) {
+		val project = event.project ?: return
+		val editor = event.getData(CommonDataKeys.EDITOR)?.takeIf { ActionManager.getInstance().getId(action) in declarations }
+		project.service<LibraryOrigins>().askedIn = editor?.let { FileDocumentManager.getInstance().getFile(it.document) }
 	}
 }
 
@@ -74,52 +96,78 @@ private fun position(document: Document, offset: Int): Position {
 	return Position(line, offset - document.getLineStartOffset(line))
 }
 
-class LibraryDeclaration : GotoDeclarationHandler {
-	override fun getGotoDeclarationTargets(sourceElement: PsiElement?, offset: Int, editor: Editor): Array<PsiElement>? {
-		val project = editor.project ?: return null
-		val file = FileDocumentManager.getInstance().getFile(editor.document) ?: return null
-		if (ApplicationManager.getApplication().isDispatchThread || !isLibraryFile(project, file)) return null
+private fun wordAt(text: CharSequence, offset: Int): TextRange? {
+	fun isPart(at: Int) = text[at].isLetterOrDigit() || text[at] == '_'
+	var start = offset
+	var end = offset
+	while (start > 0 && isPart(start - 1)) start--
+	while (end < text.length && isPart(end)) end++
+	return if (start < end) TextRange(start, end) else null
+}
+
+class LibraryDeclaration : ImplicitReferenceProvider {
+	override fun getImplicitReference(element: PsiElement, offsetInElement: Int): PsiSymbolReference? {
+		if (ApplicationManager.getApplication().isDispatchThread || element.firstChild != null) return null
+		val project = element.project
+		val file = element.containingFile.virtualFile ?: return null
+		if (!isLibraryFile(project, file)) return null
+		val document = FileDocumentManager.getInstance().getDocument(file) ?: return null
+		val start = element.textRange.startOffset
+		val offset = start + offsetInElement
+		val word = wordAt(document.charsSequence, offset) ?: return null
 		val server = project.service<LibraryOrigins>().serverFor(file) ?: return null
-		val parameters = DefinitionParams(server.getDocumentIdentifier(file), position(editor.document, offset))
-		val asked = AppExecutorUtil.getAppExecutorService().submit(Callable {
-			server.sendRequestSync(TIMEOUT) { it.textDocumentService.definition(parameters) }
-		})
-		val answer = try {
-			ProgressIndicatorUtils.awaitWithCheckCanceled(asked)
-		} finally {
-			asked.cancel(true)
-		} ?: return null
+		val parameters = DefinitionParams(server.getDocumentIdentifier(file), position(document, offset))
+		val answer = server.sendRequestSync(TIMEOUT) { it.textDocumentService.definition(parameters) } ?: return null
 		val places = if (answer.isLeft) answer.left.map { it.uri to it.range } else answer.right.map { it.targetUri to it.targetSelectionRange }
-		return places.mapNotNull { (uri, range) -> target(project, server, uri, range) }.toTypedArray()
+		val elsewhere = places.mapNotNull { (uri, range) -> place(project, server, uri, range) }
+			.filterNot { it.file == file && word.containsOffset(it.offset) }
+		if (elsewhere.isEmpty()) return null
+		return LibraryReference(element, word.shiftLeft(start), elsewhere)
 	}
 
-	private fun target(project: Project, server: LspServer, uri: String, range: Range): PsiElement? {
+	private fun place(project: Project, server: LspServer, uri: String, range: Range): LibraryPlace? {
 		val file = server.descriptor.findFileByUri(uri) ?: return null
-		val psi = PsiManager.getInstance(project).findFile(file) ?: return null
 		val document = FileDocumentManager.getInstance().getDocument(file) ?: return null
-		if (range.start.line >= document.lineCount) return null
-		val offset = (document.getLineStartOffset(range.start.line) + range.start.character).coerceAtMost(document.textLength)
-		return LibraryTarget(psi, offset)
+		val line = range.start.line
+		if (line >= document.lineCount) return null
+		val start = document.getLineStartOffset(line)
+		val declaration = document.getText(TextRange(start, document.getLineEndOffset(line))).trim()
+		return LibraryPlace(project, file, (start + range.start.character).coerceAtMost(document.textLength), declaration)
 	}
 }
 
-private class LibraryTarget(private val file: PsiFile, private val offset: Int) : FakePsiElement() {
-	override fun getParent() = file
+private class LibraryReference(
+	private val element: PsiElement,
+	private val range: TextRange,
+	private val places: List<LibraryPlace>,
+) : PsiSymbolReference {
+	override fun getElement() = element
 
-	override fun getTextOffset() = offset
+	override fun getRangeInElement() = range
 
-	override fun getName() = file.name
+	override fun resolveReference(): Collection<Symbol> = places
+}
 
-	override fun canNavigate() = true
+private data class LibraryPlace(val project: Project, val file: VirtualFile, val offset: Int, val declaration: String) :
+	NavigatableSymbol, DocumentationSymbol, DocumentationTarget {
+	override fun createPointer() = Pointer { takeIf { file.isValid } }
 
-	override fun navigate(requestFocus: Boolean) {
-		val place = OpenFileDescriptor(project, file.virtualFile, offset)
-		FileEditorManager.getInstance(project).openTextEditor(place, requestFocus)
-	}
+	override fun getNavigationTargets(project: Project) = listOf(LibraryTarget(this))
 
-	override fun equals(other: Any?) = other is LibraryTarget && other.file == file && other.offset == offset
+	override fun getDocumentationTarget() = this
 
-	override fun hashCode() = 31 * file.hashCode() + offset
+	override fun computePresentation() = TargetPresentation.builder(declaration).locationText(file.name).presentation()
+
+	override fun computeDocumentationHint() =
+		"<code>${StringUtil.escapeXmlEntities(declaration)}</code><br/>${StringUtil.escapeXmlEntities(file.name)}"
+}
+
+private data class LibraryTarget(val place: LibraryPlace) : NavigationTarget {
+	override fun createPointer() = Pointer { takeIf { place.file.isValid } }
+
+	override fun computePresentation() = place.computePresentation()
+
+	override fun navigationRequest() = NavigationRequest.sourceNavigationRequest(place.project, place.file, place.offset)
 }
 
 class LibraryDocumentation : DocumentationTargetProvider {

@@ -14,7 +14,7 @@
 		<fileIndentOptionsProvider implementation="odinls.OdinIndent" order="last"/>
 		<enterHandlerDelegate implementation="odinls.EnterBetweenBrackets"/>
 		<platform.lsp.serverSupportProvider implementation="odinls.OdinServerProvider"/>
-		<gotoDeclarationHandler implementation="odinls.LibraryDeclaration"/>
+		<psi.implicitReferenceProvider implementation="odinls.LibraryDeclaration"/>
 		<platform.backend.documentation.targetProvider implementation="odinls.LibraryDocumentation"/>
 		<applicationService serviceImplementation="odinls.OdinSettings"/>
 		<applicationConfigurable parentId="language" id="odinls" displayName="Odin" instance="odinls.OdinConfigurable"/>
@@ -29,6 +29,7 @@
 	</projectListeners>
 	<applicationListeners>
 		<listener class="odinls.RestartServer$WhenTrusted" topic="com.intellij.ide.trustedProjects.TrustedProjectsListener"/>
+		<listener class="odinls.LibraryAsked" topic="com.intellij.openapi.actionSystem.ex.AnActionListener"/>
 	</applicationListeners>
 	<actions>
 		<action id="odinls.restart" class="odinls.RestartServer" text="odinls: Restart Server"/>

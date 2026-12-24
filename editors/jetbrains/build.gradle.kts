@@ -31,6 +31,7 @@ dependencies {
 		bundledPlugin("com.intellij.modules.json")
 		bundledPlugin("org.jetbrains.plugins.textmate")
 		testFramework(TestFrameworkType.Platform)
+		testBundledModule("intellij.platform.vcs.impl")
 	}
 	testImplementation("junit:junit:4.13.2")
 }

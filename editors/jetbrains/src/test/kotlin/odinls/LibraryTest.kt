@@ -1,19 +1,30 @@
 package odinls
 
-import com.intellij.codeInsight.navigation.actions.GotoDeclarationHandler
+import com.intellij.codeInsight.navigation.CtrlMouseData
+import com.intellij.codeInsight.navigation.actions.GotoDeclarationOrUsageHandler2
+import com.intellij.diff.DiffContentFactory
+import com.intellij.diff.contents.DocumentContent
 import com.intellij.openapi.actionSystem.IdeActions
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.application.runReadActionBlocking
 import com.intellij.openapi.components.service
 import com.intellij.openapi.editor.Editor
+import com.intellij.openapi.editor.EditorFactory
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.progress.EmptyProgressIndicator
+import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.roots.ProjectFileIndex
+import com.intellij.openapi.util.Computable
+import com.intellij.openapi.util.TextRange
+import com.intellij.openapi.vcs.LocalFilePath
+import com.intellij.openapi.vcs.vfs.VcsVirtualFile
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess
 import com.intellij.platform.backend.documentation.impl.computeDocumentationBlocking
 import com.intellij.platform.lsp.api.LspServerManager
+import com.intellij.platform.lsp.api.LspServerState
 import com.intellij.platform.backend.documentation.DocumentationTargetProvider
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.util.concurrency.AppExecutorUtil
@@ -24,6 +35,7 @@ import java.util.concurrent.Callable
 class LibraryTest : ServerTestCase() {
 	override fun setUp() {
 		super.setUp()
+		VfsRootAccess.allowRootAccess(testRootDisposable, EDITORS.parent.toString())
 		service<OdinSettings>().serverPath = REAL
 		write("project/odinls.json", """{"collections": {"shared": "../libraries/shared", "engine": "../libraries/one"}}""")
 		write("other/odinls.json", """{"collections": {"shared": "../libraries/shared", "engine": "../libraries/two"}}""")
@@ -78,12 +90,73 @@ class LibraryTest : ServerTestCase() {
 		assertFalse(isInContent(current()))
 	}
 
+	fun `test looking at a tab of another project keeps the server of a library file`() {
+		openProject("other")
+		openProject("project")
+		goTo("run", "libraries/shared/tools/tools.odin", "run :: proc() {")
+		open(folder.resolve("other/app/app.odin"))
+		open(folder.resolve("libraries/shared/tools/tools.odin"))
+		goTo("start", "libraries/one/core/core.odin", "start :: proc() {}")
+	}
+
+	fun `test only the word under the mouse is underlined, with its declaration as the hint`() {
+		openProject("project")
+		goTo("run", "libraries/shared/tools/tools.odin", "run :: proc() {")
+		val editor = editor()
+		val at = editor.document.text.indexOf("start")
+		val data = checkNotNull(underlined(editor, at + 2))
+		assertEquals(listOf(TextRange(at, at + "start".length)), data.ranges)
+		assertTrue(data.isNavigatable)
+		val hint = checkNotNull(data.hintText)
+		assertTrue(hint, "start :: proc() {}" in hint && "core.odin" in hint)
+		assertNull(underlined(editor, editor.document.text.indexOf("\n\n") + 1))
+	}
+
+	fun `test go to definition on a definition leaves it out`() {
+		openProject("project")
+		goTo("run", "libraries/shared/tools/tools.odin", "run :: proc() {")
+		moveTo("run")
+		val offset = editor().caretModel.offset
+		assertNull(underlined(editor(), offset))
+		goDown()
+		giveTime(1000)
+		assertEquals(offset, editor().caretModel.offset)
+		assertTrue(current().path.endsWith("libraries/shared/tools/tools.odin"))
+	}
+
+	fun `test the old text of a diff and of the history of a file gets no answer`() {
+		openProject("project")
+		goTo("run", "libraries/shared/tools/tools.odin", "run :: proc() {")
+		val library = current()
+		val app = file(folder.resolve("project/app/app.odin"))
+		val before = "package old\n\nmain :: proc() {\n\tstart()\n\trun()\n}\n\nstart :: proc() {}\n"
+		for (file in listOf(library, app)) {
+			val path = LocalFilePath(file.path, false)
+			val diff = DiffContentFactory.getInstance().createFromBytes(fixture.project, before.toByteArray(), path) as DocumentContent
+			val revision = VcsVirtualFile(path, null)
+			WriteAction.run<RuntimeException> { revision.setContent(before.toByteArray()) }
+			val history = checkNotNull(FileDocumentManager.getInstance().getDocument(revision))
+			for (document in listOf(diff.document, history)) {
+				val editor = EditorFactory.getInstance().createEditor(document, fixture.project)
+				try {
+					for (name in listOf("start()", "run()")) {
+						val at = document.text.indexOf(name) + 1
+						assertNull("$name in the old ${file.name}", underlined(editor, at))
+						assertEquals("$name in the old ${file.name}", "", documentation(editor, at))
+					}
+				} finally {
+					EditorFactory.getInstance().releaseEditor(editor)
+				}
+			}
+		}
+	}
+
 	fun `test nothing is asked about a library file while no server runs`() {
 		openProject("project")
 		goTo("run", "libraries/shared/tools/tools.odin", "run :: proc() {")
 		moveTo("start")
 		LspServerManager.getInstance(fixture.project).stopServers(OdinServerProvider::class.java)
-		eventually("no server") { servers().none { it.state.name == "Running" } }
+		eventually("no server") { servers().none { it.state == LspServerState.Running } }
 		val began = System.nanoTime()
 		goDown()
 		assertTrue("it took too long", System.nanoTime() - began < 3_000_000_000L)
@@ -95,22 +168,18 @@ class LibraryTest : ServerTestCase() {
 		openProject("project")
 		goTo("run", "libraries/shared/tools/tools.odin", "run :: proc() {")
 		moveTo("start")
-		val handler = GotoDeclarationHandler.EP_NAME.extensionList.single { it.javaClass.name.startsWith("odinls.") }
 		val editor = editor()
 		val offset = editor.caretModel.offset
-		val element = checkNotNull(PsiDocumentManager.getInstance(fixture.project).getPsiFile(editor.document)).findElementAt(offset)
-		val processes = ProcessHandle.current().descendants().filter { it.info().command().orElse("") == REAL }.toList()
-		assertFalse(processes.isEmpty())
-		processes.forEach { signal("STOP", it.pid()) }
-		try {
+		val element = checkNotNull(psi(editor).findElementAt(offset))
+		whileSuspended {
 			val onUiThread = System.nanoTime()
-			assertNull(handler.getGotoDeclarationTargets(element, offset, editor))
+			assertNull(LibraryDeclaration().getImplicitReference(element, offset - element.textRange.startOffset))
 			assertTrue("the UI thread waited", System.nanoTime() - onUiThread < 500_000_000L)
 
 			var asked = 0
 			val request = ReadAction.nonBlocking(Callable {
 				asked++
-				handler.getGotoDeclarationTargets(element, offset, editor)
+				LibraryDeclaration().getImplicitReference(element, offset - element.textRange.startOffset)
 			}).submit(AppExecutorUtil.getAppExecutorService())
 			eventually("the request") { asked > 0 }
 			giveTime(300)
@@ -119,6 +188,41 @@ class LibraryTest : ServerTestCase() {
 			assertTrue("typing waited", System.nanoTime() - typing < 1_000_000_000L)
 			eventually("the request to give up", 30) { request.isDone }
 			assertNull(request.blockingGet(1000))
+		}
+	}
+
+	fun `test a request that is given up is cancelled at the server`() {
+		service<OdinSettings>().trace = Trace.VERBOSE
+		openProject("project")
+		goTo("run", "libraries/shared/tools/tools.odin", "run :: proc() {")
+		moveTo("start")
+		val editor = editor()
+		val offset = editor.caretModel.offset
+		val file = psi(editor)
+		val output = fixture.project.service<OdinOutput>()
+		assertFalse("cancelRequest" in output.text)
+		whileSuspended {
+			val indicator = EmptyProgressIndicator()
+			val request = AppExecutorUtil.getAppExecutorService().submit(Callable {
+				runCatching {
+					ProgressManager.getInstance().runProcess(Computable {
+						runReadActionBlocking { GotoDeclarationOrUsageHandler2.getCtrlMouseData(editor, file, offset) }
+					}, indicator)
+				}
+			})
+			giveTime(500)
+			indicator.cancel()
+			eventually("the request to give up", 30) { request.isDone }
+			eventually("the server to be told", 10) { "cancelRequest" in output.text }
+		}
+	}
+
+	private fun whileSuspended(work: () -> Unit) {
+		val processes = ProcessHandle.current().descendants().filter { it.info().command().orElse("") == REAL }.toList()
+		assertFalse(processes.isEmpty())
+		processes.forEach { signal("STOP", it.pid()) }
+		try {
+			work()
 		} finally {
 			processes.forEach { signal("CONT", it.pid()) }
 		}
@@ -131,7 +235,16 @@ class LibraryTest : ServerTestCase() {
 	}
 
 	private fun openProject(name: String) {
-		serverFor(open(folder.resolve("$name/app/app.odin")))
+		val file = open(folder.resolve("$name/app/app.odin"))
+		var selected = System.nanoTime()
+		eventually("a running server for $file") {
+			if (System.nanoTime() - selected > 3_000_000_000L) {
+				open(write("$name/notes.txt", ""))
+				fixture.openFileInEditor(file)
+				selected = System.nanoTime()
+			}
+			servers().any { it.state == LspServerState.Running && it.descriptor.isSupportedFile(file) }
+		}
 	}
 
 	private fun editor(): Editor = checkNotNull(FileEditorManager.getInstance(fixture.project).selectedTextEditor)
@@ -159,21 +272,34 @@ class LibraryTest : ServerTestCase() {
 	private fun goTo(name: String, file: String, line: String) {
 		moveTo(name)
 		val from = current().path
+		var asked: Long? = null
 		eventually("$name in $file, at ${current().path}: ${currentLine()}", 30) {
-			if (current().path == from) goDown()
+			if (current().path == from && asked.let { it == null || System.nanoTime() - it > 3_000_000_000L }) {
+				asked = System.nanoTime()
+				goDown()
+			}
 			current().path.endsWith(file) && currentLine().startsWith(line)
 		}
 	}
 
-	private fun documentation(): String {
-		val editor = editor()
-		val offset = editor.caretModel.offset
-		val file = checkNotNull(PsiDocumentManager.getInstance(fixture.project).getPsiFile(editor.document))
-		val found = AppExecutorUtil.getAppExecutorService().submit(Callable {
+	private fun psi(editor: Editor) = runReadActionBlocking { checkNotNull(PsiDocumentManager.getInstance(fixture.project).getPsiFile(editor.document)) }
+
+	private fun underlined(editor: Editor, offset: Int): CtrlMouseData? {
+		val file = psi(editor)
+		return later { runReadActionBlocking { GotoDeclarationOrUsageHandler2.getCtrlMouseData(editor, file, offset) } }
+	}
+
+	private fun documentation(editor: Editor = editor(), offset: Int = editor.caretModel.offset): String {
+		val file = psi(editor)
+		return later {
 			val targets = runReadActionBlocking { DocumentationTargetProvider.EP_NAME.extensionList.flatMap { it.documentationTargets(file, offset) }.map { it.createPointer() } }
 			targets.mapNotNull { computeDocumentationBlocking(it)?.html }.joinToString()
-		})
-		eventually("the documentation to be computed") { found.isDone }
+		}
+	}
+
+	private fun <T> later(work: () -> T): T {
+		val found = AppExecutorUtil.getAppExecutorService().submit(Callable { work() })
+		eventually("the answer") { found.isDone }
 		return found.get()
 	}
 
