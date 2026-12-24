@@ -163,7 +163,6 @@ edit_to_answer_at :: proc(recorder: ^Recorder, method, place, wanted: string) {
 	edit_and_ask(recorder, &conversation, method, start + strings.index(code[start:], place) + 1, wanted)
 }
 
-@(private = "file")
 edit_and_ask :: proc(recorder: ^Recorder, conversation: ^Conversation, method: string, offset: int, wanted: string) {
 	conversation.answers.wanted = wanted
 	code := conversation.project.code
@@ -187,7 +186,6 @@ edit_and_ask :: proc(recorder: ^Recorder, conversation: ^Conversation, method: s
 	}
 }
 
-@(private = "file")
 ask :: proc(conversation: ^Conversation, id: int, method: string, position: lsp.Position) {
 	request: string
 	if method == "textDocument/codeAction" {
