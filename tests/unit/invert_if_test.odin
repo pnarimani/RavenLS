@@ -2663,3 +2663,18 @@ invert_if_keeps_the_keyword_apart_from_its_condition :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+invert_if_keeps_else_apart_from_a_branch_written_with_do :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ 
+ run :: proc(ready: bool) {
+ 	total, other := 0, 1
+-	i<|>f ready {work()}else do total = other
++	if !ready do total = other else {work()}
+ }
+`)
+}

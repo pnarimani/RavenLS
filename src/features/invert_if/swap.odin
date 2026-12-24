@@ -34,6 +34,9 @@ plan_swap :: proc(source: ^Source, choice: Choice) -> (plan: Plan) {
 		new_body = code[other.start:other.end]
 	}
 	before := code[body.end:keyword]
+	if before == "" && strings.has_prefix(new_body, "do") {
+		before = " "
+	}
 	after := code[keyword + len("else"):start]
 	new_else, is_chain := as_else_if(source, choice, body, base, unit)
 	if !is_chain {
