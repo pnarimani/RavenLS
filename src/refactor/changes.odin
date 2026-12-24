@@ -5,6 +5,7 @@ import "../syntax"
 import "core:fmt"
 import "core:odin/ast"
 import "core:slice"
+import "core:strings"
 
 Change_Kind :: enum u8 {
 	Variable,
@@ -159,6 +160,9 @@ visit_changes :: proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
 	found := (^Scan)(visitor.data)
 	#partial switch value in node.derived {
 	case ^ast.Assign_Stmt:
+		for source in value.rhs {
+			note_boxing(found, source)
+		}
 		if value.op.kind != .In {
 			for target in value.lhs {
 				note_write(found, target, syntax.last_offset(value))
@@ -178,7 +182,20 @@ visit_changes :: proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
 		if tag, is_tag := value.tag.derived.(^ast.Assign_Stmt); is_tag && len(tag.rhs) > 0 {
 			note_aliases(found, tag.lhs, tag.rhs[0], value)
 		}
+	case ^ast.Value_Decl:
+		for declared in value.values {
+			note_boxing(found, declared)
+		}
+	case ^ast.Comp_Lit:
+		for element in value.elems {
+			note_boxing(found, value_of_argument(element))
+		}
 	case ^ast.Call_Expr:
+		if !writes_its_arguments_out(found, value) {
+			for argument in value.args {
+				note_boxing(found, value_of_argument(argument))
+			}
+		}
 		if !is_pure_call(found.session, found.file, value) {
 			append(&found.changes, Change{at = value.close.offset, kind = .Call, name = syntax.source_of(found.file, value.expr)})
 		}
@@ -191,6 +208,34 @@ visit_changes :: proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
 		note_result_writes(found, value)
 	}
 	return visitor
+}
+
+@(private = "file")
+note_boxing :: proc(found: ^Scan, value: ^ast.Expr) {
+	if value == nil {
+		return
+	}
+	expected := sema.base_type(sema.expected_of_expression(found.session, found.file, value))
+	if expected == nil {
+		return
+	}
+	if basic, is_basic := expected.variant.(sema.Basic); is_basic && basic.kind == .Any {
+		note_address(found, value, value.end.offset)
+	}
+}
+
+@(private = "file")
+writes_its_arguments_out :: proc(found: ^Scan, call: ^ast.Call_Expr) -> bool {
+	callee := ast.unparen_expr(call.expr)
+	if selector, is_selector := callee.derived.(^ast.Selector_Expr); is_selector {
+		callee = selector.field
+	}
+	operand, ok := sema.operand_of_expression(found.session, found.file, callee)
+	if !ok || operand.symbol == nil || operand.symbol.package_ == nil {
+		return false
+	}
+	directory := operand.symbol.package_.directory
+	return strings.has_suffix(directory, "/core/fmt") || strings.has_suffix(directory, "/core/log")
 }
 
 @(private = "file")

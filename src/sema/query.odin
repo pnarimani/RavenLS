@@ -115,6 +115,12 @@ type_of :: proc(session: ^Session, symbol: ^Symbol) -> ^Type {
 	return type_of_symbol(program_of(session), symbol) if symbol != nil else nil
 }
 
+is_passed_by_reference :: proc(session: ^Session, symbol: ^Symbol) -> bool {
+	c := program_of(session)
+	size, ok := size_of_type(c, type_of_symbol(c, symbol))
+	return ok && size > 2 * size_of(rawptr)
+}
+
 expected_type_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> ^Type {
 	place, is_found := visit_place(session, file, offset)
 	if !is_found {

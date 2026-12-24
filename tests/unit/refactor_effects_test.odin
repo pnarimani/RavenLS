@@ -460,3 +460,47 @@ refactorings_see_writes_to_locals_that_outlive_the_call :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+refactorings_see_writes_through_a_value_that_was_boxed :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, MAY_CHANGE, `
+ package game
+
+ run :: proc() {
+ 	x := 1
+ 	a: any = x
+ 	o<|>ld := x
+ 	(^int)(a.data)^ = 9
+ 	_ = old
+ }
+`)
+	expect_refused_refactoring(t, INLINE, CHANGED, `
+ package game
+
+ set :: proc(value: any) {}
+
+ run :: proc() {
+ 	x := 1
+ 	o<|>ld := x
+ 	set(x)
+ 	_ = old
+ }
+`)
+}
+
+@(test)
+refactorings_see_that_a_large_parameter_is_passed_by_reference :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, MAY_CHANGE, `
+ package game
+
+ Big :: struct { a: [64]int }
+
+ g: Big
+
+ run :: proc(p: Big) {
+ 	o<|>ld := p.a[3]
+ 	g.a[3] = 9
+ 	_ = old
+ }
+`)
+}

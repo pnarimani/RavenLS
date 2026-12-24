@@ -215,6 +215,8 @@ note_read :: proc(found: ^Scan, effects: ^Effects, ident: ^ast.Ident) {
 	case .Parameter:
 		if is_assignable(symbol) {
 			note_variable(found, effects, symbol)
+		} else {
+			effects.reads_memory ||= sema.is_passed_by_reference(found.session, symbol)
 		}
 	case .Field:
 		if is_member(name) {
