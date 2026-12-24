@@ -119,14 +119,19 @@ check_group :: proc(plan: ^refactor.Plan, checked: refactor.Checked_File, group:
 	signatures := make([dynamic]string)
 	for member in search.found.args {
 		occurrence, is_found := sema.occurrence_at(checked.new_session, checked.new_file, member.end.offset - 1)
-		if !is_found {
-			continue
+		type: ^sema.Type
+		if is_found {
+			type = sema.base_type(sema.type_of(checked.new_session, occurrence.symbol))
 		}
-		type := sema.base_type(sema.type_of(checked.new_session, occurrence.symbol))
-		if type == nil {
-			continue
+		procedure: sema.Procedure
+		is_procedure: bool
+		if type != nil {
+			procedure, is_procedure = type.variant.(sema.Procedure)
 		}
-		procedure := type.variant.(sema.Procedure) or_continue
+		if !is_procedure {
+			refactor.refusef(plan, "a member of a procedure group cannot be read, in %s", refactor.place_of(plan.search, checked.old_file, group.offset))
+			return
+		}
 		builder := strings.builder_make()
 		for parameter in procedure.parameters {
 			strings.write_string(&builder, sema.text_of_type(checked.new_session, sema.type_of(checked.new_session, parameter)))
