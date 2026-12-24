@@ -674,3 +674,22 @@ delete_parameter_keeps_a_typeid_beside_it_whole :: proc(t: ^testing.T) {
  }
 `, is_indexed = true)
 }
+
+@(test)
+delete_parameter_does_not_move_a_call_that_runs_something_later :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, DELETE_PARAMETER, "'hold()' has effects and runs something at the end of the block around it", `
+ package game
+
+ release :: proc() {}
+
+ @(deferred_none=release)
+ hold :: proc() -> int { return 1 }
+
+ open :: proc(<|>flags: int) {}
+
+ run :: proc() {
+ 	if open(hold()); true {
+ 	}
+ }
+`, is_indexed = true)
+}

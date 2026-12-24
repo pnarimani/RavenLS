@@ -373,6 +373,9 @@ keeping_problem :: proc(found: ^refactor.Scan, call: Found_Call, value: ^ast.Exp
 	case ^ast.Implicit_Selector_Expr, ^ast.Ternary_If_Expr, ^ast.Ternary_When_Expr, ^ast.Auto_Cast:
 		return "has no type on its own"
 	}
+	if refactor.effects_of(found, value).runs_later != "" {
+		return "runs something at the end of the block around it"
+	}
 	anchor, reason := refactor.anchor_of(call.path, call.at)
 	if reason != "" {
 		return reason
