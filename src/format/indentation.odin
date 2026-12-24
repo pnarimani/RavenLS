@@ -193,7 +193,8 @@ continue_line :: proc(state: ^State, owner: ^Line, old: string) -> Indentation {
 	}
 	rest := old[len(owner.old_indentation):]
 	if owner.indentation.rest != "" {
-		return {owner.indentation.levels, strings.concatenate({owner.indentation.rest, rest})}
+		spaces, _ := strings.replace_all(rest, "\t", strings.repeat(" ", state.style.tab_width))
+		return {owner.indentation.levels, strings.concatenate({owner.indentation.rest, spaces})}
 	}
 	levels := owner.indentation.levels
 	if state.space_unit > 0 && keeps_its_bytes_as_levels(state, rest) {

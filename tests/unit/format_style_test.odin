@@ -1,6 +1,7 @@
 package unit_tests
 
 import "../../src/format"
+import "core:strings"
 import "core:testing"
 
 @(test)
@@ -91,6 +92,17 @@ a_block_that_ends_outside_a_turned_off_region_settles_after_one_run :: proc(t: ^
 	once := format.apply(code, format.edits_of(code))
 	testing.expect_value(t, once, "package game\n\nmain :: proc() {\n\ta := 1\n// odinls: format off\n    g :: proc() {\n        b :=  2\n// odinls: format on\n\t}\n}\n")
 	testing.expect_value(t, format.apply(once, format.edits_of(once)), once)
+}
+
+@(test)
+a_list_wrapped_on_a_hung_line_gets_spaces_past_the_hanging :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	code := "package game\n\nmain :: proc() {\n\tif has(name) ||\n\t   has(label, \"a long enough text\", more) {\n\t}\n}\n"
+	style := format.DEFAULT_STYLE
+	style.line_width = 30
+	once := format.apply(code, format.edits_of(code, style))
+	testing.expect(t, !strings.contains(once, " \t"))
+	testing.expect_value(t, format.apply(once, format.edits_of(once, style)), once)
 }
 
 @(test)
