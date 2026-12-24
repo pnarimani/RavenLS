@@ -46,8 +46,9 @@ body_of :: proc(code: string, statement: ^ast.Stmt) -> (body: Body, ok: bool) {
 		body.is_inline, body.is_tidy = true, true
 		return body, true
 	}
-	body.head = code[open + 1:line_end(code, open)]
-	body.from = next_line(code, open)
+	head_end := line_end_past_comments(code, open + 1)
+	body.head = code[open + 1:head_end]
+	body.from = next_line(code, head_end)
 	body.to = max(body.from, end_of_line_before(code, close))
 	body.is_tidy = is_trivia(body.head) && starts_line(code, close)
 	return body, true
@@ -97,6 +98,23 @@ line_end :: proc(code: string, offset: int) -> int {
 		end -= 1
 	}
 	return end
+}
+
+@(private)
+line_end_past_comments :: proc(code: string, offset: int) -> int {
+	end := line_end(code, offset)
+	scanner: tokenizer.Tokenizer
+	tokenizer.init(&scanner, code[offset:], "", nil)
+	for {
+		token := tokenizer.scan(&scanner)
+		at := offset + token.pos.offset
+		if token.kind == .EOF || at >= end {
+			return end
+		}
+		if token.kind == .Comment && at + len(token.text) > end {
+			end = line_end(code, at + len(token.text))
+		}
+	}
 }
 
 @(private)

@@ -3123,3 +3123,107 @@ invert_if_does_not_trade_a_zero_test_where_the_sign_differs_per_target :: proc(t
  }
 `)
 }
+
+@(test)
+invert_if_keeps_a_comment_over_several_lines_whole_beside_a_brace :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ 
+ run :: proc(c: bool) {
+-	i<|>f c {
+-		work()
++	if !c {
++		return
+ 	} /* a
+ 	b */
++	work()
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ 
+ run :: proc(c: bool) {
+-	i<|>f c { /* a
++	if !c { /* a
+ 	b */
+-		work()
++		return
+ 	}
++	work()
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ 
+ run :: proc(c: bool) {
+-	i<|>f c {
+-		return
++	if !c {
++		work()
+ 	} /* a
+ 	b */
+-	work()
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ 
+ run :: proc(c: bool) {
+-	i<|>f c {
+-		work()
+-		return /* a
+-		b */
++	if !c {
++		return
+ 	}
++	work()
++	/* a
++	b */
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ 
+ run :: proc(c: bool, n: int) {
+ 	switch n {
+ 	case 1:
+-		i<|>f c {
+-			return
++		if !c {
++			work() /* a
++			b */
+ 		}
+-		work() /* a
+-		b */
+ 	case:
+ 		work()
+ 	}
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ 
+ run :: proc(c: bool) {
+-	i<|>f c {
+-		work()
++	if !c {
+ 		return
+ 	} /* a
+ 	b */
++	work()
+ 	return
+ }
+`)
+}

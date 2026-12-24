@@ -122,7 +122,7 @@ plan_exit :: proc(source: ^Source, choice: Choice, around: Surroundings, exit: E
 		}
 		end = other.end
 	}
-	close_line := code[end:line_end(code, end)]
+	close_line := code[end:line_end_past_comments(code, end)]
 	switch {
 	case choice.label != nil:
 		return {problem = "the 'if' has a label"}
@@ -170,9 +170,9 @@ plan_exit :: proc(source: ^Source, choice: Choice, around: Surroundings, exit: E
 			jump = reindented(code, start, other.to, indentation(code, start), inner)
 		}
 	case moves_exit:
-		from := next_line(code, body.end)
+		from := next_line(code, body.end + len(close_line))
 		copied_start, copied_end := statement_start(code, exit.copied), syntax.last_offset(exit.copied)
-		to := line_end(code, copied_end)
+		to := line_end_past_comments(code, copied_end)
 		if !starts_line(code, copied_start) || !is_trivia(code[copied_end:to]) {
 			return {problem = "the code after the 'if' shares its line with other code"}
 		}
@@ -252,7 +252,7 @@ moved_body :: proc(code: string, body: Body, count: int, from, to, nl: string) -
 		jump := body.statements[count]
 		start := statement_start(code, jump)
 		jump_end := syntax.last_offset(jump)
-		comment = strings.trim_space(code[jump_end:max(jump_end, min(line_end(code, jump_end), body.to))])
+		comment = strings.trim_space(code[jump_end:max(jump_end, min(line_end_past_comments(code, jump_end), body.to))])
 		if starts_line(code, start) && line_start(code, start) > body.from {
 			end = end_of_line_before(code, start)
 		} else {
@@ -264,6 +264,7 @@ moved_body :: proc(code: string, body: Body, count: int, from, to, nl: string) -
 	if comment == "" {
 		return text
 	}
+	comment, _ = strings.replace_all(comment, strings.concatenate({"\n", from}), strings.concatenate({"\n", to}))
 	return strings.concatenate({text, nl, to, comment})
 }
 

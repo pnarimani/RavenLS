@@ -84,7 +84,7 @@ Parts :: struct {
 plan_wrap :: proc(source: ^Source, choice: Choice, around: Surroundings, guard: Guard) -> (plan: Plan) {
 	code := source.file.text
 	body, _ := body_of(code, choice.body)
-	close_line := code[body.end:line_end(code, body.end)]
+	close_line := code[body.end:line_end_past_comments(code, body.end)]
 	switch {
 	case choice.label != nil:
 		return {problem = "the 'if' has a label"}
@@ -142,7 +142,7 @@ plan_wrap :: proc(source: ^Source, choice: Choice, around: Surroundings, guard: 
 		return {problem = problem}
 	}
 
-	from := after_blank_lines(code, next_line(code, body.end))
+	from := after_blank_lines(code, next_line(code, body.end + len(close_line)))
 	problem := ""
 	if .Common_End in guard.forms {
 		if problem = check_common_end(source, choice, around, guard.jump, last, parts, declared[:]); problem == "" {
@@ -190,7 +190,7 @@ split_body :: proc(parts: ^Parts, jump: ^ast.Stmt) {
 @(private = "file")
 end_of_rest :: proc(code: string, around: Surroundings, last: ^ast.Stmt) -> (end: int, ok: bool) {
 	last_end := syntax.last_offset(last)
-	end = line_end(code, last_end)
+	end = line_end_past_comments(code, last_end)
 	if !is_trivia(code[last_end:end]) {
 		return
 	}
