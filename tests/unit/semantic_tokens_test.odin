@@ -317,3 +317,53 @@ step :: proc(x: int) {
  }
 `)
 }
+
+@(test)
+types_are_coloured_where_they_are_used :: proc(t: ^testing.T) {
+	expect_tokens(t, `
+package <namespace: declaration|spatial|>
+
+import "core:dynlib"
+
+<enum: declaration|Status|> :: enum <type: defaultLibrary|i32|> {<enum_member: declaration|Success|>, <enum_member: declaration|Failure|>}
+<type: declaration|Context|> :: distinct <type: defaultLibrary|rawptr|>
+<type: declaration|Binaural_Effect|> :: distinct <type: defaultLibrary|rawptr|>
+<struct: declaration|Context_Settings|> :: struct {<property: declaration|version|>: <type: defaultLibrary|u32|>}
+<struct: declaration|Audio_Buffer|> :: struct {<property: declaration|channels|>: <type: defaultLibrary|i32|>}
+
+<struct: declaration|Api|> :: struct {
+	<property: declaration|ContextCreate|>:       proc "c" (<parameter: declaration readonly|settings|>: ^<struct|Context_Settings|>, <parameter: declaration readonly|ctx|>: ^<type|Context|>) -> <enum|Status|>,
+	<property: declaration|BinauralEffectApply|>: proc "c" (<parameter: declaration readonly|effect|>: <type|Binaural_Effect|>, <parameter: declaration readonly|input|>, <parameter: declaration readonly|output|>: ^<struct|Audio_Buffer|>) -> <enum|Status|>,
+	<property: declaration|__handle|>:            <namespace: defaultLibrary|dynlib|>.<type: defaultLibrary|Library|>,
+}
+
+<struct: declaration|Spatial|> :: struct {
+	<property: declaration|api|>:         <struct|Api|>,
+	<property: declaration|ctx|>:         <type|Context|>,
+	<property: declaration|effects|>:     []<type|Binaural_Effect|>,
+	<property: declaration|left|>, <property: declaration|right|>: []<type: defaultLibrary|f32|>,
+}
+
+<function: declaration|init|> :: proc(<parameter: declaration readonly|s|>: ^<struct|Spatial|>, <parameter: declaration readonly|rate|>, <parameter: declaration readonly|slots|>: <type: defaultLibrary|int|>, <parameter: declaration readonly|library|> := "") -> <type: defaultLibrary|bool|> {
+	<parameter: readonly|s|>^ = {}
+	<variable: declaration|path|> := <parameter: readonly|library|>
+	<variable: declaration|count|>, <variable: declaration|loaded|> := <namespace: defaultLibrary|dynlib|>.<function: defaultLibrary|initialize_symbols|>(&<parameter: readonly|s|>.<property|api|>, <variable|path|>, "ipl")
+	return <variable|loaded|> && <variable|count|> > 0
+}
+`)
+}
+
+@(test)
+a_call_through_a_selector_colours_each_name_once :: proc(t: ^testing.T) {
+	expect_tokens(t, `
+package <namespace: declaration|main|>
+
+<struct: declaration|Visitor|> :: struct {
+	<property: declaration|visit|>: proc(<parameter: declaration readonly|v|>: ^<struct|Visitor|>, <parameter: declaration readonly|depth|>: <type: defaultLibrary|int|>),
+}
+
+<function: declaration|walk|> :: proc(<parameter: declaration readonly|v|>: ^<struct|Visitor|>) {
+	<parameter: readonly|v|>-><property|visit|>(1)
+}
+`)
+}
