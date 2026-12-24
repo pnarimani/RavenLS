@@ -2,7 +2,13 @@ package odinls
 
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
+import com.intellij.find.actions.FindUsagesAction
+import com.intellij.ide.DataManager
 import com.intellij.codeInsight.template.impl.TemplateManagerImpl
+import com.intellij.find.usages.api.PsiUsage
+import com.intellij.find.usages.api.UsageOptions
+import com.intellij.find.usages.impl.AllSearchOptions
+import com.intellij.find.usages.impl.buildQuery
 import com.intellij.lang.documentation.ide.IdeDocumentationTargetProvider
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
@@ -16,6 +22,8 @@ import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.vfs.VfsUtil
+import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.platform.backend.documentation.impl.computeDocumentationBlocking
 import java.nio.file.Files
 
@@ -93,6 +101,7 @@ class FeaturesTest : ServerTestCase() {
 				fixture.performEditorAction(IdeActions.ACTION_EDITOR_REFORMAT)
 				editor.document.text
 			}
+			"references" -> expect(row) { usagesAt(offset) }
 			"rename" -> {
 				TemplateManagerImpl.setTemplateTesting(testRootDisposable)
 				eventually("a field for the new name") {
@@ -141,14 +150,26 @@ class FeaturesTest : ServerTestCase() {
 		}
 	}
 
+	private fun usagesAt(offset: Int): String {
+		fixture.editor.caretModel.moveToOffset(offset)
+		val scope = UsageOptions.createOptions(GlobalSearchScope.projectScope(fixture.project))
+		return DataManager.getInstance().getDataContext(fixture.editor.component).getData(FindUsagesAction.SEARCH_TARGETS).orEmpty()
+			.flatMap { buildQuery(fixture.project, it, AllSearchOptions(scope, false)).findAll() }
+			.filterIsInstance<PsiUsage>()
+			.joinToString("\n") { lineAt(it.file.virtualFile, it.range.startOffset) }
+	}
+
+	private fun lineAt(file: VirtualFile, offset: Int): String {
+		val document = checkNotNull(FileDocumentManager.getInstance().getDocument(file))
+		return "${folder.resolve("project").relativize(file.toNioPath())}: ${document.text.lines()[document.getLineNumber(offset)]}"
+	}
+
 	private fun wordAtCaret(editor: Editor): String =
 		editor.document.text.substring(editor.caretModel.offset).takeWhile { it.isLetterOrDigit() || it == '_' }
 
 	private fun currentLine(): String {
 		val editor = checkNotNull(FileEditorManager.getInstance(fixture.project).selectedTextEditor)
-		val file = checkNotNull(FileDocumentManager.getInstance().getFile(editor.document))
-		val line = editor.document.text.lines()[editor.caretModel.logicalPosition.line]
-		return "${folder.resolve("project").relativize(file.toNioPath())}: $line"
+		return lineAt(checkNotNull(FileDocumentManager.getInstance().getFile(editor.document)), editor.caretModel.offset)
 	}
 
 	private fun allTexts() = listOf("main.odin", "game/player.odin").joinToString("\n") {
