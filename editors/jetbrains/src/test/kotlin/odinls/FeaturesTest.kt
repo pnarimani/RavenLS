@@ -50,16 +50,17 @@ class FeaturesTest : ServerTestCase() {
 		val rows = Gson().fromJson(Files.readString(EDITORS.resolve("tests/features.json")), Array<Row>::class.java)
 		val failures = mutableListOf<Throwable>()
 		for (row in rows) {
+			var reason = ""
 			val result = when {
 				!isReady(row) -> "pending "
 				row.check == "rename" && !canRename -> "too old "
 				else -> runCatching { check(row) }.fold({ "ok      " }, {
 					failures += AssertionError(row.check, it)
-					println("${row.check} ${row.title.orEmpty()}: ${it.stackTraceToString()}")
+					reason = " ${row.title.orEmpty()}: ${it.message}".replace("\n", " ")
 					"FAILED  "
 				})
 			}
-			println("$result ${row.check}")
+			println("$result ${row.check}$reason")
 			forgetEdits()
 		}
 		failures.firstOrNull()?.let { first ->
