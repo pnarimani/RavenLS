@@ -1,5 +1,6 @@
 package unit_tests
 
+import "../testkit"
 import "core:testing"
 
 EXTRACT :: "Extract variable"
@@ -705,6 +706,54 @@ extract_variable_ignores_syntax_errors_elsewhere :: proc(t: ^testing.T) {
  
  broken :: proc() {
  	x :=
+ }
+`)
+}
+
+@(test)
+extract_variable_keeps_line_ends_and_counts_columns_in_utf16 :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, "\n package game\r\n \r\n run :: proc(a: int) {\r\n+\tproduct := a * 2\r\n-\tlog(\"h\u00e9llo \U0001F600\", <sel|a * 2|>)\r\n+\tlog(\"h\u00e9llo \U0001F600\", product)\r\n }\r\n \r\n log :: proc(text: string, value: int) {}\r\n")
+}
+
+@(test)
+extract_variable_edits_at_once_for_an_editor_that_cannot_resolve :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	options := testkit.default_options()
+	options.eager_code_actions = true
+	files, _ := testkit.parse_project("package game\n\nrun :: proc(a: int) -> int {\n\treturn a * 2\n}\n")
+	client := testkit.start_in_process_server(t, files, options)
+	defer testkit.disconnect(client)
+	expect_refactoring(client, EXTRACT, `
+ package game
+ 
+ run :: proc(a: int) -> int {
+-	return <sel|a * 2|>
++	product := a * 2
++	return product
+ }
+`)
+}
+
+@(test)
+extract_variable_works_for_files_of_other_targets :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+=== game/start_windows.odin
+ package game
+ 
+ run :: proc(a: int) -> int {
+-	return <sel|a * 2|>
++	product := a * 2
++	return product
+ }
+`)
+	expect_refactoring(t, EXTRACT, `
+ #+build windows
+ package game
+ 
+ run :: proc(a: int) -> int {
+-	return <sel|a * 2|>
++	product := a * 2
++	return product
  }
 `)
 }

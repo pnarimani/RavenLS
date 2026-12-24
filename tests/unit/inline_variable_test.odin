@@ -571,3 +571,30 @@ run :: proc() -> int {
 }
 `)
 }
+
+@(test)
+inline_constant_reaches_the_files_of_other_targets :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE_CONSTANT, `
+=== main.odin
+ package game
+ 
+-SI<|>ZE :: 4
+-
+ first :: proc() -> int {
+-	return SIZE
++	return 4
+ }
+=== start_windows.odin
+ package game
+ 
+ second :: proc() -> int {
+-	return SIZE
++	return 4
+ }
+`, is_indexed = true)
+}
+
+@(test)
+inline_variable_skips_a_byte_order_mark_and_keeps_line_ends :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE, "\n \ufeffpackage game\r\n \r\n run :: proc(a: int) -> int {\r\n-\tpro<|>duct := a * 2\r\n-\treturn product + 1\r\n+\treturn a * 2 + 1\r\n }\r\n")
+}
