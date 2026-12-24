@@ -36,9 +36,7 @@ class OdinServerProvider : LspServerSupportProvider {
 			project.service<ServerProblems>().missing(setting)
 			return
 		}
-		val roots = project.service<OdinRoots>()
-		if (file.isOdin) roots.enter(file)
-		roots.rootOf(file)?.let { serverStarter.ensureServerStarted(OdinServer(project, it, program)) }
+		rootOf(project, file)?.let { serverStarter.ensureServerStarted(OdinServer(project, it, program)) }
 	}
 
 	override fun createLspServerWidgetItem(lspServer: LspServer, currentFile: VirtualFile?) =
@@ -76,7 +74,7 @@ private class OdinServer(project: Project, private val root: VirtualFile, privat
 		}
 	}
 
-	override fun isSupportedFile(file: VirtualFile) = file.isOdin && project.service<OdinRoots>().rootOf(file) == root
+	override fun isSupportedFile(file: VirtualFile) = file.isOdin && rootOf(project, file) == root
 
 	override fun getLanguageId(file: VirtualFile) = "odin"
 

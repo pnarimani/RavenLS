@@ -3,8 +3,13 @@ package odinls
 import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.notification.Notification
 import com.intellij.notification.Notifications
+import com.intellij.openapi.util.io.NioFiles
+import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess
 import com.intellij.openapi.components.service
 import com.intellij.platform.lsp.api.LspServerState
+import com.intellij.testFramework.PsiTestUtil
+import java.nio.file.Files
+import java.nio.file.Path
 
 class ServerTest : ServerTestCase() {
 	fun `test the closest settings file decides the root`() {
@@ -23,27 +28,34 @@ class ServerTest : ServerTestCase() {
 		assertEquals(folder.resolve("other"), rootOf(serverFor(open(write("other/a/b/health.odin")))))
 	}
 
-	fun `test library files use the server of the file before`() {
+	fun `test files of an attached Odin installation use the server of the project`() {
 		write("odin/.git/HEAD")
 		write("odin/base/runtime/core.odin")
 		val library = write("odin/core/health/health.odin")
-		val loose = write("loose/health.odin")
-		write("collection/.git/HEAD")
-		val collection = write("collection/health.odin")
-		write("other/.git/HEAD")
-		val main = open(folder.resolve("project/main.odin"))
-		val first = serverFor(main)
-		assertSame(first, serverFor(open(library)))
-		assertSame(first, serverFor(open(loose)))
-		assertSame(first, serverFor(open(collection)))
-		assertSize(1, servers())
+		PsiTestUtil.addContentRoot(fixture.module, file(folder.resolve("odin")))
+		service<OdinSettings>().trace = Trace.VERBOSE
+		val server = serverFor(open(folder.resolve("project/main.odin")))
+		open(library)
+		val output = fixture.project.service<OdinOutput>()
+		eventually("the library file at the server") {
+			output.text.lines().any { "textDocument/didOpen" in it && "odin/core/health/health.odin" in it }
+		}
+		assertSame(server, servers().single())
+	}
 
-		val second = serverFor(open(write("other/health.odin")))
-		assertNotSame(first, second)
-		assertSame(second, serverFor(open(write("odin/core/health/second.odin"))))
-		open(folder.resolve("project/main.odin"))
-		assertSame(first, serverFor(open(write("odin/core/health/third.odin"))))
-		assertSize(2, servers())
+	fun `test a file without a marker belongs to the project folder`() {
+		val outside = Files.createTempDirectory(Path.of(System.getenv("TMPDIR") ?: "/tmp"), "odinls").toRealPath()
+		try {
+			VfsRootAccess.allowRootAccess(testRootDisposable, outside.toString())
+			PsiTestUtil.addContentRoot(fixture.module, file(outside))
+			Files.createDirectories(outside.resolve("vendor/foo/.git"))
+			val vendored = Files.writeString(outside.resolve("vendor/foo/a.odin"), "package foo\n")
+			val loose = Files.writeString(outside.resolve("loose.odin"), "package loose\n")
+			assertEquals(outside.resolve("vendor/foo"), rootOf(serverFor(open(vendored))))
+			assertEquals(folder.resolve("project"), rootOf(serverFor(open(loose))))
+		} finally {
+			NioFiles.deleteRecursively(outside)
+		}
 	}
 
 	fun `test nothing starts in an untrusted project until it is trusted`() {

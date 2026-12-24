@@ -25,9 +25,6 @@
 	<applicationListeners>
 		<listener class="odinls.RestartServer$WhenTrusted" topic="com.intellij.ide.trustedProjects.TrustedProjectsListener"/>
 	</applicationListeners>
-	<projectListeners>
-		<listener class="odinls.OdinRoots$Follower" topic="com.intellij.openapi.fileEditor.FileEditorManagerListener"/>
-	</projectListeners>
 	<actions>
 		<action id="odinls.restart" class="odinls.RestartServer" text="odinls: Restart Server"/>
 		<action id="odinls.output" class="odinls.OdinOutput$Show" text="odinls: Show Output"/>
