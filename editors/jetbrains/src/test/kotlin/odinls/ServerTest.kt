@@ -6,6 +6,8 @@ import com.intellij.notification.Notifications
 import com.intellij.openapi.util.io.NioFiles
 import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess
 import com.intellij.openapi.components.service
+import com.intellij.openapi.progress.EmptyProgressIndicator
+import com.intellij.openapi.progress.ProgressManager
 import com.intellij.platform.lsp.api.LspServerState
 import com.intellij.testFramework.PsiTestUtil
 import java.nio.file.Files
@@ -88,6 +90,19 @@ class ServerTest : ServerTestCase() {
 			TrustedProjects.setProjectTrusted(fixture.project, true)
 			serverFor(main)
 		}
+	}
+
+	fun `test a report survives the cancellation of the platform`() {
+		val problems = fixture.project.service<ServerProblems>()
+		val indicator = EmptyProgressIndicator()
+		runCatching {
+			ProgressManager.getInstance().runProcess({
+				indicator.cancel()
+				problems.missing("/no/such/odinls")
+			}, indicator)
+		}
+		problems.missing("/no/such/odinls")
+		assertTrue(fixture.project.service<OdinOutput>().text, "/no/such/odinls" in fixture.project.service<OdinOutput>().text)
 	}
 
 	fun `test a missing program is reported once with a way out`() {

@@ -6,6 +6,7 @@ import com.intellij.notification.NotificationType
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.options.ShowSettingsUtil
+import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.project.Project
 import java.nio.file.Path
 
@@ -50,7 +51,7 @@ class ServerProblems(private val project: Project) {
 	fun forget() = reported.clear()
 
 	private fun reportOnce(text: String, vararg actions: NotificationAction) {
-		if (reported.add(text)) report(text, *actions)
+		if (reported.add(text)) ProgressManager.getInstance().executeNonCancelableSection { report(text, *actions) }
 	}
 
 	private fun report(text: String, vararg actions: NotificationAction) {
