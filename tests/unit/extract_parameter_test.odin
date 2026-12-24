@@ -1,5 +1,6 @@
 package unit_tests
 
+import "../testkit"
 import "core:testing"
 
 EXTRACT_PARAMETER :: "Extract parameter"
@@ -715,6 +716,36 @@ extract_parameter_keeps_a_shift_amount_unsigned_wherever_it_is_written :: proc(t
  	count := 2
  	_ = count
  	return x << <sel|2|>
+ }
+`)
+}
+
+@(test)
+extract_parameter_is_offered_to_an_editor_that_cannot_resolve :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	options := testkit.with_index(testkit.default_options())
+	options.eager_code_actions = true
+	options.odin_root = testkit.fixture_root()
+	files, _ := testkit.parse_project("package game\n\nrun :: proc() {\n\t_ = f(\n\t\t3,\n\t)\n}\n\nf :: proc(n: int) -> int {\n\ttotal := n\n\ttotal += 10\n\treturn total\n}\n")
+	client := testkit.start_in_process_server(t, files, options)
+	defer testkit.disconnect(client)
+	testkit.wait_for_index(client)
+	expect_refactoring(client, EXTRACT_PARAMETER, diff = `
+ package game
+
+ run :: proc() {
+ 	_ = f(
+ 		3,
++		10,
+ 	)
+ }
+
+-f :: proc(n: int) -> int {
++f :: proc(n: int, value: int) -> int {
+ 	total := n
+-	total += <sel|10|>
++	total += value
+ 	return total
  }
 `)
 }

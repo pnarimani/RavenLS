@@ -65,6 +65,9 @@ take_turn :: proc(ctx: ^Context, turn := Turn.Large_Search) -> bool {
 	if ctx.turns.take == nil || ctx.has_turn {
 		return true
 	}
+	if ctx.needs_turn {
+		return false
+	}
 	ctx.turn = turn
 	ctx.has_turn = ctx.turns.take(ctx.turns.data, turn)
 	ctx.needs_turn = !ctx.has_turn
