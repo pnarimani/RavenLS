@@ -190,11 +190,7 @@ is_trivia :: proc(text: string) -> bool {
 		#partial switch token.kind {
 		case .EOF:
 			return true
-		case .Comment:
-		case .Semicolon:
-			if token.text != "\n" {
-				return false
-			}
+		case .Comment, .Semicolon:
 		case:
 			return false
 		}

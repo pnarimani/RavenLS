@@ -3468,3 +3468,35 @@ run :: proc(c: bool) {
 }
 `)
 }
+
+@(test)
+invert_if_allows_a_semicolon_at_the_end_of_a_line :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ 
+ run :: proc(c: bool) {
+-	i<|>f c {
+-		return
++	if !c {
++		work();
+ 	}
+-	work();
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ 
+ run :: proc(c: bool) {
+-	i<|>f c {
+-		work();
++	if !c {
++		return
+ 	};
++	work();
+ }
+`)
+}
