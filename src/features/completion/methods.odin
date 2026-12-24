@@ -9,6 +9,7 @@ import "../../syntax"
 import "../../workspace"
 import "core:odin/ast"
 import "core:slice"
+import "core:strconv"
 import "core:strings"
 
 @(private = "file")
@@ -19,6 +20,12 @@ MAX_CHECKS :: 300
 
 @(private = "file")
 TYPED_TO_LOOK_FAR :: 2
+
+@(private = "file")
+LOAD_BUDGET :: 384 << 10
+
+@(private = "file")
+KEPT_AFTER_METHODS :: 80 << 20
 
 @(private = "file")
 AFTER_ALL_MEMBERS :: -4 * index.CLASS
@@ -81,6 +88,7 @@ offer_methods :: proc(c: ^Completer, expression: ^ast.Expr) {
 	if c.slot != .Member || !can_hold_a_call(c, expression) || c.ctx.client.keeps_text && is_followed_by(c, "(") || !is_index_ready(c) {
 		return
 	}
+	sema.keep_at_most(c.session, KEPT_AFTER_METHODS)
 	receiver: Receiver
 	receiver.start, receiver.end = expression.pos.offset, expression.end.offset
 	receiver.analysis = sema.receiver_between(c.session, c.ctx.file, receiver.start, receiver.end) or_else {}
@@ -282,10 +290,10 @@ collect_matches :: proc(c: ^Completer, receiver: ^Receiver, form: string, method
 	query := index.Receiver_Query{type = form, from = c.ctx.file.path, pattern = &c.pattern}
 	for &match in index.procedures_accepting(c.ctx.view.index, query, &c.ctx.cancellation, context.temp_allocator) {
 		declared := Declared{match.path, match.name_start}
-		if declared in seen || !is_offerable(c, receiver, &match.declaration) || !can_adjust(receiver, match.adjustment) {
+		if declared in seen || !is_offerable(c, receiver, &match.declaration) || !can_adjust(receiver, match.adjustment) || fails_beyond_the_checker(receiver, &match) {
 			continue
 		}
-		if match.takes_all && match.name != c.prefix {
+		if match.name != c.prefix && waits_for_its_name(receiver, &match) {
 			c.is_incomplete = true
 			continue
 		}
@@ -307,6 +315,46 @@ collect_matches :: proc(c: ^Completer, receiver: ^Receiver, form: string, method
 }
 
 @(private = "file")
+waits_for_its_name :: proc(receiver: ^Receiver, match: ^index.Receiver_Match) -> bool {
+	if match.takes_all {
+		return true
+	}
+	if match.pkg.is_in_workspace || strings.trim_left(match.accepts, "^") != index.ANYTHING {
+		return false
+	}
+	_, is_popular := position_of(receiver, &match.declaration)
+	return !is_popular
+}
+
+@(private = "file")
+fails_beyond_the_checker :: proc(receiver: ^Receiver, match: ^index.Receiver_Match) -> bool {
+	value := strings.trim_left(receiver.shape, "^")
+	is_vector := strings.has_prefix(value, "#simd[")
+	if !is_vector && !strings.has_prefix(value, "[") {
+		return false
+	}
+	closing := strings.index_byte(value, ']')
+	length, element := value[strings.index_byte(value, '[') + 1:closing], value[closing + 1:]
+	switch match.pkg.import_path {
+	case "core:math/linalg":
+		takes_whole_numbers := (match.name == "dot" || match.name == "cross") && is_scalar(element) && element != "bool" && element != "rune"
+		if is_vector || length != "" && length != "dynamic" && !is_float(element) && !takes_whole_numbers {
+			return true
+		}
+	case "core:simd":
+		if strings.has_prefix(match.name, "fused_") && !is_float(element) {
+			return true
+		}
+	case "core:slice":
+		if (match.name == "min" || match.name == "max" || match.name == "min_max") && strings.has_prefix(element, "^") {
+			return true
+		}
+	}
+	lanes, is_counted := strconv.parse_int(length)
+	return is_counted && lanes & (lanes - 1) != 0 && strings.contains(match.signature, "-> #simd[")
+}
+
+@(private = "file")
 is_offerable :: proc(c: ^Completer, receiver: ^Receiver, declaration: ^index.Declaration) -> bool {
 	if declaration.flags & {.Test, .Needs_Target_Feature} != {} || declaration.name == "main" {
 		return false
@@ -323,7 +371,8 @@ is_offerable :: proc(c: ^Completer, receiver: ^Receiver, declaration: ^index.Dec
 	case receiver.runtime:
 		return .Builtin in declaration.flags
 	}
-	return !strings.contains(declaration.pkg.import_path, "/_") && is_importable(c, &declaration.pkg)
+	is_an_example := !declaration.pkg.is_in_workspace && index.is_rarely_imported(declaration.pkg)
+	return !is_an_example && !strings.contains(declaration.pkg.import_path, "/_") && is_importable(c, &declaration.pkg)
 }
 
 @(private = "file")
@@ -374,14 +423,14 @@ is_sure_to_compile :: proc(receiver: ^Receiver, match: ^index.Receiver_Match, fo
 @(private = "file")
 rank_of :: proc(c: ^Completer, receiver: ^Receiver, match: ^index.Receiver_Match) -> (score, order: i32, tier: Tier) {
 	pkg := &match.pkg
-	is_loose := match.fit == .Anything || match.fit == .Converted || strings.trim_left(match.accepts, "^") == index.ANYTHING
-	is_loose ||= match.adjustment == .Dereference && is_scalar(strings.trim_left(receiver.form, "^"))
 	place: i32
 	tier, place = tier_of(c, receiver, &match.declaration)
 	score = i32(tier) * TIER - place
 	position, is_popular := position_of(receiver, &match.declaration)
+	is_loose := match.fit == .Anything || match.fit == .Converted || !is_popular && strings.trim_left(match.accepts, "^") == index.ANYTHING
+	is_loose ||= match.adjustment == .Dereference && is_scalar(strings.trim_left(receiver.form, "^"))
 	switch {
-	case pkg.directory == receiver.runtime:
+	case pkg.directory == receiver.runtime && (is_popular || c.prefix != "" && match.adjustment == .None):
 		score = builtin_score(position, is_popular)
 	case !is_loose:
 		score += SPECIFIC
@@ -565,7 +614,7 @@ has_capacity :: proc(type: ^sema.Type) -> bool {
 
 @(private = "file")
 offer_best :: proc(c: ^Completer, receiver: ^Receiver, methods: []Method) {
-	offered, checked := 0, 0
+	offered, checked, loading := 0, 0, 0
 	for &method in methods {
 		if offered == MAX_METHODS || checked == MAX_CHECKS || cancellation.is_cancelled(&c.ctx.cancellation) {
 			c.is_incomplete = true
@@ -574,6 +623,16 @@ offer_best :: proc(c: ^Completer, receiver: ^Receiver, methods: []Method) {
 		declaration := method.declaration
 		required := method.required
 		if !method.is_known {
+			directory := declaration.pkg.directory
+			is_free := directory == receiver.current || directory in c.imports.known || declaration.name == c.prefix || sema.is_loaded(c.session, directory)
+			if !is_free {
+				length := index.source_length(c.ctx.view.index, directory)
+				if loading + length > LOAD_BUDGET {
+					c.is_incomplete = true
+					continue
+				}
+				loading += length
+			}
 			checked += 1
 			takes_more, ok: bool
 			required, takes_more, ok = sema.takes_receiver(c.session, receiver.analysis, declaration.pkg.directory, declaration.name, method.adjustment)

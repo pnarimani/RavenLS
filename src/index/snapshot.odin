@@ -51,6 +51,18 @@ declarations_in_package :: proc(snapshot: ^Snapshot, directory: string, allocato
 	return found[:]
 }
 
+source_length :: proc(snapshot: ^Snapshot, directory: string) -> (length: int) {
+	for part in snapshot.parts {
+		segment := part.segment
+		for file, i in segment.files {
+			if !is_hidden(part, File_Id(i)) && text_of(segment, segment.packages[file.pkg].directory) == directory {
+				length += int(file.length)
+			}
+		}
+	}
+	return
+}
+
 @(private)
 create_from_parts :: proc(pool: ^arenas.Pool, parts: []Part, is_complete: bool) -> ^Snapshot {
 	arena := arenas.acquire(pool)

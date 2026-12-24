@@ -9,6 +9,7 @@ Session :: struct {
 	cache:   ^Cache,
 	token:   ^cancellation.Token,
 	program: ^Program,
+	kept:    int,
 }
 
 begin :: proc(files: ^snapshot.Request_Files, cache: ^Cache, token: ^cancellation.Token) -> Session {
@@ -22,7 +23,7 @@ end :: proc(session: ^Session) {
 @(private = "file")
 end_within :: proc(session: ^Session, budget: int) {
 	if session.program != nil {
-		return_program(session.cache, session.program, min(budget, session.cache.budget))
+		return_program(session.cache, session.program, min(budget, budget_of(session)))
 		session.program = nil
 		snapshot.forget_trusted_files(session.files)
 	}
@@ -36,6 +37,20 @@ program_of :: proc(session: ^Session) -> ^Program {
 	skip_too_deep(session.program)
 	session.program.owner = &session.program.scratch
 	return session.program
+}
+
+keep_at_most :: proc(session: ^Session, budget: int) {
+	session.kept = budget
+}
+
+@(private)
+budget_of :: proc(session: ^Session) -> int {
+	return min(session.kept, session.cache.budget) if session.kept > 0 else session.cache.budget
+}
+
+is_loaded :: proc(session: ^Session, directory: string) -> bool {
+	package_, is_known := program_of(session).packages[directory]
+	return is_known && package_.is_loaded
 }
 
 trim :: proc(session: ^Session, budget := PROGRAM_BUDGET) {

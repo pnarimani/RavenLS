@@ -49,10 +49,22 @@ builtins_come_before_packages_that_need_an_import :: proc(t: ^testing.T) {
 
 @(test)
 the_members_of_a_builtin_group_come_after_everything_else :: proc(t: ^testing.T) {
-	labels := labels_at(t, "package game\n\nmain :: proc() {\n\tx: [dynamic]int\n\tx.<|>\n}\n")
-	member, _ := slice.linear_search(labels, "append_elem")
-	other, _ := slice.linear_search(labels, "sort")
-	testing.expectf(t, member < 0 || member > other, "append_elem is at %d and sort at %d: %v", member, other, labels)
+	labels := labels_at(t, "package game\n\napply :: proc(x: ^[dynamic]int) {}\n\nmain :: proc() {\n\tx: [dynamic]int\n\tx.ap<|>\n}\n")
+	member, is_offered := slice.linear_search(labels, "append_elem")
+	other, _ := slice.linear_search(labels, "apply")
+	testing.expectf(t, !is_offered || member > other, "append_elem is at %d and apply at %d: %v", member, other, labels)
+}
+
+@(test)
+a_library_procedure_for_any_type_waits_for_its_name_even_with_a_where_clause :: proc(t: ^testing.T) {
+	source := "package game\n\nKind :: enum {\n\tA,\n\tB,\n}\n\nmain :: proc() {\n\tk: Kind\n\tk.<|>\n}\n"
+	client := start_indexed_server(t, source, odin_root = ODIN_ROOT)
+	defer stop_server(client)
+	expect_completions(client, source, {"println"}, {"step", "smoothstep", "angle_diff", "angle_lerp"})
+	typed, _ := strings.replace(source, "k.<|>", "k.angle_diff<|>", 1, context.temp_allocator)
+	other := start_indexed_server(t, typed, odin_root = ODIN_ROOT)
+	defer stop_server(other)
+	expect_completions(other, typed, {"angle_diff"})
 }
 
 @(test)
@@ -78,6 +90,7 @@ every_popular_name_is_near_the_top_for_its_type :: proc(t: ^testing.T) {
 		{"INTEGERS", "int"},
 		{"FLOATS", "f32"},
 		{"VECTORS", "[3]f32"},
+		{"MATRICES", "matrix[4, 4]f32"},
 		{"RUNES", "rune"},
 		{"BUILDERS", "strings.Builder"},
 		{"POINTERS", "^int"},
@@ -566,7 +579,13 @@ verify :: proc(t: ^testing.T, name, directory: string, files: []Source_File, acc
 		failed := make(map[string]bool)
 		unclear := make(map[string]bool)
 		for report in strings.split_lines(errors) {
-			file_number, line, column, message := parse_report(report, files) or_continue
+			file_number, line, column, message, ok := parse_report(report, files)
+			if !ok || strings.has_prefix(report, ODIN_ROOT) {
+				if strings.contains(report, " Error: ") && !is_not_about_one_item(report) {
+					failed[fmt.aprintf("%s: %s", name, report)] = true
+				}
+				continue
+			}
 			item, is_inserted := lines_of[file_number][line]
 			if !is_inserted {
 				if strings.contains(report, ODIN_FAILS_TO_COMPILE_PSEUDO_INVERSE) {
@@ -598,6 +617,16 @@ verify :: proc(t: ^testing.T, name, directory: string, files: []Source_File, acc
 		}
 		pending = later
 	}
+}
+
+@(private = "file")
+is_not_about_one_item :: proc(report: string) -> bool {
+	for part in ([]string{ODIN_FAILS_TO_COMPILE_PSEUDO_INVERSE, "Compile time panic: Could not find the compiled", "Redeclaration of foreign procedure"}) {
+		if strings.contains(report, part) {
+			return true
+		}
+	}
+	return false
 }
 
 @(private = "file")

@@ -112,12 +112,13 @@ return_program :: proc(cache: ^Cache, c: ^Program, budget: int) {
 	}
 	forget_unused_packages(c, budget)
 	c.idle_memory = memory_of_packages(c)
+	shared := budget_of(c.session)
 	c.session = nil
 	{
 		sync.guard(&cache.mutex)
 		append(&cache.idle, c)
 	}
-	forget_surplus_programs(cache)
+	forget_surplus_programs(cache, budget = shared)
 }
 
 @(private)

@@ -21,13 +21,16 @@ DYNAMIC_ARRAYS := []string{"append", "len", "clear", "pop", "resize", "reserve",
 MAPS := []string{"len", "delete_key", "delete", "map_insert", "map_entry", "clear", "cap", "map_keys", "map_values", "map_entries"}
 
 @(private = "file")
-INTEGERS := []string{"min", "max", "clamp", "abs", "count_ones", "log2"}
+INTEGERS := []string{"min", "max", "clamp", "abs"}
 
 @(private = "file")
-FLOATS := []string{"abs", "min", "max", "clamp", "floor", "ceil", "round", "sqrt", "pow", "sin", "cos", "lerp", "atan2", "tan", "exp", "ln", "sign", "mod", "is_nan", "is_inf"}
+FLOATS := []string{"abs", "min", "max", "clamp", "floor", "ceil", "round", "sqrt", "pow", "sin", "cos", "atan2", "tan", "exp", "ln", "sign", "mod", "is_nan", "is_inf"}
 
 @(private = "file")
-VECTORS := []string{"len", "dot", "cross", "normalize", "length", "distance", "lerp", "transpose", "inverse", "length2", "reflect"}
+VECTORS := []string{"len", "dot", "cross", "normalize", "length", "distance", "lerp", "length2", "reflect"}
+
+@(private = "file")
+MATRICES := []string{"determinant", "inverse", "adjugate"}
 
 @(private = "file")
 RUNES := []string{"is_space", "is_digit", "is_letter", "to_lower", "to_upper", "is_alpha", "is_upper", "is_lower", "encode_rune"}
@@ -79,7 +82,7 @@ popular_names :: proc(form: string) -> []string {
 	case is_scalar(value):
 		return INTEGERS
 	case strings.has_prefix(value, "matrix["):
-		return VECTORS
+		return MATRICES
 	}
-	return nil
+	return POINTERS if value != form else nil
 }

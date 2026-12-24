@@ -705,6 +705,52 @@ a_group_whose_members_name_the_next_argument_differently_leaves_it_unnamed :: pr
 }
 
 @(test)
+a_large_package_that_nothing_imports_is_loaded_only_for_a_whole_name :: proc(t: ^testing.T) {
+	sources := []string {
+		`
+=== main.odin
+package game
+
+main :: proc() {
+	v: int
+	v.<|>
+}
+=== small/small.odin
+package small
+
+small_generic :: proc(v: $T) where size_of(T) > 0 {}
+=== large/large.odin
+package large
+
+large_generic :: proc(v: $T) where size_of(T) > 0 {}
+
+PADDING :: "`,
+		strings.repeat("a", 500_000, context.temp_allocator),
+		`"
+`,
+	}
+	source := strings.concatenate(sources, context.temp_allocator)
+	client := testkit.start_indexed_server(t, source)
+	defer testkit.stop_server(client)
+	expect_completions(client, source, {"small_generic"}, {"large_generic"})
+	typed, _ := strings.replace(source, "v.<|>", "v.large_generic<|>", 1, context.temp_allocator)
+	other := testkit.start_indexed_server(t, typed)
+	defer testkit.stop_server(other)
+	expect_completions(other, typed, {"large_generic"})
+}
+
+@(test)
+a_vector_is_only_made_from_a_power_of_two_of_elements :: proc(t: ^testing.T) {
+	header := `
+pack :: proc(v: $A/[$N]$E) -> #simd[N]E {
+	return {}
+}
+`
+	expect_offered(t, "v: [4]f32\n\tv.<|>", {"pack"}, header = header)
+	expect_offered(t, "v: [3]f32\n\tv.<|>", {}, {"pack"}, header = header)
+}
+
+@(test)
 fields_come_first_and_the_declaring_package_next :: proc(t: ^testing.T) {
 	source := testkit.join_source(`
 === main.odin
