@@ -182,12 +182,13 @@ is_never_negative :: proc(source: ^Source, expression: ^ast.Expr) -> bool {
 			return symbol.builtin == .Len || symbol.builtin == .Cap
 		}
 	}
-	base := sema.base_type(sema.type_between(source.session, source.file, expression.pos.offset, expression.end.offset))
+	type := sema.type_between(source.session, source.file, expression.pos.offset, expression.end.offset)
+	base := sema.base_type(type)
 	if base == nil {
 		return false
 	}
 	basic, is_basic := base.variant.(sema.Basic)
-	return is_basic && .Unsigned in basic.families
+	return is_basic && .Unsigned in basic.families && !is_declared_differently_elsewhere(source, expression, type)
 }
 
 @(private)

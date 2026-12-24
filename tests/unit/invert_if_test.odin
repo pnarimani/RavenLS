@@ -3089,3 +3089,37 @@ invert_if_shares_no_last_line_past_a_using :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+invert_if_does_not_trade_a_zero_test_where_the_sign_differs_per_target :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ when #config(ALT, false) { Num :: i32 } else { Num :: u32 }
+ work :: proc() {}
+ 
+ run :: proc(x: Num) {
+-	i<|>f x == 0 {
+-		work()
++	if x != 0 {
++		return
+ 	}
++	work()
+ }
+`)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ when #config(ALT, false) { Num :: i32 } else { Num :: u32 }
+ work :: proc() {}
+ 
+ run :: proc(x: Num) {
+-	i<|>f x > 0 {
+-		work()
++	if !(x > 0) {
++		return
+ 	}
++	work()
+ }
+`)
+}
