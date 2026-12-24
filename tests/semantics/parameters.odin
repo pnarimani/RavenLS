@@ -85,6 +85,7 @@ refactor_parameters :: proc(t: ^testing.T, packages: []string, parameter_stride,
 		report.refused[reason] += count
 	}
 	append(&report.problems, ..shared.problems[:])
+	append(&report.differences, ..shared.differences[:])
 	return
 }
 
