@@ -12,7 +12,7 @@ The formatter lays out a whole file, a selection or what was just typed. It chan
 ```
 
 ## Settings
-The defaults follow `base`, `core` and `vendor`, and change 1.4 % of their lines. The settings for tab size and spaces in the editor are ignored, so that everybody in a project gets the same result.
+The defaults follow `base`, `core` and `vendor`, and change 1.5 % of their lines. The settings for tab size and spaces in the editor are ignored, so that everybody in a project gets the same result.
 
 | Setting in `format` | Values | Default |
 | --- | --- | --- |
