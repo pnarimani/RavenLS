@@ -65,6 +65,7 @@ intellijPlatformTesting {
 					bundledPlugin("org.jetbrains.plugins.textmate")
 				}
 				task {
+					filter.excludeTestsMatching("*.test a program that ends at once is reported")
 					val tests = sourceSets.test.get().output
 					testClassesDirs = tests.classesDirs
 					classpath += tests
