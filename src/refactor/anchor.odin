@@ -17,6 +17,7 @@ Anchor :: struct {
 	kind:          Anchor_Kind,
 	statement:     ^ast.Node,
 	at:            int,
+	holder:        ^ast.Node,
 	is_file_level: bool,
 }
 
@@ -29,7 +30,7 @@ anchor_of :: proc(path: []^ast.Node, at: int) -> (anchor: Anchor, reason: string
 		}
 		kind, is_anchor := anchor_in(path[i - 1], node)
 		if is_anchor {
-			anchor = {kind = kind, statement = node, at = i}
+			anchor = {kind = kind, statement = node, at = i, holder = path[i - 1]}
 			break
 		}
 	}
@@ -163,10 +164,17 @@ open_line :: proc(plan: ^Plan, file: ^syntax.File, anchor: Anchor) -> (line: Lin
 			return
 		}
 		before := strings.trim_right(code[:start], " \t")
-		if strings.has_prefix(code[line_start + len(line.indent):], "case") {
+		from := len(before)
+		switch {
+		case strings.has_prefix(code[line_start + len(line.indent):], "case"):
+			line.indent = strings.concatenate({line.indent, "\t"})
+		case strings.has_suffix(before, ";"):
+			from = len(strings.trim_right(before[:from - 1], " \t"))
+		case strings.has_suffix(before, "{"):
+			close_on_own_line(plan, file, anchor, start, line.indent, line.newline)
 			line.indent = strings.concatenate({line.indent, "\t"})
 		}
-		line.text = begin_text(plan, file, len(before), start)
+		line.text = begin_text(plan, file, from, start)
 		write(&line.text, line.newline, line.indent)
 		line.after = strings.concatenate({line.newline, line.indent})
 		return
@@ -189,6 +197,19 @@ open_line :: proc(plan: ^Plan, file: ^syntax.File, anchor: Anchor) -> (line: Lin
 	write(&line.text, "{" if anchor.kind == .Do else " {", line.newline, inner)
 	line.after = strings.concatenate({line.newline, inner})
 	return
+}
+
+@(private = "file")
+close_on_own_line :: proc(plan: ^Plan, file: ^syntax.File, anchor: Anchor, start: int, indent, newline: string) {
+	if anchor.holder == nil {
+		return
+	}
+	block := anchor.holder.derived.(^ast.Block_Stmt) or_else nil
+	if block == nil || block.close.offset < start || strings.index_byte(file.text[start:block.close.offset], '\n') >= 0 {
+		return
+	}
+	last := len(strings.trim_right(file.text[:block.close.offset], " \t;"))
+	add_edit(plan, file.path, {start = last, end = block.close.offset, text = strings.concatenate({newline, indent}), name_at = MOVES})
 }
 
 close_line :: proc(line: ^Line) {

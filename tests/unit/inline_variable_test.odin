@@ -449,7 +449,7 @@ inline_constant_keeps_a_written_type_and_the_names_of_its_package :: proc(t: ^te
 
 @(test)
 inline_variable_keeps_crlf_and_the_rest_of_the_line :: proc(t: ^testing.T) {
-	expect_refactoring(t, INLINE, "\n package game\r\n \r\n run :: proc(a: int) {\r\n-\tdou<|>bled := a * 2 // twice\r\n-\t/* größe */ _ = doubled\r\n+\t/* größe */ _ = a * 2\r\n }\r\n")
+	expect_refactoring(t, INLINE, "\n package game\r\n \r\n run :: proc(a: int) {\r\n-\tdou<|>bled := a * 2 // twice\r\n-\t/* größe */ _ = doubled\r\n+\t// twice\r\n+\t/* größe */ _ = a * 2\r\n }\r\n")
 }
 
 @(test)

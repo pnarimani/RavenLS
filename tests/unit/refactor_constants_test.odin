@@ -531,3 +531,46 @@ inline_variable_sees_a_builtin_type_that_is_hidden_at_the_usage :: proc(t: ^test
  }
 `)
 }
+
+@(test)
+extract_variable_opens_up_a_block_that_is_on_one_line :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+-double :: proc(x: int) -> int {return <sel|x + x|>}
++double :: proc(x: int) -> int {
++	sum := x + x
++	return sum
++}
+`, name = "sum")
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+ use :: proc(value: int) {}
+
+ run :: proc(n: int) {
+-	s := n; use(<sel|s * 2|>)
++	s := n
++	product := s * 2
++	use(product)
+ }
+`, name = "product")
+}
+
+@(test)
+inline_variable_leaves_no_semicolon_behind :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE, `
+ package game
+
+ use :: proc(value: string) {}
+
+ run :: proc() {
+-	n := 1; s<|> := "7"
+-	use(s)
+-	_ = n
++	n := 1
++	use("7")
++	_ = n
+ }
+`)
+}

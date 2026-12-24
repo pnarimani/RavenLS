@@ -8,6 +8,7 @@ import "../../syntax"
 import "../../usages"
 import "core:fmt"
 import "core:odin/ast"
+import "core:strings"
 
 @(private)
 Inlining :: struct {
@@ -345,17 +346,16 @@ remove_lines :: proc(plan: ^refactor.Plan, file: ^syntax.File, start, end: int) 
 	for after < len(code) && (code[after] == ';' || code[after] == ' ' || code[after] == '\t') {
 		after += 1
 	}
-	if begins_line && after + 1 < len(code) && code[after:after + 2] == "//" {
-		for after < len(code) && code[after] != '\n' && code[after] != '\r' {
-			after += 1
-		}
-	}
 	if after < len(code) && code[after] == '\r' {
 		after += 1
 	}
 	ends_line := after >= len(code) || code[after] == '\n'
-	if !begins_line || !ends_line {
-		refactor.replace(plan, file, start, after if !ends_line else end, "")
+	if !ends_line {
+		refactor.replace(plan, file, start, after, "")
+		return
+	}
+	if !begins_line {
+		refactor.replace(plan, file, len(strings.trim_right(code[:start], " \t;")), end, "")
 		return
 	}
 	after = min(after + 1, len(code))
