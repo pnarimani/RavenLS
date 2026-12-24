@@ -15,9 +15,12 @@ MAX_TYPE_DEPTH :: 4
 
 @(private)
 Source :: struct {
-	file:     ^syntax.File,
-	session:  ^sema.Session,
-	is_built: bool,
+	file:        ^syntax.File,
+	session:     ^sema.Session,
+	declaration: ^ast.Node,
+	names:       map[int]^sema.Symbol,
+	is_named:    bool,
+	is_built:    bool,
 }
 
 @(private)
@@ -28,7 +31,7 @@ Blocking_Call :: struct {
 
 @(private)
 source_of_choice :: proc(search: ^usages.Search, file: ^syntax.File, path: []^ast.Node) -> Source {
-	source := Source{file = file, session = usages.session_for(search, file)}
+	source := Source{file = file, session = usages.session_for(search, file), declaration = path[0]}
 	is_in_a_build := source.session != search.resolver || index.is_active(file, search.view.settings.target)
 	source.is_built = is_in_a_build && is_in_built_branches(&source, path)
 	return source
@@ -76,6 +79,19 @@ blocking_call_in :: proc(source: ^Source, root: ^ast.Node, nodes: []^ast.Node) -
 		}
 	}
 	return
+}
+
+@(private)
+is_field_name :: proc(source: ^Source, name: ^ast.Expr) -> bool {
+	if !source.is_built {
+		return false
+	}
+	if !source.is_named {
+		source.names = symbols_of(source, source.declaration)
+		source.is_named = true
+	}
+	symbol := source.names[name.pos.offset]
+	return symbol != nil && symbol.kind == .Field
 }
 
 @(private)

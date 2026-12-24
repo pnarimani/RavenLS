@@ -18,6 +18,14 @@ IF_ACTIONS_IN_A_LONG_PROCEDURE :: Benchmark{"cursor move to the inversions of an
 
 IF_ACTIONS_ON_LIBRARY_TYPES :: Benchmark{"cursor move to the inversions of an if that compares library types", Latency{ANSWER_LIMIT, 500, if_actions_on_library_types}}
 
+IF_ACTIONS_BEFORE_MANY_LITERALS :: Benchmark{"cursor move to the inversions of an if in front of many literals", Latency{ANSWER_LIMIT, 500, if_actions_before_many_literals}}
+
+if_actions_before_many_literals :: proc(recorder: ^Recorder) {
+	lines := strings.repeat("\tuse_literal(Literal{total = 1})\n", 750)
+	code := strings.concatenate({MORE_CODE, "Literal :: struct { total: int }\nuse_literal :: proc(value: Literal) {}\nliterals_for_inversion :: proc(count: int) {\n\tif total := count; total == 0 {\n\t\treturn\n\t}\n", lines, "}\n"})
+	ask_about_if(recorder, code, "if total :=")
+}
+
 @(private = "file")
 CODE_WITH_IF :: `
 invert_for_answers :: proc(camera: rl.Camera3D, table: vk.Device_VTable, count: int) {

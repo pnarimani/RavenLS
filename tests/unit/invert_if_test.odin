@@ -3467,6 +3467,19 @@ run :: proc(c: bool) {
 	use([3]int{N = 5})
 }
 `)
+	expect_refused_refactoring(t, INVERT, "uses another 'key'", `
+package game
+
+key := "a"
+use :: proc(v: map[string]int) {}
+
+run :: proc(c: bool) {
+	i<|>f key := "b"; c {
+		return
+	}
+	use(map[string]int{key = 1})
+}
+`)
 }
 
 @(test)
