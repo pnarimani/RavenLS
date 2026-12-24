@@ -25,8 +25,8 @@ class LocateServerTest : TestCase() {
 		return path
 	}
 
-	private fun locate(setting: String, vararg searchPath: String) =
-		locateServer(setting, home, searchPath.joinToString(File.pathSeparator), isWindows = false)
+	private fun locate(setting: String, vararg searchPath: String, project: Path? = null) =
+		locateServer(setting, Surroundings(project, home, searchPath.joinToString(File.pathSeparator), isWindows = false))
 
 	fun `test a bare name is searched on the path`() {
 		val expected = program("second/odinls")
@@ -45,9 +45,23 @@ class LocateServerTest : TestCase() {
 		assertEquals(expected, locate(expected.toString()))
 	}
 
-	fun `test a relative path with folders is refused`() {
-		program("tools/odinls")
-		assertNull(locate("tools/odinls", home.toString()))
+	fun `test a relative path starts at the project folder`() {
+		val expected = program("work/tools/odinls")
+		assertEquals(expected, locate("tools/odinls", project = home.resolve("work")))
+		assertEquals(expected, locate("./tools/../tools/odinls", project = home.resolve("work")))
+		assertEquals(expected, locate("\${workspaceFolder}/tools/odinls", project = home.resolve("work")))
+		assertNull(locate("tools/odinls", "$home/work", project = home.resolve("elsewhere")))
+	}
+
+	fun `test a relative path without a project starts at the home folder`() {
+		val expected = program("tools/odinls")
+		assertEquals(expected, locate("tools/odinls"))
+	}
+
+	fun `test a bare name is never taken from the project folder`() {
+		program("odinls")
+		assertNull(locate("odinls", project = home))
+		assertNull(locate("odinls", ".", "", project = home))
 	}
 
 	fun `test folders and files that cannot run are refused`() {
@@ -58,6 +72,6 @@ class LocateServerTest : TestCase() {
 
 	fun `test windows may leave out the ending`() {
 		val expected = program("odinls.exe")
-		assertEquals(expected, locateServer("~/odinls", home, "", isWindows = true))
+		assertEquals(expected, locateServer("~/odinls", Surroundings(null, home, "", isWindows = true)))
 	}
 }

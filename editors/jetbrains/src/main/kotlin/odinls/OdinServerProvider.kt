@@ -29,7 +29,7 @@ class OdinServerProvider : LspServerSupportProvider {
 	override fun fileOpened(project: Project, file: VirtualFile, serverStarter: LspServerStarter) {
 		if (!(file.isOdin || file.isOdinSettings) || !TrustedProjects.isProjectTrusted(project)) return
 		val setting = service<OdinSettings>().serverPath
-		val program = locateServer(setting, Path.of(System.getProperty("user.home")), EnvironmentUtil.getValue("PATH").orEmpty(), SystemInfo.isWindows)
+		val program = locateServer(setting, surroundings(project))
 		if (program == null) {
 			project.service<MissingServer>().report(setting)
 			return
@@ -41,6 +41,13 @@ class OdinServerProvider : LspServerSupportProvider {
 
 	override fun createLspServerWidgetItem(lspServer: LspServer, currentFile: VirtualFile?) =
 		LspServerWidgetItem(lspServer, currentFile, OdinFileType.ICON, OdinConfigurable::class.java)
+
+	private fun surroundings(project: Project) = Surroundings(
+		project.basePath?.let(Path::of),
+		Path.of(System.getProperty("user.home")),
+		EnvironmentUtil.getValue("PATH").orEmpty(),
+		SystemInfo.isWindows,
+	)
 }
 
 private class OdinServer(project: Project, private val root: VirtualFile, private val program: Path) :

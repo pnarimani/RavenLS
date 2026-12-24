@@ -5,22 +5,34 @@ import java.nio.file.Files
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
 
-fun locateServer(setting: String, home: Path, searchPath: String, isWindows: Boolean): Path? {
+class Surroundings(val project: Path?, val home: Path, val searchPath: String, val isWindows: Boolean)
+
+fun locateServer(setting: String, surroundings: Surroundings): Path? {
+	val project = surroundings.project
 	val wanted = setting.trim().ifEmpty { "odinls" }
+		.replace("\${workspaceFolder}", project?.toString() ?: ".")
+	val isBareName = wanted.none { it == '/' || it == '\\' }
 	val candidates = when {
-		wanted.startsWith("~/") || wanted.startsWith("~\\") -> listOf("$home/${wanted.drop(2)}")
-		wanted.none { it == '/' || it == '\\' } -> searchPath.split(File.pathSeparator).map { "$it/$wanted" }
+		wanted.startsWith("~/") || wanted.startsWith("~\\") -> listOf("${surroundings.home}/${wanted.drop(2)}")
+		isBareName -> surroundings.searchPath.split(File.pathSeparator).filter { isAbsolute(it) }.map { "$it/$wanted" }
 		else -> listOf(wanted)
 	}
-	val endings = if (isWindows) listOf("", ".exe") else listOf("")
+	val endings = if (surroundings.isWindows) listOf("", ".exe") else listOf("")
+	val folder = project ?: surroundings.home
 	return candidates.asSequence()
 		.flatMap { path -> endings.map { path + it } }
-		.mapNotNull(::program)
+		.mapNotNull { program(folder, it) }
 		.firstOrNull()
 }
 
-private fun program(text: String): Path? = try {
-	Path.of(text).takeIf { it.isAbsolute && Files.isRegularFile(it) && Files.isExecutable(it) }
+private fun isAbsolute(text: String) = try {
+	Path.of(text).isAbsolute
+} catch (_: InvalidPathException) {
+	false
+}
+
+private fun program(folder: Path, text: String): Path? = try {
+	folder.resolve(text).normalize().takeIf { Files.isRegularFile(it) && Files.isExecutable(it) }
 } catch (_: InvalidPathException) {
 	null
 }
