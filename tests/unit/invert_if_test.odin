@@ -1217,3 +1217,20 @@ invert_if_keeps_the_return_after_a_deferred_call_that_follows :: proc(t: ^testin
  guard :: proc() -> bool { return true }
 `)
 }
+
+@(test)
+invert_if_trades_places_of_two_jumps :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ ready :: proc(ok: bool) -> bool {
+-	i<|>f !ok {
+-		return false
++	if ok {
++		return true
+ 	}
+-	return true
++	return false
+ }
+`)
+}

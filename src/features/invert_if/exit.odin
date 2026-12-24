@@ -21,12 +21,15 @@ exit_of :: proc(ctx: ^request.Context, choice: Choice, around: Surroundings) -> 
 	}
 	body := body_of(ctx.file.text, choice.body) or_return
 	count := len(body.statements)
-	if count == 0 || count == 1 && is_jump(body.statements[0]) {
+	if count == 0 {
 		return
 	}
-	switch {
-	case len(around.following) == 1 && is_jump(around.following[0]):
+	if len(around.following) == 1 && is_jump(around.following[0]) {
 		return {copied = around.following[0]}, true
+	}
+	switch {
+	case count == 1 && is_jump(body.statements[0]):
+		return
 	case len(around.following) > 0:
 		return
 	case around.tail == .Loop:
