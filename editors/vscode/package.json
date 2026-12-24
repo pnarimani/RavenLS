@@ -49,6 +49,11 @@
 				"path": "./syntaxes/odin.tmLanguage.json"
 			}
 		],
+		"breakpoints": [
+			{
+				"language": "odin"
+			}
+		],
 		"jsonValidation": [
 			{
 				"fileMatch": "odinls.json",
