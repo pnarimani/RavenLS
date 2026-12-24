@@ -133,35 +133,20 @@ resolve_in_other_worlds :: proc(search: ^Search, file: ^syntax.File, occurrence:
 
 @(private)
 Load :: struct {
-	directory: string,
-	limit:     int,
-	files:     int,
-	bytes:     int,
+	directory:   string,
+	limit:       int,
 	was_trimmed: bool,
 }
 
-FILES_BETWEEN_MEASURES :: 32
-
-BYTES_BETWEEN_MEASURES :: 256 << 10
-
 @(private = "file")
-trim_session :: proc(session: ^sema.Session, load: ^Load, path: string, size: int) {
-	directory := os.dir(path)
-	is_same_package := directory == load.directory
-	if !is_same_package {
-		load.directory = strings.clone(directory)
-		load.limit = HELD_BUDGET
+trim_session :: proc(session: ^sema.Session, load: ^Load, path: string) {
+	if directory := os.dir(path); directory != load.directory {
+		load^ = {strings.clone(directory), HELD_BUDGET, false}
 	}
-	load.files += 1
-	load.bytes += size
-	is_first_after_trim := is_same_package && load.was_trimmed
-	if load.files < FILES_BETWEEN_MEASURES && load.bytes < BYTES_BETWEEN_MEASURES && !is_first_after_trim {
-		return
-	}
-	load.files, load.bytes, load.was_trimmed = 0, 0, false
 	held := sema.memory_held(session)
-	if is_first_after_trim {
+	if load.was_trimmed {
 		load.limit = max(HELD_BUDGET, held + KEPT_BUDGET)
+		load.was_trimmed = false
 	}
 	if held > load.limit {
 		sema.trim(session, KEPT_BUDGET)
@@ -173,14 +158,14 @@ trim :: proc(search: ^Search, file: ^syntax.File) {
 	if file == nil {
 		return
 	}
-	path, size := strings.clone(file.path, context.temp_allocator), len(file.text)
-	trim_session(search.resolver, &search.load, path, size)
+	path := strings.clone(file.path, context.temp_allocator)
+	trim_session(search.resolver, &search.load, path)
 	for len(search.worlds) > MAX_WORLDS {
 		destroy_world(search.worlds[0])
 		ordered_remove(&search.worlds, 0)
 	}
 	for world in search.worlds {
-		trim_session(&world.session, &world.load, path, size)
+		trim_session(&world.session, &world.load, path)
 	}
 }
 
