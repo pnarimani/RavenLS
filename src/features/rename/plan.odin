@@ -30,6 +30,7 @@ File_Edits :: struct {
 Plan :: struct {
 	search:   ^usages.Search,
 	subject:  ^usages.Subject,
+	declared: [dynamic]sema.Target,
 	new_name: string,
 	files:    [dynamic]^File_Edits,
 	by_path:  map[string]^File_Edits,
@@ -48,6 +49,7 @@ make_plan :: proc(search: ^usages.Search, subject: ^usages.Subject, new_name: st
 	plan = {
 		search   = search,
 		subject  = subject,
+		declared = slice.to_dynamic(subject.declarations),
 		new_name = new_name,
 		files    = make([dynamic]^File_Edits),
 		by_path  = make(map[string]^File_Edits),
@@ -116,6 +118,10 @@ plan_edit :: proc(usage: ^usages.Usage, plan: ^Plan) {
 		return
 	}
 	if usage.role == .Declaration {
+		if target := (sema.Target{usage.file.path, usage.start}); !slice.contains(plan.declared[:], target) {
+			target.path = strings.clone(target.path)
+			append(&plan.declared, target)
+		}
 		link, link_name := sema.link_of(usage.written)
 		#partial switch link {
 		case .Unknown:

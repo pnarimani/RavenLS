@@ -1282,3 +1282,50 @@ main :: proc(value: union{int, string}) {
  }
 `)
 }
+
+@(test)
+rename_refuses_a_name_that_another_target_already_uses_beside_it :: proc(t: ^testing.T) {
+	expect_refused_rename(t, "size", "already declared in shape_orca.odin:5", `
+=== shape.odin
+#+build !orca
+package game
+
+Shape :: struct { ar<|>ea: int }
+=== shape_orca.odin
+package game
+
+Shape :: struct {
+	area: int,
+	size: int,
+}
+`)
+	expect_refused_rename(t, "size", "already declared in shape_orca.odin:3", `
+=== shape.odin
+#+build !orca
+package game
+
+measure :: proc(ar<|>ea: int) {}
+=== shape_orca.odin
+package game
+
+measure :: proc(area, size: int) {}
+=== main.odin
+package game
+
+main :: proc() { measure(area = 1) }
+`)
+	expect_refused_rename(t, "size", "\"size\" would mean something else in shape_orca.odin:5", `
+=== shape.odin
+#+build !orca
+package game
+
+measure :: proc(ar<|>ea: int) {}
+=== shape_orca.odin
+package game
+
+measure :: proc(area: int) {
+	size := 1
+	print(size, area)
+}
+`)
+}

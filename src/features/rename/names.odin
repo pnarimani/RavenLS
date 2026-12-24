@@ -67,7 +67,7 @@ check_package :: proc(plan: ^Plan) {
 			return
 		}
 	}
-	for target in subject.declarations {
+	for target in plan.declared {
 		file := usages.file_at(search, target.path)
 		session := usages.session_for(search, file)
 		if hidden := sema.name_in_the_way(session, file, target.offset, plan.new_name); hidden != nil && !(subject.kind == .Library && hidden.kind == .Library) {
@@ -79,7 +79,7 @@ check_package :: proc(plan: ^Plan) {
 @(private = "file")
 check_scopes :: proc(plan: ^Plan) {
 	search := plan.search
-	for target in plan.subject.declarations {
+	for target in plan.declared {
 		file := usages.file_at(search, target.path)
 		session := usages.session_for(search, file)
 		if hidden := sema.name_in_the_way(session, file, target.offset, plan.new_name); hidden != nil {
@@ -199,7 +199,7 @@ check_members :: proc(plan: ^Plan) {
 		waiting = make([dynamic]sema.Target),
 		seen    = make([dynamic]sema.Target),
 	}
-	for target in plan.subject.declarations {
+	for target in plan.declared {
 		file := usages.file_at(search, target.path)
 		session := usages.session_for(search, file)
 		occurrence, _ := sema.occurrence_at(session, file, target.offset, context.temp_allocator)

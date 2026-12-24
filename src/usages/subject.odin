@@ -1,5 +1,6 @@
 package usages
 
+import "../index"
 import "../sema"
 import "../syntax"
 import "../workspace"
@@ -99,6 +100,10 @@ places_to_check :: proc(subject: ^Subject, file: ^syntax.File, word: string) -> 
 	places := sema.places_of(file, word)
 	home, has_home := subject.home.?
 	if !has_home || word != subject.name {
+		return places
+	}
+	is_variant := subject.standing.relation == .Parameter && file.path != subject.path && os.dir(file.path) == subject.directory
+	if is_variant && index.has_word(file.text, subject.standing.declaration) {
 		return places
 	}
 	kept := 0
