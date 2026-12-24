@@ -1,3 +1,6 @@
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+import org.gradle.api.tasks.testing.logging.TestLogEvent
+import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
@@ -12,7 +15,7 @@ version = "0.1.0"
 layout.buildDirectory = file("../../bin/jetbrains/build")
 
 val idea = providers.gradleProperty("idea")
-val otherIdes = providers.gradleProperty("otherIdes").map { it.split(":") }.orElse(emptyList())
+fun ides(property: String) = providers.gradleProperty(property).orNull.orEmpty().split(":").filter { it.isNotEmpty() }
 
 repositories {
 	mavenCentral()
@@ -44,7 +47,32 @@ java {
 	targetCompatibility = JavaVersion.VERSION_21
 }
 
+intellijPlatformTesting {
+	testIde {
+		ides("testIdes").forEachIndexed { index, ide ->
+			register("testOther$index") {
+				if ('/' in ide) {
+					localPath = file(ide)
+				} else {
+					type = IntelliJPlatformType.IntellijIdea
+					version = ide
+				}
+				testFramework(TestFrameworkType.Platform)
+				plugins {
+					bundledPlugin("org.jetbrains.plugins.textmate")
+				}
+				task {
+					val tests = sourceSets.test.get().output
+					testClassesDirs = tests.classesDirs
+					classpath += tests
+				}
+			}
+		}
+	}
+}
+
 intellijPlatform {
+	sandboxContainer = layout.projectDirectory.dir("../../bin/jetbrains/sandbox")
 	instrumentCode = false
 	buildSearchableOptions = false
 	pluginConfiguration {
@@ -56,7 +84,7 @@ intellijPlatform {
 	pluginVerification {
 		ides {
 			local(idea)
-			otherIdes.get().forEach { local(it) }
+			ides("verifyIdes").forEach { local(it) }
 		}
 	}
 }
@@ -71,14 +99,37 @@ tasks {
 			into(pluginName.map { "$it/textmate" })
 		}
 	}
-	test {
+	withType<Test> {
 		val repository = file("../..")
 		val temporary = layout.buildDirectory.dir("temporary").get().asFile
-		doFirst { temporary.mkdirs() }
+		val home = layout.buildDirectory.dir("home").get().asFile
+		doFirst {
+			temporary.mkdirs()
+			home.mkdirs()
+		}
 		systemProperty("java.io.tmpdir", temporary.path)
+		systemProperty("user.home", home.path)
+		systemProperty("java.util.prefs.PreferencesFactory", "odinls.MemoryPreferences")
+		systemProperty("jetbrainsd.discovery.enabled", "false")
+		systemProperty("jetbrainsd.launch.on.start", "false")
+		systemProperty("jetbrainsd.uri.handling.enabled", "false")
 		systemProperty("java.awt.headless", "true")
 		systemProperty("odinls.editors", "$repository/editors")
 		systemProperty("odinls.canned", "$repository/bin/canned-server")
 		systemProperty("odinls.real", "$repository/bin/odinls")
+		outputs.upToDateWhen { false }
+		testLogging {
+			events(TestLogEvent.FAILED)
+			exceptionFormat = TestExceptionFormat.SHORT
+		}
+		val results = Regex("^(ok|pending|too old|FAILED) .*\\n")
+		addTestOutputListener { _, output -> results.find(output.message)?.let { print(it.value) } }
+		doFirst { println("$name") }
+		afterSuite(KotlinClosure2({ suite: TestDescriptor, result: TestResult ->
+			if (suite.parent == null) println("${result.successfulTestCount} of ${result.testCount} tests passed")
+		}))
+	}
+	register("testAll") {
+		dependsOn(withType<Test>())
 	}
 }

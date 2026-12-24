@@ -5,5 +5,3 @@
 /editors/vscode/node_modules/
 /editors/vscode/dist/
 /editors/vscode/out/
-/editors/jetbrains/.kotlin/
-/editors/jetbrains/.intellijPlatform/
