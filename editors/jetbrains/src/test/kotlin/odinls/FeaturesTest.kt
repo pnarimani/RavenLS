@@ -116,6 +116,7 @@ class FeaturesTest : ServerTestCase() {
 			}
 			"code action" -> checkCodeAction(row, editor)
 			"collection" -> checkCollection(row)
+			"refactoring" -> checkRefactoring(row, editor)
 			else -> error("no check for ${row.check}")
 		}
 	}
@@ -148,6 +149,14 @@ class FeaturesTest : ServerTestCase() {
 		ApplicationManager.getApplication().runWriteAction { file(config).setBinaryContent(before.toByteArray()) }
 	}
 
+	private fun intention(title: String) = fixture.filterAvailableIntentions(title).single { it.text == title }
+
+	private fun checkRefactoring(row: Row, editor: Editor) {
+		eventually("the action ${row.title}") { fixture.filterAvailableIntentions(row.title!!).isNotEmpty() }
+		fixture.launchAction(intention(row.title!!))
+		expect(row) { editor.document.text }
+	}
+
 	private fun checkCodeAction(row: Row, editor: Editor) {
 		var renamed: String? = null
 		ApplicationManager.getApplication().messageBus.connect(testRootDisposable).subscribe(AnActionListener.TOPIC, object : AnActionListener {
@@ -158,7 +167,7 @@ class FeaturesTest : ServerTestCase() {
 			}
 		})
 		eventually("the action ${row.title}") { fixture.filterAvailableIntentions(row.title!!).isNotEmpty() }
-		fixture.launchAction(fixture.findSingleIntention(row.title!!))
+		fixture.launchAction(intention(row.title!!))
 		if (canRename) {
 			expect(row) { "renaming $renamed" }
 		} else {
