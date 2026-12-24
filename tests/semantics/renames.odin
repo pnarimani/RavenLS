@@ -140,7 +140,7 @@ rename_and_back :: proc(t: ^testing.T, packages: []string, stride: int) -> (repo
 @(private, rodata)
 TARGETS := []string{"darwin_arm64", "linux_amd64", "windows_amd64", "js_wasm32"}
 
-@(private = "file")
+@(private)
 check_with_compiler :: proc(directory, target: string) -> string {
 	_, _, errors, run_error := os.process_exec({command = {"odin", "check", directory, "-no-entry-point", fmt.aprintf("-target:%s", target)}}, context.allocator)
 	if run_error != nil {

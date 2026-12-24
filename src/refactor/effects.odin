@@ -89,6 +89,17 @@ visit_effects :: proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
 		note_index(found, effects, value)
 	case ^ast.Slice_Expr:
 		effects.can_panic = true
+		if type := type_of_node(found, value.expr); type != nil && sema.holds_its_parts(type) {
+			visit_address(visitor, value.expr)
+			ast.walk(visitor, value.low)
+			ast.walk(visitor, value.high)
+			return nil
+		}
+	case ^ast.Unary_Expr:
+		if value.op.kind == .And && value.expr != nil {
+			visit_address(visitor, value.expr)
+			return nil
+		}
 	case ^ast.Call_Expr:
 		if !is_pure_call(found, value) {
 			if effects.calls == "" {
@@ -124,6 +135,38 @@ visit_effects :: proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
 		}
 	}
 	return visitor
+}
+
+@(private = "file")
+visit_address :: proc(visitor: ^ast.Visitor, place: ^ast.Expr) {
+	walk := (^Walk)(visitor.data)
+	found, effects := walk.scan, walk.effects
+	#partial switch node in place.derived {
+	case ^ast.Ident:
+		return
+	case ^ast.Paren_Expr:
+		visit_address(visitor, node.expr)
+		return
+	case ^ast.Selector_Expr:
+		if !is_indirect(type_of_node(found, node.expr)) {
+			visit_address(visitor, node.expr)
+			return
+		}
+	case ^ast.Index_Expr:
+		if type := type_of_node(found, node.expr); type != nil && sema.holds_its_parts(type) {
+			if base := sema.base_type(type); base != nil {
+				if _, is_table := base.variant.(sema.Map); !is_table {
+					effects.can_panic ||= !is_constant(found, node.index)
+					visit_address(visitor, node.expr)
+					ast.walk(visitor, node.index)
+					return
+				}
+			}
+		}
+	case ^ast.Comp_Lit:
+		effects.creates = true
+	}
+	ast.walk(visitor, place)
 }
 
 @(private = "file")

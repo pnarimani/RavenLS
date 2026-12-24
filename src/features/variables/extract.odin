@@ -229,7 +229,17 @@ is_value_place :: proc(path: []^ast.Node) -> bool {
 			return false
 		}
 	}
-	if len(path) < 2 {
+	at := len(path) - 1
+	for at > 0 {
+		if _, is_paren := path[at - 1].derived.(^ast.Paren_Expr); !is_paren {
+			break
+		}
+		at -= 1
+	}
+	if at == 0 {
+		return false
+	}
+	if _, is_statement := path[at - 1].derived.(^ast.Expr_Stmt); is_statement {
 		return false
 	}
 	#partial switch parent in path[len(path) - 2].derived {

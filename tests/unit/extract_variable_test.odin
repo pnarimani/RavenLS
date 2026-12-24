@@ -349,6 +349,15 @@ run :: proc() {
 	expect_no_code_action(t, EXTRACT, `
 package game
 
+next :: proc() -> int { return 1 }
+
+run :: proc(values: ^[dynamic]int) {
+	<sel|append(values, next())|>
+}
+`)
+	expect_no_code_action(t, EXTRACT, `
+package game
+
 Point :: struct { x: int }
 
 run :: proc() {

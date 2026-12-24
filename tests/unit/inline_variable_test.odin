@@ -450,3 +450,38 @@ inline_constant_keeps_a_written_type_and_the_names_of_its_package :: proc(t: ^te
 inline_variable_keeps_crlf_and_the_rest_of_the_line :: proc(t: ^testing.T) {
 	expect_refactoring(t, INLINE, "\n package game\r\n \r\n run :: proc(a: int) {\r\n-\tdou<|>bled := a * 2 // twice\r\n-\t/* größe */ _ = doubled\r\n+\t/* größe */ _ = a * 2\r\n }\r\n")
 }
+
+@(test)
+inline_variable_keeps_an_address_that_does_not_change :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE, `
+ package game
+ 
+ Point :: struct { x: int }
+ 
+ move :: proc(point: ^Point) {}
+ 
+ run :: proc() {
+ 	point: Point
+-	ref<|>erence := &point
+-	move(reference)
+-	point.x = 2
+-	move(reference)
++	move(&point)
++	point.x = 2
++	move(&point)
+ }
+`)
+	expect_refused_refactoring(t, INLINE, "created 2 times", `
+package game
+
+Point :: struct { x: int }
+
+move :: proc(point: ^Point) {}
+
+run :: proc() {
+	ref<|>erence := &Point{}
+	move(reference)
+	move(reference)
+}
+`)
+}
