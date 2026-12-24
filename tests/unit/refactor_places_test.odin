@@ -478,6 +478,21 @@ extract_variable_writes_the_type_of_a_literal_that_is_replaced_everywhere :: pro
 }
 
 @(test)
+extract_variable_keeps_a_string_that_has_to_be_a_constant :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+ show :: proc(value: any) {}
+
+ run :: proc() {
+-	show(cstring(<sel|"abc"|>))
++	text: cstring = "abc"
++	show(cstring(text))
+ }
+`)
+}
+
+@(test)
 refactorings_know_a_package_of_a_project_from_one_of_the_library :: proc(t: ^testing.T) {
 	expect_refused_refactoring(t, EXTRACT, "receives the code of its arguments", `
 === core/log/log.odin

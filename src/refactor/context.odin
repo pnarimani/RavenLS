@@ -42,7 +42,7 @@ written_type :: proc(found: ^Scan, path: []^ast.Node) -> (type: ^sema.Type, writ
 	}
 	place := place_at(site, len(path) - 1)
 	given := place.type
-	if place.is_converted && !is_numeric(given) {
+	if place.is_converted && !is_numeric(given) && !is_string_only_of_constants(given) {
 		given = nil
 	}
 	if given != nil && !fits_default(given, default_name) {
@@ -435,6 +435,16 @@ is_bit_set :: proc(type: ^sema.Type) -> bool {
 	}
 	_, ok := base.variant.(sema.Bit_Set)
 	return ok
+}
+
+@(private = "file")
+is_string_only_of_constants :: proc(type: ^sema.Type) -> bool {
+	base := sema.base_type(type)
+	if base == nil {
+		return false
+	}
+	basic := base.variant.(sema.Basic) or_return
+	return .String in basic.families && basic.name != "string"
 }
 
 @(private = "file")
