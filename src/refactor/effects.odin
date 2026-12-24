@@ -9,6 +9,7 @@ Effects :: struct {
 	runs_later:     string,
 	leaves:         string,
 	placed:         string,
+	of_folder:      string,
 	can_panic:      bool,
 	creates:        bool,
 	reads_memory:   bool,
@@ -84,6 +85,8 @@ visit_effects :: proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
 		switch value.name {
 		case "line", "file", "directory", "procedure", "location", "caller_location", "caller_expression":
 			effects.placed = syntax.source_of(found.file, value)
+		case "load", "load_directory", "load_hash":
+			effects.of_folder = syntax.source_of(found.file, value)
 		}
 	case ^ast.Selector_Expr:
 		if is_constant(found, value) {

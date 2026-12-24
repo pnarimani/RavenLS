@@ -184,6 +184,10 @@ write_use :: proc(found: ^Inlining, value: ^Value_Info, usage: ^usages.Usage, ot
 		}
 	}
 	file := usage.file
+	if value.effects.of_folder != "" && os.dir(file.path) != os.dir(found.file.path) {
+		refactor.refusef(plan, "'%s' reads relative to the folder it is written in, and it is used in another one", value.effects.of_folder)
+		return
+	}
 	if problem, failed := capture_problem(found, value, usage, start).?; failed {
 		refactor.refuse(plan, problem)
 		return
