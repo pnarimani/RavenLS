@@ -669,3 +669,19 @@ main :: proc(open: proc "system" ()) {
 }
 `)
 }
+
+@(test)
+nested_procedures_see_the_type_parameters_of_outer_ones_before_anything_resolved_them :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+repeat :: proc($T: typeid, $K: int, step: int, list: [$N]u8) {
+	inner :: proc() {
+		a := <kind: Constant|K|> + <kind: Constant|N|>
+		b: <kind: Type|T|>
+		<nothing|step|>()
+		<nothing|list|>()
+	}
+}
+`)
+}

@@ -1,9 +1,13 @@
 package rename
 
+import "../../index"
 import "../../lsp"
 import "../../refactor"
 import "../../request"
+import "../../snapshot"
+import "../../syntax"
 import "../../usages"
+import "../../workspace"
 
 FEATURE := request.Feature {
 	methods   = METHODS,
@@ -11,6 +15,12 @@ FEATURE := request.Feature {
 		capabilities.rename_provider = lsp.Rename_Options{prepare_provider = true}
 	},
 }
+
+@(private = "file")
+SMALL_SEARCH_FILES :: 16
+
+@(private = "file")
+SMALL_SEARCH_TEXT :: 512 << 10
 
 @(private)
 METHODS := []request.Method {
@@ -49,7 +59,7 @@ rename :: proc(ctx: ^request.Context, params: lsp.Rename_Params) -> Maybe(lsp.Wo
 	if params.new_name == subject.name {
 		return lsp.Workspace_Edit{}
 	}
-	if subject.reach != .File && !request.take_turn(ctx) {
+	if !is_small_search(&search, &subject, params.new_name) && !request.take_turn(ctx) {
 		return nil
 	}
 	plan := make_plan(&search, &subject, params.new_name)
@@ -67,4 +77,35 @@ rename :: proc(ctx: ^request.Context, params: lsp.Rename_Params) -> Maybe(lsp.Wo
 		return nil
 	}
 	return refactor.workspace_edit(ctx, &plan)
+}
+
+@(private = "file")
+is_small_search :: proc(search: ^usages.Search, subject: ^usages.Subject, new_name: string) -> bool {
+	if subject.reach == .File {
+		return true
+	}
+	settings := search.view.settings
+	if subject.kind != .Parameter || len(settings.excluded) > 0 || len(workspace.survey_collections_outside(settings, &search.ctx.cancellation)) > 0 {
+		return false
+	}
+	Mentions :: struct {
+		word:        string,
+		files, text: int,
+	}
+	mentions: Mentions
+	for word in ([]string{subject.name, new_name}) {
+		mentions.word = word
+		for path in usages.candidates(search, subject, word) {
+			snapshot.visit_file(search.files, path, &mentions, proc(file: ^syntax.File, mentions: ^Mentions) {
+				if index.has_word(file.text, mentions.word) {
+					mentions.files += 1
+					mentions.text += len(file.text)
+				}
+			})
+			if request.is_cancelled(search.ctx) || mentions.files > SMALL_SEARCH_FILES || mentions.text > SMALL_SEARCH_TEXT {
+				return false
+			}
+		}
+	}
+	return true
 }

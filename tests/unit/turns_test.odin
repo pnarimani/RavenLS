@@ -2,7 +2,10 @@ package unit_tests
 
 import "../../src/lsp"
 import "../../src/request"
+import "../../src/server"
 import "../testkit"
+import "core:fmt"
+import "core:strings"
 import "core:sync"
 import "core:testing"
 import "core:time"
@@ -17,6 +20,16 @@ Search_Room :: struct {
 room: Search_Room
 
 @(private = "file")
+Waiting_Line :: struct {
+	entered, open:    sync.Sema,
+	holding, release: sync.Sema,
+	unlimited:        int,
+}
+
+@(private = "file")
+line: Waiting_Line
+
+@(private = "file")
 search_everything :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> string {
 	if !request.take_turn(ctx) {
 		return ""
@@ -26,6 +39,24 @@ search_everything :: proc(ctx: ^request.Context, params: lsp.Text_Document_Param
 	sync.post(&room.entered)
 	sync.wait(&room.open)
 	sync.atomic_sub(&room.inside, 1)
+	return ctx.file.text
+}
+
+@(private = "file")
+Kept_Turn :: struct {
+	entered, release: sync.Sema,
+}
+
+@(private = "file")
+kept: Kept_Turn
+
+@(private = "file")
+keep_the_turn :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> string {
+	if !request.take_turn(ctx) {
+		return ""
+	}
+	sync.post(&kept.entered)
+	sync.wait(&kept.release)
 	return ctx.file.text
 }
 
@@ -48,7 +79,30 @@ search_until_cancelled :: proc(ctx: ^request.Context, params: lsp.Text_Document_
 }
 
 @(private = "file")
+search_in_line :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> string {
+	if !request.take_turn(ctx) {
+		return ""
+	}
+	if ctx.view.sources.budget != server.SOURCES_DURING_A_SEARCH {
+		sync.atomic_add(&line.unlimited, 1)
+	}
+	sync.post(&line.entered)
+	sync.wait(&line.open)
+	return ctx.file.text
+}
+
+@(private = "file")
+hold_a_worker :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> string {
+	sync.post(&line.holding)
+	sync.wait(&line.release)
+	return ctx.file.text
+}
+
+@(private = "file")
 METHODS := []request.Method {
+	request.method("test/holdAWorker", hold_a_worker),
+	request.method("test/keepTheTurn", keep_the_turn),
+	request.method("test/searchInLine", search_in_line),
 	request.method("test/searchEverything", search_everything),
 	request.method("test/searchUntilCancelled", search_until_cancelled),
 	request.method("test/searchOneFile", search_one_file),
@@ -65,6 +119,11 @@ expect_text :: proc(client: ^testkit.Client, id: i64, loc := #caller_location) {
 	if testing.expect(client.t, answered, "the request was not answered", loc = loc) {
 		testing.expect_value(client.t, testkit.error_code_of(answer), lsp.Error_Code.None, loc = loc)
 	}
+}
+
+@(private = "file")
+expect_taken_in :: proc(client: ^testkit.Client, document: lsp.Text_Document_Params, loc := #caller_location) {
+	expect_error(client, testkit.send_request(client, "test/noSuchMethod", document), .Method_Not_Found, loc = loc)
 }
 
 @(test)
@@ -108,6 +167,81 @@ a_change_to_any_document_ends_a_request_that_changes_all_of_them :: proc(t: ^tes
 	expect_error(client, everything, .Content_Modified)
 	testkit.notify(client, "$/cancelRequest", lsp.Cancel_Params{one_file})
 	expect_error(client, one_file, .Request_Cancelled)
+}
+
+@(test)
+a_search_that_is_cancelled_when_its_turn_comes_passes_the_turn_on :: proc(t: ^testing.T) {
+	options := testkit.default_options()
+	options.features = FEATURES
+	options.worker_count = 2
+	client := connect(t, "package game\n", options)
+	defer testkit.disconnect(client)
+	document := document_params(client, "main.odin")
+	first := testkit.send_request(client, "test/searchInLine", document)
+	sync.wait(&line.entered)
+	second := testkit.send_request(client, "test/searchInLine", document)
+	third := testkit.send_request(client, "test/searchInLine", document)
+	expect_text(client, testkit.send_request(client, "test/searchOneFile", document))
+
+	holder := testkit.send_request(client, "test/holdAWorker", document)
+	sync.wait(&line.holding)
+	next_holder := testkit.send_request(client, "test/holdAWorker", document)
+	expect_taken_in(client, document)
+	sync.post(&line.open)
+	expect_text(client, first)
+	sync.wait(&line.holding)
+	testkit.notify(client, "$/cancelRequest", lsp.Cancel_Params{second})
+	expect_taken_in(client, document)
+	sync.post(&line.release, 2)
+	expect_text(client, holder)
+	expect_text(client, next_holder)
+	expect_error(client, second, .Request_Cancelled)
+	sync.post(&line.open)
+	expect_text(client, third)
+	testing.expect_value(t, sync.atomic_load(&line.unlimited), 0)
+}
+
+@(private = "file")
+rename_request :: proc(client: ^testkit.Client, code, before, new_name: string) -> i64 {
+	params := lsp.Rename_Params {
+		text_document = {testkit.uri_in(client, "main.odin")},
+		position      = testkit.position_in(client, code, strings.index(code, before) + len(before)),
+		new_name      = new_name,
+	}
+	return testkit.send_request(client, "textDocument/rename", params)
+}
+
+@(test)
+renaming_a_parameter_that_few_files_mention_does_not_wait_for_a_large_search :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	CODE :: "package game\n\nwalk :: proc(step: int) {}\nrun :: proc(distance: int) {}\n\nmain :: proc() {\n\twalk(step = 1)\n\trun(distance = 1)\n}\n"
+	source := strings.builder_make()
+	strings.write_string(&source, "\n=== main.odin\n" + CODE)
+	for i in 0 ..< 20 {
+		fmt.sbprintf(&source, "=== other_%d.odin\npackage game\n\nuse_%d :: proc() {{\n\tdistance := %d\n\t_ = distance\n}}\n", i, i, i)
+	}
+	files, problem := testkit.parse_project(strings.to_string(source))
+	testing.expect_value(t, problem, "")
+	options := testkit.with_index(testkit.default_options(), FEATURES)
+	options.odin_root = testkit.fixture_root()
+	client := testkit.connect_in_process(t, files, options)
+	defer testkit.disconnect(client)
+	testkit.initialize(client, options)
+	testkit.wait_for_index(client)
+	document := document_params(client, "main.odin")
+
+	holder := testkit.send_request(client, "test/keepTheTurn", document)
+	sync.wait(&kept.entered)
+	expect_text(client, rename_request(client, CODE, "walk :: proc(", "length"))
+	many_old := rename_request(client, CODE, "run :: proc(", "span")
+	many_new := rename_request(client, CODE, "walk :: proc(", "distance")
+	expect_text(client, testkit.send_request(client, "test/searchOneFile", document))
+	testkit.notify(client, "$/cancelRequest", lsp.Cancel_Params{many_old})
+	testkit.notify(client, "$/cancelRequest", lsp.Cancel_Params{many_new})
+	expect_error(client, many_old, .Request_Cancelled)
+	expect_error(client, many_new, .Request_Cancelled)
+	sync.post(&kept.release)
+	expect_text(client, holder)
 }
 
 @(test)
