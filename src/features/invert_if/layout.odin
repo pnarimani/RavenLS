@@ -17,15 +17,15 @@ Body :: struct {
 }
 
 @(private)
-body_of :: proc(code: string, statement: ^ast.Stmt) -> (body: Body, ok: bool) {
+body_of :: proc(code: string, after: int, statement: ^ast.Stmt) -> (body: Body, ok: bool) {
 	block := statement.derived.(^ast.Block_Stmt) or_return
 	body.statements = statements_of(block.stmts)
 	if block.uses_do {
 		if len(block.stmts) != 1 {
 			return
 		}
-		keyword := strings.last_index(code[:block.pos.offset], "do")
-		if keyword < 0 {
+		keyword, is_found := last_keyword_in(code, after, block.pos.offset, .Do)
+		if !is_found {
 			return
 		}
 		end := syntax.last_offset(block.stmts[0])
@@ -219,6 +219,15 @@ keyword_in :: proc(code: string, from, to: int, keyword: tokenizer.Token_Kind) -
 			return from + token.pos.offset, true
 		}
 	}
+}
+
+@(private = "file")
+last_keyword_in :: proc(code: string, from, to: int, keyword: tokenizer.Token_Kind) -> (offset: int, ok: bool) {
+	for at := from; at < to; {
+		found := keyword_in(code, at, to, keyword) or_break
+		offset, ok, at = found, true, found + 1
+	}
+	return
 }
 
 @(private)

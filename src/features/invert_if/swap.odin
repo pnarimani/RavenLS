@@ -7,7 +7,7 @@ import "core:strings"
 @(private)
 plan_swap :: proc(source: ^Source, choice: Choice) -> (plan: Plan) {
 	code := source.file.text
-	body, is_read := body_of(code, choice.body)
+	body, is_read := body_of(code, choice.start, choice.body)
 	if !is_read {
 		return {problem = "the 'if' is incomplete"}
 	}
@@ -27,7 +27,7 @@ plan_swap :: proc(source: ^Source, choice: Choice) -> (plan: Plan) {
 		chain := reindented(code, start, syntax.last_offset(choice.otherwise), base, strings.concatenate({base, unit}))
 		new_body = strings.concatenate({"{", nl, base, unit, chain, nl, base, "}"})
 	case:
-		other, is_block := body_of(code, choice.otherwise)
+		other, is_block := body_of(code, choice.start, choice.otherwise)
 		if !is_block {
 			return {problem = "the 'else' could not be read"}
 		}

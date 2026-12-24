@@ -3239,3 +3239,20 @@ invert_if_copies_no_return_into_reach_of_an_earlier_name_of_its_chain :: proc(t:
 		expect_refused_refactoring(t, INVERT, "uses 'x', which an earlier 'if' declares", strings.concatenate({"package game\n\nuse :: proc(v: int) {}\n\n", code}))
 	}
 }
+
+@(test)
+invert_if_finds_the_do_of_a_branch_past_a_comment_that_says_do :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+ 
+ work :: proc() {}
+ rest :: proc() {}
+ 
+ run :: proc(c: bool) {
+-	i<|>f c do /* do it */ work()
++	if !c do rest()
+-	else do rest()
++	else do /* do it */ work()
+ }
+`)
+}

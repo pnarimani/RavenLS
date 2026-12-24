@@ -25,7 +25,7 @@ guard_of :: proc(source: ^Source, choice: Choice, around: Surroundings) -> (guar
 		return
 	}
 	code := source.file.text
-	body := body_of(code, choice.body) or_return
+	body := body_of(code, choice.start, choice.body) or_return
 	count := len(body.statements)
 	following := around.following
 	if count == 0 || !is_jump(body.statements[count - 1]) || len(following) == 0 || len(following) == 1 && is_jump(following[0]) {
@@ -55,7 +55,7 @@ leaves_to_the_code_after_it :: proc(source: ^Source, choice: Choice, around: Sur
 	if around.block == nil || len(around.following) == 0 || has_fallthrough(around.following) {
 		return false
 	}
-	body := body_of(source.file.text, choice.body) or_return
+	body := body_of(source.file.text, choice.start, choice.body) or_return
 	count := len(body.statements)
 	return count > 0 && never_continues(source, body.statements[count - 1])
 }
@@ -83,7 +83,7 @@ Parts :: struct {
 @(private)
 plan_wrap :: proc(source: ^Source, choice: Choice, around: Surroundings, guard: Guard) -> (plan: Plan) {
 	code := source.file.text
-	body, _ := body_of(code, choice.body)
+	body, _ := body_of(code, choice.start, choice.body)
 	close_line := code[body.end:line_end_past_comments(code, body.end)]
 	switch {
 	case choice.label != nil:

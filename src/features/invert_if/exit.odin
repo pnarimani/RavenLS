@@ -20,7 +20,7 @@ exit_of :: proc(source: ^Source, choice: Choice, around: Surroundings) -> (exit:
 	if around.block == nil && !around.is_else_if {
 		return
 	}
-	body := body_of(source.file.text, choice.body) or_return
+	body := body_of(source.file.text, choice.start, choice.body) or_return
 	count := len(body.statements)
 	if count == 0 {
 		return
@@ -58,7 +58,7 @@ else_exit_of :: proc(source: ^Source, choice: Choice, around: Surroundings) -> (
 		return
 	}
 	other := choice.otherwise.derived.(^ast.Block_Stmt) or_return
-	body := body_of(source.file.text, choice.body) or_return
+	body := body_of(source.file.text, choice.start, choice.body) or_return
 	leaving := statements_of(other.stmts)
 	exit = {otherwise = choice.otherwise, moved = len(body.statements)}
 	if exit.moved == 0 || len(leaving) == 0 || !never_continues(source, leaving[len(leaving) - 1]) {
@@ -108,12 +108,12 @@ deferred_in_statements :: proc(source: ^Source, root: ^ast.Node, statements: []^
 @(private)
 plan_exit :: proc(source: ^Source, choice: Choice, around: Surroundings, exit: Exit) -> (plan: Plan) {
 	code := source.file.text
-	body, _ := body_of(code, choice.body)
+	body, _ := body_of(code, choice.start, choice.body)
 	end := body.end
 	other: Body
 	if exit.otherwise != nil {
 		is_read: bool
-		if other, is_read = body_of(code, exit.otherwise); !is_read {
+		if other, is_read = body_of(code, choice.start, exit.otherwise); !is_read {
 			return {problem = "the 'else' could not be read"}
 		}
 		keyword, is_found := keyword_in(code, body.end, exit.otherwise.pos.offset, .Else)
@@ -240,7 +240,7 @@ plan_exit :: proc(source: ^Source, choice: Choice, around: Surroundings, exit: E
 @(private = "file")
 end_of_statements :: proc(code: string, choice: Choice, exit: Exit) -> int {
 	last := choice.body if exit.otherwise == nil else exit.otherwise
-	body, _ := body_of(code, last)
+	body, _ := body_of(code, choice.start, last)
 	return body.end
 }
 
