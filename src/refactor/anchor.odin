@@ -1,5 +1,6 @@
 package refactor
 
+import "../index"
 import "../syntax"
 import "core:odin/ast"
 import "core:odin/tokenizer"
@@ -135,6 +136,7 @@ Line :: struct {
 open_line :: proc(plan: ^Plan, file: ^syntax.File, anchor: Anchor) -> (line: Line, reason: string) {
 	code := file.text
 	start, _ := syntax.extent_of(anchor.statement)
+	start = before_tags(code, start)
 	if anchor.is_file_level {
 		start = start_of_documentation(anchor.statement, start)
 	}
@@ -223,6 +225,28 @@ indent_lines :: proc(plan: ^Plan, file: ^syntax.File, start, end: int) {
 		if strings.has_prefix(token.text, "/*") {
 			previous = token.pos.offset
 		}
+	}
+}
+
+before_tags :: proc(code: string, start: int) -> int {
+	first := start
+	for {
+		end := first
+		for end > 0 && (code[end - 1] == ' ' || code[end - 1] == '\t' || code[end - 1] == '\r' || code[end - 1] == '\n') {
+			end -= 1
+		}
+		if end > 0 && code[end - 1] == ')' {
+			open := strings.last_index_byte(code[:end - 1], '(')
+			end = max(open, 0)
+		}
+		word := end
+		for word > 0 && index.is_word_byte(code[word - 1]) {
+			word -= 1
+		}
+		if word == end || word == 0 || code[word - 1] != '#' {
+			return first
+		}
+		first = word - 1
 	}
 }
 

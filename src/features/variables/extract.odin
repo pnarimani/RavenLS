@@ -228,6 +228,20 @@ is_value_place :: proc(path: []^ast.Node) -> bool {
 		if refactor.is_range_operator(value.op.kind) {
 			return false
 		}
+	case ^ast.Call_Expr:
+		if value.inlining != .None {
+			return false
+		}
+	}
+	for ancestor in path[:len(path) - 1] {
+		#partial switch holder in ancestor.derived {
+		case ^ast.Attribute, ^ast.Import_Decl, ^ast.Foreign_Import_Decl:
+			return false
+		case ^ast.Call_Expr:
+			if _, is_directive := ast.unparen_expr(holder.expr).derived.(^ast.Basic_Directive); is_directive {
+				return false
+			}
+		}
 	}
 	at := len(path) - 1
 	for at > 0 {
@@ -432,33 +446,6 @@ order_problem :: proc(x: ^Extraction) -> refactor.Reason {
 }
 
 @(private = "file")
-written_type :: proc(x: ^Extraction) -> (type: ^sema.Type, reason: refactor.Reason) {
-	default_name, is_dependent := context_dependence(x.session, x.found, x.value)
-	if !is_dependent {
-		return
-	}
-	start, end := x.value.pos.offset, x.value.end.offset
-	expected := sema.expected_between(x.session, x.file, start, end)
-	if expected == nil {
-		expected = sema.expected_type_at(x.session, x.file, start)
-	}
-	if expected != nil && !is_open_type(expected) {
-		if default_name != "" && sema.text_of_type(x.session, expected) == default_name {
-			return nil, nil
-		}
-		return expected, nil
-	}
-	if default_name != "" {
-		return nil, nil
-	}
-	own := sema.type_between(x.session, x.file, start, end)
-	if own == nil {
-		return nil, "the type of the expression is unknown"
-	}
-	return own, nil
-}
-
-@(private = "file")
 write_extraction :: proc(plan: ^refactor.Plan, x: ^Extraction, occurrences: []Occurrence, shared: refactor.Anchor) -> (declared: refactor.Declared) {
 	anchor := shared if len(occurrences) > 0 else x.anchor
 	line, reason := refactor.open_line(plan, x.file, anchor)
@@ -472,6 +459,11 @@ write_extraction :: proc(plan: ^refactor.Plan, x: ^Extraction, occurrences: []Oc
 		base = strings.to_upper(base)
 	}
 	name := refactor.free_name(plan.search.ctx, x.found, anchor_start, base)
+	if name != base && !x.is_constant {
+		if other := type_name(x); other != "" && refactor.free_name(plan.search.ctx, x.found, anchor_start, other) == other {
+			name = other
+		}
+	}
 	if name == "" {
 		refactor.refuse(plan, "no free name was found")
 		return
@@ -498,6 +490,22 @@ write_extraction :: proc(plan: ^refactor.Plan, x: ^Extraction, occurrences: []Oc
 	}
 	append(&plan.watched, name)
 	return
+}
+
+@(private = "file")
+type_name :: proc(x: ^Extraction) -> string {
+	type := sema.type_between(x.session, x.file, x.value.pos.offset, x.value.end.offset)
+	for type != nil {
+		#partial switch variant in type.variant {
+		case sema.Pointer:
+			type = variant.element
+			continue
+		case sema.Named:
+			return refactor.snake_case(variant.symbol.name) if variant.symbol != nil else ""
+		}
+		break
+	}
+	return ""
 }
 
 @(private = "file")

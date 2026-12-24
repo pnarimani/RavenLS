@@ -532,3 +532,83 @@ run :: proc(value: Maybe(int)) -> int {
 }
 `)
 }
+
+@(test)
+extract_variable_takes_the_type_from_the_use_and_not_from_around_it :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ run :: proc(text: string) -> bool {
+-	return len(text) > 1 && text[<sel|1|>] == 'x'
++	value := 1
++	return len(text) > 1 && text[value] == 'x'
+ }
+`)
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ run :: proc(a, limit: rune) -> bool {
+-	return limit > 0 && a <= <sel|0xffff|>
++	value: rune = 0xffff
++	return limit > 0 && a <= value
+ }
+`)
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ Value :: union { u8, string }
+ 
+ use :: proc(value: Value) {}
+ 
+ run :: proc() {
+-	use(<sel|3|>)
++	value: Value = 3
++	use(value)
+ }
+`)
+}
+
+@(test)
+extract_variable_goes_before_the_tags_and_labels_of_a_statement :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ Color :: enum { Red, Green }
+ 
+ pick :: proc() -> Color { return .Red }
+ 
+ run :: proc() {
+-	#partial switch <sel|pick()|> {
++	color := pick()
++	#partial switch color {
+ 	case .Red:
+ 	}
+ }
+`)
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ run :: proc(a, b: int) {
+-	outer: for i in <sel|a + b|> ..< 3 {
++	sum := a + b
++	outer: for i in sum ..< 3 {
+ 		if i == 1 { break outer }
+ 	}
+ }
+`)
+}
+
+@(test)
+extract_variable_is_not_offered_where_only_a_literal_is_allowed :: proc(t: ^testing.T) {
+	expect_no_code_action(t, EXTRACT_CONSTANT, `
+package game
+
+@(private = <sel|"file"|>)
+limit := 3
+`)
+	expect_no_code_action(t, EXTRACT_CONSTANT, `
+package game
+
+size := #config(<sel|SIZE|>, 3)
+`)
+}

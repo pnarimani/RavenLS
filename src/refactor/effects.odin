@@ -464,9 +464,15 @@ changes_before_use :: proc(found: ^Scan, effects: Effects, from: int, path: []^a
 		if start <= from {
 			continue
 		}
-		#partial switch _ in node.derived {
-		case ^ast.For_Stmt, ^ast.Range_Stmt:
-			reason = changes_between(found, effects, start, end)
+		#partial switch statement in node.derived {
+		case ^ast.For_Stmt:
+			if i + 1 >= len(path) || path[i + 1] != cast(^ast.Node)statement.init {
+				reason = changes_between(found, effects, start, end)
+			}
+		case ^ast.Range_Stmt:
+			if i + 1 >= len(path) || path[i + 1] != cast(^ast.Node)statement.expr {
+				reason = changes_between(found, effects, start, end)
+			}
 		case ^ast.Defer_Stmt:
 			if i > 0 {
 				_, scope_end := syntax.extent_of(path[i - 1])
