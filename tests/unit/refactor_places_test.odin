@@ -419,6 +419,65 @@ inline_constant_says_at_once_that_a_library_declares_it :: proc(t: ^testing.T) {
 }
 
 @(test)
+extract_variable_writes_the_whole_type_of_a_literal_beside_an_array :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+ run :: proc(v: [3]f32) {
+ 	v := v
+-	v += <sel|{1, 2, 3}|>
++	value: [3]f32 = {1, 2, 3}
++	v += value
+ }
+`)
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+ run :: proc(v: [3]f32, k: f32) {
+ 	v := v
+-	v += <sel|{1, 2, 3} * k|>
++	product: [3]f32 = {1, 2, 3} * k
++	v += product
+ }
+`)
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+ run :: proc(v, n: [3]f32) {
+ 	v := v
+-	v += <sel|auto_cast n|>
++	n2: [3]f32 = auto_cast n
++	v += n2
+ }
+`)
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+ run :: proc(v: [3]f32) -> [3]f32 {
+-	return v + <sel|{1, 2, 3}|>
++	value: [3]f32 = {1, 2, 3}
++	return v + value
+ }
+`)
+}
+
+@(test)
+extract_variable_writes_the_type_of_a_literal_that_is_replaced_everywhere :: proc(t: ^testing.T) {
+	expect_refactoring(t, "Extract variable, replace 2 occurrences", `
+ package game
+
+ run :: proc(v: [3]f32, k: f32) {
+ 	v := v
+-	v += <sel|{1, 2, 3} * k|>
+-	v -= {1, 2, 3} * k
++	product: [3]f32 = {1, 2, 3} * k
++	v += product
++	v -= product
+ }
+`)
+}
+
+@(test)
 refactorings_know_a_package_of_a_project_from_one_of_the_library :: proc(t: ^testing.T) {
 	expect_refused_refactoring(t, EXTRACT, "receives the code of its arguments", `
 === core/log/log.odin

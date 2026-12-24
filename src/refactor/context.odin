@@ -30,6 +30,11 @@ written_type :: proc(found: ^Scan, path: []^ast.Node) -> (type: ^sema.Type, writ
 		return
 	}
 	if !is_dependent {
+		if sema.is_shaped_by_hint(value) {
+			if given := place_at(site, len(path) - 1).type; sema.holds_its_parts(given) || is_bit_set(given) {
+				return given, "", nil
+			}
+		}
 		return chosen_between(site, value), "", nil
 	}
 	if is_shift_amount(path) {
@@ -327,7 +332,7 @@ place_at :: proc(site: Site, at: int) -> Place {
 		for value, i in parent.rhs {
 			if cast(^ast.Node)value == node && i < len(parent.lhs) {
 				type := typed(site, parent.lhs[i]) or_else nil
-				if _, is_dependent := dependence(site.session, site.file, value); is_dependent && parent.op.kind != .Eq {
+				if is_splat(site, value) && parent.op.kind != .Eq {
 					return {type = scalar_of(type)}
 				}
 				return {type = type}
@@ -417,12 +422,25 @@ operand_place :: proc(site: Site, binary: ^ast.Binary_Expr, at: int) -> Place {
 		return {type = typed(site, other) or_else nil}
 	}
 	if type, is_typed := typed(site, other); is_typed {
-		if _, is_dependent := dependence(site.session, site.file, cast(^ast.Expr)node); is_dependent {
-			return {type = scalar_of(type)}
-		}
-		return {type = type}
+		return {type = scalar_of(type) if is_splat(site, cast(^ast.Expr)node) else type}
 	}
 	return place_at(site, at - 1)
+}
+
+@(private = "file")
+is_bit_set :: proc(type: ^sema.Type) -> bool {
+	base := sema.base_type(type)
+	if base == nil {
+		return false
+	}
+	_, ok := base.variant.(sema.Bit_Set)
+	return ok
+}
+
+@(private = "file")
+is_splat :: proc(site: Site, value: ^ast.Expr) -> bool {
+	default_name, is_dependent := dependence(site.session, site.file, value)
+	return is_dependent && default_name != ""
 }
 
 scalar_of :: proc(type: ^sema.Type) -> ^sema.Type {

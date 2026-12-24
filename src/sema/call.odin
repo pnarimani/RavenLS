@@ -292,7 +292,6 @@ type_of_argument :: proc(c: ^Program, parameter: ^Symbol, argument: Argument) ->
 	return type
 }
 
-@(private)
 is_shaped_by_hint :: proc(expression: ^ast.Expr) -> bool {
 	if expression == nil {
 		return false
