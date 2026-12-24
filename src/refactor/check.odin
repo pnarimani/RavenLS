@@ -16,6 +16,17 @@ Placed_Copy :: struct {
 	at:   int,
 }
 
+Checked_File :: struct {
+	path:                     string,
+	old_file, new_file:       ^syntax.File,
+	old_session, new_session: ^sema.Session,
+}
+
+Inspection :: struct {
+	data:    rawptr,
+	inspect: proc(data: rawptr, plan: ^Plan, file: Checked_File),
+}
+
 @(private = "file")
 Check :: struct {
 	plan:     ^Plan,
@@ -117,6 +128,9 @@ check_file :: proc(checked: ^Check, path: string) {
 	old_session := usages.session_for(plan.search, old_file)
 	for word in plan.watched {
 		check_word(checked, word, edits, old_file, old_session, new_file, new_session)
+	}
+	if plan.inspection.inspect != nil && plan.reason == "" {
+		plan.inspection.inspect(plan.inspection.data, plan, {path, old_file, new_file, old_session, new_session})
 	}
 }
 
