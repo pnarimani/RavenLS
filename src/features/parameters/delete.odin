@@ -67,7 +67,7 @@ uses_of_parameter :: proc(session: ^sema.Session, file: ^syntax.File, procedure:
 		if name.target.path != file.path || name.target.offset != declared || name.start == declared {
 			continue
 		}
-		if is_passed_to_itself(procedure, at, name.path) {
+		if is_passed_to_itself(found, file, procedure, at, name.path) {
 			continue
 		}
 		if statement, is_discard := discard_of(name.path); is_discard {
@@ -132,7 +132,7 @@ names_in_caller_expression :: proc(value: ^ast.Expr, name: string) -> bool {
 }
 
 @(private = "file")
-is_passed_to_itself :: proc(procedure: Procedure, at: int, path: []^ast.Node) -> bool {
+is_passed_to_itself :: proc(found: ^refactor.Scan, file: ^syntax.File, procedure: Procedure, at: int, path: []^ast.Node) -> bool {
 	for i := len(path) - 1; i > 0; i -= 1 {
 		call, is_call := path[i - 1].derived.(^ast.Call_Expr)
 		if !is_call {
@@ -144,7 +144,7 @@ is_passed_to_itself :: proc(procedure: Procedure, at: int, path: []^ast.Node) ->
 			continue
 		}
 		callee := identifier_of(call.expr)
-		if callee == nil || callee.name != procedure.name.name {
+		if callee == nil || callee.name != procedure.name.name || is_another_local(found, file, procedure, callee) {
 			continue
 		}
 		for argument, index in call.args {
@@ -159,6 +159,15 @@ is_passed_to_itself :: proc(procedure: Procedure, at: int, path: []^ast.Node) ->
 		}
 	}
 	return false
+}
+
+@(private = "file")
+is_another_local :: proc(found: ^refactor.Scan, file: ^syntax.File, procedure: Procedure, callee: ^ast.Ident) -> bool {
+	name := refactor.name_at(found, callee.pos.offset)
+	if name == nil || !name.has_target || !name.is_local {
+		return false
+	}
+	return name.target.path != file.path || name.target.offset != procedure.name.pos.offset
 }
 
 @(private = "file")

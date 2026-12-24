@@ -796,3 +796,40 @@ run :: proc() {
 }
 `, is_indexed = true)
 }
+
+@(test)
+delete_parameter_counts_a_value_given_to_a_local_of_the_same_name_as_used :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, "Delete parameter", "'depth' is still used", `
+package game
+
+visit :: proc(<|>depth: int, n: int) {
+	if n > 0 {
+		visit := proc(a, b: int) {}
+		visit(depth, n - 1)
+	}
+}
+
+run :: proc() {
+	visit(0, 2)
+}
+`, is_indexed = true)
+}
+
+@(test)
+delete_parameter_counts_a_value_given_to_another_package_as_used :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, "Delete parameter", "'depth' is still used", `
+=== game/walk.odin
+package game
+
+import "../trees"
+
+visit :: proc(<|>depth: int, n: int) {
+	trees.visit(depth, n)
+}
+
+=== trees/trees.odin
+package trees
+
+visit :: proc(a, b: int) {}
+`, is_indexed = true)
+}
