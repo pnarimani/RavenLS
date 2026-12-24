@@ -193,6 +193,31 @@ delete_parameter_keeps_calls_passed_as_arguments :: proc(t: ^testing.T) {
 }
 
 @(test)
+delete_parameter_keeps_the_only_argument_of_a_call :: proc(t: ^testing.T) {
+	expect_refactoring(t, DELETE_PARAMETER, `
+ package game
+
+-f :: proc(<|>a: int) -> int { return 0 }
++f :: proc() -> int { return 0 }
+
+ next :: proc() -> int { return 1 }
+ g :: proc(n: int) -> int { return n }
+
+ run :: proc() {
+-	_ = f(next())
++	_ = next()
++	_ = f()
+-	_ = f(g(f(2)))
++	_ = g(f())
++	_ = f()
+-	_ = f((next()))
++	_ = (next())
++	_ = f()
+ }
+`, is_indexed = true)
+}
+
+@(test)
 delete_parameter_refuses_effects_that_cannot_be_kept :: proc(t: ^testing.T) {
 	expect_refused_refactoring(t, DELETE_PARAMETER, "'next()' has effects and is only evaluated sometimes", `
  package game

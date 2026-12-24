@@ -251,12 +251,17 @@ removed_around :: proc(removed: []Removed, call: ^ast.Call_Expr) -> (first: int,
 @(private = "file")
 is_inside_removed :: proc(removed: []Removed, cut: Span) -> bool {
 	for item in removed {
-		start, end := syntax.extent_of(item.value)
-		if start <= cut[0] && cut[1] <= end {
+		if is_part_of(cut, item.value) {
 			return true
 		}
 	}
 	return false
+}
+
+@(private = "file")
+is_part_of :: proc(cut: Span, value: ^ast.Expr) -> bool {
+	start, end := syntax.extent_of(value)
+	return start < cut[0] && cut[1] < end
 }
 
 @(private = "file")
@@ -564,7 +569,7 @@ write_lines :: proc(r: ^Refactoring, work: ^File_Work, removed: []Removed, cuts:
 copy_without :: proc(text: ^refactor.Text, file: ^syntax.File, value: ^ast.Expr, cuts: []Span) {
 	cursor, last := syntax.extent_of(value)
 	for cut in cuts {
-		if cut[0] >= cursor && cut[1] <= last {
+		if cut[0] >= cursor && is_part_of(cut, value) {
 			refactor.copy_code(text, file, cursor, cut[0])
 			cursor = cut[1]
 		}
