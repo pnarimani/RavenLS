@@ -86,7 +86,7 @@ is_visible_at :: proc(visible_from, offset: int) -> bool {
 @(private)
 is_out_of_reach :: proc(symbol: ^Symbol) -> bool {
 	if symbol.kind != .Variable || symbol.node == nil {
-		return symbol.kind == .Parameter || symbol.kind == .Variable || symbol.kind == .Field
+		return symbol.kind == .Parameter || symbol.kind == .Variable || symbol.kind == .Field || symbol.kind == .Label
 	}
 	declaration, is_declared := symbol.node.derived.(^ast.Value_Decl)
 	if !is_declared {
@@ -109,9 +109,13 @@ locate_in_scope :: proc(c: ^Program, scope: ^Scope, name: string, offset: int, i
 		if is_outside && is_out_of_reach(symbol) {
 			continue
 		}
-		if symbol.kind != .Label && symbol.name == name && is_visible_at(symbol.visible_from, offset) {
-			return symbol, nil
+		if symbol.name != name || !is_visible_at(symbol.visible_from, offset) {
+			continue
 		}
+		if !is_outside && symbol.kind == .Variable && is_in_constant(scope, offset) {
+			continue
+		}
+		return symbol, nil
 	}
 	#reverse for &used in scope.usings {
 		if is_visible_at(used.visible_from, offset) {
@@ -121,6 +125,20 @@ locate_in_scope :: proc(c: ^Program, scope: ^Scope, name: string, offset: int, i
 		}
 	}
 	return nil, nil
+}
+
+@(private = "file")
+is_in_constant :: proc(scope: ^Scope, offset: int) -> bool {
+	if scope.kind != .Block {
+		return false
+	}
+	for symbol in scope.symbols {
+		declaration := node_as(symbol.node, ^ast.Value_Decl) or_continue
+		if !declaration.is_mutable && declaration.pos.offset <= offset && offset <= declaration.end.offset {
+			return true
+		}
+	}
+	return false
 }
 
 @(private)

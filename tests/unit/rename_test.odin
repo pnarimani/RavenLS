@@ -758,3 +758,44 @@ main :: proc() {
  }
 `)
 }
+
+@(test)
+rename_does_not_give_a_name_and_a_label_the_same_name :: proc(t: ^testing.T) {
+	expect_refused_rename(t, "outer", `"outer" would mean something else in main.odin:6`, `
+package game
+
+lim<|>it := 7
+
+main :: proc() {
+	outer: for { _ = limit; break outer }
+}
+`)
+	expect_refused_rename(t, "i", `"i" is already declared in main.odin:4`, `
+package game
+
+main :: proc() {
+	ou<|>ter: for i in 0 ..< 3 { _ = i }
+}
+`)
+	expect_refused_rename(t, "outer", `"outer" is already declared in main.odin:4 and would be hidden`, `
+package game
+
+main :: proc() {
+	outer: for {
+		cou<|>nt := 1
+		_ = count
+		for { break outer }
+	}
+}
+`)
+	expect_refused_rename(t, "outer", `"outer" is already declared in main.odin:4`, `
+package game
+
+main :: proc() {
+	outer: {
+		cou<|>nt := 1
+		_ = count
+	}
+}
+`)
+}

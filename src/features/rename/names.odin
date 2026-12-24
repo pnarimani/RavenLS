@@ -19,6 +19,7 @@ check_names :: proc(plan: ^Plan) {
 		check_package(plan)
 	case subject.kind == .Label:
 		check_labels(plan)
+		check_scopes(plan)
 	case subject.kind == .Field || .Enum_Value in subject.flags:
 		check_members(plan)
 	case:

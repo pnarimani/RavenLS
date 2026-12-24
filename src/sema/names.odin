@@ -12,21 +12,48 @@ name_in_the_way :: proc(session: ^Session, file: ^syntax.File, offset: int, name
 	c := place.v.c
 	start := place.v.innermost
 	for scope := start; scope != nil && scope.kind != .File; scope = scope.parent {
-		is_declared_here := false
+		declared: ^Symbol
 		for symbol in scope.symbols {
-			is_declared_here ||= symbol.ident != nil && symbol.ident.pos.offset == offset
+			if symbol.ident != nil && symbol.ident.pos.offset == offset {
+				declared = symbol
+			}
 		}
-		if is_declared_here {
-			for symbol in scope.symbols {
-				if symbol.kind != .Label && symbol.name == name {
+		if declared == nil {
+			continue
+		}
+		for symbol in scope.symbols {
+			if symbol.name == name {
+				return symbol
+			}
+		}
+		if declared.kind == .Label {
+			for symbol in loop_variables(scope, declared.node) {
+				if symbol.name == name {
 					return symbol
 				}
 			}
-			break
 		}
+		break
 	}
 	c.owner = place.file.package_
 	return find_name(c, start, name, offset)
+}
+
+@(private = "file")
+loop_variables :: proc(scope: ^Scope, node: ^ast.Node) -> []^Symbol {
+	body: ^ast.Stmt
+	#partial switch loop in node.derived {
+	case ^ast.Range_Stmt:
+		body = loop.body
+	case ^ast.Unroll_Range_Stmt:
+		body = loop.body
+	}
+	inner := scope.file.package_.scopes[body] if body != nil else nil
+	count := 0
+	for inner != nil && count < len(inner.symbols) && inner.symbols[count].node == node {
+		count += 1
+	}
+	return inner.symbols[:count] if count > 0 else nil
 }
 
 declaration_in_file :: proc(session: ^Session, file: ^syntax.File, name: string, only_of_package := false) -> (offset: int, ok: bool) {

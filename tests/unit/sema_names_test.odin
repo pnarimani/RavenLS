@@ -482,6 +482,49 @@ Flags :: bit_field u32 {
 }
 
 @(test)
+a_constant_does_not_see_the_variables_beside_it :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+<def: global|size|>: int
+
+main :: proc() {
+	<def: outer|size|>: u8
+	COUNT :: size_of(<ref: global|size|>)
+	Box :: struct { cells: [size_of(<ref: global|size|>)]int }
+	cells: [size_of(<ref: outer|size|>)]int
+	{
+		INNER :: size_of(<ref: outer|size|>)
+	}
+}
+`)
+}
+
+@(test)
+a_label_hides_other_names_in_its_statement :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+<def: global|next|> := 1
+
+main :: proc() {
+	before := <ref: global|next|>
+	<def: label|next|>: for step := <ref: label|next|>; <ref: label|next|> < 3; step += 1 {
+		inside := <ref: label|next|>
+		call := proc() -> int { return <ref: global|next|> }
+		break <ref: label|next|>
+	}
+	after := <ref: global|next|>
+	<def: block|next|>: { break <ref: block|next|> }
+	<def: hidden|next|>: for {
+		<def: local|next|> := 2
+		break <ref: local|next|>
+	}
+}
+`)
+}
+
+@(test)
 every_file_prefers_its_own_foreign_library :: proc(t: ^testing.T) {
 	expect_resolution(t, `
 === main.odin
