@@ -598,3 +598,19 @@ inline_constant_reaches_the_files_of_other_targets :: proc(t: ^testing.T) {
 inline_variable_skips_a_byte_order_mark_and_keeps_line_ends :: proc(t: ^testing.T) {
 	expect_refactoring(t, INLINE, "\n \ufeffpackage game\r\n \r\n run :: proc(a: int) -> int {\r\n-\tpro<|>duct := a * 2\r\n-\treturn product + 1\r\n+\treturn a * 2 + 1\r\n }\r\n")
 }
+
+@(test)
+inline_variable_is_refused_when_a_defer_would_see_a_later_value :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE, "'x' is changed in between", `
+package game
+
+run :: proc() {
+	x := 1
+	ne<|>xt := x + 1
+	defer log(next)
+	x = 10
+}
+
+log :: proc(value: int) {}
+`)
+}

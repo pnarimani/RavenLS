@@ -772,3 +772,21 @@ run :: proc() {
 log :: proc(value: int) {}
 `)
 }
+
+@(test)
+extract_is_refused_for_what_only_the_procedure_knows :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT_CONSTANT, "'T' is declared by the statement itself", `
+package game
+
+largest :: proc(value: $T) -> T where <sel|T == f64|> || T == f32 {
+	return value
+}
+`)
+	expect_refused_refactoring(t, EXTRACT, "only a constant can be declared outside of a procedure", `
+package game
+
+largest :: proc(value: $T) -> T where <sel|size_of(T) > 1|> {
+	return value
+}
+`)
+}

@@ -149,6 +149,9 @@ analyze :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int) -> 
 		return x, "only a constant can be used here", true
 	}
 	x.effects = refactor.effects_of(x.found, x.value)
+	if reason = own_names_problem(&x); reason != nil {
+		return
+	}
 	if !constant {
 		if reason = evaluation_problem(&x, evaluation); reason != nil {
 			return
@@ -428,11 +431,6 @@ evaluation_problem :: proc(x: ^Extraction, evaluation: refactor.Evaluation) -> r
 order_problem :: proc(x: ^Extraction) -> refactor.Reason {
 	anchor_start, _ := syntax.extent_of(x.anchor.statement)
 	start := x.value.pos.offset
-	for &name in refactor.names_within(x.found, start, x.value.end.offset) {
-		if name.is_local && !refactor.is_member(&name) && name.target.offset >= anchor_start && name.target.offset < start {
-			return fmt.aprintf("'%s' is declared by the statement itself", x.file.text[name.start:name.end])
-		}
-	}
 	if refactor.has_effects(x.effects) {
 		for i in x.anchor.at ..< x.at {
 			if reason := earlier_parts_problem(x.found, x.effects, x.path[i], x.path[i + 1]); reason != nil {
@@ -442,6 +440,18 @@ order_problem :: proc(x: ^Extraction) -> refactor.Reason {
 	}
 	if reason := refactor.changes_between(x.found, x.effects, anchor_start - 1, start); reason != "" {
 		return reason
+	}
+	return nil
+}
+
+@(private = "file")
+own_names_problem :: proc(x: ^Extraction) -> refactor.Reason {
+	anchor_start, _ := syntax.extent_of(x.anchor.statement)
+	start := x.value.pos.offset
+	for &name in refactor.names_within(x.found, start, x.value.end.offset) {
+		if name.is_local && !refactor.is_member(&name) && name.target.offset >= anchor_start && name.target.offset < start {
+			return fmt.aprintf("'%s' is declared by the statement itself", x.file.text[name.start:name.end])
+		}
 	}
 	return nil
 }

@@ -34,10 +34,12 @@ anchor_of :: proc(path: []^ast.Node, at: int) -> (anchor: Anchor, reason: string
 		}
 	}
 	anchor.is_file_level = true
-	for node in path[:anchor.at] {
-		#partial switch _ in node.derived {
+	for node, i in path[:anchor.at] {
+		#partial switch holder in node.derived {
 		case ^ast.Proc_Lit:
-			anchor.is_file_level = false
+			if path[i + 1] == holder.body {
+				anchor.is_file_level = false
+			}
 		case ^ast.Foreign_Block_Decl:
 			reason = "the code is in a foreign block"
 		}
