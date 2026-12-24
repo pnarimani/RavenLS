@@ -10,15 +10,16 @@ import "core:testing"
 
 main :: proc() {
 	t: testing.T
-	stride, _ := strconv.parse_int(os.args[1])
+	parameter_stride, _ := strconv.parse_int(os.args[1])
+	expression_stride, _ := strconv.parse_int(os.args[2])
 	is_fine := true
-	for names in os.args[2:] {
+	for names in os.args[3:] {
 		packages := make([dynamic]string)
 		for name in strings.split(names, "+") {
 			folder, _ := strings.replace(name, ":", "/", 1)
 			append(&packages, name if strings.has_prefix(name, "/") else testkit.path_in(ODIN_ROOT, folder))
 		}
-		report := semantics.refactor_parameters(&t, packages[:], stride)
+		report := semantics.refactor_parameters(&t, packages[:], parameter_stride, expression_stride)
 		fmt.printfln("%s: %d parameters, %d deleted; %d expressions, %d extracted, %d of %d taken back exactly; %d not offered, %d compiler runs, %d program runs, %d problems", names, report.parameters, report.deleted, report.expressions, report.extracted, report.returned, report.tried_back, report.not_offered, report.compiles, report.runs, len(report.problems))
 		for reason, count in report.refused {
 			fmt.println("  refused", count, reason)

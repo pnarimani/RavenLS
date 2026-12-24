@@ -33,7 +33,7 @@ PARAMETERS :: "test/listParameters"
 @(private = "file")
 CHECKED_TARGETS := []string{"darwin_arm64", "linux_amd64", "windows_amd64"}
 
-refactor_parameters :: proc(t: ^testing.T, packages: []string, stride: int) -> (report: Parameter_Report) {
+refactor_parameters :: proc(t: ^testing.T, packages: []string, parameter_stride, expression_stride: int) -> (report: Parameter_Report) {
 	directory := testkit.create_directory(nil)
 	defer testkit.remove_directory(directory)
 	for source in packages {
@@ -74,8 +74,10 @@ refactor_parameters :: proc(t: ^testing.T, packages: []string, stride: int) -> (
 			run.output[source] = output
 		}
 	}
-	delete_parameters(&run, stride, &report)
-	extract_parameters(&run, stride, &report)
+	delete_parameters(&run, parameter_stride, &report)
+	if expression_stride > 0 {
+		extract_parameters(&run, expression_stride, &report)
+	}
 	report.not_offered += shared.not_offered
 	report.compiles += shared.compiles
 	report.runs += shared.runs

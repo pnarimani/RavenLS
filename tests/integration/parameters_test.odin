@@ -27,7 +27,7 @@ parameters_of_real_packages_are_extracted_and_deleted_and_still_compile :: proc(
 		if !testing.expectf(t, os.is_directory(directory), "%s does not exist", directory) {
 			continue
 		}
-		report := semantics.refactor_parameters(t, {directory}, recorded.stride)
+		report := semantics.refactor_parameters(t, {directory}, recorded.stride, recorded.stride)
 		for problem in report.problems {
 			testing.expectf(t, false, "%s: %s", recorded.folder, problem)
 		}
