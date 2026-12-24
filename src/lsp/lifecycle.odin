@@ -34,12 +34,16 @@ Client_Capabilities :: struct {
 	},
 	workspace:     struct {
 		apply_edit:                bool `json:"applyEdit"`,
+		execute_command:           Maybe(Dynamic_Registration) `json:"executeCommand"`,
 		did_change_watched_files:  Dynamic_Registration `json:"didChangeWatchedFiles"`,
 		workspace_edit:            struct {
 			document_changes: bool `json:"documentChanges"`,
 		} `json:"workspaceEdit"`,
 	},
 	text_document: struct {
+		code_action:         struct {
+			literal_support: Maybe(Code_Action_Literal_Support) `json:"codeActionLiteralSupport"`,
+		} `json:"codeAction"`,
 		publish_diagnostics: struct {
 			related_information: bool `json:"relatedInformation"`,
 			tag_support:         struct {
@@ -69,6 +73,12 @@ Client_Capabilities :: struct {
 
 Dynamic_Registration :: struct {
 	dynamic_registration: bool `json:"dynamicRegistration"`,
+}
+
+Code_Action_Literal_Support :: struct {
+	code_action_kind: struct {
+		value_set: []string `json:"valueSet"`,
+	} `json:"codeActionKind"`,
 }
 
 Text_Document_Sync_Kind :: enum {

@@ -61,6 +61,9 @@ Options :: struct {
 	wants_flat_symbols: bool,
 	folds_characters:   bool,
 	completion_items:   lsp.Completion_Item_Support,
+	more_folders:       []string,
+	lacks_commands:     bool,
+	lacks_literals:     bool,
 	allocator:          runtime.Allocator,
 }
 
@@ -197,12 +200,22 @@ error_code_of :: proc(message: lsp.Message) -> lsp.Error_Code {
 
 initialize :: proc(client: ^Client, options: Options, loc := #caller_location) -> bool {
 	context.allocator = client.allocator
-	folders := []lsp.Workspace_Folder{{uri_in(client, options.folder), "test"}}
+	folders := make([]lsp.Workspace_Folder, 1 + len(options.more_folders))
+	folders[0] = {uri_in(client, options.folder), "test"}
+	for folder, i in options.more_folders {
+		folders[i + 1] = {uri_in(client, folder), folder}
+	}
 	params := lsp.Initialize_Params {
 		root_uri          = folders[0].uri,
 		workspace_folders = folders,
 	}
 	params.capabilities.general.position_encodings = options.position_encodings
+	if !options.lacks_commands {
+		params.capabilities.workspace.execute_command = lsp.Dynamic_Registration{true}
+	}
+	if !options.lacks_literals {
+		params.capabilities.text_document.code_action.literal_support = lsp.Code_Action_Literal_Support{}
+	}
 	params.capabilities.workspace.did_change_watched_files.dynamic_registration = options.watches_files
 	params.capabilities.workspace.workspace_edit.document_changes = options.versions_edits
 	params.capabilities.text_document.hover.content_format = options.markup
