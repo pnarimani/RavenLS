@@ -524,3 +524,50 @@ inline_variable_knows_that_offset_of_names_a_field :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+inline_variable_into_named_arguments_generics_and_defer :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE, `
+ package game
+ 
+ log :: proc(value: $T) {}
+ 
+ run :: proc(items: []int) {
+-	fir<|>st := len(items)
+-	defer log(value = first)
+-	log(first)
++	defer log(value = len(items))
++	log(len(items))
+ }
+`)
+}
+
+@(test)
+inline_variable_reaches_into_a_loop_that_changes_nothing :: proc(t: ^testing.T) {
+	expect_refactoring(t, INLINE, `
+ package game
+ 
+ run :: proc(items: []int) -> int {
+ 	total := 0
+-	la<|>st := len(items) - 1
+-	for i in 0 ..< last {
++	for i in 0 ..< len(items) - 1 {
+ 		total += i
+ 	}
+ 	return total
+ }
+`)
+}
+
+@(test)
+inline_constant_is_refused_until_the_index_is_ready :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, INLINE_CONSTANT, "being indexed", `
+package game
+
+SI<|>ZE :: 4
+
+run :: proc() -> int {
+	return SIZE
+}
+`)
+}

@@ -158,11 +158,20 @@ expect_refused_refactoring :: proc(target: Target, title: string, reason: string
 	if !is_offered {
 		return
 	}
-	if disabled, is_refused := action.disabled.?; !is_refused {
-		report(t, loc, "%q should be refused because %q, but it is offered here:\n%s", title, reason, render_project(session.files))
-	} else if !strings.contains(disabled.reason, reason) {
-		report(t, loc, "%q is refused for another reason.\nexpected: %s\nactual: %s", title, reason, disabled.reason)
+	if disabled, is_refused := action.disabled.?; is_refused {
+		if !strings.contains(disabled.reason, reason) {
+			report(t, loc, "%q is refused for another reason.\nexpected: %s\nactual: %s", title, reason, disabled.reason)
+		}
+		return
 	}
+	if action.data != nil {
+		answer, _ := wait_for_answer(session.client, send_request(session.client, "codeAction/resolve", action))
+		if answer.error != "" {
+			expect_reason(t, answer.error, reason, loc)
+			return
+		}
+	}
+	report(t, loc, "%q should be refused because %q, but it is offered here:\n%s", title, reason, render_project(session.files))
 }
 
 code_after_refactoring :: proc(target: Target, title, source: string, loc := #caller_location) -> string {

@@ -625,3 +625,86 @@ extract_variable_keeps_a_shift_amount_unsigned :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+extract_variable_from_an_init_statement_and_through_using :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ Player :: struct { health: int }
+ 
+ run :: proc(using player: ^Player) {
++	sum := health + 1
+-	if count := <sel|health + 1|>; count > 2 {}
++	if count := sum; count > 2 {}
+ }
+`)
+}
+
+@(test)
+extract_constant_from_a_default_value_and_a_when_condition :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_CONSTANT, `
+ package game
+ 
++VALUE :: 3
++
+-run :: proc(count := <sel|3|>) {}
++run :: proc(count := VALUE) {}
+`)
+	expect_refactoring(t, EXTRACT_CONSTANT, `
+ package game
+ 
+ SIZE :: 4
+ 
++CONDITION :: SIZE > 2
++
+-when <sel|SIZE > 2|> {
++when CONDITION {
+ }
+`)
+}
+
+@(test)
+extract_variable_works_with_generics_groups_and_named_arguments :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ largest :: proc(values: []$T, limit: T) -> T {
+-	return max(limit, <sel|values[0]|>)
++	value := values[0]
++	return max(limit, value)
+ }
+`)
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ double_int :: proc(value: int) -> int { return value * 2 }
+ double_f32 :: proc(value: f32) -> f32 { return value * 2 }
+ double :: proc{double_int, double_f32}
+ 
+ run :: proc(a: f32) {
+-	log(value = <sel|double(a)|>)
++	double2 := double(a)
++	log(value = double2)
+ }
+ 
+ log :: proc(value: f32) {}
+`)
+}
+
+@(test)
+extract_variable_ignores_syntax_errors_elsewhere :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ run :: proc(a: int) -> int {
+-	return <sel|a * 2|> + 1
++	product := a * 2
++	return product + 1
+ }
+ 
+ broken :: proc() {
+ 	x :=
+ }
+`)
+}
