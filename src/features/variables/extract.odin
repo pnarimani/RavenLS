@@ -21,6 +21,7 @@ Extraction :: struct {
 	anchor:      refactor.Anchor,
 	is_constant: bool,
 	type:        ^sema.Type,
+	written_as:  string,
 	effects:     refactor.Effects,
 }
 
@@ -469,11 +470,13 @@ write_extraction :: proc(plan: ^refactor.Plan, x: ^Extraction, occurrences: []Oc
 		return
 	}
 	declared = refactor.declare(&line.text, name)
-	if x.type != nil {
-		refactor.write(&line.text, " : " if x.is_constant else ": ")
-		if problem, failed := refactor.write_type(&line.text, x.session, x.file, x.type, anchor_start).?; failed {
-			refactor.refuse(plan, problem)
-			return
+	if x.type != nil || x.written_as != "" {
+		refactor.write(&line.text, " : " if x.is_constant else ": ", x.written_as)
+		if x.type != nil {
+			if problem, failed := refactor.write_type(&line.text, x.session, x.file, x.type, anchor_start).?; failed {
+				refactor.refuse(plan, problem)
+				return
+			}
 		}
 		refactor.write(&line.text, " : " if x.is_constant else " = ")
 	} else {

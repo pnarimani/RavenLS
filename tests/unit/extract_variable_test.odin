@@ -612,3 +612,16 @@ package game
 size := #config(<sel|SIZE|>, 3)
 `)
 }
+
+@(test)
+extract_variable_keeps_a_shift_amount_unsigned :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+ 
+ run :: proc(bits: u64) -> u64 {
+-	return bits >> <sel|4|>
++	value: uint = 4
++	return bits >> value
+ }
+`)
+}

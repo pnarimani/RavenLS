@@ -11,6 +11,10 @@ written_type :: proc(x: ^Extraction) -> (type: ^sema.Type, reason: refactor.Reas
 		return
 	}
 	start, end := x.value.pos.offset, x.value.end.offset
+	if is_shift_amount(x.path[:x.at + 1]) {
+		x.written_as = "uint"
+		return
+	}
 	given := context_type(x, x.at)
 	if given != nil && !fits_default(given, default_name) {
 		given = nil
@@ -29,6 +33,20 @@ written_type :: proc(x: ^Extraction) -> (type: ^sema.Type, reason: refactor.Reas
 		return nil, "the type of the expression is unknown"
 	}
 	return own, nil
+}
+
+@(private = "file")
+is_shift_amount :: proc(path: []^ast.Node) -> bool {
+	for i := len(path) - 1; i > 0; i -= 1 {
+		#partial switch parent in path[i - 1].derived {
+		case ^ast.Paren_Expr:
+		case ^ast.Binary_Expr:
+			return (parent.op.kind == .Shl || parent.op.kind == .Shr) && parent.right == path[i]
+		case:
+			return false
+		}
+	}
+	return false
 }
 
 @(private = "file")
