@@ -13,6 +13,7 @@ import "paths"
 import "references"
 import "rename"
 import "selection"
+import "semantic_tokens"
 import "signatures"
 import "using_actions"
 import "workspace_symbols"
@@ -30,6 +31,7 @@ ALL := []request.Feature{
 	references.FEATURE,
 	rename.FEATURE,
 	selection.FEATURE,
+	semantic_tokens.FEATURE,
 	signatures.FEATURE,
 	using_actions.FEATURE,
 	workspace_symbols.FEATURE,

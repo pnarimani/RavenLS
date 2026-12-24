@@ -42,6 +42,10 @@ expect_selections :: testkit.expect_selections
 expect_source_action :: testkit.expect_source_action
 expect_symbol_search :: testkit.expect_symbol_search
 expect_symbols :: testkit.expect_symbols
+expect_announced_tokens :: testkit.expect_announced_tokens
+expect_range_tokens :: testkit.expect_range_tokens
+expect_token_delta :: testkit.expect_token_delta
+expect_tokens :: testkit.expect_tokens
 expect_type_definition :: testkit.expect_type_definition
 start_indexed_server :: testkit.start_indexed_server
 start_server :: testkit.start_server

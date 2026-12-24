@@ -29,13 +29,20 @@ Context :: struct {
 	providers:    ^Providers,
 	output:       Output,
 	turns:        Turns,
+	turn:         Turn,
+	results:      ^Token_Results,
 	has_turn:     bool,
 	needs_turn:   bool,
 }
 
+Turn :: enum {
+	Large_Search,
+	Decoration,
+}
+
 Turns :: struct {
 	data: rawptr,
-	take: proc(data: rawptr) -> bool,
+	take: proc(data: rawptr, turn: Turn) -> bool,
 }
 
 begin :: proc(ctx: ^Context, client: ^lsp.Client, view: ^snapshot.View, cache: ^sema.Cache, providers: ^Providers) {
@@ -53,11 +60,12 @@ end :: proc(ctx: ^Context) {
 	snapshot.release(ctx.view)
 }
 
-take_turn :: proc(ctx: ^Context) -> bool {
+take_turn :: proc(ctx: ^Context, turn := Turn.Large_Search) -> bool {
 	if ctx.turns.take == nil || ctx.has_turn {
 		return true
 	}
-	ctx.has_turn = ctx.turns.take(ctx.turns.data)
+	ctx.turn = turn
+	ctx.has_turn = ctx.turns.take(ctx.turns.data, turn)
 	ctx.needs_turn = !ctx.has_turn
 	return ctx.has_turn
 }
