@@ -14,6 +14,7 @@ FORMAT_UNTIDY_FILE :: Benchmark{"format 5,000 untidy lines after an edit", Laten
 FORMAT_LINE_BREAK :: Benchmark{"format after typing a line break", Latency{5 * time.Millisecond, 1_000, format_after_line_break}}
 FORMAT_BRACE :: Benchmark{"format after typing a closing brace", Latency{5 * time.Millisecond, 1_000, format_after_brace}}
 FORMAT_WIDE_TABLE :: Benchmark{"format a table of 300 rows with 600 columns", Latency{600 * time.Millisecond, 20, format_wide_table}}
+FORMAT_MEMORY :: Benchmark{"memory of a server that formats", Memory{300 << 20, format_long_files}}
 
 @(private = "file")
 URI :: "file:///bench.odin"
@@ -83,6 +84,16 @@ format_untidy_file :: proc(recorder: ^Recorder) {
 
 format_wide_table :: proc(recorder: ^Recorder) {
 	format_file(recorder, wide_table(), "[][]int{\n", 10_000, max(int))
+}
+
+format_long_files :: proc() {
+	recorder := Recorder {
+		samples = make([]time.Duration, 100),
+	}
+	format_tidy_file(&recorder)
+	recorder = {samples = recorder.samples}
+	format_untidy_file(&recorder)
+	assert(!recorder.is_failed)
 }
 
 format_after_line_break :: proc(recorder: ^Recorder) {
