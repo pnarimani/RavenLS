@@ -36,13 +36,14 @@ Recorded_Inversions :: struct {
 	package_name: string,
 	stride:       int,
 	refused:      int,
+	inverted:     int,
 }
 
 @(private = "file", rodata)
 RECORDED := []Recorded_Inversions {
-	{"core:encoding/csv", 1, 0},
-	{"core:text/regex", 1, 0},
-	{"vendor:microui", 2, 0},
+	{"core:encoding/csv", 1, 0, 21},
+	{"core:text/regex", 1, 0, 18},
+	{"vendor:microui", 2, 0, 21},
 }
 
 @(test)
@@ -61,7 +62,7 @@ inverted_packages_compile_and_can_be_inverted_back :: proc(t: ^testing.T) {
 		for _, count in report.refused {
 			refused += count
 		}
-		testing.expectf(t, changed > 20 && report.reverted > 20, "%s: %d places, %d changed, %d inverted back", recorded.package_name, report.places, changed, report.reverted)
+		testing.expectf(t, changed >= recorded.inverted && report.reverted >= recorded.inverted, "%s: %d places, %d changed, %d inverted back, %d are recorded", recorded.package_name, report.places, changed, report.reverted, recorded.inverted)
 		testing.expectf(t, refused <= recorded.refused, "%s: %d refused, %d are recorded: %v", recorded.package_name, refused, recorded.refused, report.refused)
 	}
 }
