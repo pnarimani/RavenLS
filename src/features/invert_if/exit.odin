@@ -196,6 +196,10 @@ plan_exit :: proc(source: ^Source, choice: Choice, around: Surroundings, exit: E
 		fmt.sbprintf(&b, "{{%s%s", nl, outer)
 		first := next_line(header, 0)
 		header = strings.concatenate({header[:first], reindented(header, first, len(header), base, outer)})
+		last := strings.last_index_byte(header, '\n') + 1
+		if last > 0 && header[last:] == base {
+			header = strings.concatenate({header[:last], outer})
+		}
 	}
 	if hoisted != nil {
 		fmt.sbprintf(&b, "%s%s%s", syntax.source_of(source.file, hoisted), nl, outer)

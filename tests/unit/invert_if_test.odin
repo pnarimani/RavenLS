@@ -2199,6 +2199,30 @@ invert_if_keeps_braces_on_lines_of_their_own :: proc(t: ^testing.T) {
  	}
  }
 `)
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ first :: proc() {}
+
+ run :: proc(a, b: bool)
+ {
+ 	if a
+ 	{
+ 		first()
+ 	}
+-	else i<|>f b
++	else
+ 	{
+-		first()
++		if !b
++		{
++			return
++		}
+ 		first()
++		first()
+ 	}
+ }
+`)
 }
 
 @(test)
