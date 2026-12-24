@@ -135,6 +135,9 @@ meaning_for :: proc(root, directory, target: string) -> (meaning: map[Use]bool, 
 		for i := 0; i < len(file.uses); i += 2 {
 			entity := exported.entities[file.uses[i + 1]]
 			declared := Place{path_below(root, exported.files[entity.file]), entity.offset} if entity.file >= 0 else Place{entity.name, -1}
+			if entity.kind == .Import {
+				declared = {"import", -1}
+			}
 			meaning[{{path, int(file.uses[i])}, declared}] = true
 		}
 	}
