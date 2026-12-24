@@ -43,6 +43,9 @@ Lines_Above :: struct {
 
 MAX_SETTLING_PASSES :: 3
 
+@(private = "file")
+LONGEST_ASSIGNMENT :: 3
+
 @(private)
 line_up :: proc(state: ^State) {
 	measure(state, false)
@@ -277,7 +280,8 @@ could_line_up :: proc(token: Token) -> bool {
 @(private = "file")
 have_same_part :: proc(state: ^State, a, b: i32) -> bool {
 	left, right := state.tokens[a], state.tokens[b]
-	if left.is_anchor || right.is_anchor || part_of(left.kind) != part_of(right.kind) || left.kind == .Close_Paren || left.kind == .Close_Bracket {
+	is_same_part := part_of(left.kind) == part_of(right.kind) || starts_declaring(state, a) && part_of(right.kind) == .Assignment || starts_declaring(state, b) && part_of(left.kind) == .Assignment
+	if left.is_anchor || right.is_anchor || !is_same_part || left.kind == .Close_Paren || left.kind == .Close_Bracket {
 		return false
 	}
 	is_first_colon := left.kind == .Colon && state.tokens[a - 1].kind != .Colon && state.tokens[b - 1].kind != .Colon
@@ -300,7 +304,25 @@ part_of :: proc(kind: tokenizer.Token_Kind) -> Line_Part {
 }
 
 @(private = "file")
-is_wide_at :: proc(state: ^State, index: i32) -> bool {
+gap_index :: proc(state: ^State, index: i32) -> i32 {
+	token := state.tokens[index]
+	is_second_half := token.kind == .Eq && index > 0 && state.tokens[index - 1].kind == .Colon && state.tokens[index - 1].end == token.start
+	return index - 1 if is_second_half else index
+}
+
+@(private = "file")
+is_spaced_assignment :: proc(state: ^State, index: i32) -> bool {
+	return part_of(state.tokens[index].kind) == .Assignment && state.tokens[gap_index(state, index)].old_gap > 0
+}
+
+@(private = "file")
+starts_declaring :: proc(state: ^State, index: i32) -> bool {
+	return state.tokens[index].kind == .Colon && gap_index(state, index + 1) == index
+}
+
+@(private = "file")
+is_wide_at :: proc(state: ^State, at: i32) -> bool {
+	index := gap_index(state, at)
 	token := state.tokens[index]
 	if token.starts_line {
 		return token.old_gap > 0
@@ -377,7 +399,8 @@ link_right_sides :: proc(state: ^State, members: ^[dynamic]Member, upper, lower:
 			starts_differ := state.tokens[a].old_column != state.tokens[b].old_column
 			is_free := !state.tokens[a].is_anchor && !state.tokens[b].is_anchor
 			follow_separators := separates_cells(state, a) && separates_cells(state, b)
-			if is_free && starts_differ && state.tokens[b].column == 0 && follow_separators && is_aligned_at(state, a, b) {
+			are_assignments := is_spaced_assignment(state, a) && is_spaced_assignment(state, b)
+			if is_free && state.tokens[b].column == 0 && (starts_differ && follow_separators || are_assignments) && is_aligned_at(state, a, b) {
 				link(state, members, a, b, upper, lower, .Right)
 			}
 			a = next_a
@@ -397,14 +420,14 @@ cell_end :: proc(state: ^State, start, line_end: i32) -> (end: i32, next: i32) {
 			return end, line_end
 		}
 		#partial switch state.tokens[index].kind {
-		case .Comma, .Close_Brace, .Close_Paren, .Close_Bracket, .Colon, .Eq, .Comment, .Semicolon:
+		case .Comma, .Close_Brace, .Close_Paren, .Close_Bracket, .Colon, .Eq, .B_Assign_Op_Begin ..= .B_Assign_Op_End, .Comment, .Semicolon:
 			return end, index
 		}
 		if state.tokens[index].old_gap > 1 {
 			return end, index
 		}
 		#partial switch token.kind {
-		case .Comma, .Open_Brace, .Open_Paren, .Open_Bracket, .Colon, .Eq:
+		case .Comma, .Open_Brace, .Open_Paren, .Open_Bracket, .Colon, .Eq, .B_Assign_Op_Begin ..= .B_Assign_Op_End:
 			return end, index
 		}
 	}
@@ -426,7 +449,11 @@ link :: proc(state: ^State, members: ^[dynamic]Member, a, b: i32, upper, lower: 
 	part := part_of(left.kind)
 	end := cell_end_at(state, a, upper)
 	side := wanted_side
-	if side == .Left && part == .Value && end == cell_end_at(state, b, lower) {
+	ends_together := end == cell_end_at(state, b, lower)
+	if part == .Assignment && ends_together {
+		is_plain := left.old_column == right.old_column && gap_index(state, a) == a && gap_index(state, b) == b
+		side = .Either if is_plain else .Right
+	} else if side == .Left && part == .Value && ends_together {
 		side = .Either
 	}
 	if left.column == 0 {
@@ -476,7 +503,8 @@ link_lines_above :: proc(state: ^State, members: ^[dynamic]Member, id: i32, star
 				continue
 			}
 			starts_there := column.side != .Right && token.old_column == column.old_start
-			ends_there := column.side != .Left && column.part == .Value && separates_cells(state, index) && cell_end_at(state, index, int(line)) == column.old_end
+			is_cell := column.part == .Assignment || column.part == .Value && separates_cells(state, index)
+			ends_there := column.side != .Left && is_cell && cell_end_at(state, index, int(line)) == column.old_end
 			if starts_there || ends_there {
 				if column.side == .Either && starts_there != ends_there {
 					column.side = .Left if starts_there else .Right
@@ -513,8 +541,11 @@ first_at_column :: proc(state: ^State, start, end, column: i32) -> i32 {
 first_candidate :: proc(state: ^State, line: int, column: Column) -> i32 {
 	start, end := first_cell(state, line), end_of_line(state, line)
 	found := first_at_column(state, start, end, column.old_start)
-	if column.side == .Left || column.part != .Value {
+	if column.side == .Left {
 		return found
+	}
+	if column.part == .Assignment {
+		return first_at_column(state, start, end, column.old_end - LONGEST_ASSIGNMENT)
 	}
 	cell := first_at_column(state, start, end, column.old_end) - 1
 	for cell > start && !separates_cells(state, cell) {
@@ -593,6 +624,7 @@ place_columns :: proc(state: ^State, members: []Member) {
 		locked_position := i32(-1)
 		for at := column.last_member; at >= 0; at = members[at].previous {
 			member := members[at]
+			member.token = gap_index(state, member.token)
 			token := state.tokens[member.token]
 			starts_line := member.token == state.lines[member.line].first_token && token.kind != .Comment
 			if token.is_locked {
@@ -604,6 +636,7 @@ place_columns :: proc(state: ^State, members: []Member) {
 		}
 		for at := column.last_member; at >= 0; at = members[at].previous {
 			member := members[at]
+			member.token = gap_index(state, member.token)
 			if state.tokens[member.token].is_locked || state.tokens[member.token - 1].role == .Dense_Operator {
 				continue
 			}

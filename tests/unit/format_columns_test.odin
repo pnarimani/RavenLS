@@ -267,3 +267,46 @@ a_hung_line_is_noticed_once_formatting_moved_the_bracket_above_it :: proc(t: ^te
 	once := format.apply(code, format.edits_of(code))
 	testing.expect_value(t, format.apply(once, format.edits_of(once)), once)
 }
+
+@(test)
+formatting_keeps_assignments_aligned_at_their_end :: proc(t: ^testing.T) {
+	expect_no_formatting(t, `
+package game
+
+size_of_all :: proc() -> (size: int) {
+	size  = 2
+	size += size_of(Header)
+	size <<= 1
+	return
+}
+
+validate :: proc(size: int) {
+	size := size
+	size  = round_up(size)
+}
+
+open :: proc(w: ^Writer) {
+	header    := header_of(w)
+	w.out[0]  = header[0]
+	w.out[1]  = header[1]
+	w.out_len = 2
+	w.digest  = 1
+}
+`)
+}
+
+@(test)
+formatting_keeps_operands_aligned_on_the_right :: proc(t: ^testing.T) {
+	expect_no_formatting(t, `
+package game
+
+encode :: proc(x: u32) -> [4]u8 {
+	return {
+		u8(x >> 24) & 0xff,
+		u8(x >> 16) & 0xff,
+		u8(x >>  8) & 0xff,
+		u8(x >>  0) & 0xff,
+	}
+}
+`)
+}
