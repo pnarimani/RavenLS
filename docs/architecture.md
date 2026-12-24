@@ -201,6 +201,20 @@ A completion provider must filter by the prefix typed before the cursor before i
 Expensive details belong in the provider's `resolve` procedure. The server remembers which provider made an item and calls that one's `resolve`, with `data` exactly as the provider set it.
 Resolve requests name no document, so `ctx.file` is nil: put the path into `data` and use `request.file_at`. Without a `resolve` procedure, the item comes back unchanged.
 
+### Commands
+A quick fix that the editor cannot apply as an edit runs a command on the server:
+
+```odin
+FEATURE := request.Feature {
+	code_actions = {offer = offer_collections, kinds = {lsp.QUICK_FIX}},
+	commands     = {request.command("odinls.addCollection", add_collection)},
+}
+```
+
+The handler takes the first argument of the command as its parameters and runs on a worker, like any other. The server advertises every command and refuses one that two features register. Offer such an action only to an editor that can run commands, and check every argument again in the handler.
+
+A handler that writes a file calls `request.report_change(ctx, path)`. The owner then reads the file again as if the editor had reported it, so a new `odinls.json` applies at once, with or without a file watcher.
+
 ### How `src/features/completion` works
 - `find_place` reads the tokens of the declaration up to the cursor, and decides from the open brackets and the last token what may follow: a `Slot`. The tree is not asked, because it is unreliable exactly where someone types.
 - Each source offers light `Candidate`s for that slot, which are scored by `index.match_score` plus a bonus. Only the best 1,000 become items with details and edits.
@@ -399,6 +413,8 @@ The user gets one message for each kind of failure until the settings change. Sy
 ## Configuration
 `odinls.json` in the workspace folder. With several folders, the first one that has the file decides for all. Comments and trailing commas are allowed. Changes apply at once, as do folders that the editor adds or removes.
 
+The server changes the file only for the command `odinls.addCollection`. `workspace.add_collection` inserts the member into the text and leaves every other byte, and `workspace.write_config` replaces the file in one step, through a symbolic link and with the permissions it had. The workspace edit of the protocol would leave an unsaved buffer in most editors, and the server reads the file from disk.
+
 ```json5
 {
 	"odin_root": "../odin",
@@ -457,6 +473,7 @@ client := testkit.start_in_process_server(t, files, options)
 - `expect_symbols` compares an outline with one line per symbol. If the code has `<symbol|...|>` or `<name|...|>` markers, these places must exist too. `expect_symbol_search` lists what a search finds, and waits a moment for the index.
 - `expect_selections` lists the steps from the cursor outwards. The last step, the whole file, is implied.
 - `expect_source_action` takes the kind of the action, and `expect_no_code_action` the title that must be missing.
+- `expect_command_fix` runs the command of a quick fix and compares the files on disk. `$ODIN` in them stands for the fixture root. `expect_offered_fixes` lists the titles that start with a prefix, with `>` before the preferred one.
 - `expect_diagnostics` waits until the marked diagnostics are there for the current version, and their messages contain the text in the markers. `expect_no_diagnostics` also waits a moment longer, so that a late error is noticed.
 - `testkit.install_fake_compiler` replaces the compiler with a shell script, for crashes, old versions and slow checks.
 - `includes` and `excludes` check completion labels exactly. `expect_hover` checks for contained text.

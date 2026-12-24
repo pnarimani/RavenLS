@@ -14,8 +14,9 @@ Failure :: struct {
 }
 
 Output :: struct {
-	data: rawptr,
-	send: proc(data: rawptr, body: string),
+	data:    rawptr,
+	send:    proc(data: rawptr, body: string),
+	changed: proc(data: rawptr, path: string),
 }
 
 Context :: struct {
@@ -88,6 +89,12 @@ fail :: proc(ctx: ^Context, code: lsp.Error_Code, message: string) {
 notify :: proc(ctx: ^Context, method: string, params: any) {
 	if ctx.output.send != nil && !is_cancelled(ctx) {
 		ctx.output.send(ctx.output.data, lsp.encode_notification(method, params))
+	}
+}
+
+report_change :: proc(ctx: ^Context, path: string) {
+	if ctx.output.changed != nil {
+		ctx.output.changed(ctx.output.data, path)
 	}
 }
 

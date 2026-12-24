@@ -20,3 +20,8 @@ Command :: struct {
 	command:   string,
 	arguments: []json.Value `json:"arguments,omitempty"`,
 }
+
+Execute_Command_Params :: struct {
+	command:   string,
+	arguments: []json.Value `json:"arguments,omitempty"`,
+}

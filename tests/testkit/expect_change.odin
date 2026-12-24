@@ -5,6 +5,7 @@ import "../../src/request"
 import "../../src/text"
 import "base:runtime"
 import "core:encoding/json"
+import "core:slice"
 import "core:strings"
 import "core:testing"
 
@@ -139,6 +140,67 @@ expect_no_code_action :: proc(target: Target, title: string, source: string, is_
 		if answered && action.title == title {
 			report(t, loc, "%q should not be offered here:\n%s", title, render_project(session.files))
 		}
+	}
+}
+
+expect_command_fix :: proc(target: Target, title: string, diff: string, solves := "", loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	t := tester_of(target)
+	rooted, _ := strings.replace_all(diff, "$ODIN", fixture_root())
+	change, is_valid := parse_change_or_report(t, rooted, loc)
+	if !is_valid {
+		return
+	}
+	session, ok := begin_indexed_session(target, without_unsent_files(target, change.before), loc)
+	defer end_session(session)
+	if !ok || !run_command_fix(&session, title, solves, loc) {
+		return
+	}
+	result := make(map[string]string)
+	for file in change.after {
+		if file.path not_in session.client.documents {
+			result[file.path] = read_file(session.client.directory, file.path)
+		}
+	}
+	compare_with_change(&session, change, result, loc)
+}
+
+@(private = "file")
+without_unsent_files :: proc(target: Target, files: []Project_File) -> []Project_File {
+	if _, is_running := target.(^Client); !is_running {
+		return files
+	}
+	sent := make([dynamic]Project_File)
+	for file in files {
+		if strings.has_suffix(file.path, ".odin") {
+			append(&sent, file)
+		}
+	}
+	return sent[:]
+}
+
+expect_offered_fixes :: proc(target: Target, source: string, prefix: string, expected: []string, loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	t := tester_of(target)
+	session, ok := begin_indexed_session(target, parse_or_report(t, source, loc), loc)
+	defer end_session(session)
+	if !ok {
+		return
+	}
+	params, has_place := code_action_params(&session, loc)
+	if !has_place {
+		return
+	}
+	params.ctx.only = {lsp.QUICK_FIX}
+	actions, answered := request_result(session.client, "textDocument/codeAction", params, []lsp.Code_Action, loc)
+	offered := make([dynamic]string)
+	for action in actions {
+		if answered && strings.has_prefix(action.title, prefix) {
+			append(&offered, strings.concatenate({"> " if action.is_preferred else "", action.title}))
+		}
+	}
+	if answered && !slice.equal(offered[:], expected) {
+		report(t, loc, "expected %q\nactual   %q\n%s", expected, offered[:], render_project(session.files))
 	}
 }
 
@@ -293,6 +355,22 @@ request_code_action :: proc(session: ^Session, kind, title: string, loc: runtime
 	}
 	report(session.client.t, loc, "%q is not offered here:\n%s\noffered: %v", title, render_project(session.files), titles)
 	return
+}
+
+@(private = "file")
+run_command_fix :: proc(session: ^Session, title, solves: string, loc: runtime.Source_Code_Location) -> bool {
+	action := request_code_action(session, lsp.QUICK_FIX, title, loc) or_return
+	command, has_command := action.command.?
+	if _, has_edit := action.edit.?; !has_command || has_edit {
+		report(session.client.t, loc, "%q should only run a command, but is %v", title, action)
+		return false
+	}
+	if solves != "" && (len(action.diagnostics) != 1 || !strings.contains(action.diagnostics[0].message, solves)) {
+		report(session.client.t, loc, "%q should solve %q instead of %v", title, solves, action.diagnostics)
+	}
+	params := lsp.Execute_Command_Params{command.command, command.arguments}
+	_, answered := request_result(session.client, "workspace/executeCommand", params, json.Value, loc)
+	return answered
 }
 
 @(private = "file")

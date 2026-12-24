@@ -11,8 +11,10 @@ It is under construction: this list grows with every feature that lands.
 - Keeps an index of every declaration in your workspace, `base`, `core`, `vendor`, `shared` and your own collections. More features that use it are being built.
 - Reads `odinls.json` and tells you about mistakes in it.
 - Extracts an expression into a variable or constant and inlines variables and constants, as code actions. The changed code is resolved again before it is sent, and an action that would change what a name means is refused with the reason.
+- Offers to add a folder of your workspace as a collection, when an import names one that is not configured.
 - Neovim: a configuration for the built-in client.
 - VS Code: colours, comments and brackets, and help while editing `odinls.json`.
+- JetBrains IDEs: a plugin with the same, for Rider, IntelliJ IDEA, CLion and others.
 
 ## Building
 You need the Odin compiler on your `PATH`. `odin version dev-2026-12` is the one in use here.
@@ -71,6 +73,44 @@ code --install-extension bin/odinls.vsix
 
 The commands **odinls: Restart Server** and **odinls: Show Output** are in the command palette. The server only starts in folders that you trust.
 
+## JetBrains IDEs
+The plugin works with versions 2026.1 and 2026.2 of the IDEs that have JetBrains' language server support. Build it with `make release` for the server and `make jetbrains-zip` for the plugin. The second works on macOS only and needs IntelliJ IDEA 2026.1, which also brings Java. `IDEA=<path>` names another installation.
+
+Neither `make jetbrains-zip` nor `make jetbrains-test` downloads anything unless you say so. The first time, run `DOWNLOAD=1 make jetbrains-zip`, which downloads Gradle, the Kotlin compiler and the libraries of the build into `bin/`. The tests also run JetBrains' plugin verifier, which needs more plugins from JetBrains, about 1.2 GB. `DOWNLOAD=1 make jetbrains-test` downloads them into `bin/jetbrains/build/verifier`. Without them, the tests run and the verifier is skipped.
+
+In the IDE, open **Settings > Plugins**, choose **Install Plugin from Disk** in the menu behind the gear, pick `bin/odinls-jetbrains.zip` and restart if asked.
+
+The settings are under **Settings > Languages & Frameworks > Odin**. They count for all your projects.
+
+| Setting | Meaning |
+| --- | --- |
+| Language server | The `odinls` program. A bare name is searched on the `PATH`, a relative path starts at the project folder, and `~` is your home folder. The default is `odinls` |
+| Arguments | Passed to the program. odinls needs none |
+| Trace | `messages` or `verbose` writes what the IDE and the server tell each other to the odinls output. The default is `off` |
+
+**Find Action** knows **odinls: Restart Server** and **odinls: Show Output**. The server only starts in projects that you trust. The IDE says so if the program is missing, too old or stops unexpectedly.
+
+A file belongs to the nearest folder above it with an `odinls.json`, or else the nearest Git repository, or else the project folder, and each of these has its own server. The IDE gives a language server the files of your project only. So nothing of odinls works in a library file outside of it, such as one that **Go to Declaration or Usages** opens. Files of an Odin folder that you add to the project as a content root, in IntelliJ IDEA under **File > Project Structure > Modules**, work. They use the server of the project folder. When an `odinls.json` or a Git repository gives your own files another root, such as a repository above the folder that you opened, that is a second server.
+
+Without the server you get colours, comments, brackets, indentation with tabs and, for `odinls.json`, completion and checks of its settings.
+
+What the server offers, and where the IDE shows it:
+
+| Feature | In the IDE |
+| --- | --- |
+| Errors | In the editor and in **Problems** |
+| Completion, which adds imports | While you type |
+| Go to definition and to the type | **Go to Declaration or Usages**, **Go to Type Declaration** |
+| Organize imports | **Optimize Imports** |
+| Usages | **Find Usages** |
+| Rename | **Rename**, from version 2026.1.1. IntelliJ IDEA 2026.1 has none |
+| Quick fixes and refactorings | **Show Context Actions**. One that asks for a new name needs rename |
+| Documentation and parameters | **Quick Documentation**, **Parameter Info** |
+| Highlighting of usages, folding, selection by syntax | As usual |
+| Symbols of a file and of the project | **File Structure**, breadcrumbs, **Go to Symbol** |
+
+The IDEs can also format, colour names by their meaning and show inlay hints, but odinls does not offer these yet. The IDEs have nothing for **Go to Implementation** through a language server, and go to a declaration only by going to the definition.
+
 ## odinls.json
 Put this file into the folder that you open in the editor. Every setting is optional, and comments are allowed. Changes apply at once.
 
@@ -92,6 +132,8 @@ Put this file into the folder that you open in the editor. Every setting is opti
 
 Relative paths start at the folder of `odinls.json`.
 
+For `import gui "kit:ui"` or `foreign import lib "kit:lib/kit.a"` without a collection `kit`, the quick fixes on the import offer to add one, such as **Add collection "kit": "libs/kit"**. There is one for every folder of your workspace that is called `kit` and holds Odin code, or only for those that have `ui` in them, if any do, and at most the ten closest to the workspace folder. It writes `odinls.json`, creating it if needed, and keeps the rest of the file as it was. Save the file first if you have unsaved changes to it in your editor. Hidden and excluded folders are not offered. JetBrains IDEs offer it once the error is shown.
+
 ## Tests and benchmarks
 
 | Command | What it does |
@@ -101,11 +143,11 @@ Relative paths start at the folder of `odinls.json`.
 | `make asan`, `make tsan` | The tests with the address and the thread sanitizer |
 | `make bench` | Benchmarks, which fail if one is slower or larger than its limit |
 | `make all` | All of the above |
-| `make editors` | Builds the extension and tests the server in Neovim and VS Code |
+| `make editors` | Builds the extension and the plugin and tests the server in Neovim, VS Code and JetBrains IDEs |
 
-`make editors` skips an editor that is not installed and says so. It uses temporary settings and never touches yours. On macOS, VS Code runs without a window that takes the focus.
+`make editors` skips an editor that is not installed and says so. It uses temporary settings and never touches yours. The JetBrains build and tests run in a sandbox that cannot write to your home folder outside of the repository. On macOS, VS Code runs without a window that takes the focus. The JetBrains tests run without any window in IntelliJ IDEA and CLion. Rider is checked for compatibility by the plugin verifier but not tested, as most tests need a project without a solution. `TEST_IDES` names other IDEs to test in, as versions or paths separated by colons.
 
-A feature is one line in [features.json](editors/tests/features.json), which both editors run. While `landed` is `false`, only a small server with fixed answers is asked. Set it to `true` when the real server can answer.
+A feature is one line in [features.json](editors/tests/features.json), which all three run. While `landed` is `false`, only a small server with fixed answers is asked. Set it to `true` when the real server can answer.
 
 ## Reading on
 - [docs/plan.md](docs/plan.md): what is planned
