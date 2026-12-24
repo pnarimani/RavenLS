@@ -2,6 +2,7 @@ package unit_tests
 
 import "../../src/lsp"
 import "../testkit"
+import "core:strings"
 import "core:testing"
 
 @(test)
