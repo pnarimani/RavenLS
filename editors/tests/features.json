@@ -6,7 +6,7 @@
 	{"check": "completion", "landed": true, "file": "main.odin", "at": "game.heal(5)|", "type": "\n\tgame.he", "expect": "heal"},
 	{"check": "references", "landed": true, "file": "game/player.odin", "at": "he|al ::", "expect": "main.odin: \tgame.heal(5)"},
 	{"check": "rename", "landed": true, "file": "main.odin", "at": "game.he|al(5)", "to": "restore", "expect": "restore :: proc(amount: int) {"},
-	{"check": "formatting", "landed": false, "file": "game/player.odin", "at": "health |+= amount", "type": "   ", "expect": "\thealth += amount\n"},
+	{"check": "formatting", "landed": true, "file": "game/player.odin", "at": "health |+= amount", "type": "   ", "expect": "\thealth += amount\n"},
 	{"check": "code action", "landed": true, "file": "main.odin", "at": "game.heal(|5)", "select": 1, "title": "Extract variable", "expect": "renaming value"},
 	{"check": "collection", "landed": true, "file": "tools/tool.odin", "at": "\"kit:u|i\"", "title": "Add collection \"kit\": \"libs/kit\"", "expect": "\"collections\": {\"kit\": \"libs/kit\"}"}
 ]

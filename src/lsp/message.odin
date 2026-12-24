@@ -199,6 +199,9 @@ write_result :: proc(output: ^strings.Builder, result: any) -> bool {
 	case []Selection_Range:
 		write_selection_ranges(output, typed)
 		return true
+	case []Text_Edit:
+		write_edits(output, typed)
+		return true
 	}
 	return write_value(output, result)
 }

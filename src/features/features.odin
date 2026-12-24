@@ -6,6 +6,7 @@ import "completion"
 import "definition"
 import "document_symbols"
 import "folding"
+import "formatting"
 import "highlight"
 import "hover"
 import "imports"
@@ -25,6 +26,7 @@ ALL := []request.Feature{
 	definition.FEATURE,
 	document_symbols.FEATURE,
 	folding.FEATURE,
+	formatting.FEATURE,
 	highlight.FEATURE,
 	hover.FEATURE,
 	imports.FEATURE,
