@@ -2,6 +2,7 @@ package sema
 
 import "../syntax"
 import "core:odin/ast"
+import "core:strings"
 
 Without_Context :: struct {
 	procedure:     ^ast.Proc_Lit,
@@ -10,6 +11,7 @@ Without_Context :: struct {
 }
 
 without_context_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> (found: Without_Context, ok: bool) {
+	is_written_without_context(syntax.path_at(file, offset, context.temp_allocator)) or_return
 	place := visit_place(session, file, offset) or_return
 	c := place.v.c
 	#reverse for node, i in place.path {
@@ -25,6 +27,16 @@ without_context_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -
 		return {literal, body, is_context_needed(place.file.package_, inside)}, !c.is_aborted
 	}
 	return
+}
+
+@(private = "file")
+is_written_without_context :: proc(path: []^ast.Node) -> bool {
+	#reverse for node in path {
+		literal := node_as(node, ^ast.Proc_Lit) or_continue
+		convention := literal.type.calling_convention.(string) or_return
+		return strings.trim(convention, "\"`") != "odin"
+	}
+	return false
 }
 
 @(private = "file")
