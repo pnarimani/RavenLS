@@ -207,10 +207,47 @@ takes_constant :: proc(x: ^Extraction, call: ^ast.Call_Expr, argument: ^ast.Node
 	if !ok || operand.mode == .Type {
 		return false
 	}
-	if operand.mode == .Builtin || operand.mode == .Group || operand.symbol != nil && operand.symbol.builtin == .Intrinsic {
+	position := 0
+	for given, i in call.args {
+		if cast(^ast.Node)given == argument {
+			position = i
+		}
+	}
+	if operand.symbol != nil && (operand.mode == .Builtin || operand.symbol.builtin == .Intrinsic) {
+		return is_constant_parameter(operand.symbol.name, position)
+	}
+	if operand.mode != .Group {
+		return is_polymorphic_parameter(operand.type, argument, position)
+	}
+	if selector, is_selector := callee.derived.(^ast.Selector_Expr); is_selector {
+		callee = selector.field
+	}
+	for meaning in sema.meanings_at(x.session, x.file, callee.pos.offset) {
+		if is_polymorphic_parameter(sema.type_of(x.session, meaning), argument, position) {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+is_constant_parameter :: proc(builtin: string, position: int) -> bool {
+	switch {
+	case builtin == "swizzle" || builtin == "simd_shuffle":
+		return position > 0
+	case builtin == "alloca" || strings.has_prefix(builtin, "prefetch_") || strings.has_prefix(builtin, "simd_lanes_"):
+		return position == 1
+	case strings.has_prefix(builtin, "fixed_point_"):
+		return position == 2
+	case builtin == "return_address" || builtin == "frame_address" || builtin == "has_target_feature":
 		return true
 	}
-	signature := sema.base_type(operand.type)
+	return strings.has_prefix(builtin, "constant_") || strings.has_prefix(builtin, "type_") || strings.has_prefix(builtin, "objc_") || strings.has_suffix(builtin, "_explicit")
+}
+
+@(private = "file")
+is_polymorphic_parameter :: proc(type: ^sema.Type, argument: ^ast.Node, position: int) -> bool {
+	signature := sema.base_type(type)
 	if signature == nil {
 		return false
 	}
@@ -218,29 +255,23 @@ takes_constant :: proc(x: ^Extraction, call: ^ast.Call_Expr, argument: ^ast.Node
 	if procedure.node == nil || procedure.node.params == nil {
 		return false
 	}
-	index := 0
-	for given, i in call.args {
-		if cast(^ast.Node)given == argument {
-			index = i
-		}
-	}
 	named := ""
 	if pair, is_pair := argument.derived.(^ast.Field_Value); is_pair {
 		if ident, is_ident := pair.field.derived.(^ast.Ident); is_ident {
 			named = ident.name
 		}
 	}
-	position := 0
+	index := 0
 	for field in procedure.node.params.list {
 		for name in field.names {
 			poly, is_poly := name.derived.(^ast.Poly_Type)
-			if named == "" && position == index {
+			if named == "" && index == position {
 				return is_poly
 			}
 			if is_poly && named != "" && poly.type != nil && poly.type.name == named {
 				return true
 			}
-			position += 1
+			index += 1
 		}
 	}
 	return false

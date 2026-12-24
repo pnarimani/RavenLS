@@ -615,3 +615,30 @@ extract_variable_leaves_a_scalar_that_scales_a_matrix_a_constant :: proc(t: ^tes
  }
 `, name = "FACTOR")
 }
+
+@(test)
+extract_variable_makes_a_variable_of_an_argument_that_may_be_one :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+ one :: proc(value: int) {}
+ two :: proc(value: string) {}
+
+ use :: proc{one, two}
+
+ run :: proc(xs: ^[dynamic]int, x: int) {
+-	use(<sel|5|>)
++	number := 5
++	use(number)
+ }
+`, name = "number")
+	expect_refactoring(t, EXTRACT, `
+ package game
+
+ run :: proc(x: int) {
+-	_ = clamp(x, <sel|0|>, 9)
++	low := 0
++	_ = clamp(x, low, 9)
+ }
+`, name = "low")
+}
