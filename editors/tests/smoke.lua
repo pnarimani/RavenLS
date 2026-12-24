@@ -161,9 +161,7 @@ checks['collection'] = function(row, buffer)
       return diagnostic.message
     end):join('\n')
   end
-  if not is_canned then
-    eventually(messages, 'Unknown library collection')
-  end
+  eventually(messages, 'Unknown library collection')
   eventually(function()
     vim.lsp.buf.code_action({
       apply = true,

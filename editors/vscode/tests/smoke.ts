@@ -151,9 +151,7 @@ const featureChecks: Record<string, (feature: Feature, place: Place) => Promise<
 		const path = join(project, 'odinls.json');
 		const before = readFileSync(path, 'utf8');
 		const messages = () => vscode.languages.getDiagnostics(document.uri).map(({ message }) => message).join('\n');
-		if (!areAnswersCanned) {
-			await eventually(messages, 'Unknown library collection');
-		}
+		await eventually(messages, 'Unknown library collection');
 		await eventually(async () => {
 			const actions = await ask<vscode.CodeAction[]>('vscode.executeCodeActionProvider', document.uri, new vscode.Range(position, position));
 			const command = actions.find(({ title }) => title === feature.title)?.command;

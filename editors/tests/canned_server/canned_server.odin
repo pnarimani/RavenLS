@@ -51,7 +51,7 @@ SERVICES := []service.Service {
 		start = proc(host: ^service.Host) -> rawptr {
 			return host
 		},
-		document_changed = report_syntax_error,
+		document_changed = report_errors,
 		stop = proc(_: rawptr) {},
 	},
 }
@@ -60,8 +60,7 @@ main :: proc() {
 	os.exit(server.run_stdio(FEATURES, SERVICES))
 }
 
-report_syntax_error :: proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File) {
-	_ = owner
+report_errors :: proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File) {
 	diagnostics: [1]lsp.Diagnostic
 	count := 0
 	if extra := strings.index(file.text, "(5("); extra >= 0 {
@@ -72,7 +71,25 @@ report_syntax_error :: proc(data: rawptr, owner: ^service.Owner, file: ^syntax.F
 		}
 		count = 1
 	}
+	if start := strings.index(file.text, COLLECTION_IMPORT); start >= 0 && !has_collection(owner, "kit") {
+		length := strings.index_byte(file.text[start:], '\n')
+		diagnostics[0] = {
+			range    = text.range_at(file.text, file.lines, start, start + length, .Utf16),
+			severity = .Error,
+			message  = "Unknown library collection: 'kit'",
+		}
+		count = 1
+	}
 	service.notify((^service.Host)(data), "textDocument/publishDiagnostics", lsp.Publish_Diagnostics_Params{uri = file.uri, diagnostics = diagnostics[:count]})
+}
+
+has_collection :: proc(owner: ^service.Owner, name: string) -> bool {
+	for collection in service.current_view(owner).settings.collections {
+		if collection.name == name {
+			return true
+		}
+	}
+	return false
 }
 
 hover :: proc(ctx: ^request.Context, params: lsp.Text_Document_Position_Params) -> Maybe(lsp.Hover) {
@@ -185,8 +202,9 @@ offer_actions :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> 
 	if !strings.has_prefix(ctx.file.text[line:], COLLECTION_IMPORT) {
 		return extract_variable(ctx, params)
 	}
+	encoded, _ := json.marshal(params.text_document)
 	arguments := make([]json.Value, 1)
-	arguments[0] = json.Object{}
+	arguments[0], _ = json.parse(encoded)
 	actions := make([]lsp.Code_Action, 1)
 	actions[0] = {
 		title   = `Add collection "kit": "libs/kit"`,
@@ -196,12 +214,13 @@ offer_actions :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> 
 	return actions
 }
 
-add_collection :: proc(ctx: ^request.Context, _: struct {}) -> Maybe(bool) {
+add_collection :: proc(ctx: ^request.Context, document: lsp.Text_Document_Identifier) -> Maybe(bool) {
 	path, _ := os.join_path({ctx.view.settings.roots[0], "odinls.json"}, context.temp_allocator)
 	if os.write_entire_file(path, "{\"collections\": {\"kit\": \"libs/kit\"}}\n") != nil {
 		return false
 	}
 	request.report_change(ctx, path)
+	request.notify(ctx, "textDocument/publishDiagnostics", lsp.Publish_Diagnostics_Params{uri = document.uri, diagnostics = {}})
 	return true
 }
 
