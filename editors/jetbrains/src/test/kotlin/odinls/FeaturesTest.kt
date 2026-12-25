@@ -169,10 +169,13 @@ class FeaturesTest : ServerTestCase() {
 
 	private fun checkCodeAction(row: Row, editor: Editor) {
 		var renamed: String? = null
+		var renaming: Editor? = null
+		TemplateManagerImpl.setTemplateTesting(testRootDisposable)
 		ApplicationManager.getApplication().messageBus.connect(testRootDisposable).subscribe(AnActionListener.TOPIC, object : AnActionListener {
 			override fun beforeActionPerformed(action: AnAction, event: AnActionEvent) {
 				if (event.actionManager.getId(action) == IdeActions.ACTION_RENAME) {
-					renamed = event.getData(CommonDataKeys.EDITOR)?.let(::wordAtCaret)
+					renaming = event.getData(CommonDataKeys.EDITOR)
+					renamed = renaming?.let(::wordAtCaret)
 				}
 			}
 		})
@@ -180,9 +183,15 @@ class FeaturesTest : ServerTestCase() {
 		fixture.launchAction(intention(row.title!!))
 		if (canRename) {
 			expect(row) { "renaming $renamed" }
+			cancelRename(checkNotNull(renaming))
 		} else {
 			expect(row) { "renaming ${wordAtCaret(editor)}" }
 		}
+	}
+
+	private fun cancelRename(editor: Editor) {
+		eventually("a field for the new name") { TemplateManagerImpl.getTemplateState(editor) != null }
+		WriteCommandAction.runWriteCommandAction(fixture.project) { TemplateManagerImpl.getTemplateState(editor)?.gotoEnd(true) }
 	}
 
 	private fun coloursAt(offset: Int): String = fixture.doHighlighting()
