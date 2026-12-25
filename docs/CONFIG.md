@@ -4,7 +4,7 @@ RavenLS reads `ravenls.json` from the folder that you open in the editor. The fi
 
 ## Sample
 
-This contains every setting. Copy only what you need: `odin_root`, `collections`, `target`, `defines`, `check_flags`, `exclude` and `check_delay` are examples, and the rest are the defaults.
+This contains every setting. Copy only what you need: `odin_root`, `collections`, `target`, `defines`, `check_flags` and `exclude` are examples, and the rest are the defaults.
 
 ```json5
 {
@@ -35,7 +35,7 @@ This contains every setting. Copy only what you need: `odin_root`, `collections`
 	},
 	"grey_inactive_code": true,
 	"warn_about_coroutines": true,
-	"check_delay": 100,
+	"check_delay": {"plugged_in": 50, "battery": 150},
 
 	// Formatter
 	"format": {
@@ -74,7 +74,7 @@ Flags that would change what is checked or how it is reported are ignored with a
 | --- | --- | --- |
 | `grey_inactive_code` | Grey out `when` branches that are not taken and files that the target leaves out | `true` |
 | `warn_about_coroutines` | Warn about mistakes with coroutines, see [COROUTINES.md](COROUTINES.md). Only code that uses a coroutine library is checked | `true` |
-| `check_delay` | Milliseconds between the last edit and the start of the compiler, which finds the errors: 0 to 5000. A shorter delay shows errors sooner, but uses more power | 50 while the computer is plugged in, 150 on battery |
+| `check_delay` | Milliseconds between the last edit and the start of the compiler, which finds the errors: 0 to 5000. Either one number, or an object with `plugged_in`, `battery` or both. A shorter delay shows errors sooner, but uses more power | 50 while the computer is plugged in, 150 on battery |
 
 ## Inlay hints
 

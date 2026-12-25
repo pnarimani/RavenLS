@@ -259,10 +259,10 @@ request_check :: proc(checking: ^Checking, view: ^snapshot.View, path: string, i
 }
 
 typing_pause :: proc(settings: ^workspace.Settings, power: machine.Power) -> time.Duration {
-	if chosen, is_chosen := settings.check_delay.?; is_chosen {
-		return chosen
+	if power == .Plugged_In {
+		return settings.check_delay.plugged_in.? or_else PLUGGED_IN_PAUSE
 	}
-	return PLUGGED_IN_PAUSE if power == .Plugged_In else TYPING_PAUSE
+	return settings.check_delay.battery.? or_else TYPING_PAUSE
 }
 
 @(private = "file")

@@ -157,6 +157,9 @@ mistakes_in_the_configuration_are_explained :: proc(t: ^testing.T) {
 		{`{"check_delay": 5001}`, `setting "check_delay" must be between 0 and 5000`},
 		{`{"check_delay": 0.5}`, `setting "check_delay" must be between 0 and 5000`},
 		{`{"check_delay": "50"}`, `setting "check_delay" must be between 0 and 5000`},
+		{`{"check_delay": {"battery": 5001}}`, `setting "check_delay.battery" must be between 0 and 5000`},
+		{`{"check_delay": {"plugged_in": "fast"}}`, `setting "check_delay.plugged_in" must be between 0 and 5000`},
+		{`{"check_delay": {"mains": 5}}`, `unknown setting "check_delay.mains"`},
 		{`{"inlay_hint_types": true}`, `unknown setting "inlay_hint_types"`},
 		{`{"inlay_hints": {"loops": true}}`, `unknown setting "loops"`},
 		{`{"inlay_hints": {"loop_types": 1}}`, `has the wrong type`},
@@ -185,7 +188,18 @@ the_pause_before_a_check_follows_the_power_unless_it_is_configured :: proc(t: ^t
 			{`{"check_delay": null}`, .Plugged_In, 50},
 			{`{"check_delay": 0}`, .Battery, 0},
 			{`{"check_delay": 700}`, .Plugged_In, 700},
+			{`{"check_delay": 700}`, .Battery, 700},
 			{`{"check_delay": 9000}`, .Plugged_In, 50},
+			{`{"check_delay": {"plugged_in": 30, "battery": 300}}`, .Plugged_In, 30},
+			{`{"check_delay": {"plugged_in": 30, "battery": 300}}`, .Battery, 300},
+			{`{"check_delay": {"plugged_in": 30, "battery": 300}}`, .Unknown, 300},
+			{`{"check_delay": {"plugged_in": 0}}`, .Plugged_In, 0},
+			{`{"check_delay": {"plugged_in": 30}}`, .Battery, 150},
+			{`{"check_delay": {"battery": 300}}`, .Plugged_In, 50},
+			{`{"check_delay": {"battery": null}}`, .Battery, 150},
+			{`{"check_delay": {}}`, .Plugged_In, 50},
+			{`{"check_delay": {"plugged_in": 30, "battery": 9000}}`, .Plugged_In, 30},
+			{`{"check_delay": {"plugged_in": 30, "battery": 9000}}`, .Battery, 150},
 		}) {
 		project: Project
 		open_project(t, &project, strings.concatenate({"\n=== ravenls.json\n", c.config, "\n"}))
