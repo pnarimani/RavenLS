@@ -9,6 +9,7 @@ import "core:time"
 
 HOVER_IN_EXCLUDED_CODE :: Benchmark{"edit to hover in a file the target skips", Latency{QUICK_LIMIT, 500, hover_in_excluded_code}}
 COMPLETE_IN_EXCLUDED_CODE :: Benchmark{"edit to completion in a file the target skips", Latency{QUICK_LIMIT, 500, complete_in_excluded_code}}
+COMPLETE_A_NAME_IN_EXCLUDED_CODE :: Benchmark{"edit to completion of a name in a skipped file", Latency{QUICK_LIMIT, 500, complete_a_name_in_excluded_code}}
 FIRST_HOVER_IN_EXCLUDED_CODE :: Benchmark{"first hover in a file the target skips", Latency{ANSWER_LIMIT, 10, hover_first_in_excluded_code}}
 EXCLUDED_CODE_WITH_LOW_MEMORY :: Benchmark{"edit to hover in a skipped file, memory low", Latency{20 * time.Millisecond, 500, hover_in_excluded_code_with_low_memory}}
 HOVER_IN_A_SKIPPED_BRANCH :: Benchmark{"edit to hover in a branch the target skips", Latency{QUICK_LIMIT, 500, hover_in_a_skipped_branch}}
@@ -25,6 +26,10 @@ EXCLUDED_CODE :: `
 draw_window :: proc(camera: rl.Camera3D) {
 	rl.DrawCubeV(camera.position, camera.target, rl.RED)
 	place := camera.pos
+}
+
+name_it :: proc() {
+	s
 }
 `
 
@@ -107,6 +112,10 @@ hover_in_excluded_code :: proc(recorder: ^Recorder) {
 
 complete_in_excluded_code :: proc(recorder: ^Recorder) {
 	edit_and_ask_in_skipped(recorder, {EXCLUDED_PATH, "textDocument/completion", "place := camera.pos", `"position"`})
+}
+
+complete_a_name_in_excluded_code :: proc(recorder: ^Recorder) {
+	edit_and_ask_in_skipped(recorder, {EXCLUDED_PATH, "textDocument/completion", "\n\ts", `"sbprint"`})
 }
 
 hover_in_excluded_code_with_low_memory :: proc(recorder: ^Recorder) {
