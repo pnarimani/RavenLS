@@ -162,6 +162,9 @@ return_program :: proc(cache: ^Cache, c: ^Program, budget: int) {
 	c.session = nil
 	keep_idle(cache, c)
 	forget_surplus_programs(cache, budget = shared)
+	if room_in(cache) < shared {
+		trim_cache(cache)
+	}
 }
 
 @(private = "file")
@@ -183,9 +186,6 @@ take_table :: proc(cache: ^Cache, file: ^syntax.File) -> ^Declaration_Table {
 		return retain_table(winner.table)
 	}
 	if newest, has_newest := cache.newest[file.path]; has_newest {
-		if newest > file.id {
-			return table
-		}
 		forget_table(cache, newest)
 	}
 	cache.clock += 1

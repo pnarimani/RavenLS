@@ -467,7 +467,7 @@ a_growing_request_replaces_idle_programs :: proc(t: ^testing.T) {
 }
 
 @(test)
-a_late_request_for_an_old_version_does_not_replace_the_newest_declarations :: proc(t: ^testing.T) {
+only_the_declarations_used_last_are_kept_for_a_file :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	shared := open_shared()
 	defer close_shared(shared)
@@ -493,6 +493,8 @@ a_late_request_for_an_old_version_does_not_replace_the_newest_declarations :: pr
 	testing.expect_value(t, names_with(shared, new), 2)
 	testing.expect(t, new.id in cache.known && old.id not_in cache.known)
 	testing.expect_value(t, names_with(shared, old), 1)
+	testing.expect(t, old.id in cache.known && new.id not_in cache.known)
+	testing.expect_value(t, names_with(shared, new), 2)
 	testing.expect(t, new.id in cache.known && old.id not_in cache.known)
 	testing.expect_value(t, len(cache.newest), len(cache.known))
 }
