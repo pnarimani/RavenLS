@@ -147,7 +147,7 @@ meaning_for :: proc(root, directory, target: string) -> (meaning: map[Use]bool, 
 @(private = "file")
 path_below :: proc(root, path: string) -> string {
 	found := strings.index(path, os.base(root))
-	return path[found + len(os.base(root)) + 1:] if found >= 0 else path
+	return testkit.slashed(path[found + len(os.base(root)) + 1:] if found >= 0 else path, context.temp_allocator)
 }
 
 @(private = "file")

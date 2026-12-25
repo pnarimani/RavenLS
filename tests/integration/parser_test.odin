@@ -111,7 +111,7 @@ compare_every_library :: proc(t: ^testing.T, compare: proc(data: rawptr), except
 	for collection in ([]string{"base", "core", "vendor", "examples"}) {
 		for found in workspace.list_packages(strings.concatenate({ODIN_ROOT, "/", collection})) {
 			for path in workspace.list_package_files(found.directory, workspace.host_target()) {
-				if except == "" || !strings.has_suffix(path, except) {
+				if except == "" || !strings.has_suffix(testkit.slashed(path, context.temp_allocator), except) {
 					append(&comparisons, Comparison{pool = &pool, path = path})
 				}
 			}
