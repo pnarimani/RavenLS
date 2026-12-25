@@ -18,6 +18,7 @@ A fast language server for [Odin](https://odin-lang.org).
 - Semantic highlighting and inlay hints for parameter names, types and values, switched per place
 - Greyed out `when` branches and files that your target does not compile
 - Warnings about [mistakes with coroutines](docs/COROUTINES.md), such as a `defer` that is skipped if the coroutine is stopped, with quick fixes
+- [`ravenls check`](docs/CHECK.md) finds the same problems in a whole project from the command line, for coding agents and CI
 
 It stays fast in large projects: most answers take [under 10ms](docs/PERFORMANCE.md).
 
@@ -35,5 +36,6 @@ It stays fast in large projects: most answers take [under 10ms](docs/PERFORMANCE
 | [Editors](docs/EDITORS.md) | Installing RavenLS in Neovim, VS Code and JetBrains IDEs |
 | [Configuration](docs/CONFIG.md) | Every setting of `ravenls.json` |
 | [Formatting](docs/FORMATTING.md) | What the formatter changes and what it leaves alone |
+| [Checking](docs/CHECK.md) | Checking a project from the command line, also with coding agents |
 | [Coroutines](docs/COROUTINES.md) | Which mistakes with coroutines are found, and how a library supports this |
 | [Performance](docs/PERFORMANCE.md) | Targets and benchmark results |

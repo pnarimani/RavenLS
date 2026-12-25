@@ -1,0 +1,75 @@
+# Checking from the command line
+
+`ravenls check` checks a whole project without an editor and lists its problems. It is made for coding agents, scripts and CI.
+
+```
+$ ravenls check
+game/door.odin:7:2: warning: This is skipped if the coroutine is stopped while it is paused
+    game/door.odin:8:2: The coroutine can pause here
+1 warning in 14 files
+```
+
+It finds the errors and warnings of `odin check`, and [mistakes with coroutines](COROUTINES.md).
+
+## Usage
+
+| Command | What it does |
+| --- | --- |
+| `ravenls check` | Checks the whole project |
+| `ravenls check game menu/menu.odin` | Only shows problems in these files and folders |
+| `ravenls check --json` | Writes the result as JSON |
+| `ravenls check --help` | Explains the command |
+
+The project is the closest folder above with a `ravenls.json`, or else with a `.git`, or else the current folder. The [settings](CONFIG.md) in `ravenls.json` apply, such as `check_flags`, `target`, `exclude` and `warn_about_coroutines`. A folder in `exclude` is only checked if you name it.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | No errors or warnings. There can still be hints |
+| 1 | There are errors or warnings |
+| 2 | The check failed, for example because Odin was not found. The problems found until then are still listed |
+
+Problems go to the standard output. Notes and the reason of a failure go to the standard error.
+
+## For coding agents
+
+Put `ravenls` on the `PATH` and add this to the `AGENTS.md` or `CLAUDE.md` of your project:
+
+```markdown
+After changing Odin code, run `ravenls check`. Fix the errors and warnings that your change
+caused, and look at the hints: they can be fine. Do not finish while the exit code is 2.
+```
+
+## JSON
+
+```json
+{
+	"problems": [
+		{
+			"path": "game/door.odin",
+			"line": 7,
+			"column": 2,
+			"end_line": 7,
+			"end_column": 20,
+			"severity": "warning",
+			"message": "This is skipped if the coroutine is stopped while it is paused",
+			"related": [{"path": "game/door.odin", "line": 8, "column": 2, "message": "The coroutine can pause here"}]
+		}
+	],
+	"files": 14,
+	"hidden": 0,
+	"notes": [],
+	"failure": ""
+}
+```
+
+- Lines and columns start at 1, and columns count characters.
+- Paths start at the current folder. Files outside of the project have their whole path.
+- `severity` is `error`, `warning` or `hint`.
+- `hidden` counts problems outside of the files and folders that you named.
+- `failure` is empty unless the exit code is 2.
+
+## Limits
+
+- Files with a syntax error, and code that imports them, are only partly checked until it is fixed. A note says so. Syntax errors are always shown, also outside of the paths that you named.
+- Only code for one target is checked: your computer's, or the `target` in `ravenls.json`.
+- If the files of a folder are separate programs, each is checked on its own, as with `odin check <file> -file`.
