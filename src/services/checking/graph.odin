@@ -38,6 +38,7 @@ Node :: struct {
 	seeks_importers: bool,
 	state:           State,
 	mark:            int,
+	distance:        int,
 }
 
 Code_File :: struct {
@@ -268,6 +269,25 @@ refresh_open_files :: proc(graph: ^Graph, view: ^snapshot.View) {
 			node.is_open = true
 			file.is_open = true
 			file.is_broken = len(syntax.errors(open_file)) > 0
+		}
+	}
+}
+
+@(private)
+measure_distances :: proc(graph: ^Graph) {
+	waiting := make([dynamic]^Node, context.temp_allocator)
+	for _, node in graph.nodes {
+		node.distance = 0 if node.is_open else max(int)
+		if node.is_open {
+			append(&waiting, node)
+		}
+	}
+	for i := 0; i < len(waiting); i += 1 {
+		for importer in waiting[i].importers {
+			if importer.distance > waiting[i].distance + 1 {
+				importer.distance = waiting[i].distance + 1
+				append(&waiting, importer)
+			}
 		}
 	}
 }

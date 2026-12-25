@@ -20,6 +20,7 @@ next_check :: proc(graph: ^Graph, view: ^snapshot.View, abilities: Abilities, al
 	load_imported(graph, view)
 	refresh_open_files(graph, view)
 	refresh_tainted(graph)
+	measure_distances(graph)
 	groups: [Urgency][dynamic]^Node
 	for _, node in graph.nodes {
 		if node.state != .Wanted {
@@ -36,7 +37,13 @@ next_check :: proc(graph: ^Graph, view: ^snapshot.View, abilities: Abilities, al
 			continue
 		}
 		slice.sort_by(nodes[:], proc(a, b: ^Node) -> bool {
-			return a.is_alone if a.is_alone != b.is_alone else a.directory < b.directory
+			switch {
+			case a.is_alone != b.is_alone:
+				return a.is_alone
+			case a.distance != b.distance:
+				return a.distance < b.distance
+			}
+			return a.directory < b.directory
 		})
 		if drop_vanished(nodes[:min(MAX_PACKAGES_PER_CHECK, len(nodes))]) {
 			return next_check(graph, view, abilities, allocator)

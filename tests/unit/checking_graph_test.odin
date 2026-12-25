@@ -179,7 +179,7 @@ an_edit_also_checks_everything_that_imports_the_package :: proc(t: ^testing.T) {
 	open_workspace(&trial, t, LAYERS)
 	defer close_workspace(&trial)
 	testing.expect_value(t, type(&trial, "engine/engine.odin", "package engine\nx := 1\n"), checking.Change.Changed)
-	testing.expect_value(t, check_everything(&trial), "engine, app game")
+	testing.expect_value(t, check_everything(&trial), "engine, game app")
 	testing.expect_value(t, type(&trial, "engine/engine.odin", "package engine\nx := 1\n"), checking.Change.None)
 	testing.expect_value(t, check_everything(&trial), "")
 	type(&trial, "game/game.odin", "package game\n")
@@ -203,7 +203,7 @@ the_edited_package_is_checked_before_the_workspace_is_known :: proc(t: ^testing.
 	testing.expect_value(t, len(check.packages), 1)
 	checking.finish_check(&trial.graph, check, nil)
 	type(&trial, "engine/engine.odin", "package engine\nx := 2\n")
-	testing.expect_value(t, check_everything(&trial), "engine, app game")
+	testing.expect_value(t, check_everything(&trial), "engine, game app")
 	testing.expect_value(t, check_everything(&trial), "")
 }
 
@@ -241,7 +241,7 @@ broken_code_does_not_hide_the_errors_of_other_packages :: proc(t: ^testing.T) {
 	defer close_workspace(&trial)
 	type(&trial, "tools/tools.odin", "package tools\nx := 1\n")
 	type(&trial, "engine/engine.odin", "package engine\nx := \n")
-	testing.expect_value(t, check_everything(&trial), "tools, engine, app game")
+	testing.expect_value(t, check_everything(&trial), "tools, engine, game app")
 }
 
 @(test)
@@ -484,4 +484,28 @@ only_packages_connected_to_an_open_file_stay_interesting :: proc(t: ^testing.T) 
 	testing.expect_value(t, check_everything(&trial), "tools")
 	open_saved(&trial, "game/game.odin")
 	testing.expect_value(t, check_everything(&trial), "game, app")
+}
+
+@(test)
+direct_importers_are_checked_before_packages_further_away :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	source := strings.builder_make()
+	strings.write_string(&source, "\n=== lib/lib.odin\npackage lib\n=== z_direct/z_direct.odin\npackage z_direct\nimport \"../lib\"\n")
+	for i in 0 ..< checking.MAX_PACKAGES_PER_CHECK + 1 {
+		fmt.sbprintf(&source, "=== a_%d/a.odin\npackage a_%d\nimport \"../z_direct\"\n", i, i)
+	}
+	trial: Trial_Workspace
+	open_workspace(&trial, t, strings.to_string(source))
+	defer close_workspace(&trial)
+	type(&trial, "lib/lib.odin", "package lib\nx := 1\n")
+	checking.complete_graph(&trial.graph, trial.view)
+
+	first, _ := checking.next_check(&trial.graph, trial.view, {.Several_Packages})
+	testing.expect_value(t, len(first.packages), 1)
+	testing.expect_value(t, inside(&trial, first.packages[0]), "lib")
+	checking.finish_check(&trial.graph, first, nil)
+
+	second, _ := checking.next_check(&trial.graph, trial.view, {.Several_Packages})
+	testing.expect_value(t, len(second.packages), checking.MAX_PACKAGES_PER_CHECK)
+	testing.expect_value(t, inside(&trial, second.packages[0]), "z_direct")
 }
