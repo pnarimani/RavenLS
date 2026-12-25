@@ -78,6 +78,23 @@ walk_importers :: proc(snapshot: ^Snapshot, directory: string, includes_inactive
 	return importers
 }
 
+pausing_packages :: proc(snapshot: ^Snapshot, allocator := context.allocator) -> []string {
+	found := make([dynamic]string, allocator)
+	for part in snapshot.parts {
+		segment := part.segment
+		for file, i in segment.files {
+			if !file.pauses || is_hidden(part, File_Id(i)) {
+				continue
+			}
+			directory := text_of(segment, segment.packages[file.pkg].directory)
+			if !slice.contains(found[:], directory) {
+				append(&found, directory)
+			}
+		}
+	}
+	return found[:]
+}
+
 programs_importing :: proc(snapshot: ^Snapshot, directory: string, allocator := context.allocator) -> []string {
 	importers := importers_of(snapshot, directory, context.temp_allocator)
 	imported := make(map[u64]bool, context.temp_allocator)

@@ -187,6 +187,7 @@ drafts_of :: proc(part: Part, changed_paths: []string) -> []Draft {
 			package_name = pkg.name,
 			is_active    = file.is_active,
 			is_generic   = file.is_generic,
+			pauses       = file.pauses,
 			length       = file.length,
 			redeclared   = file.redeclared,
 			filter       = segment.filters[file.first_filter:][:file.filter_length],

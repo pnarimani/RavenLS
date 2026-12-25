@@ -63,6 +63,7 @@ Entry :: struct {
 	parsed:         Problem_List,
 	found:          Problem_List,
 	greyed:         Problem_List,
+	coroutines:     Problem_List,
 	is_unconfirmed: bool,
 	shows_problems: bool,
 	published:      u64,
@@ -102,6 +103,7 @@ show_document :: proc(board: ^Board, file: ^syntax.File) {
 	if previous.id != file.id {
 		carry_over(&entry.found.items, previous.text, file.text)
 		carry_over(&expected, previous.text, file.text)
+		carry_over(&entry.coroutines.items, previous.text, file.text)
 		stretch_over(&entry.greyed.items, previous.text, file.text)
 		move_related(board, previous, file)
 	}
@@ -129,6 +131,7 @@ close_document :: proc(board: ^Board, path: string) {
 	}
 	replace_list(board, &entry.parsed, begin_list(board))
 	replace_list(board, &entry.greyed, begin_list(board))
+	replace_list(board, &entry.coroutines, begin_list(board))
 	entry.is_open = false
 	entry.is_unconfirmed = false
 	publish_entry(board, entry)
@@ -158,6 +161,45 @@ grey_out :: proc(board: ^Board, path: string, inactive: service.Inactive_Code, m
 	if !is_unchanged {
 		publish_entry(board, entry)
 	}
+}
+
+warn_about_coroutines :: proc(board: ^Board, path: string, found: service.Coroutine_Problems) {
+	entry := board.entries[path]
+	if entry == nil || !entry.is_open || entry.file.id != found.file {
+		return
+	}
+	warned := begin_list(board)
+	for problem in found.problems {
+		related := make([dynamic]Related, context.temp_allocator)
+		for cause in problem.causes {
+			if cause.path != "" {
+				append(&related, Related{cause.path, cause.start, cause.end, cause.message, cause.location, cause.version, false})
+			}
+		}
+		severity := lsp.Diagnostic_Severity.Hint if problem.is_hint else .Warning
+		add_problem(&warned, {start = problem.start, end = problem.end, severity = severity, message = problem.message, related = related[:]})
+	}
+	is_unchanged := same_problems(warned.items[:], entry.coroutines.items[:]) && same_causes(warned.items[:], entry.coroutines.items[:])
+	replace_list(board, &entry.coroutines, warned)
+	if !is_unchanged {
+		publish_entry(board, entry)
+	}
+}
+
+@(private = "file")
+same_causes :: proc(a, b: []Problem) -> bool {
+	for problem, i in a {
+		if len(problem.related) != len(b[i].related) {
+			return false
+		}
+		for related, k in problem.related {
+			other := b[i].related[k]
+			if related.path != other.path || related.start != other.start || related.end != other.end || related.message != other.message {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 @(private = "file")
@@ -365,6 +407,7 @@ entry_for :: proc(board: ^Board, file: ^syntax.File) -> ^Entry {
 	entry.parsed = begin_list(board)
 	entry.found = begin_list(board)
 	entry.greyed = begin_list(board)
+	entry.coroutines = begin_list(board)
 	board.entries[entry.path] = entry
 	return entry
 }
@@ -374,6 +417,7 @@ destroy_entry :: proc(board: ^Board, entry: ^Entry) {
 	arenas.release(&board.pool, entry.parsed.arena)
 	arenas.release(&board.pool, entry.found.arena)
 	arenas.release(&board.pool, entry.greyed.arena)
+	arenas.release(&board.pool, entry.coroutines.arena)
 	syntax.release(entry.file)
 	delete(entry.path, board.allocator)
 	free(entry, board.allocator)
@@ -481,21 +525,28 @@ same_problems :: proc(a, b: []Problem) -> bool {
 move_related :: proc(board: ^Board, old, new: ^syntax.File) {
 	edits := edits_between(old.text, new.text)
 	for _, entry in board.entries {
-		for &problem in entry.found.items {
-			kept := 0
-			for &related in problem.related {
-				if related.version == old.id {
-					start, end := move_range(edits, related.start, related.end) or_continue
-					related.start = start
-					related.end = end
-					related.version = new.id
-				}
-				problem.related[kept] = related
-				kept += 1
+		for problems in ([][]Problem{entry.found.items[:], entry.coroutines.items[:]}) {
+			for &problem in problems {
+				move_places(&problem, edits, old, new)
 			}
-			problem.related = problem.related[:kept]
 		}
 	}
+}
+
+@(private = "file")
+move_places :: proc(problem: ^Problem, edits: []Edit_Span, old, new: ^syntax.File) {
+	kept := 0
+	for &related in problem.related {
+		if related.version == old.id {
+			start, end := move_range(edits, related.start, related.end) or_continue
+			related.start = start
+			related.end = end
+			related.version = new.id
+		}
+		problem.related[kept] = related
+		kept += 1
+	}
+	problem.related = problem.related[:kept]
 }
 
 @(private = "file")
@@ -536,6 +587,7 @@ visible_problems :: proc(entry: ^Entry) -> []Problem {
 			append(&shown, problem)
 		}
 	}
+	append(&shown, ..entry.coroutines.items[:])
 	append(&shown, ..entry.greyed.items[:])
 	slice.stable_sort_by(shown[:], proc(a, b: Problem) -> bool {
 		return a.start < b.start

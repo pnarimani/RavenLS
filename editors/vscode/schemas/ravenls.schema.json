@@ -78,6 +78,11 @@
 			"type": "boolean",
 			"description": "Grey out what the target does not compile: when branches that are not taken, and files left out by their name or build tags. On unless set to false.",
 			"default": true
+		},
+		"warn_about_coroutines": {
+			"type": "boolean",
+			"description": "Warn about mistakes with coroutines, such as a defer that is skipped if the coroutine is stopped while it is paused. On unless set to false.",
+			"default": true
 		}
 	}
 }
