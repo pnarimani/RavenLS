@@ -44,16 +44,11 @@ run_program :: proc(slot: ^Process_Slot, program: Program, limits: Process_Limit
 			kill_process(process)
 		}
 	}
-	outcome.output, outcome.ending = read_output(output, started, limits, allocator)
+	outcome.output, outcome.ending = read_output(slot, output, started, limits, allocator)
 	if outcome.ending != .Finished {
 		kill_process(process)
 	}
-	state, _ := os.process_wait(process, max(time.Millisecond, limits.duration - time.tick_since(started)))
-	if !state.exited {
-		outcome.ending = .Timed_Out
-		kill_process(process)
-		state, _ = os.process_wait(process)
-	}
+	state := wait_for_exit(slot, process, started, limits, &outcome.ending)
 	sync.guard(&slot.mutex)
 	slot.is_running = false
 	outcome.exit_code = state.exit_code
@@ -79,10 +74,13 @@ environment_with :: proc(odin_root: string) -> []string {
 }
 
 @(private = "file")
-read_output :: proc(output: ^os.File, started: time.Tick, limits: Process_Limits, allocator := context.allocator) -> (text: string, ending: Ending) {
+read_output :: proc(slot: ^Process_Slot, output: ^os.File, started: time.Tick, limits: Process_Limits, allocator := context.allocator) -> (text: string, ending: Ending) {
 	collected := make([dynamic]byte, allocator)
 	buffer: [16 << 10]byte
 	for {
+		if is_process_cancelled(slot) {
+			return string(collected[:]), .Cancelled
+		}
 		if len(collected) >= limits.output_bytes {
 			return string(collected[:]), .Flooded
 		}
@@ -102,5 +100,21 @@ read_output :: proc(output: ^os.File, started: time.Tick, limits: Process_Limits
 			return string(collected[:]), .Finished
 		}
 		append(&collected, ..buffer[:count])
+	}
+}
+
+@(private = "file")
+wait_for_exit :: proc(slot: ^Process_Slot, process: os.Process, started: time.Tick, limits: Process_Limits, ending: ^Ending) -> (state: os.Process_State) {
+	for {
+		state, _ = os.process_wait(process, POLL_INTERVAL)
+		if state.exited {
+			return
+		}
+		if ending^ == .Finished && time.tick_since(started) > limits.duration {
+			ending^ = .Timed_Out
+		}
+		if ending^ != .Finished || is_process_cancelled(slot) {
+			kill_process(process)
+		}
 	}
 }
