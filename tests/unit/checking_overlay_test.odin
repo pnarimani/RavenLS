@@ -139,6 +139,9 @@ an_overlay_without_a_temporary_directory_fails :: proc(t: ^testing.T) {
 
 @(test)
 only_the_user_may_read_unsaved_text :: proc(t: ^testing.T) {
+	if testkit.posix_permissions_unavailable() {
+		return
+	}
 	trial: Overlay_Trial
 	begin_overlay(&trial, t)
 	defer end_overlay(&trial)

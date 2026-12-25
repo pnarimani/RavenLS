@@ -354,6 +354,9 @@ unloaded_packages_and_closed_caches_leave_no_memory_behind :: proc(t: ^testing.T
 
 @(test)
 an_unreadable_file_does_not_make_its_package_load_again :: proc(t: ^testing.T) {
+	if testkit.posix_permissions_unavailable() {
+		return
+	}
 	context.allocator = context.temp_allocator
 	shared := open_shared()
 	defer close_shared(shared)

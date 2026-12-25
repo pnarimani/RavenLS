@@ -48,7 +48,12 @@ expect_paths :: proc(t: ^testing.T, code: string, includes: []string = nil, excl
 
 @(test)
 an_import_offers_collections_and_packages_of_the_workspace :: proc(t: ^testing.T) {
-	expect_paths(t, `import "<|>"`, {"core:", "base:", "vendor:", "engine:", "player", "player/skins", "../shapes"}, {"../only_windows", "../notes", ".", "../engine/render", "core:strings", "system:"})
+	excluded := make([dynamic]string, context.temp_allocator)
+	append(&excluded, "../notes", ".", "../engine/render", "core:strings", "system:")
+	if ODIN_OS != .Windows {
+		append(&excluded, "../only_windows")
+	}
+	expect_paths(t, `import "<|>"`, {"core:", "base:", "vendor:", "engine:", "player", "player/skins", "../shapes"}, excluded[:])
 	expect_paths(t, `import "../<|>"`, {"../shapes", "../engine/render"}, {"core:", "player", "../game", "../game/player"})
 	expect_paths(t, `import "pl<|>"`, {"player"}, {"core:", "../shapes"})
 	expect_paths(t, `import "./<|>"`, {"player", "player/skins"}, {"../shapes", "core:", "./player"})

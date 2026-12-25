@@ -78,7 +78,7 @@ the_index_covers_the_workspace_and_every_collection :: proc(t: ^testing.T) {
 	for name in ([]string{"start", "main", "game", "core:encoding/json", "core:encoding/json.Value", "base:runtime.Context", "vendor:raylib.InitWindow"}) {
 		testing.expectf(t, slice.contains(names, name), "%s is missing", name)
 	}
-	testing.expect(t, !slice.contains(names, "core:strings.only_on_windows"))
+	testing.expect(t, slice.contains(names, "core:strings.only_on_windows") == (ODIN_OS == .Windows))
 }
 
 @(test)

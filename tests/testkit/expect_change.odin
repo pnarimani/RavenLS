@@ -110,7 +110,7 @@ request_refusal :: proc(target: Target, method, new_name, source: string, loc: r
 
 @(private = "file")
 expect_reason :: proc(t: ^testing.T, message, reason: string, loc: runtime.Source_Code_Location) {
-	if message != "" && !strings.contains(message, reason) {
+	if message != "" && !strings.contains(slashed(message, context.temp_allocator), slashed(reason, context.temp_allocator)) {
 		report(t, loc, "refused for another reason.\nexpected: %s\nactual: %s", reason, message)
 	}
 }
@@ -232,7 +232,7 @@ expect_refused_refactoring :: proc(target: Target, title: string, reason: string
 		return
 	}
 	if disabled, is_refused := action.disabled.?; is_refused {
-		if !strings.contains(disabled.reason, reason) {
+		if !strings.contains(slashed(disabled.reason, context.temp_allocator), slashed(reason, context.temp_allocator)) {
 			report(t, loc, "%q is refused for another reason.\nexpected: %s\nactual: %s", title, reason, disabled.reason)
 		}
 		return
