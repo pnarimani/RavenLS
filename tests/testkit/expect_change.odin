@@ -119,6 +119,10 @@ expect_quick_fix :: proc(target: Target, title: string, diff: string, is_open :=
 	expect_code_action(target, lsp.QUICK_FIX, title, diff, "", loc, is_open, solves)
 }
 
+expect_refused_quick_fix :: proc(target: Target, title, reason, source: string, loc := #caller_location) {
+	expect_refused_refactoring(target, title, reason, source, kind = lsp.QUICK_FIX, loc = loc)
+}
+
 expect_source_action :: proc(target: Target, kind, title, diff: string, loc := #caller_location) {
 	expect_code_action(target, kind, title, diff, "", loc)
 }

@@ -17,6 +17,7 @@ Service :: struct {
 	document_changed: proc(service: rawptr, owner: ^Owner, file: ^syntax.File),
 	document_saved:   proc(service: rawptr, owner: ^Owner, file: ^syntax.File),
 	file_changed:     proc(service: rawptr, owner: ^Owner, path: string),
+	index_changed:    proc(service: rawptr, owner: ^Owner),
 	stop:             proc(service: rawptr),
 }
 
@@ -38,13 +39,34 @@ Inactive_Code :: struct {
 	lingering: []Span,
 }
 
+Coroutine_Cause :: struct {
+	using span: Span,
+	path:       string,
+	version:    syntax.File_Id,
+	location:   lsp.Location,
+	message:    string,
+}
+
+Coroutine_Problem :: struct {
+	using span: Span,
+	message:    string,
+	is_hint:    bool,
+	causes:     []Coroutine_Cause,
+}
+
+Coroutine_Problems :: struct {
+	file:     syntax.File_Id,
+	problems: []Coroutine_Problem,
+}
+
 Host_Procedures :: struct {
-	inactive_code: proc(host: ^Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator: runtime.Allocator) -> Inactive_Code,
-	submit:        proc(host: ^Host, run: proc(data: rawptr, stop: ^cancellation.Token), data: rawptr, discard: proc(data: rawptr)),
-	submit_urgent: proc(host: ^Host, run: proc(data: rawptr, stop: ^cancellation.Token), data: rawptr, discard: proc(data: rawptr), urgency: threads.Urgency),
-	notify:        proc(host: ^Host, method: string, params: any),
-	request:       proc(host: ^Host, id, method: string),
-	post_to_owner: proc(host: ^Host, run: proc(data: rawptr, owner: ^Owner), data: rawptr, discard: proc(data: rawptr)),
+	coroutine_problems: proc(host: ^Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator: runtime.Allocator) -> Coroutine_Problems,
+	inactive_code:      proc(host: ^Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator: runtime.Allocator) -> Inactive_Code,
+	submit:             proc(host: ^Host, run: proc(data: rawptr, stop: ^cancellation.Token), data: rawptr, discard: proc(data: rawptr)),
+	submit_urgent:      proc(host: ^Host, run: proc(data: rawptr, stop: ^cancellation.Token), data: rawptr, discard: proc(data: rawptr), urgency: threads.Urgency),
+	notify:             proc(host: ^Host, method: string, params: any),
+	request:            proc(host: ^Host, id, method: string),
+	post_to_owner:      proc(host: ^Host, run: proc(data: rawptr, owner: ^Owner), data: rawptr, discard: proc(data: rawptr)),
 }
 
 Owner :: struct {
@@ -59,6 +81,13 @@ Owner_Procedures :: struct {
 
 inactive_code :: proc(host: ^Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator := context.allocator) -> Inactive_Code {
 	return host.procedures.inactive_code(host, view, path, stop, allocator)
+}
+
+coroutine_problems :: proc(host: ^Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator := context.allocator) -> Coroutine_Problems {
+	if host.procedures.coroutine_problems == nil {
+		return {}
+	}
+	return host.procedures.coroutine_problems(host, view, path, stop, allocator)
 }
 
 submit :: proc(host: ^Host, run: proc(data: ^$T, stop: ^cancellation.Token), data: ^T, discard: proc(data: ^T), urgency := threads.Urgency.Background) {

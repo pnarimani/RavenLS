@@ -20,6 +20,7 @@ Draft :: struct {
 	place:        Place,
 	package_name: string,
 	is_active:    bool,
+	pauses:       bool,
 	length:       u32,
 	filter:       []u64,
 	imports:      []u64,
@@ -162,6 +163,7 @@ collect_alternatives :: proc(collector: ^Collector, node: ^ast.When_Stmt, flags:
 @(private = "file")
 collect_values :: proc(collector: ^Collector, node: ^ast.Value_Decl, inherited: Flags) {
 	flags := flags_of_attributes(node.attributes[:], inherited)
+	collector.pauses ||= is_tagged(node.attributes[:], PAUSES_TAG)
 	for name, i in node.names {
 		value := node.values[i] if i < len(node.values) else nil
 		declaration := Draft_Declaration {

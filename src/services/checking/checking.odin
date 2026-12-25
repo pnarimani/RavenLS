@@ -22,6 +22,7 @@ SERVICE := service.Service {
 	document_changed = document_changed,
 	document_saved   = document_saved,
 	file_changed     = file_changed,
+	index_changed    = index_changed,
 	stop             = stop,
 }
 
@@ -197,6 +198,11 @@ file_changed :: proc(data: rawptr, owner: ^service.Owner, path: string) {
 	}
 }
 
+@(private)
+index_changed :: proc(data: rawptr, owner: ^service.Owner) {
+	follow_coroutines((^Checking)(data), service.current_view(owner))
+}
+
 @(private = "file")
 Refresh :: struct {
 	checking: ^Checking,
@@ -295,6 +301,7 @@ Event_Kind :: enum {
 	Forgotten,
 	Settled,
 	Greyed,
+	Followed,
 }
 
 @(private)
@@ -306,6 +313,7 @@ Event :: struct {
 	keeps_library: bool,
 	newest_seen:   syntax.File_Id,
 	inactive:      service.Inactive_Code,
+	coroutines:    service.Coroutine_Problems,
 	message:       string,
 }
 
@@ -396,6 +404,8 @@ handle_event :: proc(board: ^Board, event: Event) {
 		settle(board, event.newest_seen)
 	case .Greyed:
 		grey_out(board, event.path, event.inactive, event.message)
+	case .Followed:
+		warn_about_coroutines(board, event.path, event.coroutines)
 	}
 }
 

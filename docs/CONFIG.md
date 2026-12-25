@@ -34,6 +34,7 @@ This contains every setting. Copy only what you need: `odin_root`, `collections`
 		"constant_values": false
 	},
 	"grey_inactive_code": true,
+	"warn_about_coroutines": true,
 
 	// Formatter
 	"format": {
@@ -71,6 +72,7 @@ Flags that would change what is checked or how it is reported are ignored with a
 | Setting | Meaning | Default |
 | --- | --- | --- |
 | `grey_inactive_code` | Grey out `when` branches that are not taken and files that the target leaves out | `true` |
+| `warn_about_coroutines` | Warn about mistakes with coroutines, see [COROUTINES.md](COROUTINES.md). Only code that uses a coroutine library is checked | `true` |
 
 ## Inlay hints
 

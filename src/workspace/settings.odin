@@ -29,39 +29,42 @@ Define :: struct {
 }
 
 Settings :: struct {
-	roots:           []string,
-	odin_root:       string,
-	collections:     []Collection,
-	target:          Target,
-	defines:         []Define,
-	check_flags:     []string,
-	style:           format.Style,
-	excluded:        []string,
-	hints:           Inlay_Hints,
-	greys_inactive:  bool,
-	problems:        []string,
-	is_readable:     bool,
-	arena:           ^virtual.Arena,
-	pool:            ^arenas.Pool,
-	reference_count: int,
+	roots:                  []string,
+	odin_root:              string,
+	collections:            []Collection,
+	target:                 Target,
+	defines:                []Define,
+	check_flags:            []string,
+	style:                  format.Style,
+	excluded:               []string,
+	hints:                  Inlay_Hints,
+	greys_inactive:         bool,
+	warns_about_coroutines: bool,
+	problems:               []string,
+	is_readable:            bool,
+	arena:                  ^virtual.Arena,
+	pool:                   ^arenas.Pool,
+	reference_count:        int,
 }
 
 @(private)
 Config_File :: struct {
-	odin_root:          string,
-	collections:        map[string]string,
-	target:             string,
-	defines:            map[string]json.Value,
-	check_flags:        []string,
-	format:             Format_Config,
-	exclude:            []string,
-	inlay_hints:        Inlay_Hints_Config,
-	grey_inactive_code: bool,
+	odin_root:             string,
+	collections:           map[string]string,
+	target:                string,
+	defines:               map[string]json.Value,
+	check_flags:           []string,
+	format:                Format_Config,
+	exclude:               []string,
+	inlay_hints:           Inlay_Hints_Config,
+	grey_inactive_code:    bool,
+	warn_about_coroutines: bool,
 }
 
 @(private = "file")
 DEFAULT_CONFIG :: Config_File {
-	grey_inactive_code = true,
+	grey_inactive_code    = true,
+	warn_about_coroutines = true,
 }
 
 load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
@@ -109,6 +112,7 @@ load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
 	settings.excluded = list_excluded(config_directory, config.exclude)
 	settings.hints = read_hints(config.inlay_hints)
 	settings.greys_inactive = config.grey_inactive_code
+	settings.warns_about_coroutines = config.warn_about_coroutines
 	settings.problems = problems[:]
 	return settings
 }
