@@ -384,6 +384,37 @@ volume: int = "loud"|>
 }
 
 @(test)
+greying_follows_the_subtarget_of_the_check_flags :: proc(t: ^testing.T) {
+	code := `package game
+
+when ODIN_PLATFORM_SUBTARGET_IOS {
+	phone :: 1
+} else {
+	desk :: 1
+}
+`
+	client := open_checked(t, code)
+	defer testkit.disconnect(client)
+	expect_diagnostics(client, `package game
+
+when ODIN_PLATFORM_SUBTARGET_IOS <hint: not compiled for|{
+	phone :: 1
+}|> else {
+	desk :: 1
+}
+`)
+	testkit.change_on_disk(client, "odinls.json", testkit.odin_root_config(ODIN_ROOT, `"check_flags": ["-subtarget:iphone"]`))
+	expect_diagnostics(client, `package game
+
+when ODIN_PLATFORM_SUBTARGET_IOS {
+	phone :: 1
+} <hint: not compiled for|else {
+	desk :: 1
+}|>
+`)
+}
+
+@(test)
 programs_that_share_a_folder_do_not_disturb_each_other :: proc(t: ^testing.T) {
 	client := open_checked(t, `
 === build.odin

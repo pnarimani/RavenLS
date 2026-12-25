@@ -419,3 +419,63 @@ when ODIN_OS_STRING == "plan9" <hint: not compiled for windows_amd64|{
 }|>
 `)
 }
+
+@(test)
+code_for_phones_is_greyed_until_the_subtarget_is_one :: proc(t: ^testing.T) {
+	client := start_server(t, `=== main.odin
+package main
+
+main :: proc() {
+	when ODIN_PLATFORM_SUBTARGET_IOS {
+		phone()
+	}
+}
+=== phone.odin
+#+build darwin:iphone, darwin:iphonesimulator
+package main
+
+phone :: proc() {}
+=== odinls.json
+{"target": "darwin_arm64"}
+`)
+	defer stop_server(client)
+	expect_diagnostics(client, `=== main.odin
+package main
+
+main :: proc() {
+	when ODIN_PLATFORM_SUBTARGET_IOS <hint: not compiled for|{
+		phone()
+	}|>
+}
+`)
+	testkit.type_in_editor(client, ` package main
+ 
+ main :: proc() {
+ 	when ODIN_PLATFORM_SUBTARGET_IOS {
+ 		phone()
+ 	}
++	half := (
+ }
+`)
+	expect_diagnostics(client, `=== main.odin
+package main
+
+main :: proc() {
+	when ODIN_PLATFORM_SUBTARGET_IOS <hint: not compiled for|{
+		phone()
+	}|>
+	half := (
+<error: expected an operand|<error: expected ')', got '}'|}|>|>
+`)
+	testkit.change_on_disk(client, "odinls.json", `{"target": "darwin_arm64", "check_flags": ["-subtarget:iphone"]}`)
+	expect_diagnostics(client, `=== main.odin
+package main
+
+main :: proc() {
+	when ODIN_PLATFORM_SUBTARGET_IOS {
+		phone()
+	}
+	half := (
+<error: expected an operand|<error: expected ')', got '}'|}|>|>
+`)
+}

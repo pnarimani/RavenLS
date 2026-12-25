@@ -1,5 +1,6 @@
 package unit_tests
 
+import "core:fmt"
 import "core:testing"
 
 @(test)
@@ -187,7 +188,6 @@ main :: proc() {
 	when ODIN_USE_SEPARATE_MODULES { a() } else { b() }
 	when ODIN_WINDOWS_SUBSYSTEM == .Console { a() } else { b() }
 	when ODIN_VALGRIND_SUPPORT { a() }
-	when ODIN_PLATFORM_SUBTARGET == .iPhone { a() }
 }
 
 a :: proc() {}
@@ -203,6 +203,89 @@ DEBUGGING :: ODIN_DEBUG
 SIZE :: size_of(Padded)
 Padded :: [WIDTH]u8
 WIDTH :: 8 if ODIN_DEBUG else 4
+`)
+}
+
+@(test)
+the_default_subtarget_greys_the_code_for_phones :: proc(t: ^testing.T) {
+	expect_inactive(t, `=== main.odin
+package main
+
+import "lib"
+
+PHONE :: ODIN_PLATFORM_SUBTARGET_IOS
+
+when ODIN_PLATFORM_SUBTARGET_IOS <off|{
+	phone :: 1
+}|> else {
+	desk :: 1
+}
+
+main :: proc() {
+	when ODIN_PLATFORM_SUBTARGET == .iPhone <off|{
+		a()
+	}|>
+	when PHONE <off|{
+		a()
+	}|>
+	when lib.PHONE <off|{
+		a()
+	}|>
+}
+
+a :: proc() {}
+=== lib/lib.odin
+package lib
+
+PHONE :: ODIN_PLATFORM_SUBTARGET_IOS
+`)
+}
+
+@(test)
+a_configured_subtarget_greys_the_code_for_other_systems :: proc(t: ^testing.T) {
+	source := `=== main.odin
+package main
+
+when ODIN_PLATFORM_SUBTARGET_IOS {
+	phone :: 1
+} <off|else {
+	desk :: 1
+}|>
+
+main :: proc() {
+	when ODIN_PLATFORM_SUBTARGET != .Default {
+	} <off|else {
+		a()
+	}|>
+}
+
+a :: proc() {}
+=== odinls.json
+`
+	expect_inactive(t, fmt.tprint(source, `{"odin_root": "@ROOT@", "target": "darwin_arm64", "check_flags": ["-subtarget:iphone"]}`, sep = ""))
+	expect_inactive(t, fmt.tprint(source, `{"odin_root": "@ROOT@", "target": "darwin_arm64:iphonesimulator"}`, sep = ""))
+}
+
+@(test)
+a_half_typed_file_greys_nothing_new_for_the_subtarget :: proc(t: ^testing.T) {
+	expect_inactive(t, `
+package main
+
+main :: proc() {
+	when ODIN_PLATFORM_SUBTARGET_IOS <lingering|{
+		x := 1
+	}|>
+	y := (
+}
+`)
+	expect_inactive(t, `
+package main
+
+main :: proc() {
+	when ODIN_PLATFORM_SUBTARGET == . {
+		x := 1
+	}
+}
 `)
 }
 

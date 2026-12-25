@@ -352,7 +352,7 @@ is_place_settled :: proc(c: ^Program, dead: ^Dead_Code, symbol: ^Symbol) -> bool
 @(private = "file")
 is_fixed_by_the_target :: proc(c: ^Program, name: string) -> bool {
 	switch name {
-	case "true", "false", "ODIN_OS", "ODIN_OS_STRING", "ODIN_ARCH", "ODIN_ARCH_STRING", "ODIN_ENDIAN", "ODIN_ENDIAN_STRING", "ODIN_VENDOR", "ODIN_ROOT", "ODIN_DEFAULT_CALLING_CONVENTION":
+	case "true", "false", "ODIN_OS", "ODIN_OS_STRING", "ODIN_ARCH", "ODIN_ARCH_STRING", "ODIN_PLATFORM_SUBTARGET", "ODIN_ENDIAN", "ODIN_ENDIAN_STRING", "ODIN_VENDOR", "ODIN_ROOT", "ODIN_DEFAULT_CALLING_CONVENTION":
 		return true
 	case "ODIN_DEBUG":
 		return has_check_flag(c, "-debug")
