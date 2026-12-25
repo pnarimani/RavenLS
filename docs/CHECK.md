@@ -35,8 +35,9 @@ Problems go to the standard output. Notes and the reason of a failure go to the 
 Put `ravenls` on the `PATH` and add this to the `AGENTS.md` or `CLAUDE.md` of your project:
 
 ```markdown
-After changing Odin code, run `ravenls check`. Fix the errors and warnings that your change
-caused, and look at the hints: they can be fine. Do not finish while the exit code is 2.
+After changing Odin code, run `ravenls check`. Exit code 1 means that there are errors or
+warnings: fix those that your change caused, and run it again. Hints can be fine. Exit code 2
+means that the check itself failed: fix the reason that it prints, or report it.
 ```
 
 ## JSON
