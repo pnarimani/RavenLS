@@ -31,7 +31,21 @@ search_and_tell_memory :: proc(ctx: ^request.Context, params: struct {}) -> Memo
 }
 
 @(private = "file")
-METHODS := []request.Method{request.method("test/memory", tell_memory), request.method("test/searchMemory", search_and_tell_memory)}
+is_holding, may_finish: sync.Sema
+
+@(private = "file")
+hold_packages :: proc(ctx: ^request.Context, params: struct {}) -> bool {
+	for path in ([]string{"core:strings", "vendor:raylib"}) {
+		directory, _ := workspace.resolve_import(ctx.view.settings, "", path, context.temp_allocator)
+		sema.package_in(&ctx.resolver, directory)
+	}
+	sync.post(&is_holding)
+	sync.wait(&may_finish)
+	return true
+}
+
+@(private = "file")
+METHODS := []request.Method{request.method("test/memory", tell_memory), request.method("test/searchMemory", search_and_tell_memory), request.method("test/holdPackages", hold_packages)}
 
 @(private = "file")
 Simulated :: struct {
@@ -130,6 +144,27 @@ a_server_gives_memory_back_when_it_becomes_scarce :: proc(t: ^testing.T) {
 		return memory == {}
 	})
 	ask_for_hover(client)
+}
+
+@(test)
+memory_that_a_request_held_is_given_back_after_it :: proc(t: ^testing.T) {
+	simulated := Simulated{.Plenty}
+	client := open_code(t, &simulated)
+	defer testkit.disconnect(client)
+	id := testkit.send_request(client, "test/holdPackages", struct {}{})
+	sync.wait(&is_holding)
+	sync.atomic_store(&simulated.pressure, .Critical)
+	wait_for_memory(client, proc(memory: Memory_In_Use) -> bool {
+		return memory.file_budget == 0 && memory.package_budget == 0
+	})
+	time.sleep(50 * time.Millisecond)
+	testing.expect(t, memory_in(client).files > 0, "the request holds nothing")
+	sync.post(&may_finish)
+	_, answered := testkit.wait_for_answer(client, id)
+	testing.expect(t, answered)
+	wait_for_memory(client, proc(memory: Memory_In_Use) -> bool {
+		return memory == {}
+	})
 }
 
 @(test)

@@ -56,6 +56,12 @@ Source :: struct {
 	newer:  ^Source,
 }
 
+@(private = "file")
+Surplus :: struct {
+	files: [FILES_IN_BATCH]^syntax.File,
+	count: int,
+}
+
 init_sources :: proc(sources: ^Sources, pool: ^arenas.Pool, budget := DEFAULT_SOURCE_BUDGET, allocator := context.allocator) {
 	sources.pool = pool
 	sources.budget = budget
@@ -133,6 +139,8 @@ load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
 	}
 	syntax.skip_bodies(file)
 
+	surplus: Surplus
+	defer release_surplus(&surplus)
 	sync.guard(&sources.mutex)
 	if sources.renames != renames {
 		return file
@@ -145,7 +153,7 @@ load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
 		record_change(sources, path)
 	}
 	remove_source(sources, path)
-	keep_source(sources, file, stamp)
+	keep_source(sources, file, stamp, &surplus)
 	return syntax.retain(file)
 }
 
@@ -162,23 +170,27 @@ load_edited :: proc(sources: ^Sources, path: string) -> ^syntax.File {
 		return load_source(sources.edits.beneath, path)
 	}
 	syntax.skip_bodies(file)
+	surplus: Surplus
+	defer release_surplus(&surplus)
 	sync.guard(&sources.mutex)
-	keep_source(sources, file, {})
+	keep_source(sources, file, {}, &surplus)
 	return syntax.retain(file)
 }
 
 @(private = "file")
-keep_source :: proc(sources: ^Sources, file: ^syntax.File, stamp: Stamp) {
+keep_source :: proc(sources: ^Sources, file: ^syntax.File, stamp: Stamp, surplus: ^Surplus) {
 	source := new(Source, sources.files.allocator)
 	source.file = file
 	source.stamp = stamp
 	sources.files[file.path] = source
 	link_as_newest(sources, source)
 	measure_source(sources, source)
-	evict_least_used(sources, file)
+	evict_least_used(sources, file, surplus)
 }
 
 return_source :: proc(sources: ^Sources, file: ^syntax.File) {
+	surplus: Surplus
+	defer release_surplus(&surplus)
 	sync.guard(&sources.mutex)
 	source := sources.files[file.path]
 	is_known := source != nil && source.file == file
@@ -194,14 +206,20 @@ return_source :: proc(sources: ^Sources, file: ^syntax.File) {
 		if !syntax.is_shared(file) {
 			sources.full_until = 0
 		}
-		evict_least_used(sources, file)
+		evict_least_used(sources, file, &surplus)
 	}
 }
 
 forget_source :: proc(sources: ^Sources, path: string) {
-	sync.guard(&sources.mutex)
-	record_change(sources, path)
-	remove_source(sources, path)
+	file: ^syntax.File
+	{
+		sync.guard(&sources.mutex)
+		record_change(sources, path)
+		file = take_source(sources, path)
+	}
+	if file != nil {
+		syntax.release(file)
+	}
 }
 
 @(private = "file")
@@ -297,13 +315,23 @@ measure_source :: proc(sources: ^Sources, source: ^Source) {
 
 @(private = "file")
 remove_source :: proc(sources: ^Sources, path: string) {
-	if source, loaded := sources.files[path]; loaded {
-		delete_key(&sources.files, path)
-		unlink(sources, source)
-		sources.loaded -= source.memory
-		syntax.release(source.file)
-		free(source, sources.files.allocator)
+	if file := take_source(sources, path); file != nil {
+		syntax.release(file)
 	}
+}
+
+@(private = "file")
+take_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
+	source := sources.files[path]
+	if source == nil {
+		return nil
+	}
+	file := source.file
+	delete_key(&sources.files, path)
+	unlink(sources, source)
+	sources.loaded -= source.memory
+	free(source, sources.files.allocator)
+	return file
 }
 
 @(private = "file")
@@ -337,27 +365,37 @@ trim_sources :: proc(sources: ^Sources) {
 		sync.guard(&sources.mutex)
 		sources.full_until = 0
 	}
-	for {
-		sync.guard(&sources.mutex)
-		if evict_least_used(sources, nil, FILES_IN_BATCH) < FILES_IN_BATCH {
-			return
+	is_done := false
+	for !is_done {
+		surplus: Surplus
+		{
+			sync.guard(&sources.mutex)
+			evict_least_used(sources, nil, &surplus)
 		}
+		release_surplus(&surplus)
+		is_done = surplus.count < FILES_IN_BATCH
 	}
 }
 
 @(private = "file")
-evict_least_used :: proc(sources: ^Sources, newest: ^syntax.File, most := max(int)) -> (count: int) {
-	for count < most && sources.loaded > max(sources.budget, sources.full_until) {
+release_surplus :: proc(surplus: ^Surplus) {
+	for file in surplus.files[:surplus.count] {
+		syntax.release(file)
+	}
+}
+
+@(private = "file")
+evict_least_used :: proc(sources: ^Sources, newest: ^syntax.File, surplus: ^Surplus) {
+	for surplus.count < FILES_IN_BATCH && sources.loaded > max(sources.budget, sources.full_until) {
 		sources.searches += 1
 		unused := find_oldest_unused(sources, newest)
 		if unused == nil {
 			sources.full_until = sources.loaded + sources.budget / GROWTH_BETWEEN_SEARCHES
 			return
 		}
-		remove_source(sources, unused.file.path)
-		count += 1
+		surplus.files[surplus.count] = take_source(sources, unused.file.path)
+		surplus.count += 1
 	}
-	return
 }
 
 @(private = "file")

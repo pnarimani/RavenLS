@@ -58,6 +58,8 @@ watch_machine :: proc(server: ^Server) {
 		adopt_limits(server, reading)
 		if reading.pressure > before {
 			give_memory_back(server)
+		} else if workspace.loaded_memory(&server.sources) > workspace.source_budget(&server.sources) {
+			workspace.trim_sources(&server.sources)
 		}
 		free_all(context.temp_allocator)
 	}

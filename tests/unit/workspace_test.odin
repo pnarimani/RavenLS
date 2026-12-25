@@ -467,7 +467,9 @@ a_lower_budget_gives_files_back_without_a_request :: proc(t: ^testing.T) {
 	}
 	one_file := workspace.loaded_memory(&disk.sources) / FILE_COUNT
 	workspace.limit_sources(&disk.sources, 3 * one_file)
-	testing.expect(t, workspace.loaded_memory(&disk.sources) > 50 * one_file)
+	newest := workspace.load_source(&disk.sources, path_of(&disk, FILE_COUNT - 1))
+	workspace.return_source(&disk.sources, newest)
+	testing.expect(t, workspace.loaded_memory(&disk.sources) > 40 * one_file, "one file waited until all others were released")
 	workspace.trim_sources(&disk.sources)
 	testing.expect_value(t, workspace.loaded_memory(&disk.sources), 3 * one_file)
 	testing.expect(t, workspace.is_source_loaded(&disk.sources, path_of(&disk, 0)), "a file in use was forgotten")
