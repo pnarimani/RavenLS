@@ -610,9 +610,6 @@ events_for_a_folder_and_what_is_inside_index_every_file_once :: proc(t: ^testing
 
 @(test)
 a_linked_file_belongs_to_one_package :: proc(t: ^testing.T) {
-	if testkit.skipped_on_windows() {
-		return
-	}
 	context.allocator = context.temp_allocator
 	outside := create_project("\n=== shared.odin\npackage shared\n\nshared :: 1\n=== late.odin\npackage late\n\nlate :: 1\n")
 	defer testkit.remove_directory(outside)
@@ -622,7 +619,7 @@ a_linked_file_belongs_to_one_package :: proc(t: ^testing.T) {
 	defer testkit.remove_directory(library)
 	link :: proc(t: ^testing.T, outside, name, project, folder: string) -> string {
 		target := workspace.canonical_path(testkit.path_in(outside, name))
-		testing.expect(t, os.symlink(target, testkit.path_in(project, strings.concatenate({folder, "/", name}))) == nil)
+		testing.expect(t, testkit.create_link(target, testkit.path_in(project, strings.concatenate({folder, "/", name}))) == nil)
 		return target
 	}
 	shared := link(t, outside, "shared.odin", project, "a")

@@ -788,15 +788,12 @@ answers_are_written_one_at_a_time :: proc(t: ^testing.T) {
 
 @(test)
 a_linked_workspace_keeps_the_name_the_editor_gave_it :: proc(t: ^testing.T) {
-	if testkit.skipped_on_windows() {
-		return
-	}
 	context.allocator = context.temp_allocator
 	files, _ := testkit.parse_project("\n=== main.odin\npackage game\n=== player.odin\npackage on_disk\n")
 	client := testkit.connect_in_process(t, files, test_options())
 	directory := client.directory
 	link := strings.concatenate({directory, "-link"})
-	testing.expect(t, os.symlink(directory, link) == nil)
+	testing.expect(t, testkit.create_link(directory, link) == nil)
 	defer {
 		client.directory = directory
 		_ = os.remove(link)
@@ -816,13 +813,10 @@ a_linked_workspace_keeps_the_name_the_editor_gave_it :: proc(t: ^testing.T) {
 
 @(test)
 files_are_named_after_the_folders_that_are_open_now :: proc(t: ^testing.T) {
-	if testkit.skipped_on_windows() {
-		return
-	}
 	context.allocator = context.temp_allocator
 	client := connect(t, "\n=== real/main.odin\npackage game\n=== real/player.odin\npackage game\n", test_options())
 	defer testkit.disconnect(client)
-	testing.expect(t, os.symlink(testkit.path_in(client.directory, "real"), testkit.path_in(client.directory, "link")) == nil)
+	testing.expect(t, testkit.create_link(testkit.path_in(client.directory, "real"), testkit.path_in(client.directory, "link")) == nil)
 	real := []string{testkit.uri_in(client, "real/main.odin"), testkit.uri_in(client, "real/player.odin")}
 	linked := []string{testkit.uri_in(client, "link/main.odin"), testkit.uri_in(client, "link/player.odin")}
 
@@ -848,14 +842,11 @@ expect_package_uris :: proc(client: ^testkit.Client, expected: []string, loc := 
 
 @(test)
 one_file_open_under_two_names_keeps_the_text_of_both :: proc(t: ^testing.T) {
-	if testkit.skipped_on_windows() {
-		return
-	}
 	context.allocator = context.temp_allocator
 	client := connect(t, "\n=== game/main.odin\npackage on_disk\n", test_options())
 	defer testkit.disconnect(client)
 	link := testkit.path_in(client.directory, "link")
-	testing.expect(t, os.symlink(testkit.path_in(client.directory, "game"), link) == nil)
+	testing.expect(t, testkit.create_link(testkit.path_in(client.directory, "game"), link) == nil)
 
 	testkit.open_document(client, "game/main.odin", "package first\n")
 	testkit.open_document(client, "link/main.odin", "package second, longer\n")

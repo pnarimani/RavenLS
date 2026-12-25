@@ -292,9 +292,6 @@ names_and_folders_may_have_spaces_and_other_letters :: proc(t: ^testing.T) {
 
 @(test)
 a_linked_folder_is_offered_by_its_name_in_the_workspace :: proc(t: ^testing.T) {
-	if testkit.skipped_on_windows() {
-		return
-	}
 	context.allocator = context.temp_allocator
 	outside, problem := testkit.parse_project("\n=== ui/ui.odin\npackage ui\n")
 	testing.expect_value(t, problem, "")
@@ -458,31 +455,30 @@ the_command_leaves_a_collection_that_is_there_already :: proc(t: ^testing.T) {
 
 @(test)
 a_linked_settings_file_stays_a_link_and_keeps_its_permissions :: proc(t: ^testing.T) {
-	if testkit.skipped_on_windows() {
-		return
-	}
+	context.allocator = context.temp_allocator
+	root := testkit.odin_root_config(testkit.fixture_root())
+	client := command_client(t, project(KIT_UI, UI_PACKAGE))
+	defer testkit.disconnect(client)
+	config := folder_in(client, workspace.CONFIG_NAME)
+	testkit.write_file(client.directory, "shared/settings.json", root)
+	testing.expect_value(t, os.remove(config), nil)
+	testing.expect_value(t, testkit.create_link("shared/settings.json", config), nil)
 	when ODIN_OS != .Windows {
-		context.allocator = context.temp_allocator
-		root := testkit.odin_root_config(testkit.fixture_root())
-		client := command_client(t, project(KIT_UI, UI_PACKAGE))
-		defer testkit.disconnect(client)
-		config, shared := folder_in(client, workspace.CONFIG_NAME), folder_in(client, "shared/settings.json")
-		testkit.write_file(client.directory, "shared/settings.json", root)
-		testing.expect_value(t, os.remove(config), nil)
-		testing.expect_value(t, os.symlink("shared/settings.json", config), nil)
 		permissions := os.Permissions{.Read_User, .Write_User, .Read_Group}
-		testing.expect_value(t, os.chmod(shared, permissions), nil)
-		answer, _ := testkit.wait_for_answer(client, run_add(client, "kit", folder_in(client, "libs/kit")))
-		testing.expect_value(t, answer.error, "")
-		info, error := os.lstat(config, context.temp_allocator)
-		testing.expect_value(t, error, nil)
-		testing.expect_value(t, info.type, os.File_Type.Symlink)
+		testing.expect_value(t, os.chmod(folder_in(client, "shared/settings.json"), permissions), nil)
+	}
+	answer, _ := testkit.wait_for_answer(client, run_add(client, "kit", folder_in(client, "libs/kit")))
+	testing.expect_value(t, answer.error, "")
+	info, error := os.lstat(config, context.temp_allocator)
+	testing.expect_value(t, error, nil)
+	testing.expect_value(t, info.type, os.File_Type.Symlink)
+	when ODIN_OS != .Windows {
 		written, _ := os.stat(shared, context.temp_allocator)
 		testing.expect_value(t, written.mode, permissions)
-		testing.expect(t, strings.contains(testkit.read_file(client.directory, "shared/settings.json"), `"kit": "libs/kit"`))
-		entries, _ := os.read_all_directory_by_path(folder_in(client, "shared"), context.temp_allocator)
-		testing.expect_value(t, len(entries), 1)
 	}
+	testing.expect(t, strings.contains(testkit.read_file(client.directory, "shared/settings.json"), `"kit": "libs/kit"`))
+	entries, _ := os.read_all_directory_by_path(folder_in(client, "shared"), context.temp_allocator)
+	testing.expect_value(t, len(entries), 1)
 }
 
 @(test)
@@ -585,9 +581,6 @@ package ui
 
 @(test)
 a_package_reached_through_a_link_is_not_offered_to_itself :: proc(t: ^testing.T) {
-	if testkit.skipped_on_windows() {
-		return
-	}
 	context.allocator = context.temp_allocator
 	outside, problem := testkit.parse_project("\n=== ui/ui.odin\npackage ui\n\nimport \"kit:ui\"\n")
 	testing.expect_value(t, problem, "")
@@ -674,7 +667,7 @@ a_settings_link_that_leads_nowhere_is_left_alone :: proc(t: ^testing.T) {
 	defer testkit.remove_directory(directory)
 	when ODIN_OS != .Windows {
 		root := workspace.canonical_path(directory)
-		testing.expect_value(t, os.symlink("missing.json", testkit.path_in(root, workspace.CONFIG_NAME)), nil)
+		testing.expect_value(t, testkit.create_link("missing.json", testkit.path_in(root, workspace.CONFIG_NAME)), nil)
 		_, is_found := workspace.locate_config({root}, testkit.path_in(root, "main.odin"))
 		testing.expect(t, !is_found, "the link would be replaced")
 	}

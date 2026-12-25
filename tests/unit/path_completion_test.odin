@@ -141,9 +141,6 @@ accepting_a_path_replaces_what_was_typed :: proc(t: ^testing.T) {
 
 @(test)
 folders_of_the_disk_are_offered_as_they_can_be_written :: proc(t: ^testing.T) {
-	if testkit.skipped_on_windows() {
-		return
-	}
 	context.allocator = context.temp_allocator
 	files, _ := testkit.parse_project("\n=== a/one.txt\n=== b -> a\n=== two.txt -> a/one.txt\n=== three.txt\n")
 	for name in ([]string{"say \"hi\".txt", "back\\slash.txt", "tick`.txt", "tab\t.txt", "sp ace é.txt"}) {

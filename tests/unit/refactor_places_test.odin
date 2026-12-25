@@ -1,6 +1,5 @@
 package unit_tests
 
-import "../testkit"
 import "core:testing"
 
 @(test)
@@ -480,9 +479,6 @@ extract_variable_writes_the_type_of_a_literal_that_is_replaced_everywhere :: pro
 
 @(test)
 refactorings_know_the_library_behind_a_link :: proc(t: ^testing.T) {
-	if testkit.skipped_on_windows() {
-		return
-	}
 	expect_refactoring(t, EXTRACT, `
 === sdk/base/runtime/core.odin
  package runtime

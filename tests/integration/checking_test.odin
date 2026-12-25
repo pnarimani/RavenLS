@@ -366,7 +366,7 @@ a_linked_compiler_is_found :: proc(t: ^testing.T) {
 	installed := testkit.path_in(client.directory, "odin/odin")
 	elsewhere := testkit.path_in(client.directory, "odin/odin-2026")
 	testing.expect_value(t, os.rename(installed, elsewhere), nil)
-	testing.expect_value(t, os.symlink(elsewhere, installed), nil)
+	testing.expect_value(t, testkit.create_link(elsewhere, installed), nil)
 	testkit.change_document(client, "main.odin", "package game\n\nx := 1\n")
 	testkit.wait_for_compiler_runs(client, 2)
 }

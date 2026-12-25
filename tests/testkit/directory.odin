@@ -14,7 +14,7 @@ create_directory :: proc(files: []Project_File) -> string {
 	root, _ := os.get_absolute_path(created, context.allocator)
 	for file in files {
 		if link, is_link, target := strings.partition(file.path, LINK_ARROW); is_link != "" {
-			error = os.symlink(target, path_in(root, link, context.temp_allocator))
+			error = create_link(target, path_in(root, link, context.temp_allocator))
 			fmt.assertf(error == nil, "could not link %s: %v", file.path, error)
 		} else {
 			write_file(root, file.path, file.source.text)
