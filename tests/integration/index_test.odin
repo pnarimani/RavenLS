@@ -342,8 +342,8 @@ when .Thread not_in ODIN_SANITIZER_FLAGS {
 			if target.subtarget != "" {
 				append(&command, fmt.tprintf("-subtarget:%s", target.subtarget))
 			}
-			_, _, errors, _ := os.process_exec({command = command[:]}, context.allocator)
-			testing.expectf(t, strings.contains(string(errors), "tag "), "%s: the compiler said nothing: %s", target.name, errors)
+			errors, _ := testkit.run(command[:])
+			testing.expectf(t, strings.contains(errors, "tag "), "%s: the compiler said nothing: %s", target.name, errors)
 			settings: workspace.Settings
 			settings.target, _ = workspace.parse_target(target.name)
 			for tag, i in tags {
@@ -369,7 +369,7 @@ when .Thread not_in ODIN_SANITIZER_FLAGS {
 		arenas.init(&pool, syntax.ARENA_LIMITS)
 		defer arenas.destroy(&pool)
 		for target in ([]string{"linux_amd64", "windows_i386", "js_wasm32", "js_wasm64p32", "freestanding_arm64"}) {
-			_, _, errors, _ := os.process_exec({command = {"odin", "check", directory, "-no-entry-point", "-max-error-count:200", fmt.tprintf("-target:%s", target)}}, context.allocator)
+			errors, _ := testkit.run({"odin", "check", directory, "-no-entry-point", "-max-error-count:200", fmt.tprintf("-target:%s", target)})
 			settings: workspace.Settings
 			settings.target, _ = workspace.parse_target(target)
 			file := syntax.create(&pool, "/work/main.odin", 1, strings.to_string(code))

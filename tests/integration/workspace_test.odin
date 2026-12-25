@@ -23,8 +23,8 @@ the_host_target_is_one_that_the_compiler_accepts :: proc(t: ^testing.T) {
 	files, _ := testkit.parse_project("package main\n\nmain :: proc() {}\n")
 	directory := testkit.create_directory(files)
 	defer testkit.remove_directory(directory)
-	state, _, errors, error := os.process_exec({command = {"odin", "check", directory, strings.concatenate({"-target:", target.name})}}, context.allocator)
-	testing.expectf(t, error == nil && state.success, "%q is refused: %s", target.name, errors)
+	errors, succeeded := testkit.run({"odin", "check", directory, strings.concatenate({"-target:", target.name})})
+	testing.expectf(t, succeeded, "%q is refused: %s", target.name, errors)
 
 	parsed, is_known := workspace.parse_target(target.name)
 	testing.expect(t, is_known)

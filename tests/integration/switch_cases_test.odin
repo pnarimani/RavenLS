@@ -2,7 +2,6 @@ package integration_tests
 
 import "../../src/lsp"
 import "../testkit"
-import "core:os"
 import "core:strings"
 import "core:testing"
 
@@ -176,9 +175,9 @@ a_default_case_does_not_make_a_switch_complete_for_the_compiler :: proc(t: ^test
 	files, _ := testkit.parse_project("package main\n\nE :: enum { A, B }\nU :: union { int, f32 }\n\nmain :: proc() {\n\te: E\n\tswitch e {\n\tcase .A:\n\tcase:\n\t}\n\tu: U\n\tswitch _ in u {\n\tcase int:\n\tcase:\n\t}\n}\n")
 	directory := testkit.create_directory(files)
 	defer testkit.remove_directory(directory)
-	state, _, errors, _ := os.process_exec({command = {"odin", "check", directory}}, context.allocator)
-	testing.expect(t, !state.success, "the compiler takes a switch with a default as complete")
-	testing.expectf(t, strings.count(string(errors), "Unhandled switch case") == 2, "%s", string(errors))
+	errors, succeeded := testkit.run({"odin", "check", directory})
+	testing.expect(t, !succeeded, "the compiler takes a switch with a default as complete")
+	testing.expectf(t, strings.count(errors, "Unhandled switch case") == 2, "%s", errors)
 }
 
 @(private = "file")
@@ -187,9 +186,9 @@ output_of_program :: proc(t: ^testing.T, code: string) -> string {
 	directory := testkit.create_directory(files)
 	defer testkit.remove_directory(directory)
 	program := testkit.path_in(directory, "program.bin")
-	state, output, errors, _ := os.process_exec({command = {"odin", "run", directory, strings.concatenate({"-out:", program})}}, context.allocator)
-	testing.expectf(t, state.success, "the program does not run:\n%s\n%s", code, string(errors))
-	return string(output)
+	output, succeeded := testkit.run({"odin", "run", directory, strings.concatenate({"-out:", program})})
+	testing.expectf(t, succeeded, "the program does not run:\n%s\n%s", code, output)
+	return output
 }
 
 @(test)

@@ -2,7 +2,6 @@ package integration_tests
 
 import "../../src/lsp"
 import "../testkit"
-import "core:os"
 import "core:strings"
 import "core:testing"
 
@@ -163,8 +162,8 @@ main :: proc() { callback() }
 
 @(private = "file")
 expect_fixed_program :: proc(t: ^testing.T, program, title: string, places: []string, output: string) {
-	_, before := run_program(t, program)
-	testing.expectf(t, !before.success, "the program runs without the fix:\n%s", program)
+	_, ran_before := run_program(t, program)
+	testing.expectf(t, !ran_before, "the program runs without the fix:\n%s", program)
 	code := program
 	for place in places {
 		written, _ := strings.remove(place, "<|>", 1)
@@ -172,18 +171,16 @@ expect_fixed_program :: proc(t: ^testing.T, program, title: string, places: []st
 		testing.expectf(t, strings.contains(marked, place), "%q is not in the program %d", written, count)
 		code = testkit.code_after_code_action(t, lsp.QUICK_FIX, title, marked)
 	}
-	printed, after := run_program(t, code)
-	testing.expectf(t, after.success, "the fixed program does not run:\n%s", code)
+	printed, ran_after := run_program(t, code)
+	testing.expectf(t, ran_after, "the fixed program does not run:\n%s", code)
 	testing.expectf(t, printed == output, "the fixed program prints %q instead of %q:\n%s", printed, output, code)
 }
 
 @(private = "file")
-run_program :: proc(t: ^testing.T, code: string) -> (string, os.Process_State) {
+run_program :: proc(t: ^testing.T, code: string) -> (string, bool) {
 	files, _ := testkit.parse_project(code)
 	directory := testkit.create_directory(files)
 	defer testkit.remove_directory(directory)
 	program := testkit.path_in(directory, "program.bin")
-	state, output, _, problem := os.process_exec({command = {"odin", "run", directory, strings.concatenate({"-out:", program})}}, context.allocator)
-	testing.expectf(t, problem == nil, "odin cannot be run: %v", problem)
-	return string(output), state
+	return testkit.run({"odin", "run", directory, strings.concatenate({"-out:", program})})
 }
