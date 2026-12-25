@@ -115,10 +115,6 @@ takes :: proc(ctx: ^Context, configuration, offset: int) -> bool {
 reconfigure :: proc(ctx: ^Context, configuration: int) {
 	view := snapshot.reconfigured(ctx.view, configuration)
 	cache := ctx.resolver.cache
-	sema.end(&ctx.resolver)
-	snapshot.end_files(&ctx.files)
-	snapshot.release(ctx.view)
-	ctx.view = view
-	ctx.files = snapshot.begin_files(view)
-	ctx.resolver = sema.begin(&ctx.files, cache, &ctx.cancellation)
+	close_reading(ctx)
+	open_reading(ctx, view, cache)
 }

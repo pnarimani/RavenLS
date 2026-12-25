@@ -20,24 +20,29 @@ Output :: struct {
 	changed: proc(data: rawptr, path: string),
 }
 
-Context :: struct {
+Shared :: struct {
 	client:       ^lsp.Client,
-	view:         ^snapshot.View,
-	files:        snapshot.Request_Files,
-	file:         ^syntax.File,
-	resolver:     sema.Session,
-	cancellation: cancellation.Token,
-	failure:      Failure,
 	providers:    ^Providers,
+	cancellation: cancellation.Token,
 	output:       Output,
 	turns:        Turns,
 	turn:         Turn,
 	results:      ^Token_Results,
 	has_turn:     bool,
 	needs_turn:   bool,
+	holds:        syntax.Holds,
+	readers:      [dynamic]^Context,
+}
+
+Context :: struct {
+	using shared: ^Shared,
+	view:         ^snapshot.View,
+	files:        snapshot.Request_Files,
+	file:         ^syntax.File,
+	resolver:     sema.Session,
+	failure:      Failure,
 	drafts:       map[string]index.Draft,
 	follows:      Follows,
-	readers:      [dynamic]^Context,
 	branch:       Maybe(int),
 }
 
@@ -51,20 +56,39 @@ Turns :: struct {
 	take: proc(data: rawptr, turn: Turn) -> bool,
 }
 
-begin :: proc(ctx: ^Context, client: ^lsp.Client, view: ^snapshot.View, cache: ^sema.Cache, providers: ^Providers) {
-	ctx.client = client
+begin :: proc(ctx: ^Context, shared: ^Shared, client: ^lsp.Client, view: ^snapshot.View, cache: ^sema.Cache, providers: ^Providers) {
+	shared.client = client
+	shared.providers = providers
+	ctx.shared = shared
+	open_reading(ctx, view, cache)
+}
+
+@(private)
+open_reading :: proc(ctx: ^Context, view: ^snapshot.View, cache: ^sema.Cache) {
 	ctx.view = view
-	ctx.providers = providers
 	ctx.files = snapshot.begin_files(view)
 	ctx.resolver = sema.begin(&ctx.files, cache, &ctx.cancellation)
 }
 
-end :: proc(ctx: ^Context) {
-	end_readers(ctx)
+@(private)
+close_reading :: proc(ctx: ^Context) {
 	sema.end(&ctx.resolver)
-	release_file(ctx)
 	snapshot.end_files(&ctx.files)
 	snapshot.release(ctx.view)
+}
+
+end :: proc(ctx: ^Context) {
+	end_readers(ctx)
+	close_reading(ctx)
+	syntax.drop_holds(&ctx.holds)
+}
+
+keep :: proc(ctx: ^Context, file: ^syntax.File) -> ^syntax.File {
+	return syntax.keep(&ctx.holds, file)
+}
+
+adopt :: proc(ctx: ^Context, file: ^syntax.File) -> ^syntax.File {
+	return syntax.adopt(&ctx.holds, file)
 }
 
 take_turn :: proc(ctx: ^Context, turn := Turn.Large_Search) -> bool {
@@ -84,18 +108,11 @@ pause :: proc(ctx: ^Context) {
 	end_readers(ctx)
 	ctx.readers = nil
 	sema.end(&ctx.resolver)
-	release_file(ctx)
+	ctx.file = nil
+	syntax.drop_holds(&ctx.holds)
 	snapshot.drop_files(&ctx.files)
 	ctx.drafts = nil
 	ctx.needs_turn = false
-}
-
-@(private = "file")
-release_file :: proc(ctx: ^Context) {
-	if ctx.file != nil {
-		syntax.release(ctx.file)
-		ctx.file = nil
-	}
 }
 
 is_cancelled :: proc(ctx: ^Context) -> bool {
@@ -163,7 +180,7 @@ run :: proc(ctx: ^Context, method: Method, id: lsp.Request_Id, params, path: str
 		} else if file := file_at(ctx, path); file == nil {
 			fail(ctx, .Invalid_Params, "the document is neither open nor readable")
 		} else {
-			ctx.file = syntax.retain(file)
+			ctx.file = keep(ctx, file)
 			ctx.follows = method.follows
 			if method.follows == .File || method.follows == .Cursor {
 				follow_file(ctx)

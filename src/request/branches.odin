@@ -52,13 +52,9 @@ reader_for :: proc(ctx: ^Context, configuration: int) -> ^Context {
 		}
 	}
 	reader := new(Context)
-	reader.client = ctx.client
-	reader.providers = ctx.providers
+	reader.shared = ctx.shared
 	reader.file = ctx.file
-	reader.results = ctx.results
-	reader.view = snapshot.reconfigured(ctx.view, configuration)
-	reader.files = snapshot.begin_files(reader.view)
-	reader.resolver = sema.begin(&reader.files, ctx.resolver.cache, &ctx.cancellation)
+	open_reading(reader, snapshot.reconfigured(ctx.view, configuration), ctx.resolver.cache)
 	append(&ctx.readers, reader)
 	return reader
 }
@@ -66,9 +62,7 @@ reader_for :: proc(ctx: ^Context, configuration: int) -> ^Context {
 @(private)
 end_readers :: proc(ctx: ^Context) {
 	for reader in ctx.readers {
-		sema.end(&reader.resolver)
-		snapshot.end_files(&reader.files)
-		snapshot.release(reader.view)
+		close_reading(reader)
 	}
 	clear(&ctx.readers)
 }

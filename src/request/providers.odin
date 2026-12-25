@@ -196,10 +196,12 @@ offer_code_actions :: proc(ctx: ^Context, params: lsp.Code_Action_Params) -> []l
 	outcome: Outcome
 	offers := offers_of(ctx, params, &outcome)
 	also := make([dynamic]int)
-	for reader in also_taking(ctx) {
-		other: Outcome
-		offers = agreed(ctx, offers, offers_of(reader, params, &other), build_of(reader))
-		append(&also, reader.view.settings.configuration_index)
+	if !ctx.needs_turn {
+		for reader in also_taking(ctx) {
+			other: Outcome
+			offers = agreed(ctx, offers, offers_of(reader, params, &other), build_of(reader))
+			append(&also, reader.view.settings.configuration_index)
+		}
 	}
 	if is_cancelled(ctx) {
 		return nil
