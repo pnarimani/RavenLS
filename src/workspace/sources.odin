@@ -7,7 +7,7 @@ import "core:slice"
 import "core:strings"
 import "core:sync"
 
-DEFAULT_SOURCE_BUDGET :: 64 << 20
+DEFAULT_SOURCE_BUDGET :: 256 << 20
 
 @(private = "file")
 GROWTH_BETWEEN_SEARCHES :: 16
