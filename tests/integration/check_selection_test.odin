@@ -1,0 +1,179 @@
+package integration_tests
+
+import "../testkit"
+import "core:strings"
+import "core:testing"
+
+@(test)
+a_wrong_use_of_a_generic_procedure_is_shown_where_it_is_used :: proc(t: ^testing.T) {
+	project := testkit.open_checked_project(t, `
+=== lib/lib.odin
+package lib
+
+twice :: proc(x: $T) -> T {
+	return x + x
+}
+=== a/a.odin
+package a
+
+import "../lib"
+
+Thing :: struct {}
+
+use :: proc() {
+	lib.twice(Thing{})
+}
+=== b/b.odin
+package b
+
+import "../a"
+
+run :: proc() {
+	a.use()
+}
+`)
+	defer testkit.close_checked_project(project)
+	answer := testkit.run_check(project, {"a/a.odin"})
+	testing.expect_value(t, answer.exit_code, 1)
+	testing.expect_value(t, answer.messages, "")
+	testing.expect(t, strings.has_prefix(answer.output, "lib/lib.odin:4:"))
+	testing.expect(t, strings.contains(answer.output, "    a/a.odin:8:2: "))
+	testkit.expect_check(project, {arguments = {"b"}, output = "No problems in 1 file\n", messages = "note: 1 problem in other files is not shown.\n"})
+}
+
+@(test)
+problems_in_an_excluded_dependency_are_only_counted :: proc(t: ^testing.T) {
+	project := testkit.open_checked_project(t, `
+=== ravenls.json
+{"exclude": ["libs"], "check_flags": ["-vet"]}
+=== app/app.odin
+package app
+
+import "../libs/dep"
+
+x := dep.X
+=== libs/dep/dep.odin
+package dep
+
+import "core:fmt"
+
+X :: 1
+`)
+	defer testkit.close_checked_project(project)
+	testkit.expect_check(project, {output = "No problems in 1 file\n", messages = "note: 1 problem in other files is not shown.\n"})
+	testkit.expect_check(project, {arguments = {"libs"}, output = `
+libs/dep/dep.odin:3:8: error: 'fmt' declared but not used
+1 error in 1 file
+`, exit_code = 1})
+}
+
+@(test)
+a_wrong_use_of_a_library_by_an_excluded_dependency_is_only_counted :: proc(t: ^testing.T) {
+	SOURCE :: `
+=== libs/lib.odin
+package lib
+
+twice :: proc(x: $T) -> T {
+	return x + x
+}
+=== game/ravenls.json
+{"exclude": ["old"], "collections": {"libs": "../libs"}}
+=== game/app/app.odin
+package app
+
+import "../old"
+
+x := old.X
+=== game/old/old.odin
+package old
+
+import lib "libs:."
+
+X :: 1
+
+Thing :: struct {}
+
+use :: proc() {
+	lib.twice(Thing{})
+}
+`
+	project := testkit.open_checked_project(t, SOURCE)
+	defer testkit.close_checked_project(project)
+	testkit.expect_check(project, {folder = "game", output = "No problems in 1 file\n", messages = "note: 1 problem in other files is not shown.\n"})
+	answer := testkit.run_check(project, {"old"}, "game")
+	testing.expect_value(t, answer.exit_code, 1)
+	testing.expect(t, strings.contains(answer.output, "libs/lib.odin:4:"))
+}
+
+@(test)
+syntax_errors_in_an_excluded_dependency_are_shown :: proc(t: ^testing.T) {
+	project := testkit.open_checked_project(t, `
+=== ravenls.json
+{"exclude": ["libs"]}
+=== app/app.odin
+package app
+
+import "../libs/dep"
+
+x := dep.X
+=== libs/dep/dep.odin
+package dep
+
+X :=
+`)
+	defer testkit.close_checked_project(project)
+	answer := testkit.run_check(project, nil)
+	testing.expect_value(t, answer.exit_code, 1)
+	testing.expect(t, strings.has_prefix(answer.output, "libs/dep/dep.odin:"))
+}
+
+@(test)
+projects_inside_a_project_are_left_out_of_its_check :: proc(t: ^testing.T) {
+	project := testkit.open_checked_project(t, `
+=== ravenls.json
+{}
+=== game/game.odin
+package game
+=== examples/demo/ravenls.json
+{"collections": {"libs": "libs"}}
+=== examples/demo/demo.odin
+package demo
+
+import "libs:tools"
+
+x := tools.X
+=== examples/demo/libs/tools/tools.odin
+package tools
+
+X :: 1
+`)
+	defer testkit.close_checked_project(project)
+	NOTE :: "note: These folders have their own ravenls.json, so they were left out: examples/demo. Check them on their own.\n"
+	testkit.expect_check(project, {output = "No problems in 1 file\n", messages = NOTE})
+	testkit.expect_check(project, {arguments = {"examples/demo"}, output = "No problems in 2 files\n"})
+	testkit.expect_check(project, {arguments = {"game"}, output = "No problems in 1 file\n"})
+	testkit.expect_check(project, {arguments = {"examples"}, messages = "failed: All Odin code in examples belongs to projects with their own ravenls.json. Check them on their own.\n", exit_code = 2})
+}
+
+@(test)
+a_folder_of_linked_files_can_be_checked_by_name :: proc(t: ^testing.T) {
+	when ODIN_OS != .Windows {
+		project := testkit.open_checked_project(t, `
+=== outside.odin
+package real
+
+x := missing
+=== game/ravenls.json
+{}
+=== game/real/other.txt
+=== game/real/real.odin -> ../../outside.odin
+`)
+		defer testkit.close_checked_project(project)
+		for arguments in ([][]string{nil, {"real"}, {"real/real.odin"}}) {
+			answer := testkit.run_check(project, arguments, "game")
+			testing.expect_value(t, answer.exit_code, 1)
+			testing.expect_value(t, answer.messages, "")
+			testing.expect(t, strings.contains(answer.output, "outside.odin:3:6: error: Undeclared name: missing\n1 error in 1 file\n"))
+		}
+	}
+}

@@ -1,7 +1,9 @@
 package check
 
+import "../compiler"
 import "../workspace"
 import "core:os"
+import "core:slice"
 import "core:strings"
 
 Selected_Path :: struct {
@@ -12,7 +14,15 @@ Selected_Path :: struct {
 
 Selection :: struct {
 	project: string,
+	current: string,
 	paths:   []Selected_Path,
+}
+
+@(private)
+Contents :: struct {
+	packages:        []workspace.Surveyed_Package,
+	selected:        map[string]bool,
+	nested_projects: []string,
 }
 
 project_of :: proc(path, current: string, allocator := context.allocator) -> string {
@@ -33,6 +43,7 @@ project_of :: proc(path, current: string, allocator := context.allocator) -> str
 select :: proc(given: []string, directory: string, allocator := context.allocator) -> (selection: Selection, problem: string) {
 	context.allocator = allocator
 	current := workspace.canonical_path(directory)
+	selection.current = current
 	if len(given) == 0 {
 		selection.project = project_of(current, current)
 		return
@@ -59,44 +70,80 @@ select :: proc(given: []string, directory: string, allocator := context.allocato
 }
 
 @(private)
-is_selected :: proc(selection: Selection, path: string) -> bool {
-	for selected in selection.paths {
-		if path == selected.path || !selected.is_file && workspace.is_inside(path, selected.path) {
-			return true
-		}
-	}
-	return len(selection.paths) == 0
-}
-
-@(private)
-find_packages :: proc(selection: Selection, settings: ^workspace.Settings, allocator := context.allocator) -> (packages: []workspace.Surveyed_Package, problem: string) {
-	found := make([dynamic]workspace.Surveyed_Package, allocator)
+find_contents :: proc(selection: Selection, settings: ^workspace.Settings, allocator := context.allocator) -> (contents: Contents, problem: string) {
+	context.allocator = allocator
+	packages := make([dynamic]workspace.Surveyed_Package)
+	nested := make([dynamic]string)
+	contents.selected = make(map[string]bool)
 	known := make(map[string]bool, context.temp_allocator)
-	add :: proc(found: ^[dynamic]workspace.Surveyed_Package, known: ^map[string]bool, directory: string, settings: ^workspace.Settings, only_this: bool) -> (is_empty: bool) {
-		is_empty = true
-		for pkg in workspace.survey_packages(directory, allocator = found.allocator, excluded = settings.excluded) {
-			if only_this && pkg.directory != directory {
+	places := selection.paths if len(selection.paths) > 0 else {{path = selection.project}}
+	for place in places {
+		directory := workspace.directory_of(place.path) if place.is_file else place.path
+		is_empty, is_nested := true, false
+		for pkg in workspace.survey_packages(directory, excluded = settings.excluded) {
+			if place.is_file && pkg.directory != directory {
+				continue
+			}
+			if inner := project_between(selection.project, pkg.directory); inner != "" {
+				is_nested = true
+				if !slice.contains(nested[:], inner) {
+					append(&nested, inner)
+				}
 				continue
 			}
 			is_empty = false
 			if pkg.directory not_in known {
 				known[pkg.directory] = true
-				append(found, pkg)
+				append(&packages, pkg)
+			}
+			for file in pkg.files {
+				if !place.is_file {
+					contents.selected[file.path] = true
+				}
 			}
 		}
-		return
-	}
-
-	if len(selection.paths) == 0 && add(&found, &known, selection.project, settings, false) {
-		return nil, "There is no Odin code in this project."
-	}
-	for selected in selection.paths {
-		directory := workspace.directory_of(selected.path) if selected.is_file else selected.path
-		if add(&found, &known, directory, settings, selected.is_file) {
-			return nil, strings.concatenate({"There is no Odin code in ", selected.given, "."}, allocator)
+		if place.is_file {
+			contents.selected[place.path] = true
+		}
+		name := place.given if place.given != "" else "this project"
+		if is_empty && is_nested {
+			return {}, strings.concatenate({"All Odin code in ", name, " belongs to projects with their own " + workspace.CONFIG_NAME + ". Check them on their own."})
+		}
+		if is_empty {
+			return {}, strings.concatenate({"There is no Odin code in ", name, "."})
 		}
 	}
-	return found[:], ""
+	contents.packages = packages[:]
+	contents.nested_projects = nested[:]
+	return
+}
+
+@(private)
+is_shown :: proc(job: ^Job, path: string, related: []compiler.Related) -> bool {
+	if path in job.selected {
+		return true
+	}
+	is_in_project := workspace.is_inside(path, job.selection.project)
+	for place in related {
+		if place.path in job.selected {
+			return true
+		}
+		is_in_project ||= workspace.is_inside(place.path, job.selection.project)
+	}
+	return len(job.selection.paths) == 0 && !is_in_project
+}
+
+@(private = "file")
+project_between :: proc(project, directory: string) -> (inner: string) {
+	if !workspace.is_inside(directory, project) {
+		return ""
+	}
+	for folder := directory; len(folder) > len(project); folder = workspace.directory_of(folder) {
+		if os.exists(join(folder, workspace.CONFIG_NAME, context.temp_allocator)) {
+			inner = folder
+		}
+	}
+	return
 }
 
 @(private)

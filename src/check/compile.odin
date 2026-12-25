@@ -74,7 +74,7 @@ leave_out_unselected_programs :: proc(job: ^Job, graph: ^compiler.Graph) {
 			continue
 		}
 		for &file in node.files {
-			if is_selected(job.selection, file.path) {
+			if file.path in job.selected {
 				job.compiled.file_count += int(file.is_included)
 			} else {
 				file.is_checked = true
@@ -110,7 +110,7 @@ run_check :: proc(job: ^Job, run: compiler.Run, check: compiler.Check) -> compil
 
 @(private = "file")
 add_problem :: proc(job: ^Job, file: ^syntax.File, problem: compiler.Problem) {
-	if !problem.is_syntax && !is_selected(job.selection, file.path) {
+	if !problem.is_syntax && !is_shown(job, file.path, problem.related) {
 		key := fmt.aprintf("%s:%d:%s", file.path, problem.start, problem.message, allocator = job.allocator)
 		job.compiled.hidden[key] = true
 		return

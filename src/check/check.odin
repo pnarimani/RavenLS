@@ -30,7 +30,7 @@ Job :: struct {
 	allocator:    runtime.Allocator,
 	selection:    Selection,
 	settings:     ^workspace.Settings,
-	packages:     []workspace.Surveyed_Package,
+	using contents: Contents,
 
 	files:        arenas.Pool,
 	configs:      arenas.Pool,
@@ -107,10 +107,17 @@ examine :: proc(job: ^Job, worker_count: int) {
 		return
 	}
 	problem: string
-	job.packages, problem = find_packages(job.selection, job.settings, job.allocator)
+	job.contents, problem = find_contents(job.selection, job.settings, job.allocator)
 	if problem != "" {
 		job.failure = problem
 		return
+	}
+	if len(job.nested_projects) > 0 {
+		names := make([]string, len(job.nested_projects), context.temp_allocator)
+		for project, i in job.nested_projects {
+			names[i] = workspace.relative_path(job.selection.current, project, context.temp_allocator)
+		}
+		add_note(job, &job.notes, fmt.tprintf("These folders have their own %s, so they were left out: %s. Check them on their own.", workspace.CONFIG_NAME, strings.join(names, ", ", context.temp_allocator)))
 	}
 
 	arenas.init(&job.files, syntax.ARENA_LIMITS)

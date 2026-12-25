@@ -1,5 +1,6 @@
 package check
 
+import "../compiler"
 import "../coroutines"
 import "../index"
 import "../lsp"
@@ -37,14 +38,19 @@ build_index :: proc(job: ^Job) -> ^index.Snapshot {
 	for source in sources {
 		known[source.place.directory] = true
 	}
-	for pkg in job.packages {
-		if pkg.directory in known {
-			continue
-		}
-		for file in pkg.files {
-			append(&sources, index.Source{{directory = pkg.directory, is_in_workspace = true, is_outside = true}, file.path, file.size})
+	add_packages :: proc(sources: ^[dynamic]index.Source, known: ^map[string]bool, packages: []workspace.Surveyed_Package, is_checked: bool) {
+		for pkg in packages {
+			if pkg.directory in known {
+				continue
+			}
+			known[pkg.directory] = true
+			for file in pkg.files {
+				append(sources, index.Source{{directory = pkg.directory, is_in_workspace = is_checked, is_outside = true}, file.path, file.size})
+			}
 		}
 	}
+	add_packages(&sources, &known, job.packages, true)
+	add_packages(&sources, &known, workspace.survey_excluded_packages(job.settings, allocator = job.allocator), false)
 
 	divided, _ := index.divide_sources(sources[:], job.allocator)
 	chunks := make([]Chunk, len(divided), job.allocator)
@@ -95,20 +101,52 @@ search_package :: proc(data: rawptr) {
 	job := search.job
 	defer sync.wait_group_done(&job.running)
 	context.allocator = context.temp_allocator
-	view := job.indexed_view
+	shared := job.indexed_view
+	paths := snapshot.package_files(shared, search.directory)
+	if !holds_programs(job, search.directory, paths) {
+		search_files(job, shared, search.directory, paths)
+		return
+	}
+	for path, i in paths {
+		if path not_in job.selected {
+			continue
+		}
+		listings := workspace.create_listings(&job.listings, job.settings.target, nil, {search.directory, path})
+		defer workspace.release_listings(listings)
+		view := snapshot.create({settings = job.settings, listings = listings, sources = &job.sources, index = shared.index})
+		defer snapshot.release(view)
+		search_files(job, view, search.directory, paths[i:i + 1])
+	}
+}
+
+@(private = "file")
+holds_programs :: proc(job: ^Job, directory: string, paths: []string) -> bool {
+	project := workspace.project_name_of(directory)
+	seen: compiler.Programs
+	for path in paths {
+		if file := workspace.load_source(&job.sources, path); file != nil {
+			compiler.count_program(&seen, compiler.read_header(file.text, job.settings.target, project = project))
+			syntax.release(file)
+		}
+	}
+	return compiler.holds_programs(seen)
+}
+
+@(private = "file")
+search_files :: proc(job: ^Job, view: ^snapshot.View, directory: string, paths: []string) {
 	files := snapshot.begin_files(view)
 	defer snapshot.end_files(&files)
 	session := new(sema.Session)
 	session^ = sema.begin(&files, &job.semantics, &job.stop)
 	defer sema.end(session)
-	projects := index.programs_importing(view.index, search.directory)
+	projects := index.programs_importing(view.index, directory)
 	names := make([dynamic]string)
-	append(&names, workspace.project_name_of(search.directory))
-	for directory in projects {
-		append(&names, workspace.project_name_of(directory))
+	append(&names, workspace.project_name_of(directory))
+	for importer in projects {
+		append(&names, workspace.project_name_of(importer))
 	}
-	for path in snapshot.package_files(view, search.directory) {
-		if !is_selected(job.selection, path) {
+	for path in paths {
+		if path not_in job.selected {
 			continue
 		}
 		file := snapshot.hold_file(&files, path)
