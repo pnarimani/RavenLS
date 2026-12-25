@@ -12,10 +12,12 @@ export type Extension = {
 let server: Server | undefined;
 let lastChange = Promise.resolve();
 let output: vscode.LogOutputChannel;
+let bundled: string;
 const problems: string[] = [];
 
 export function activate(context: vscode.ExtensionContext): Extension {
 	output = vscode.window.createOutputChannel('RavenLS', { log: true });
+	bundled = context.asAbsolutePath('server/ravenls');
 	context.subscriptions.push(
 		output,
 		vscode.commands.registerCommand('ravenls.restart', restart),
@@ -58,13 +60,14 @@ function start(): void {
 	if (!vscode.workspace.isTrusted) {
 		return;
 	}
-	const path = vscode.workspace.getConfiguration('ravenls').get('server.path', 'ravenls');
+	const path = vscode.workspace.getConfiguration('ravenls').get('server.path', '');
 	const workspace = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
 	const command = locateServer(path, {
 		workspace,
 		home: homedir(),
 		searchPath: process.env.PATH ?? '',
 		isWindows: process.platform === 'win32',
+		bundled,
 	});
 	if (command === undefined) {
 		void reportMissingServer(path);
@@ -75,7 +78,8 @@ function start(): void {
 }
 
 async function reportMissingServer(path: string): Promise<void> {
-	const problem = `The Odin language server was not found at "${path}". Build it with "make release" and choose bin/ravenls in the settings.`;
+	const missing = path.trim() === '' ? 'was not found: the extension brings none and there is no "ravenls" on the PATH' : `was not found at "${path}"`;
+	const problem = `The Odin language server ${missing}. Build it with "make release" and choose bin/ravenls in the settings.`;
 	problems.push(problem);
 	output.error(problem);
 	const openSettings = 'Open Settings';

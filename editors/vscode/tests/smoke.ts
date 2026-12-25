@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import * as vscode from 'vscode';
@@ -412,6 +413,18 @@ const extensionChecks: Record<string, () => Promise<void>> = {
 			await featureChecks['hover']!({ expect: 'heal :: proc' } as Feature, { document, client, position: new vscode.Position(2, 0) });
 		}
 		ensure(await runningClient() === client, 'another server is running');
+	},
+
+	'the server that comes with the extension': async () => {
+		await open('main.odin');
+		const before = await runningClient();
+		await useServer('');
+		await until(() => !before.isRunning(), 'the chosen server is still running');
+		const bundled = await runningClient();
+		const command = execFileSync('ps', ['-o', 'command=', '-p', String(bundled.processId)], { encoding: 'utf8' });
+		ensure(command.includes(join('vscode', 'server', 'ravenls')), `another program is running: ${command}`);
+		await useServer(process.env.RAVENLS_BINARY!);
+		await runningClient();
 	},
 
 	'missing server': async () => {
