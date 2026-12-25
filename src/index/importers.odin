@@ -11,6 +11,49 @@ Keyed_File :: struct {
 }
 
 importers_of :: proc(snapshot: ^Snapshot, directory: string, allocator := context.allocator) -> Importers {
+	return walk_importers(snapshot, directory, false, allocator)
+}
+
+packages_reaching :: proc(snapshot: ^Snapshot, directory: string, allocator := context.allocator) -> Importers {
+	return walk_importers(snapshot, directory, true, allocator)
+}
+
+files_importing :: proc(snapshot: ^Snapshot, directory: string, allocator := context.allocator) -> map[string]bool {
+	files := make(map[string]bool, allocator)
+	key := hash_text(directory)
+	for part in snapshot.parts {
+		segment := part.segment
+		for row in rows_with_key(segment.imports, segment.import_filter, key) {
+			if !is_hidden(part, row.file) {
+				files[text_of(segment, segment.files[row.file].path)] = true
+			}
+		}
+	}
+	return files
+}
+
+packages_imported_by :: proc(snapshot: ^Snapshot, packages: Importers, allocator := context.allocator) -> Importers {
+	reached := make(Importers, allocator)
+	for key in packages {
+		reached[key] = true
+	}
+	for has_grown := true; has_grown; {
+		has_grown = false
+		for part in snapshot.parts {
+			segment := part.segment
+			for row in segment.imports {
+				if row.key not_in reached && !is_hidden(part, row.file) && segment.package_keys[segment.files[row.file].pkg] in reached {
+					reached[row.key] = true
+					has_grown = true
+				}
+			}
+		}
+	}
+	return reached
+}
+
+@(private = "file")
+walk_importers :: proc(snapshot: ^Snapshot, directory: string, includes_inactive: bool, allocator := context.allocator) -> Importers {
 	importers := make(Importers, allocator)
 	waiting := make([dynamic]u64, context.temp_allocator)
 	own_key := hash_text(directory)
@@ -21,7 +64,7 @@ importers_of :: proc(snapshot: ^Snapshot, directory: string, allocator := contex
 		for part in snapshot.parts {
 			segment := part.segment
 			for row in rows_with_key(segment.imports, segment.import_filter, imported) {
-				if is_hidden(part, row.file) {
+				if is_hidden(part, row.file) || !includes_inactive && !segment.files[row.file].is_active {
 					continue
 				}
 				key := segment.package_keys[segment.files[row.file].pkg]
@@ -64,7 +107,7 @@ is_imported_in_workspace :: proc(snapshot: ^Snapshot, key: u64) -> bool {
 		segment := part.segment
 		for row in rows_with_key(segment.imports, segment.import_filter, key) {
 			pkg := segment.files[row.file].pkg
-			if !is_hidden(part, row.file) && segment.packages[pkg].is_in_workspace && segment.package_keys[pkg] != key {
+			if !is_hidden(part, row.file) && segment.files[row.file].is_active && segment.packages[pkg].is_in_workspace && segment.package_keys[pkg] != key {
 				return true
 			}
 		}
@@ -97,7 +140,7 @@ imported_packages :: proc(snapshot: ^Snapshot, directories: []string, allocator 
 		for part in snapshot.parts {
 			segment := part.segment
 			for row in segment.imports {
-				if row.key not_in reached && !is_hidden(part, row.file) && segment.package_keys[segment.files[row.file].pkg] in reached {
+				if row.key not_in reached && !is_hidden(part, row.file) && segment.files[row.file].is_active && segment.package_keys[segment.files[row.file].pkg] in reached {
 					reached[row.key] = true
 					has_grown = true
 				}

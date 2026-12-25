@@ -86,11 +86,14 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 	}
 	tags := tags_of_file(file)
 	collector.is_active = is_file_for(file, settings.target) || place.import_path == "base:intrinsics"
+	collect_imports(&collector)
+	if len(syntax.errors(file)) > 0 {
+		add_written_imports(&collector)
+	}
+	collector.draft.imports = keys_of_imports(&collector)
 	if !collector.is_active {
 		return collector.draft
 	}
-	collect_imports(&collector)
-	collector.draft.imports = keys_of_imports(&collector)
 	visibility := flags_of_file(tags)
 	if place.import_path == "base:builtin" {
 		visibility += {.Builtin}
