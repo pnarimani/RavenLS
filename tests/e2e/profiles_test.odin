@@ -92,3 +92,26 @@ x :<error: expected an operand|=|>
 mai<error: Expected ';', got :|n|> :: proc() {}
 `)
 }
+
+@(test)
+code_the_target_skips_is_answered_by_the_server :: proc(t: ^testing.T) {
+	source := `
+=== main.odin
+package game
+
+main :: proc() {
+	when ODIN_OS == .Windows {
+		op<|>en("title")
+	}
+}
+=== window_windows.odin
+package game
+
+open :: proc(title: string) {}
+=== ravenls.json
+{"target": "darwin_arm64"}
+`
+	client := start_server(t, source)
+	defer stop_server(client)
+	expect_hover(client, source, "open :: proc(title: string)")
+}
