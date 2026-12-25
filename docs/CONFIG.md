@@ -40,6 +40,7 @@ This contains every setting. Copy only what you need: `odin_root`, `collections`
 		"indentation": "tabs",
 		"tab_width": 4,
 		"max_blank_lines": 2,
+		"blank_lines_after_control_flow": 0,
 		"line_width": 0,
 		"alignment": "keep",
 		"braces": "attached",
@@ -99,6 +100,7 @@ These belong inside of `format`. The tab settings of the editor are ignored, so 
 | `indentation` | `tabs` or `spaces` | `tabs` |
 | `tab_width` | 1 to 16: the spaces per level, and the width of a tab when columns are aligned | `4` |
 | `max_blank_lines` | 0 to 100 blank lines in a row | `2` |
+| `blank_lines_after_control_flow` | 0 to 100: the fewest blank lines after `if`, `for`, `switch`, `when` and `defer`, or 0 to add none. `max_blank_lines` wins if it is smaller | `0` |
 | `line_width` | 20 to 1000, or 0 for no limit. Longer lines put each element of their widest list on its own line. Lines without a list, rows of tables and comments at the end do not count | `0` |
 | `alignment` | `keep` moves aligned columns together, `always` aligns every group of constants, fields, values and comments, `never` removes alignment | `keep` |
 | `braces` | `attached` moves `{` and `else` up to their statement, except below a `where` clause and in columns of one-line branches. `keep` leaves them | `attached` |
