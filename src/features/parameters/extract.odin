@@ -421,11 +421,7 @@ pass_value :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call, addition
 	}
 	code := work.file.text
 	insertion := insertion_of(call_list(code, call.call, arguments), at, "\r\n" if strings.contains(code, "\r\n") else "\n")
-	found := scans[call.path[0]]
-	if found == nil {
-		found, _ = refactor.scan(work.session, work.file, call.call.pos.offset)
-		scans[call.path[0]] = found
-	}
+	found := scan_of(work, call, scans)
 	if found == nil {
 		refuse_declaration(r, work, call.call.pos.offset, "the code around a call could not be read")
 		return

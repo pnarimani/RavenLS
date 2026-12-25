@@ -348,17 +348,6 @@ delete_from_signature :: proc(r: ^Refactoring, work: ^File_Work, declaration: Fo
 }
 
 @(private = "file")
-scan_of :: proc(work: ^File_Work, call: Found_Call, scans: ^map[^ast.Node]^refactor.Scan) -> ^refactor.Scan {
-	declaration := call.path[0]
-	if found, is_known := scans[declaration]; is_known {
-		return found
-	}
-	found, _ := refactor.scan(work.session, work.file, call.call.pos.offset)
-	scans[declaration] = found
-	return found
-}
-
-@(private = "file")
 delete_from_call :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call, deletion: ^Deletion, removed: ^[dynamic]Removed, cuts: ^[dynamic]Span, scans: ^map[^ast.Node]^refactor.Scan) {
 	arguments := read_arguments(work.session, work.file, call.call)
 	parameters := r.signature

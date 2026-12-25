@@ -461,6 +461,20 @@ call_of :: proc(stack: []^ast.Node) -> (at: int, ok: bool) {
 }
 
 @(private)
+scan_of :: proc(work: ^File_Work, call: Found_Call, scans: ^map[^ast.Node]^refactor.Scan) -> ^refactor.Scan {
+	declaration, is_declared := refactor.declaration_at(work.file, call.call.pos.offset)
+	if !is_declared {
+		return nil
+	}
+	if found, is_known := scans[declaration]; is_known {
+		return found
+	}
+	found, _ := refactor.scan(work.session, work.file, call.call.pos.offset)
+	scans[declaration] = found
+	return found
+}
+
+@(private)
 is_received_as_text :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call) -> bool {
 	callee := refactor.receives_code(work.session, work.file, call.path) or_return
 	refuse_declaration(r, work, call.call.pos.offset, received_reason(callee))

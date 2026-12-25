@@ -224,6 +224,32 @@ delete_parameter_keeps_calls_passed_as_arguments :: proc(t: ^testing.T) {
 }
 
 @(test)
+delete_parameter_keeps_the_locals_of_every_procedure_in_a_when :: proc(t: ^testing.T) {
+	expect_refactoring(t, DELETE_PARAMETER, `
+ package game
+
+ when true {
+ 	first :: proc() {
+ 		x := 1
+-		f(x)
++		_ = x
++		f()
+ 	}
+
+ 	second :: proc() {
+ 		y := 2
+-		f(y)
++		_ = y
++		f()
+ 	}
+ }
+
+-f :: proc(<|>n: int) {}
++f :: proc() {}
+`, is_indexed = true)
+}
+
+@(test)
 delete_parameter_drops_the_locals_that_a_removed_argument_declares :: proc(t: ^testing.T) {
 	expect_refactoring(t, DELETE_PARAMETER, `
  package game

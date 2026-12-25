@@ -393,6 +393,33 @@ extract_parameter_refuses_to_read_a_local_again_after_a_call_that_can_change_it 
 }
 
 @(test)
+extract_parameter_checks_the_calls_of_every_procedure_in_a_when :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT_PARAMETER, "'modify' may change what 'x' reads", `
+ package game
+
+ modify :: proc(p: ^int) -> int {
+ 	p^ += 1
+ 	return p^
+ }
+
+ f :: proc(a, b: int) -> int {
+ 	return <sel|a * 2|> + b
+ }
+
+ when true {
+ 	first :: proc() {
+ 		_ = f(1, 2)
+ 	}
+
+ 	second :: proc() {
+ 		x := 1
+ 		_ = f(x, modify(&x))
+ 	}
+ }
+`, is_indexed = true)
+}
+
+@(test)
 extract_parameter_reads_a_local_again_when_no_call_can_change_it :: proc(t: ^testing.T) {
 	expect_refactoring(t, EXTRACT_PARAMETER, name = "twice", diff = `
  package game
