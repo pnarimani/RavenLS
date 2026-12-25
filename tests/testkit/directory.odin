@@ -69,8 +69,8 @@ odin_root_config :: proc(root: string, settings := "") -> string {
 }
 
 fixture_root :: proc(allocator := context.allocator) -> string {
-	root, _ := os.join_path({#directory, "..", "fixtures", "odin"}, allocator)
-	return root
+	root, _ := os.join_path({#directory, "..", "fixtures", "odin"}, context.temp_allocator)
+	return workspace.canonical_path(root, allocator)
 }
 
 skipped_on_windows :: proc() -> bool {
