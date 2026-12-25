@@ -208,6 +208,24 @@ checks['collection'] = function(row, buffer)
   vim.fn.writefile(vim.split(before, '\n'), path, 'b')
 end
 
+checks['refactoring'] = function(row, buffer)
+  local before = text_of(buffer)
+  eventually(function()
+    if text_of(buffer) == before then
+      vim.lsp.buf.code_action({
+        apply = true,
+        filter = function(action)
+          return action.title == row.title
+        end,
+      })
+      vim.wait(1000, function()
+        return text_of(buffer) ~= before
+      end, 10)
+    end
+    return text_of(buffer)
+  end, row.expect)
+end
+
 checks['rewrite'] = function(row, buffer)
   local before = text_of(buffer)
   eventually(function()

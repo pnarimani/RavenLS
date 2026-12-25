@@ -1,6 +1,5 @@
 package imports
 
-import "../../index"
 import "../../lsp"
 import "../../request"
 import "../../syntax"
@@ -35,16 +34,16 @@ offer_actions :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> 
 	}
 	unused := find_unused(ctx, imported)
 	if wants_removal {
-		add_action(ctx, &actions, "Remove unused imports", lsp.SOURCE_REMOVE_UNUSED_IMPORTS, remove(ctx, imported, unused))
+		add_action(ctx, &actions, "Remove unused imports", lsp.SOURCE_REMOVE_UNUSED_IMPORTS, request.remove_imports(ctx, ctx.file, imported, unused))
 	}
 	if wants_fixes {
 		first, last := offset_of(ctx, params.range.start), offset_of(ctx, params.range.end)
 		for candidate, i in unused {
 			if candidate.start <= last && first <= candidate.end {
 				title := strings.concatenate({"Remove unused import \"", candidate.path, "\""})
-				problem := strings.concatenate({"'", name_of(candidate), "' declared but not used"}, context.temp_allocator)
+				problem := strings.concatenate({"'", request.import_name_of(candidate), "' declared but not used"}, context.temp_allocator)
 				solved := request.find_solved(ctx, params, problem, candidate.start, candidate.end)
-				add_action(ctx, &actions, title, lsp.QUICK_FIX, remove(ctx, imported, unused[i:i + 1]), solved, is_preferred = true)
+				add_action(ctx, &actions, title, lsp.QUICK_FIX, request.remove_imports(ctx, ctx.file, imported, unused[i:i + 1]), solved, is_preferred = true)
 			}
 		}
 	}
@@ -65,14 +64,6 @@ add_action :: proc(ctx: ^request.Context, actions: ^[dynamic]lsp.Code_Action, ti
 	edit.changes = make(map[string][]lsp.Text_Edit)
 	edit.changes[ctx.file.uri] = edits
 	append(actions, lsp.Code_Action{title = title, kind = kind, diagnostics = solved, is_preferred = is_preferred, edit = edit})
-}
-
-@(private)
-name_of :: proc(imported: syntax.Import) -> string {
-	if imported.alias != "" {
-		return imported.alias
-	}
-	return index.import_name_of("", imported.path)
 }
 
 @(private)

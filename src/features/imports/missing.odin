@@ -55,7 +55,7 @@ package_in :: proc(path: []^ast.Node) -> (base: ^ast.Ident, field: string) {
 @(private)
 is_declared :: proc(ctx: ^request.Context, base: ^ast.Ident, imported: []syntax.Import) -> bool {
 	for candidate in imported {
-		if name_of(candidate) == base.name {
+		if request.import_name_of(candidate) == base.name {
 			return true
 		}
 	}

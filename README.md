@@ -10,7 +10,7 @@ A fast language server for [Odin](https://odin-lang.org).
 - Procedure groups resolve to the overload that matches the arguments
 - Hover with docs, constant values, and struct size, alignment and offsets
 - Signature help for every overload
-- Rename across packages, extract and inline variable, invert `if`, fill missing struct fields
+- Rename across packages, extract and inline variable, extract and delete parameters, invert `if`, fill missing struct fields
 - Organize imports, and quick fixes for missing and unused ones
 - A quick fix that adds `context = runtime.default_context()` to `proc "c"` and other procedures without a context
 - Formatter for files, selections and as you type, [configurable per project](docs/CONFIG.md#formatter)

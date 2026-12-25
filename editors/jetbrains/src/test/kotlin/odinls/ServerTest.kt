@@ -1,5 +1,6 @@
 package odinls
 
+import com.google.gson.Gson
 import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.notification.Notification
 import com.intellij.notification.Notifications
@@ -13,6 +14,10 @@ import com.intellij.platform.lsp.api.LspServerState
 import com.intellij.testFramework.PsiTestUtil
 import java.nio.file.Files
 import java.nio.file.Path
+import org.eclipse.lsp4j.Command
+import org.eclipse.lsp4j.Position
+import org.eclipse.lsp4j.TextDocumentIdentifier
+import org.eclipse.lsp4j.TextDocumentPositionParams
 
 class ServerTest : ServerTestCase() {
 	fun `test the closest settings file decides the root`() {
@@ -174,6 +179,18 @@ class ServerTest : ServerTestCase() {
 		val output = fixture.project.service<OdinOutput>()
 		eventually("the start in the output") { "$CANNED in ${folder.resolve("project")}" in output.text }
 		assertTrue(fixture.testAction(com.intellij.openapi.actionSystem.ActionManager.getInstance().getAction("odinls.output")).isEnabledAndVisible)
+	}
+
+	fun `test the rename command goes to the character, not to the column`() {
+		val code = "package game\n\nrun :: proc() {\n\tif true {\n\t\t_ = \"\uD835\uDEFC\"; value := 1\n\t}\n}\n"
+		val file = open(write("project/indented.odin", code))
+		val server = serverFor(file)
+		val line = code.lines().indexOfFirst { "value" in it }
+		val position = Position(line, code.lines()[line].indexOf("value"))
+		val place = TextDocumentPositionParams(TextDocumentIdentifier(server.descriptor.getFileUri(file)), position)
+		OdinCommands().executeCommand(server, file, Command("Rename", "odinls.rename", listOf(Gson().toJsonTree(place))))
+		val name = code.indexOf("value").let { it..it + "value".length }
+		eventually("the caret at the name", 10) { fixture.editor.caretModel.offset in name }
 	}
 
 	private fun withTrustCheck(action: () -> Unit) {

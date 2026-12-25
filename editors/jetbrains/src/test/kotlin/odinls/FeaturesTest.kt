@@ -50,12 +50,17 @@ class FeaturesTest : ServerTestCase() {
 		val rows = Gson().fromJson(Files.readString(EDITORS.resolve("tests/features.json")), Array<Row>::class.java)
 		val failures = mutableListOf<Throwable>()
 		for (row in rows) {
+			var reason = ""
 			val result = when {
 				!isReady(row) -> "pending "
 				row.check == "rename" && !canRename -> "too old "
-				else -> runCatching { check(row) }.fold({ "ok      " }, { failures += AssertionError(row.check, it); "FAILED  " })
+				else -> runCatching { check(row) }.fold({ "ok      " }, {
+					failures += AssertionError(row.check, it)
+					reason = " ${row.title.orEmpty()}: ${it.message}".replace("\n", " ")
+					"FAILED  "
+				})
 			}
-			println("$result ${row.check}")
+			println("$result ${row.check}$reason")
 			forgetEdits()
 		}
 		failures.firstOrNull()?.let { first ->
@@ -116,6 +121,7 @@ class FeaturesTest : ServerTestCase() {
 			}
 			"code action" -> checkCodeAction(row, editor)
 			"collection" -> checkCollection(row)
+			"refactoring" -> checkRefactoring(row, editor)
 			"rewrite" -> {
 				eventually("the action ${row.title}") { fixture.filterAvailableIntentions(row.title!!).isNotEmpty() }
 				fixture.launchAction(fixture.findSingleIntention(row.title!!))
@@ -153,22 +159,39 @@ class FeaturesTest : ServerTestCase() {
 		ApplicationManager.getApplication().runWriteAction { file(config).setBinaryContent(before.toByteArray()) }
 	}
 
+	private fun intention(title: String) = fixture.filterAvailableIntentions(title).single { it.text == title }
+
+	private fun checkRefactoring(row: Row, editor: Editor) {
+		eventually("the action ${row.title}") { fixture.filterAvailableIntentions(row.title!!).isNotEmpty() }
+		fixture.launchAction(intention(row.title!!))
+		expect(row) { editor.document.text }
+	}
+
 	private fun checkCodeAction(row: Row, editor: Editor) {
 		var renamed: String? = null
+		var renaming: Editor? = null
+		TemplateManagerImpl.setTemplateTesting(testRootDisposable)
 		ApplicationManager.getApplication().messageBus.connect(testRootDisposable).subscribe(AnActionListener.TOPIC, object : AnActionListener {
 			override fun beforeActionPerformed(action: AnAction, event: AnActionEvent) {
 				if (event.actionManager.getId(action) == IdeActions.ACTION_RENAME) {
-					renamed = event.getData(CommonDataKeys.EDITOR)?.let(::wordAtCaret)
+					renaming = event.getData(CommonDataKeys.EDITOR)
+					renamed = renaming?.let(::wordAtCaret)
 				}
 			}
 		})
 		eventually("the action ${row.title}") { fixture.filterAvailableIntentions(row.title!!).isNotEmpty() }
-		fixture.launchAction(fixture.findSingleIntention(row.title!!))
+		fixture.launchAction(intention(row.title!!))
 		if (canRename) {
 			expect(row) { "renaming $renamed" }
+			cancelRename(checkNotNull(renaming))
 		} else {
 			expect(row) { "renaming ${wordAtCaret(editor)}" }
 		}
+	}
+
+	private fun cancelRename(editor: Editor) {
+		eventually("a field for the new name") { TemplateManagerImpl.getTemplateState(editor) != null }
+		WriteCommandAction.runWriteCommandAction(fixture.project) { TemplateManagerImpl.getTemplateState(editor)?.gotoEnd(true) }
 	}
 
 	private fun coloursAt(offset: Int): String = fixture.doHighlighting()

@@ -10,6 +10,7 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:testing"
+import "core:thread"
 
 @(private = "file")
 items_of :: proc(labels: ..string) -> lsp.Completion_List {
@@ -325,4 +326,26 @@ code_actions_are_resolved_by_the_provider_that_made_them :: proc(t: ^testing.T) 
 	testing.expect(t, fix.command == nil)
 	finished, _ := testkit.request_result(client, "codeAction/resolve", actions[1], lsp.Code_Action)
 	testing.expect_value(t, finished.command.?.title, "later")
+}
+
+@(private = "file")
+finish_when_cancelled :: proc(ctx: ^request.Context, action: lsp.Code_Action) -> lsp.Code_Action {
+	for !request.is_cancelled(ctx) {
+		thread.yield()
+	}
+	return action
+}
+
+@(test)
+a_change_to_any_document_ends_the_resolving_of_a_code_action :: proc(t: ^testing.T) {
+	client := connect_providers(t, {{code_actions = {offer = offer_lazily, resolve = finish_when_cancelled}}})
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "other.odin", "package game\n")
+	actions, _ := testkit.request_result(client, "textDocument/codeAction", lsp.Code_Action_Params{text_document = document_params(client, "main.odin").text_document}, []lsp.Code_Action)
+	if !testing.expect_value(t, len(actions), 1) {
+		return
+	}
+	resolving := testkit.send_request(client, "codeAction/resolve", actions[0])
+	testkit.change_document(client, "other.odin", "package games\n")
+	expect_error(client, resolving, .Content_Modified)
 }
