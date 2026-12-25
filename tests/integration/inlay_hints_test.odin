@@ -62,6 +62,8 @@ main :: proc(position: Position) {
 	numbers«: [2]int» := compress_values(1, 2)
 	_ = x; _ = y; _ = mixed; _ = numbers
 }
+=== odinls.json
+{"inlay_hints": {"declaration_types": true, "multiple_result_types": true}}
 `)
 }
 
@@ -79,5 +81,7 @@ main :: proc(position: Position) {
 	b«: struct {v0: int, v1: f32}» := compress_values(**position)
 	c := compress_values(missing(), 2)
 	d := compress_values(
+=== odinls.json
+{"inlay_hints": {"declaration_types": true, "multiple_result_types": true}}
 `)
 }

@@ -4,6 +4,11 @@ import "core:strings"
 import "core:testing"
 
 @(private = "file")
+TYPES_ON :: `=== odinls.json
+{"inlay_hints": {"declaration_types": true, "multiple_result_types": true}}
+`
+
+@(private = "file")
 SOURCE :: `
 package main
 
@@ -117,7 +122,7 @@ main :: proc(position: Position) {
 	_, _, _ = x, y, mixed
 }
 `
-	client := start_server(t, source)
+	client := start_server(t, strings.concatenate({source, TYPES_ON}, context.temp_allocator))
 	defer stop_server(client)
 	expect_hints(client, `
 package main
@@ -147,7 +152,7 @@ main :: proc(position: Position) {
 	c := compress_values(missing(), 2)
 }
 `
-	client := start_server(t, source)
+	client := start_server(t, strings.concatenate({source, TYPES_ON}, context.temp_allocator))
 	defer stop_server(client)
 	expect_hints(client, `
 package game

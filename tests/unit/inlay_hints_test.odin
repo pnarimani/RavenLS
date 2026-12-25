@@ -493,6 +493,7 @@ main :: proc() {
 	b := compress_values(missing(), 2)
 	c := compress_values(**missing, 2)
 	d := compress_values(2, missing)
+	known«: [2]int» := compress_values(1, 2)
 }
-`)
+` + TYPES_ON)
 }
