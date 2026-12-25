@@ -123,7 +123,7 @@ search_package :: proc(data: rawptr) {
 				}
 			}
 			severity := lsp.Diagnostic_Severity.Hint if finding.is_hint else .Warning
-			add_finding(job, {location_in(file, finding.start), location_in(file, finding.end), severity, finding.message, related[:]})
+			add_finding(job, &job.found, {location_in(file, finding.start), location_in(file, finding.end), severity, finding.message, related[:]})
 		}
 	}
 }

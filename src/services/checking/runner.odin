@@ -5,7 +5,6 @@ import "../../cancellation"
 import "../../snapshot"
 import "../../syntax"
 import "../../threads"
-import "../../workspace"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -218,52 +217,45 @@ run_check :: proc(runner: ^Runner, view: ^snapshot.View, check: compiler.Check, 
 	defer if !is_posted {
 		destroy_event(checking, {result = result})
 	}
-	result.covered = compiler.covered_directories(&runner.graph, check, allocator_of(result))
-	result.single_file = strings.clone(check.single_file, allocator_of(result))
-	stamps := stamps_of(runner, view, result)
-
 	settings := view.settings
-	program := compiler.Program {
-		command   = compiler.command_for(runner.tool.path, settings, runner.tool.abilities, check),
+	run := compiler.Run {
+		reading   = {&runner.graph, view, runner.uses_overlay, checking.host.client.encoding},
+		compiler  = runner.tool,
 		directory = settings.roots[0] if len(settings.roots) > 0 else "",
-		odin_root = settings.odin_root,
+		slot      = &checking.slot,
 	}
+	prepared := compiler.prepare(run, check, allocator_of(result))
+	result.covered = prepared.covered
+	result.single_file = strings.clone(check.single_file, allocator_of(result))
 	wait_until(checking, due)
-	outcome := compiler.run_program(&checking.slot, program, compiler.CHECK_LIMITS)
-	if outcome.ending == .Cancelled {
+	performed := compiler.perform(run, prepared, allocator_of(result))
+	switch performed.verdict {
+	case .Cancelled:
 		return .Interrupted
-	}
-	report, failure, detail := compiler.judge(outcome)
-	if problem, has_failed := failure.?; has_failed {
-		show_failure(runner, problem, detail)
-		if problem == .Missing || problem == .Rejected {
+	case .Failed:
+		show_failure(runner, performed.failure, performed.detail)
+		if performed.failure == .Missing || performed.failure == .Rejected {
 			post_event(checking, {kind = .Forgotten})
 		}
 		return .Failed
-	}
-
-	if compiler.separate_programs(&runner.graph, view, check, compiler.package_conflicts(report)) {
-		return .Done
-	}
-
-	reading := compiler.Reading{&runner.graph, view, runner.uses_overlay, checking.host.client.encoding}
-	collected := compiler.collect_problems(reading, result.covered, report, stamps, allocator_of(result))
-	if len(collected.outdated) > 0 {
-		for path in collected.outdated {
+	case .Outdated:
+		for path in performed.outdated {
 			compiler.update_file(&runner.graph, view, path, runner.uses_overlay)
 		}
 		return .Done
+	case .Separated:
+		return .Done
+	case .Checked:
 	}
-	broken := collected.broken
-	result.files = collected.files
-	result.is_syntax_only = collected.is_syntax_only
+
+	result.files = performed.files
+	result.is_syntax_only = performed.is_syntax_only
 	result.replaces_library = settle_library(runner, check, result)
-	compiler.finish_check(&runner.graph, check, broken if result.is_syntax_only else nil)
 	if result.is_syntax_only {
 		result.covered = settled_directories(check, allocator_of(result))
 	}
-	if len(report.errors) < compiler.max_errors(view.settings) {
-		result.accepted = accepted_texts(runner, view, result, broken, allocator_of(result))
+	if performed.error_count < compiler.max_errors(settings) {
+		result.accepted = accepted_texts(runner, view, result, performed.broken, allocator_of(result))
 	}
 	post_event(checking, {kind = .Checked, result = result})
 	is_posted = true
@@ -285,19 +277,6 @@ wait_until :: proc(checking: ^Checking, due: time.Tick) {
 		}
 		sync.wait_with_timeout(&checking.request_arrived, &checking.mutex, remaining)
 	}
-}
-
-@(private = "file")
-stamps_of :: proc(runner: ^Runner, view: ^snapshot.View, result: Result) -> map[string]workspace.Stamp {
-	stamps := make(map[string]workspace.Stamp, context.temp_allocator)
-	for directory in result.covered {
-		for file in compiler.find_node(&runner.graph, directory).files {
-			if !runner.uses_overlay || snapshot.find_open_file(view, file.path) == nil {
-				stamps[file.path], _ = workspace.stamp_of(file.path)
-			}
-		}
-	}
-	return stamps
 }
 
 @(private = "file")

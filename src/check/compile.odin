@@ -6,10 +6,31 @@ import "../workspace"
 import "core:fmt"
 import "core:strings"
 
+@(private = "file")
+MAX_ATTEMPTS :: 3
+
 @(private)
 compile :: proc(job: ^Job) {
 	context.allocator = job.heap
-	settings := job.settings
+	slot: compiler.Process_Slot
+	tool: compiler.Compiler
+	defer delete(tool.path)
+	failure := compiler.find(&tool, job.settings, &slot)
+	for _ in 0 ..< MAX_ATTEMPTS {
+		job.compiled = {
+			found  = make([dynamic]Found, job.allocator),
+			notes  = make([dynamic]string, job.allocator),
+			hidden = make(map[string]bool, job.allocator),
+		}
+		if compile_once(job, tool, failure, &slot) != .Outdated {
+			return
+		}
+	}
+	job.failure = "The code kept changing while it was checked, so the errors of the compiler are incomplete. Check again."
+}
+
+@(private = "file")
+compile_once :: proc(job: ^Job, tool: compiler.Compiler, failure: Maybe(compiler.Failure), slot: ^compiler.Process_Slot) -> compiler.Verdict {
 	graph: compiler.Graph
 	compiler.init_graph(&graph)
 	defer compiler.destroy_graph(&graph)
@@ -19,20 +40,27 @@ compile :: proc(job: ^Job) {
 	}
 	leave_out_unselected_programs(job, &graph)
 
-	found: compiler.Compiler
-	defer delete(found.path)
-	slot: compiler.Process_Slot
-	if failure, has_failed := compiler.find(&found, settings, &slot).?; has_failed {
-		job.failure = failure_text(job, failure)
-		return
+	if problem, has_failed := failure.?; has_failed {
+		job.failure = failure_text(job, problem)
+		return .Failed
 	}
-	if ignored := compiler.ignored_flags(settings, context.temp_allocator); len(ignored) > 0 {
-		add_note(job, fmt.tprintf("These check_flags in %s do not work here and are ignored: %s", workspace.CONFIG_NAME, strings.join(ignored, ", ", context.temp_allocator)))
+	if ignored := compiler.ignored_flags(job.settings, context.temp_allocator); len(ignored) > 0 {
+		add_note(job, &job.compiled.notes, fmt.tprintf("These check_flags in %s do not work here and are ignored: %s", workspace.CONFIG_NAME, strings.join(ignored, ", ", context.temp_allocator)))
+	}
+	run := compiler.Run {
+		reading   = {&graph, job.view, false, .Utf8},
+		compiler  = tool,
+		directory = job.selection.project,
+		slot      = slot,
 	}
 	for {
-		check := compiler.next_check(&graph, job.view, found.abilities) or_break
-		if !run_check(job, &graph, found, &slot, check) {
-			return
+		check, has_work := compiler.next_check(&graph, job.view, tool.abilities)
+		if !has_work {
+			return .Checked
+		}
+		verdict := run_check(job, run, check)
+		if verdict == .Failed || verdict == .Cancelled || verdict == .Outdated {
+			return verdict
 		}
 		free_all(context.temp_allocator)
 	}
@@ -47,7 +75,7 @@ leave_out_unselected_programs :: proc(job: ^Job, graph: ^compiler.Graph) {
 		}
 		for &file in node.files {
 			if is_selected(job.selection, file.path) {
-				job.file_count += int(file.is_included)
+				job.compiled.file_count += int(file.is_included)
 			} else {
 				file.is_checked = true
 			}
@@ -56,45 +84,35 @@ leave_out_unselected_programs :: proc(job: ^Job, graph: ^compiler.Graph) {
 }
 
 @(private = "file")
-run_check :: proc(job: ^Job, graph: ^compiler.Graph, found: compiler.Compiler, slot: ^compiler.Process_Slot, check: compiler.Check) -> bool {
+run_check :: proc(job: ^Job, run: compiler.Run, check: compiler.Check) -> compiler.Verdict {
 	context.allocator = context.temp_allocator
-	settings := job.settings
-	program := compiler.Program {
-		command   = compiler.command_for(found.path, settings, found.abilities, check),
-		directory = job.selection.project,
-		odin_root = settings.odin_root,
+	performed := compiler.perform(run, compiler.prepare(run, check))
+	defer compiler.release_problems(performed.collected)
+	if performed.verdict == .Failed {
+		job.failure = failure_text(job, performed.failure, performed.detail)
 	}
-	report, failure, detail := compiler.judge(compiler.run_program(slot, program, compiler.CHECK_LIMITS))
-	if problem, has_failed := failure.?; has_failed {
-		job.failure = failure_text(job, problem, detail)
-		return false
+	if performed.verdict != .Checked {
+		return performed.verdict
 	}
-	if compiler.separate_programs(graph, job.view, check, compiler.package_conflicts(report)) {
-		return true
-	}
-	covered := compiler.covered_directories(graph, check)
-	collected := compiler.collect_problems({graph, job.view, false, .Utf8}, covered, report, nil)
-	for reported in collected.files {
+	for reported in performed.files {
 		for problem in reported.problems {
 			add_problem(job, reported.file, problem)
 		}
-		syntax.release(reported.file)
 	}
-	if collected.is_syntax_only {
-		add_note(job, "Files with syntax errors, and code that imports them, were only partly checked. Fix those errors and check again.")
+	if performed.is_syntax_only {
+		add_note(job, &job.compiled.notes, "Files with syntax errors, and code that imports them, were only partly checked. Fix those errors and check again.")
 	}
-	if limit := compiler.max_errors(settings); len(report.errors) >= limit {
-		add_note(job, fmt.tprintf("The compiler stopped after %d errors, so there may be more.", limit))
+	if limit := compiler.max_errors(job.settings); performed.error_count >= limit {
+		add_note(job, &job.compiled.notes, fmt.tprintf("The compiler stopped after %d errors, so there may be more.", limit))
 	}
-	compiler.finish_check(graph, check, collected.broken if collected.is_syntax_only else nil)
-	return true
+	return .Checked
 }
 
 @(private = "file")
 add_problem :: proc(job: ^Job, file: ^syntax.File, problem: compiler.Problem) {
 	if !problem.is_syntax && !is_selected(job.selection, file.path) {
 		key := fmt.aprintf("%s:%d:%s", file.path, problem.start, problem.message, allocator = job.allocator)
-		job.hidden[key] = true
+		job.compiled.hidden[key] = true
 		return
 	}
 	related := make([dynamic]Found_Place, context.temp_allocator)
@@ -104,7 +122,7 @@ add_problem :: proc(job: ^Job, file: ^syntax.File, problem: compiler.Problem) {
 			syntax.release(source)
 		}
 	}
-	add_finding(job, {location_in(file, problem.start), location_in(file, problem.end), problem.severity, problem.message, related[:]})
+	add_finding(job, &job.compiled.found, {location_in(file, problem.start), location_in(file, problem.end), problem.severity, problem.message, related[:]})
 }
 
 @(private = "file")

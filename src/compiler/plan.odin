@@ -1,6 +1,7 @@
 package compiler
 
 import "../snapshot"
+import "../workspace"
 import "core:os"
 import "core:slice"
 
@@ -58,26 +59,28 @@ next_check :: proc(graph: ^Graph, view: ^snapshot.View, abilities: Abilities, al
 	return
 }
 
-finish_check :: proc(graph: ^Graph, check: Check, broken_paths: []string) {
+finish_check :: proc(graph: ^Graph, view: ^snapshot.View, check: Check, broken_paths: []string) {
 	if check.single_file != "" {
 		if file := find_file(check.nodes[0], check.single_file); file != nil {
 			file.is_checked = true
 		}
 		return
 	}
-	for path in broken_paths {
-		if node := find_node(graph, os.dir(path)); node != nil {
-			if file := find_file(node, path); file != nil {
-				file.is_broken = true
-			}
-		}
-	}
+	mark_broken(graph, view, broken_paths)
+	is_explained := concerns_every_package(view, broken_paths)
 	explains_failure: bool
-	if len(broken_paths) > 0 {
+	if len(broken_paths) > 0 && !is_explained {
 		refresh_tainted(graph)
 		explains_failure = slice.any_of_proc(check.nodes, proc(node: ^Node) -> bool {
 			return node.is_tainted
 		})
+		is_explained = explains_failure
+	}
+	if len(broken_paths) > 0 && !is_explained && len(check.nodes) > 1 {
+		for node in check.nodes {
+			node.is_alone = true
+		}
+		return
 	}
 	for node in check.nodes {
 		if explains_failure && !node.is_tainted {
@@ -88,23 +91,66 @@ finish_check :: proc(graph: ^Graph, check: Check, broken_paths: []string) {
 			continue
 		}
 		node.state = .Checked
-		node.is_package = true
+		node.is_package ||= len(broken_paths) == 0
 		for &file in node.files {
 			file.is_checked = true
 		}
 	}
 }
 
+@(private = "file")
+mark_broken :: proc(graph: ^Graph, view: ^snapshot.View, paths: []string) {
+	for path in paths {
+		if !mark_broken_file(graph, path) {
+			load_libraries(graph, view)
+			mark_broken_file(graph, path)
+		}
+	}
+}
+
+@(private = "file")
+mark_broken_file :: proc(graph: ^Graph, path: string) -> (is_known: bool) {
+	for _, node in graph.nodes {
+		if file := find_file(node, path); file != nil {
+			file.is_broken = true
+			is_known = true
+		}
+	}
+	return
+}
+
+@(private = "file")
+concerns_every_package :: proc(view: ^snapshot.View, broken_paths: []string) -> bool {
+	runtime, _ := os.join_path({view.settings.odin_root, "base"}, context.temp_allocator)
+	for path in broken_paths {
+		if view.settings.odin_root != "" && workspace.is_inside(path, runtime) {
+			return true
+		}
+	}
+	return false
+}
+
 separate_programs :: proc(graph: ^Graph, view: ^snapshot.View, check: Check, conflicts: []string) -> (any_separated: bool) {
+	return separate(graph, view, check, conflicts, holds_programs)
+}
+
+separate_broken_programs :: proc(graph: ^Graph, view: ^snapshot.View, check: Check, broken_paths: []string) -> (any_separated: bool) {
+	return separate(graph, view, check, broken_paths, proc(seen: Programs) -> bool {
+		return seen.entry_points > 1
+	})
+}
+
+@(private = "file")
+separate :: proc(graph: ^Graph, view: ^snapshot.View, check: Check, paths: []string, are_separate: proc(seen: Programs) -> bool) -> (any_separated: bool) {
 	if check.single_file != "" {
 		return
 	}
-	for path in conflicts {
+	for path in paths {
 		node := find_node(graph, os.dir(path))
 		if node == nil || node.is_package || node.is_script || !slice.contains(check.nodes, node) {
 			continue
 		}
-		if holds_saved_programs(graph, view, node) {
+		if are_separate(saved_programs(graph, view, node)) {
 			node.is_script = true
 			any_separated = true
 		}

@@ -49,9 +49,16 @@ Job :: struct {
 	mutex:        sync.Mutex,
 	found:        [dynamic]Found,
 	notes:        [dynamic]string,
-	hidden:       map[string]bool,
-	file_count:   int,
+	compiled:     Compiled,
 	failure:      string,
+}
+
+@(private)
+Compiled :: struct {
+	found:      [dynamic]Found,
+	notes:      [dynamic]string,
+	hidden:     map[string]bool,
+	file_count: int,
 }
 
 run :: proc(arguments: []string, directory: string, worker_count := 0, allocator := context.allocator) -> Answer {
@@ -74,9 +81,8 @@ run :: proc(arguments: []string, directory: string, worker_count := 0, allocator
 	if job.failure == "" {
 		job.found = make([dynamic]Found, job.allocator)
 		job.notes = make([dynamic]string, job.allocator)
-		job.hidden = make(map[string]bool, job.allocator)
 		examine(job, worker_count if worker_count > 0 else clamp(os.get_processor_core_count(), 2, 16))
-		report = {findings_of(job, workspace.canonical_path(directory, context.temp_allocator)), job.file_count, len(job.hidden), job.notes[:], ""}
+		report = {findings_of(job, workspace.canonical_path(directory, context.temp_allocator)), job.compiled.file_count, len(job.compiled.hidden), job.notes[:], ""}
 	}
 	report.failure = job.failure
 	exit_code := exit_code_of(report)
@@ -94,7 +100,7 @@ examine :: proc(job: ^Job, worker_count: int) {
 	job.settings = workspace.load_settings(&job.configs, {job.selection.project})
 	defer workspace.release_settings(job.settings)
 	for problem in job.settings.problems {
-		add_note(job, problem)
+		add_note(job, &job.notes, problem)
 	}
 	if !job.settings.is_readable {
 		job.failure = "Nothing was checked, because the settings of the project could not be read."
@@ -124,7 +130,13 @@ examine :: proc(job: ^Job, worker_count: int) {
 	}
 	threads.join(compiling)
 	threads.destroy(compiling)
-	if job.file_count == 0 {
+	for found in job.compiled.found {
+		add_finding(job, &job.found, found)
+	}
+	for note in job.compiled.notes {
+		add_note(job, &job.notes, note)
+	}
+	if job.compiled.file_count == 0 {
 		job.failure = fmt.aprintf("Nothing was checked, because none of this code is built for %s.", job.settings.target.name, allocator = job.allocator)
 	}
 }

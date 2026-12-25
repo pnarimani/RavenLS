@@ -14,13 +14,17 @@ create_directory :: proc(files: []Project_File) -> string {
 	root, _ := os.get_absolute_path(created, context.allocator)
 	for file in files {
 		if link, is_link, target := strings.partition(file.path, LINK_ARROW); is_link != "" {
-			error = os.symlink(target, path_in(root, link, context.temp_allocator))
-			fmt.assertf(error == nil, "could not link %s: %v", file.path, error)
+			create_link(target, root, link)
 		} else {
 			write_file(root, file.path, file.source.text)
 		}
 	}
 	return root
+}
+
+create_link :: proc(target, root, path: string) {
+	error := os.symlink(target, path_in(root, path, context.temp_allocator))
+	fmt.assertf(error == nil, "could not link %s to %s: %v", path, target, error)
 }
 
 write_file :: proc(root, path, code: string) {

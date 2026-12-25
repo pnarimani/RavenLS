@@ -37,10 +37,10 @@ location_in :: proc(file: ^syntax.File, offset: int) -> Location {
 }
 
 @(private)
-add_finding :: proc(job: ^Job, found: Found) {
+add_finding :: proc(job: ^Job, list: ^[dynamic]Found, found: Found) {
 	sync.guard(&job.mutex)
 	context.allocator = job.allocator
-	for known in job.found {
+	for known in list {
 		if known.start == found.start && known.severity == found.severity && known.message == found.message {
 			return
 		}
@@ -54,14 +54,14 @@ add_finding :: proc(job: ^Job, found: Found) {
 		place.at.path = strings.clone(place.at.path)
 		place.message = strings.clone(place.message)
 	}
-	append(&job.found, added)
+	append(list, added)
 }
 
 @(private)
-add_note :: proc(job: ^Job, note: string) {
+add_note :: proc(job: ^Job, list: ^[dynamic]string, note: string) {
 	sync.guard(&job.mutex)
-	if !slice.contains(job.notes[:], note) {
-		append(&job.notes, strings.clone(note, job.allocator))
+	if !slice.contains(list[:], note) {
+		append(list, strings.clone(note, job.allocator))
 	}
 }
 

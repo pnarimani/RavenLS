@@ -102,6 +102,13 @@ open_saved :: proc(trial: ^Trial_Workspace, path: string) -> compiler.Change {
 }
 
 @(private = "file")
+want_packages :: proc(trial: ^Trial_Workspace, names: ..string) {
+	for name in names {
+		compiler.want_directory(&trial.graph, trial.view, path_of(trial, name))
+	}
+}
+
+@(private = "file")
 check_everything :: proc(trial: ^Trial_Workspace, broken: []string = nil) -> string {
 	context.allocator = context.temp_allocator
 	checks := make([dynamic]string)
@@ -135,9 +142,12 @@ check_everything :: proc(trial: ^Trial_Workspace, broken: []string = nil) -> str
 		}
 		broken_paths := make([dynamic]string)
 		for name in broken {
-			append(&broken_paths, path_of(trial, name))
+			append(&broken_paths, name if os.is_absolute_path(name) else path_of(trial, name))
 		}
-		compiler.finish_check(&trial.graph, check, broken_paths[:])
+		if compiler.separate_broken_programs(&trial.graph, trial.view, check, broken_paths[:]) {
+			continue
+		}
+		compiler.finish_check(&trial.graph, trial.view, check, broken_paths[:])
 	}
 	return strings.join(checks[:], ", ")
 }
@@ -201,7 +211,7 @@ the_edited_package_is_checked_before_the_workspace_is_known :: proc(t: ^testing.
 	check, has_work := compiler.next_check(&trial.graph, trial.view, {.Several_Packages})
 	testing.expect(t, has_work)
 	testing.expect_value(t, len(check.packages), 1)
-	compiler.finish_check(&trial.graph, check, nil)
+	compiler.finish_check(&trial.graph, trial.view, check, nil)
 	type(&trial, "engine/engine.odin", "package engine\nx := 2\n")
 	testing.expect_value(t, check_everything(&trial), "engine, app game")
 	testing.expect_value(t, check_everything(&trial), "")
@@ -273,6 +283,69 @@ an_error_in_a_library_file_does_not_repeat_the_check_forever :: proc(t: ^testing
 	defer close_workspace(&trial)
 	open_saved(&trial, "tools/tools.odin")
 	testing.expect_value(t, check_everything(&trial, broken = {"/odin/core/fmt/fmt.odin"}), "tools")
+}
+
+@(test)
+an_error_in_a_library_only_holds_back_the_packages_that_import_it :: proc(t: ^testing.T) {
+	trial: Trial_Workspace
+	open_workspace(&trial, t, "\n=== app/app.odin\npackage app\nimport \"core:fmt\"\n=== game/game.odin\npackage game\n=== tools/tools.odin\npackage tools\n")
+	defer close_workspace(&trial)
+	want_packages(&trial, "app", "game", "tools")
+	strconv := testkit.path_in(trial.view.settings.odin_root, "core/strconv/strconv.odin", context.temp_allocator)
+	check, _ := compiler.next_check(&trial.graph, trial.view, {.Several_Packages})
+	testing.expect_value(t, len(check.packages), 3)
+	compiler.finish_check(&trial.graph, trial.view, check, {strconv})
+	testing.expect_value(t, check_everything(&trial), "game tools")
+}
+
+@(test)
+packages_are_checked_alone_after_an_error_that_nothing_explains :: proc(t: ^testing.T) {
+	trial: Trial_Workspace
+	open_workspace(&trial, t, LAYERS)
+	defer close_workspace(&trial)
+	want_packages(&trial, "app", "engine", "tools")
+	testing.expect_value(t, check_everything(&trial, broken = {"/elsewhere/code.odin"}), "app engine tools, app, engine, tools")
+}
+
+@(test)
+an_error_in_the_runtime_concerns_every_package :: proc(t: ^testing.T) {
+	trial: Trial_Workspace
+	open_workspace(&trial, t, LAYERS)
+	defer close_workspace(&trial)
+	want_packages(&trial, "app", "engine", "tools")
+	core := testkit.path_in(trial.view.settings.odin_root, "base/runtime/core.odin", context.temp_allocator)
+	testing.expect_value(t, check_everything(&trial, broken = {core}), "app engine tools")
+}
+
+@(test)
+programs_next_to_a_broken_one_are_checked_file_by_file :: proc(t: ^testing.T) {
+	trial: Trial_Workspace
+	open_workspace(&trial, t, SCRIPTS)
+	defer close_workspace(&trial)
+	trial.graph.checks_closed_programs = true
+	want_packages(&trial, "scripts", "game")
+	testing.expect_value(t, check_everything(&trial, broken = {"scripts/clean.odin"}), "game scripts, scripts/build.odin, scripts/clean.odin, game")
+}
+
+@(test)
+a_package_with_a_half_typed_name_stays_one_package :: proc(t: ^testing.T) {
+	trial: Trial_Workspace
+	open_workspace(&trial, t, "\n=== game/game.odin\npackage game\nmain :: proc() {}\n=== game/new.odin\npackage ga\nx :=\n")
+	defer close_workspace(&trial)
+	want_packages(&trial, "game")
+	testing.expect_value(t, check_everything(&trial, broken = {"game/new.odin"}), "game")
+}
+
+@(test)
+a_syntax_error_does_not_prove_that_a_folder_is_one_package :: proc(t: ^testing.T) {
+	trial: Trial_Workspace
+	open_workspace(&trial, t, SCRIPTS)
+	defer close_workspace(&trial)
+	open_saved(&trial, "mixed/one.odin")
+	testing.expect_value(t, check_everything(&trial, broken = {"mixed/one.odin"}), "mixed")
+	trial.conflicts = {"mixed/one.odin"}
+	compiler.want_directory(&trial.graph, trial.view, path_of(&trial, "mixed"))
+	testing.expect_value(t, check_everything(&trial), "mixed, mixed/one.odin")
 }
 
 @(private = "file")

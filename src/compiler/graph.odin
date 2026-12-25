@@ -232,13 +232,23 @@ is_saved :: proc(view: ^snapshot.View, file: ^syntax.File) -> bool {
 
 @(private)
 load_imported :: proc(graph: ^Graph, view: ^snapshot.View) {
+	load_every_import(graph, view, false)
+}
+
+@(private)
+load_libraries :: proc(graph: ^Graph, view: ^snapshot.View) {
+	load_every_import(graph, view, true)
+}
+
+@(private = "file")
+load_every_import :: proc(graph: ^Graph, view: ^snapshot.View, with_libraries: bool) {
 	missing := make([dynamic]^Node, context.temp_allocator)
 	for is_growing := true; is_growing; {
 		clear(&missing)
 		for _, node in graph.nodes {
 			for file in node.files {
 				for imported in file.imports {
-					if !imported.is_loaded && !imported.is_library {
+					if !imported.is_loaded && (with_libraries || !imported.is_library) {
 						append(&missing, imported)
 					}
 				}
@@ -322,13 +332,11 @@ load_node :: proc(graph: ^Graph, view: ^snapshot.View, node: ^Node) {
 }
 
 @(private)
-holds_saved_programs :: proc(graph: ^Graph, view: ^snapshot.View, node: ^Node) -> bool {
+saved_programs :: proc(graph: ^Graph, view: ^snapshot.View, node: ^Node) -> Programs {
 	Search :: struct {
-		view:         ^snapshot.View,
-		package_name: string,
-		project:      string,
-		is_mixed:     bool,
-		entry_points: int,
+		view:    ^snapshot.View,
+		project: string,
+		seen:    Programs,
 	}
 
 	search := Search {
@@ -339,17 +347,12 @@ holds_saved_programs :: proc(graph: ^Graph, view: ^snapshot.View, node: ^Node) -
 		workspace.visit_in_bulk(&graph.reader, file.path, &search, proc(file: ^syntax.File, search: ^Search) {
 			target := search.view.settings.target
 			header := read_header(file.text, target, context.temp_allocator, search.project)
-			if !header.is_included || !workspace.is_package_file(os.base(file.path), target) {
-				return
+			if workspace.is_package_file(os.base(file.path), target) {
+				count_program(&search.seen, header)
 			}
-			if search.package_name == "" {
-				search.package_name = strings.clone(header.package_name, context.temp_allocator)
-			}
-			search.is_mixed ||= header.package_name != search.package_name
-			search.entry_points += int(header.declares_main)
 		})
 	}
-	return search.is_mixed || search.entry_points > 1
+	return search.seen
 }
 
 @(private = "file")
