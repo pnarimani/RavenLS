@@ -64,6 +64,9 @@ Tag_Position :: struct {
 	in_value:         bool,
 	key_start, key_end: int,
 	value_quote:      string,
+	is_new_entry:     bool,
+	has_value:        bool,
+	has_colon:        bool,
 }
 
 @(private = "file")
@@ -100,18 +103,17 @@ tag_position :: proc(c: ^Completer) -> (position: Tag_Position, ok: bool) {
 	content := c.text[content_start:content_end]
 	pos := cursor - content_start
 	position.used = make(map[string]bool, context.temp_allocator)
+	position.key_start = content_start + pos
+	position.key_end = content_start + pos
+	found := false
 	offset := 0
 	for offset < len(content) {
 		for offset < len(content) && content[offset] == ' ' {
 			offset += 1
 		}
+		found ||= pos < offset
 		if offset >= len(content) {
 			break
-		}
-		if pos < offset {
-			position.key_start = content_start + pos
-			position.key_end = content_start + pos
-			return position, true
 		}
 		key_start := offset
 		for offset < len(content) {
@@ -122,39 +124,51 @@ tag_position :: proc(c: ^Completer) -> (position: Tag_Position, ok: bool) {
 			offset += 1
 		}
 		key := content[key_start:offset]
-		if pos <= offset {
-			position.key_start = content_start + key_start
-			position.key_end = content_start + offset
-			return position, true
+		is_at_key := !found && pos <= offset
+		if is_at_key {
+			found = true
+			take_key(&position, content[offset:], key, pos == key_start)
+			if !position.is_new_entry {
+				position.key_start = content_start + key_start
+				position.key_end = content_start + offset
+			}
 		}
-		if offset < len(content) && content[offset] == ':' && strings.has_prefix(content[offset + 1:], position.value_quote) {
-			value_start := offset + 1 + len(position.value_quote)
-			offset = value_start
-			for offset < len(content) && !strings.has_prefix(content[offset:], position.value_quote) {
-				offset += 2 if content[offset] == '\\' else 1
-			}
-			value_end := min(offset, len(content))
-			if pos >= value_start && pos <= value_end {
-				position.key = key
-				position.in_value = true
-				position.key_start = content_start + value_start
-				position.key_end = content_start + value_end
-				return position, true
-			}
-			if key != "" {
-				position.used[key] = true
-			}
-			if offset < len(content) {
-				offset += len(position.value_quote)
-				continue
-			}
+		if offset >= len(content) || content[offset] != ':' || !strings.has_prefix(content[offset + 1:], position.value_quote) {
 			break
 		}
-		break
+		value_start := offset + 1 + len(position.value_quote)
+		offset = value_start
+		for offset < len(content) && !strings.has_prefix(content[offset:], position.value_quote) {
+			offset += 2 if content[offset] == '\\' else 1
+		}
+		value_end := min(offset, len(content))
+		if !found && pos >= value_start && pos <= value_end {
+			found = true
+			position.key = key
+			position.in_value = true
+			position.key_start = content_start + value_start
+			position.key_end = content_start + value_end
+		} else if (!is_at_key || position.is_new_entry) && key != "" {
+			position.used[key] = true
+		}
+		offset += len(position.value_quote)
 	}
-	position.key_start = content_start + pos
-	position.key_end = content_start + pos
 	return position, true
+}
+
+@(private = "file")
+take_key :: proc(position: ^Tag_Position, after: string, key: string, is_at_start: bool) {
+	if !strings.has_prefix(after, ":") {
+		return
+	}
+	switch {
+	case is_at_start && key != "":
+		position.is_new_entry = true
+	case strings.has_prefix(after[1:], position.value_quote):
+		position.has_value = true
+	case:
+		position.has_colon = true
+	}
 }
 
 @(private = "file")
@@ -178,15 +192,16 @@ offer_field_tag :: proc(c: ^Completer) {
 		if expands {
 			quote = snippet_text(quote)
 		}
-		insert := strings.concatenate({word.name, ":", quote, "$1" if expands else "", quote})
+		separator := " " if position.is_new_entry else ""
+		insert := word.name if position.has_value else strings.concatenate({word.name, ":", quote, "$1" if expands else "", quote, separator})
 		offer(c, {
 			label   = word.name,
 			kind    = .Property,
 			insert  = insert,
-			snippet = expands,
+			snippet = expands && !position.has_value,
 			order   = i32(i),
 			start   = position.key_start,
-			end     = position.key_end,
+			end     = position.key_end + int(position.has_colon),
 		})
 	}
 }

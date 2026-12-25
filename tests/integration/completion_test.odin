@@ -221,3 +221,10 @@ completion_keeps_double_quoted_field_tags_valid_in_half_typed_code :: proc(t: ^t
 `)
 	expect_no_completions(t, "package game\n\nEntity :: struct {\n\tname: string \"<|>\n\nmain :: proc() {\n", typed = "\"")
 }
+
+@(test)
+completion_of_a_field_tag_key_keeps_the_value_in_half_typed_code :: proc(t: ^testing.T) {
+	editor := testkit.start_editor(t, {snippets = true})
+	defer testkit.stop_server(editor)
+	testkit.expect_completion_edit(editor, "json", "\n package game\n\n Entity :: struct {\n-\tname: string `js<|>:\"name\"\n+\tname: string `json:\"name\"\n\n main :: proc() {\n")
+}

@@ -81,3 +81,19 @@ field_tag_keys_wait_to_be_asked_for_after_a_quote :: proc(t: ^testing.T) {
 	expect_no_completions(t, "package game\n\nEntity :: struct {\n\tname: string \"<|>\n}\n", typed = "\"")
 	expect_completions(t, "package game\n\nEntity :: struct {\n\tname: string \"<|>\"\n}\n", {"json"})
 }
+
+@(test)
+field_tag_keys_that_have_a_value_keep_it :: proc(t: ^testing.T) {
+	expect_tag_edit(t, "json", "\n package game\n\n Entity :: struct {\n-\tname: string `js<|>:\"name\"`\n+\tname: string `json:\"name\"`\n }\n")
+	expect_tag_edit(t, "json", "\n package game\n\n Entity :: struct {\n-\tname: string `js<|>:`\n+\tname: string `json:\"$1\"`\n }\n")
+	expect_tag_edit(t, "json", "\n package game\n\n Entity :: struct {\n-\tname: string \"js<|>:\\\"name\\\"\"\n+\tname: string \"json:\\\"name\\\"\"\n }\n")
+	expect_tag_edit(t, "json", "\n package game\n\n Entity :: struct {\n-\tname: string \"js<|>:\"\n+\tname: string \"json:\\\\\"$1\\\\\"\"\n }\n")
+	expect_tag_edit(t, "fmt", "\n package game\n\n Entity :: struct {\n-\tname: string `<|>json:\"name\"`\n+\tname: string `fmt:\"$1\" json:\"name\"`\n }\n")
+	expect_tag_edit(t, "fmt", "\n package game\n\n Entity :: struct {\n-\tname: string `cbor:\"a\" <|>json:\"name\"`\n+\tname: string `cbor:\"a\" fmt:\"$1\" json:\"name\"`\n }\n")
+}
+
+@(test)
+field_tag_keys_written_after_the_cursor_are_not_offered_again :: proc(t: ^testing.T) {
+	expect_completions(t, "package game\n\nEntity :: struct {\n\tname: string `<|> json:\"name\"`\n}\n", {"fmt", "cbor"}, {"json"})
+	expect_completions(t, "package game\n\nEntity :: struct {\n\tname: string `js<|>:\"a\" json:\"name\"`\n}\n", {"jsoncomment"}, {"json"})
+}

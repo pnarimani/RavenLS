@@ -152,3 +152,11 @@ the_binary_escapes_the_value_of_a_double_quoted_field_tag :: proc(t: ^testing.T)
  }
 `)
 }
+
+@(test)
+the_binary_completes_a_field_tag_key_that_has_a_value :: proc(t: ^testing.T) {
+	source := "\npackage game\n\nEntity :: struct {\n\tname: string `js<|>:\"name\"`\n}\n"
+	client := start_server(t, source)
+	defer stop_server(client)
+	expect_completion_edit(client, "json", "\n package game\n\n Entity :: struct {\n-\tname: string `js<|>:\"name\"`\n+\tname: string `json:\"name\"`\n }\n")
+}
