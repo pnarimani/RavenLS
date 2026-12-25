@@ -18,6 +18,7 @@ Follows :: enum {
 	Nothing,
 	File,
 	Cursor,
+	Branch,
 }
 
 Method :: struct {
@@ -61,6 +62,8 @@ method :: proc "contextless" (
 		}
 		when intrinsics.type_has_field(P, "position") {
 			follow_cursor(ctx, params.position)
+		} else when intrinsics.type_has_field(P, "range") {
+			follow_cursor(ctx, params.range.start)
 		}
 		result := handle(ctx, params)
 		if is_cancelled(ctx) || ctx.failure.code != .None {

@@ -7,10 +7,12 @@ import "../workspace"
 import "core:os"
 
 compiles_here :: proc(ctx: ^Context, declaration: ^index.Declaration) -> bool {
-	if ctx.view.settings.configuration_index == 0 {
+	configuration := configuration_of_file(ctx)
+	if configuration == 0 {
 		return true
 	}
-	draft, is_read := draft_here(ctx, declaration.path, declaration.pkg.import_path)
+	settings := workspace.settings_of_configuration(ctx.view.settings, configuration)
+	draft, is_read := draft_here(ctx, settings, declaration.path, declaration.pkg.import_path)
 	if !is_read || !draft.is_active {
 		return false
 	}
@@ -24,16 +26,18 @@ compiles_here :: proc(ctx: ^Context, declaration: ^index.Declaration) -> bool {
 		}
 		is_conditional = true
 	}
-	return is_conditional && sema.is_declared_in(&ctx.resolver, declaration.pkg.directory, declaration.name)
+	return is_conditional && (configuration != ctx.view.settings.configuration_index || sema.is_declared_in(&ctx.resolver, declaration.pkg.directory, declaration.name))
 }
 
 is_package_compiled_here :: proc(ctx: ^Context, directory: string) -> bool {
-	if ctx.view.settings.configuration_index == 0 {
+	configuration := configuration_of_file(ctx)
+	if configuration == 0 {
 		return true
 	}
-	for path in package_files(ctx, directory) {
+	target := ctx.view.settings.configurations[configuration].target
+	for path in workspace.list_package_files(directory, target, context.temp_allocator) {
 		file := file_at(ctx, path)
-		if file != nil && workspace.belongs_to_target(os.base(path), syntax.tree(file).tags[:], ctx.view.settings.target) {
+		if file != nil && workspace.belongs_to_target(os.base(path), syntax.tree(file).tags[:], target) {
 			return true
 		}
 	}
@@ -41,7 +45,7 @@ is_package_compiled_here :: proc(ctx: ^Context, directory: string) -> bool {
 }
 
 @(private = "file")
-draft_here :: proc(ctx: ^Context, path, import_path: string) -> (draft: index.Draft, ok: bool) {
+draft_here :: proc(ctx: ^Context, settings: ^workspace.Settings, path, import_path: string) -> (draft: index.Draft, ok: bool) {
 	if known, is_known := ctx.drafts[path]; is_known {
 		return known, true
 	}
@@ -49,7 +53,7 @@ draft_here :: proc(ctx: ^Context, path, import_path: string) -> (draft: index.Dr
 	if file == nil {
 		return
 	}
-	draft = index.draft_file(file, {import_path = import_path}, ctx.view.settings)
+	draft = index.draft_file(file, {import_path = import_path}, settings)
 	ctx.drafts[file.path] = draft
 	return draft, true
 }
