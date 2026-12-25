@@ -69,7 +69,7 @@ find_candidates :: proc(ctx: ^request.Context, name, field: string) -> []Candida
 	candidates := make([dynamic]Candidate)
 	for pkg in index.packages(ctx.view.index, name, context.temp_allocator) {
 		is_named := pkg.import_name == name || pkg.import_name == "" && pkg.name == name
-		if !is_named || !pkg.is_for_target || index.is_importer(importers, pkg.directory) {
+		if !is_named || !pkg.is_for_target || index.is_importer(importers, pkg.directory) || !request.is_package_compiled_here(ctx, pkg.directory) {
 			continue
 		}
 		append(&candidates, Candidate{
@@ -80,7 +80,10 @@ find_candidates :: proc(ctx: ^request.Context, name, field: string) -> []Candida
 		})
 	}
 	if field != "" && len(candidates) > 1 {
-		for declaration in index.exported(ctx.view.index, {name = field, from = ctx.file.path}, context.temp_allocator) {
+		for &declaration in index.exported(ctx.view.index, {name = field, from = ctx.file.path}, context.temp_allocator) {
+			if !request.compiles_here(ctx, &declaration) {
+				continue
+			}
 			for &candidate in candidates {
 				candidate.is_declaring ||= candidate.directory == declaration.pkg.directory
 			}

@@ -118,3 +118,42 @@ listen :: proc() -> int { return PO<|>RT }
 a_completion_item_of_an_excluded_file_still_finds_its_documentation :: proc(t: ^testing.T) {
 	expect_completion_item(t, on_a_mac("=== input_windows.odin\npackage game\n\nread :: proc() {\n\tCapt<|>\n}\n"), "Caption", {kind = .Struct, detail = "struct", documentation = "The title bar."})
 }
+
+@(private = "file")
+SYSTEM_PACKAGES :: `
+=== render/common.odin
+package render
+
+Canvas :: struct {}
+drop_frame :: proc(canvas: ^Canvas) {}
+
+when ODIN_OS == .Darwin {
+	drop_retina :: proc(canvas: ^Canvas) {}
+}
+
+when #config(METAL, ODIN_OS == .Darwin) {
+	drop_metal :: proc(canvas: ^Canvas) {}
+}
+=== render/window_darwin.odin
+package render
+
+drop_dock :: proc(canvas: ^Canvas) {}
+=== apple/apple.odin
+#+build darwin
+package apple
+
+drop_apple :: proc() {}
+`
+
+@(test)
+nothing_is_suggested_that_does_not_compile_where_the_file_does :: proc(t: ^testing.T) {
+	source := testkit.join_source("=== input_windows.odin\npackage game\n\nimport \"render\"\n\nread :: proc(canvas: ^render.Canvas) {\n\tdro<|>\n}\n", SYSTEM_PACKAGES)
+	client := testkit.start_indexed_server(t, source, `"target": "darwin_arm64"`)
+	defer testkit.stop_server(client)
+	expect_completions(client, source, {"render.drop_frame"}, {"render.drop_retina", "render.drop_dock", "render.drop_metal", "apple.drop_apple"})
+
+	methods := testkit.join_source("=== input_windows.odin\npackage game\n\nimport \"render\"\n\nread :: proc(canvas: ^render.Canvas) {\n\tcanvas.<|>\n}\n", SYSTEM_PACKAGES)
+	member_client := testkit.start_indexed_server(t, methods, `"target": "darwin_arm64"`)
+	defer testkit.stop_server(member_client)
+	expect_completions(member_client, methods, {"drop_frame"}, {"drop_retina", "drop_dock", "drop_metal"})
+}

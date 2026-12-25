@@ -1,6 +1,7 @@
 package request
 
 import "../cancellation"
+import "../index"
 import "../lsp"
 import "../sema"
 import "../snapshot"
@@ -34,6 +35,7 @@ Context :: struct {
 	results:      ^Token_Results,
 	has_turn:     bool,
 	needs_turn:   bool,
+	drafts:       map[string]index.Draft,
 }
 
 Turn :: enum {
@@ -78,6 +80,7 @@ pause :: proc(ctx: ^Context) {
 	sema.end(&ctx.resolver)
 	release_file(ctx)
 	snapshot.drop_files(&ctx.files)
+	ctx.drafts = nil
 	ctx.needs_turn = false
 }
 
