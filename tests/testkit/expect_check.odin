@@ -3,6 +3,7 @@ package testkit
 import "../../src/check"
 import "base:runtime"
 import "core:fmt"
+import "core:mem"
 import "core:os"
 import "core:strings"
 import "core:testing"
@@ -49,7 +50,7 @@ expect_check :: proc(project: Checked_Project, expected: Check_Run, loc := #call
 run_check :: proc(project: Checked_Project, arguments: []string, folder := "", environment: []string = nil, allocator := context.temp_allocator) -> check.Answer {
 	directory := path_in(project.directory, folder, context.temp_allocator)
 	if project.binary == "" {
-		return check.run(arguments, directory, allocator = allocator)
+		return run_check_in_process(project, arguments, directory, allocator)
 	}
 	command := make([dynamic]string, context.temp_allocator)
 	append(&command, project.binary, "check")
@@ -57,6 +58,19 @@ run_check :: proc(project: Checked_Project, arguments: []string, folder := "", e
 	state, output, messages, error := os.process_exec({command = command[:], working_dir = directory, env = environment}, allocator)
 	fmt.assertf(error == nil, "could not run %s: %v", project.binary, error)
 	return {string(output), string(messages), state.exit_code}
+}
+
+@(private = "file")
+run_check_in_process :: proc(project: Checked_Project, arguments: []string, directory: string, allocator: runtime.Allocator) -> check.Answer {
+	tracking: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&tracking, runtime.heap_allocator(), runtime.heap_allocator())
+	defer mem.tracking_allocator_destroy(&tracking)
+	context.allocator = mem.tracking_allocator(&tracking)
+	answer := check.run(arguments, directory, allocator = allocator)
+	for _, leak in tracking.allocation_map {
+		testing.expectf(project.t, false, "%v leaked %d bytes", leak.location, leak.size)
+	}
+	return answer
 }
 
 expect_one_check :: proc(t: ^testing.T, source: string, expected: Check_Run, loc: runtime.Source_Code_Location = #caller_location) {
