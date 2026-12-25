@@ -3,6 +3,7 @@ package refactor
 import "../sema"
 import "../syntax"
 import "core:odin/ast"
+import "core:os"
 import "core:strings"
 
 value_of_argument :: proc(argument: ^ast.Expr) -> ^ast.Expr {
@@ -193,8 +194,11 @@ is_declared_in :: proc(session: ^sema.Session, file: ^syntax.File, callee: ^ast.
 		collection, _, folder := strings.partition(import_path, ":")
 		root := sema.collection_folder(session, collection)
 		if root != "" && strings.has_prefix(directory, root) {
-			if rest := directory[len(root):]; strings.has_prefix(rest, "/") && rest[1:] == folder {
-				return true
+			if rest := directory[len(root):]; len(rest) > 0 && os.is_path_separator(rest[0]) {
+				inside, _ := strings.replace_all(rest[1:], `\`, "/", context.temp_allocator)
+				if inside == folder {
+					return true
+				}
 			}
 		}
 	}
