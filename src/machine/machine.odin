@@ -1,0 +1,75 @@
+package machine
+
+import "core:sync"
+import "core:time"
+
+Pressure :: enum {
+	Unknown,
+	Plenty,
+	Low,
+	Critical,
+}
+
+Power :: enum {
+	Unknown,
+	Battery,
+	Plugged_In,
+}
+
+Reading :: struct {
+	total_memory: int,
+	pressure:     Pressure,
+	power:        Power,
+}
+
+Reader :: struct {
+	data: rawptr,
+	read: proc(data: rawptr) -> Reading,
+}
+
+THIS :: Reader{nil, read_this}
+
+CALM_BEFORE_GROWTH :: 30 * time.Second
+
+Settled :: struct {
+	pressure: Pressure,
+	since:    time.Tick,
+}
+
+settle :: proc(settled: ^Settled, measured: Pressure, now: time.Tick) -> Pressure {
+	if measured == .Unknown {
+		return settled.pressure
+	}
+	if measured >= settled.pressure || time.tick_diff(settled.since, now) >= CALM_BEFORE_GROWTH {
+		settled^ = {measured, now}
+	}
+	return settled.pressure
+}
+
+State :: struct {
+	mutex:  sync.Mutex,
+	limits: Limits,
+	power:  Power,
+}
+
+update :: proc(state: ^State, limits: Limits, power: Power) {
+	sync.guard(&state.mutex)
+	state.limits = limits
+	state.power = power
+}
+
+limits_now :: proc(state: ^State) -> Limits {
+	if state == nil {
+		return limits_for(0, .Unknown)
+	}
+	sync.guard(&state.mutex)
+	return state.limits
+}
+
+power_now :: proc(state: ^State) -> Power {
+	if state == nil {
+		return .Unknown
+	}
+	sync.guard(&state.mutex)
+	return state.power
+}
