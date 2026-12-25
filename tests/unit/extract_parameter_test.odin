@@ -1262,6 +1262,143 @@ extract_parameter_renames_the_new_name_when_the_value_has_several_lines :: proc(
 }
 
 @(test)
+extract_parameter_renames_the_new_name_below_calls_on_several_lines :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "step", diff = `
+ package game
+
+ pair :: proc() -> (int, int) {
+ 	return 1, 2
+ }
+
+ run :: proc() {
+ 	_ = f(
+ 		1,
+ 		2,
++		1 * 2,
+ 	)
+ 	_ = f(1,
+-		2)
++		2, 1 * 2)
+ 	_ = f(3 +
+-		4, 5)
++		4, 5, (3 +
++		4) * 2)
+ 	_ = f(
+-		6, 7)
++		6, 7, 6 * 2)
+ }
+
+-f :: proc(a: int, b: int) -> int {
++f :: proc(a: int, b: int, step: int) -> int {
+ 	total := b
+-	total += <sel|a * 2|>
++	total += step
+ 	return total
+ }
+`, is_indexed = true)
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "step", diff = `
+ package game
+
+ pair :: proc() -> (int, int) {
+ 	return 1, 2
+ }
+
+ run :: proc() {
+ 	_ = f(
+ 		pair(),
++		10,
+ 		3,
+ 	)
+ 	_ = f(
+ 		1,
+ 		2,
++		10,
+ 	)
+ }
+
+-f :: proc(a: int, b: int, rest: ..int) -> int {
++f :: proc(a: int, b: int, step: int, rest: ..int) -> int {
+ 	total := a
+-	total += <sel|10|>
++	total += step
+ 	return total
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_renames_the_new_name_below_copies_of_a_default_on_several_lines :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "step", diff = `
+ package game
+
+ run :: proc() {
+-	_ = f()
+-	_ = f(a = 5)
++	_ = f((1 +
++	2) * 2)
++	_ = f(a = 5, step = 5 * 2)
+ }
+
+-f :: proc(a := 1 +
++f :: proc(step: int, a := 1 +
+ 	2) -> int {
+ 	total := a
+-	total += <sel|a * 2|>
++	total += step
+ 	return total
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_renames_the_new_name_below_calls_that_it_leaves_alone :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "step", diff = `
+ package game
+
+ g :: proc(s: string) -> int {
+ 	return 0
+ }
+
+ either :: proc{f, g}
+
+ run :: proc() {
+ 	_ = either(
+ 		"a",
+ 	)
+ 	_ = either(
+ 		1,
++		10,
+ 	)
+ }
+
+-f :: proc(a: int) -> int {
++f :: proc(a: int, step: int) -> int {
+ 	total := a
+-	total += <sel|10|>
++	total += step
+ 	return total
+ }
+`, is_indexed = true)
+	expect_refactoring(t, EXTRACT_PARAMETER + " with a default value", name = "step", diff = `
+ package game
+
+ run :: proc() {
+ 	_ = f(
+ 		1,
+ 	)
+ }
+
+-f :: proc(a: int) -> int {
++f :: proc(a: int, step: int = 10) -> int {
+ 	total := a
+-	total += <sel|10|>
++	total += step
+ 	return total
+ }
+`, is_indexed = true)
+}
+
+@(test)
 extract_parameter_renames_the_new_name_below_an_import_that_the_calls_keep_using :: proc(t: ^testing.T) {
 	expect_refactoring(t, EXTRACT_PARAMETER, name = "turn", diff = `
 === game/main.odin

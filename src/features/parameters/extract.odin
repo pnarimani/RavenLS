@@ -313,8 +313,14 @@ has_same_parameters :: proc(first, second: Procedure) -> bool {
 extract_in_file :: proc(r: ^Refactoring, work: ^File_Work, addition: ^Addition) {
 	scans := make(map[^ast.Node]^refactor.Scan)
 	for call in work.calls {
-		if r.only != nil && !can_move_the_name(r, call.call, addition) {
+		if r.only != nil && !can_move_the_column(r, call.call, addition) {
 			r.has_skipped = true
+			if call.call.pos.offset < addition.start && addition.variant != .Default {
+				r.added_lines += lines_added_by(r, work, call, addition)
+			}
+			if r.reason != "" {
+				return
+			}
 			continue
 		}
 		is_ours, is_read := read_call(r, work, call)
@@ -335,50 +341,86 @@ extract_in_file :: proc(r: ^Refactoring, work: ^File_Work, addition: ^Addition) 
 }
 
 @(private = "file")
-can_move_the_name :: proc(r: ^Refactoring, call: ^ast.Call_Expr, addition: ^Addition) -> bool {
-	code := r.only.text
-	value_end := addition.start + len(addition.value)
-	if call.pos.offset >= value_end {
+can_move_the_column :: proc(r: ^Refactoring, call: ^ast.Call_Expr, addition: ^Addition) -> bool {
+	if call.pos.offset >= addition.start + len(addition.value) {
 		return false
 	}
-	if strings.contains_rune(addition.value, '\n') || strings.contains_rune(code[call.pos.offset:call.end.offset], '\n') {
-		return true
-	}
-	for use in addition.uses {
-		if value := r.signature[use.index].field.default_value; value != nil && strings.contains_rune(code[value.pos.offset:value.end.offset], '\n') {
-			return true
-		}
-	}
-	return call.end.offset >= addition.start || !strings.contains_rune(code[call.end.offset:addition.start], '\n')
+	return call.end.offset >= addition.start || !strings.contains_rune(r.only.text[call.end.offset:addition.start], '\n')
 }
 
 @(private = "file")
-pass_value :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call, addition: ^Addition, scans: ^map[^ast.Node]^refactor.Scan) {
+lines_added_by :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call, addition: ^Addition) -> int {
+	if len(r.carriers) > 0 {
+		if is_ours, _ := read_call(r, work, call); !is_ours {
+			return 0
+		}
+	}
 	arguments := read_arguments(work.session, work.file, call.call)
-	at, slots := len(arguments), 0
-	is_named := false
+	at, _, split := place_among(arguments, addition.index)
+	if split != nil {
+		return 0
+	}
+	insertion := insertion_of(call_list(work.file.text, call.call, arguments), at, "\n")
+	lines := strings.count(insertion.before, "\n") + strings.count(insertion.after, "\n") + strings.count(addition.value, "\n")
+	for use in addition.uses {
+		file := work.file
+		value, _ := argument_for(r.signature, arguments, use.index)
+		if value == nil {
+			file, value = r.search.ctx.file, r.signature[use.index].field.default_value
+		}
+		if value != nil {
+			lines += strings.count(syntax.source_of(file, value), "\n")
+		}
+	}
+	return lines
+}
+
+@(private = "file")
+place_among :: proc(arguments: []Argument, index: int) -> (at: int, is_named: bool, split: ^ast.Expr) {
+	at = len(arguments)
+	slots := 0
 	for argument, i in arguments {
 		if argument.name != "" {
 			is_named = true
 			continue
 		}
-		if argument.slot >= addition.index {
+		if argument.slot >= index {
 			at = i
 			break
 		}
-		if argument.slot + argument.count > addition.index {
-			value := syntax.source_of(work.file, argument.value)
-			refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("the new argument would go between the values of '%s'", value))
-			return
+		if argument.slot + argument.count > index {
+			return at, is_named, argument.value
 		}
 		slots += argument.count
 	}
-	is_named = at == len(arguments) && (is_named || slots < addition.index)
+	is_named = at == len(arguments) && (is_named || slots < index)
+	return
+}
+
+@(private = "file")
+argument_for :: proc(parameters: []Parameter, arguments: []Argument, index: int) -> (value: ^ast.Expr, is_one_of_several: bool) {
+	for argument in arguments {
+		if argument.name == "" && argument.count > 1 && argument.slot <= index && index < argument.slot + argument.count {
+			return nil, true
+		}
+		if parameter_of(parameters, argument) == index {
+			value = argument.value
+		}
+	}
+	return
+}
+
+@(private = "file")
+pass_value :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call, addition: ^Addition, scans: ^map[^ast.Node]^refactor.Scan) {
+	arguments := read_arguments(work.session, work.file, call.call)
+	at, is_named, split := place_among(arguments, addition.index)
+	if split != nil {
+		value := syntax.source_of(work.file, split)
+		refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("the new argument would go between the values of '%s'", value))
+		return
+	}
 	code := work.file.text
 	insertion := insertion_of(call_list(code, call.call, arguments), at, "\r\n" if strings.contains(code, "\r\n") else "\n")
-	if len(arguments) == 0 {
-		insertion = {at = call.call.close.offset}
-	}
 	found := scans[call.path[0]]
 	if found == nil {
 		found, _ = refactor.scan(work.session, work.file, call.call.pos.offset)
@@ -423,16 +465,11 @@ write_value :: proc(r: ^Refactoring, written: ^refactor.Text, work: ^File_Work, 
 		ident := use.path[len(use.path) - 1]
 		parameter := r.signature[use.index]
 		replaced: ^ast.Node = ident
-		replacement: ^ast.Expr
 		from_file := work.file
-		for argument in arguments {
-			if argument.name == "" && argument.count > 1 && argument.slot <= use.index && use.index < argument.slot + argument.count {
-				refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("the argument of '%s' is one of several values", parameter.name))
-				return
-			}
-			if parameter_of(r.signature, argument) == use.index {
-				replacement = argument.value
-			}
+		replacement, is_one_of_several := argument_for(r.signature, arguments, use.index)
+		if is_one_of_several {
+			refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("the argument of '%s' is one of several values", parameter.name))
+			return
 		}
 		is_default := replacement == nil
 		if is_default {

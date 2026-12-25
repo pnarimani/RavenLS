@@ -25,13 +25,24 @@ read_arguments :: proc(session: ^sema.Session, file: ^syntax.File, call: ^ast.Ca
 			argument.value = pair.value
 		} else {
 			argument.slot = slot
-			argument.count = max(1, sema.value_count_between(session, file, expression.pos.offset, expression.end.offset))
+			if !is_single_value(expression) {
+				argument.count = max(1, sema.value_count_between(session, file, expression.pos.offset, expression.end.offset))
+			}
 			slot += argument.count
 			argument.is_spread = call.ellipsis.kind == .Ellipsis && call.ellipsis.pos.offset < expression.pos.offset && (i == 0 || call.args[i - 1].end.offset <= call.ellipsis.pos.offset)
 		}
 		arguments[i] = argument
 	}
 	return arguments
+}
+
+@(private = "file")
+is_single_value :: proc(expression: ^ast.Expr) -> bool {
+	#partial switch _ in expression.derived {
+	case ^ast.Ident, ^ast.Basic_Lit, ^ast.Selector_Expr, ^ast.Implicit_Selector_Expr, ^ast.Comp_Lit, ^ast.Unary_Expr, ^ast.Binary_Expr:
+		return true
+	}
+	return false
 }
 
 @(private)

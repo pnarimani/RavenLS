@@ -40,6 +40,7 @@ Refactoring :: struct {
 	only:          ^syntax.File,
 	renamed_at:    int,
 	has_skipped:   bool,
+	added_lines:   int,
 }
 
 @(private)

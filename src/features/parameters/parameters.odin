@@ -150,7 +150,9 @@ plan_here :: proc(search: ^usages.Search, action: string, start, end: int) -> (p
 	if r.reason != "" {
 		return {}, r.reason, true
 	}
-	return position_after(&r.plan, r.only, r.renamed_at), "", true
+	position = position_after(&r.plan, r.only, r.renamed_at)
+	position.line += u32(r.added_lines)
+	return position, "", true
 }
 
 @(private = "file")

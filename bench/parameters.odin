@@ -10,6 +10,7 @@ import "core:time"
 
 PARAMETER_ACTIONS :: Benchmark{"parameter actions in a file of 5,000 lines", Latency{10 * time.Millisecond, 300, offer_parameter_actions}}
 PARAMETER_ACTIONS_NEAR_CALLS :: Benchmark{"parameter actions with 500 calls in the file", Latency{10 * time.Millisecond, 100, offer_actions_near_calls}}
+PARAMETER_ACTIONS_NEAR_LONG_CALLS :: Benchmark{"parameter actions with 500 calls over several lines", Latency{10 * time.Millisecond, 100, offer_actions_near_long_calls}}
 PARAMETER_CHANGE :: Benchmark{"change a parameter across 6,000 calls", Latency{1 * time.Second, 5, change_a_parameter}}
 PARAMETER_MEMORY :: Benchmark{"memory of parameter changes over 300 files", Memory{300 << 20, change_parameters_in_many_files}}
 
@@ -70,6 +71,15 @@ offer_parameter_actions :: proc(recorder: ^Recorder) {
 }
 
 offer_actions_near_calls :: proc(recorder: ^Recorder) {
+	offer_actions_below(recorder, "scale(a, %d)")
+}
+
+offer_actions_near_long_calls :: proc(recorder: ^Recorder) {
+	offer_actions_below(recorder, "scale(\n\t\ta,\n\t\t%d,\n\t)")
+}
+
+@(private = "file")
+offer_actions_below :: proc(recorder: ^Recorder, call: string) {
 	directory := testkit.create_directory(nil)
 	defer testkit.remove_directory(directory)
 	testkit.configure_odin_root(directory, ODIN_ROOT)
@@ -77,7 +87,9 @@ offer_actions_near_calls :: proc(recorder: ^Recorder) {
 	defer strings.builder_destroy(&builder)
 	strings.write_string(&builder, "package game\n")
 	for i in 0 ..< 500 {
-		fmt.sbprintf(&builder, "\ncaller_%d :: proc(a: int) -> int {{\n\treturn scale(a, %d)\n}}\n", i, i)
+		fmt.sbprintf(&builder, "\ncaller_%d :: proc(a: int) -> int {{\n\treturn ", i)
+		fmt.sbprintf(&builder, call, i)
+		strings.write_string(&builder, "\n}\n")
 	}
 	strings.write_string(&builder, "\nscale :: proc(value, factor: int) -> int {\n\treturn value * factor + 10\n}\n")
 	code := strings.to_string(builder)
