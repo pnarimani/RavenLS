@@ -145,7 +145,7 @@ check_everything :: proc(trial: ^Trial_Workspace, broken: []string = nil) -> str
 
 @(private = "file")
 inside :: proc(trial: ^Trial_Workspace, path: string) -> string {
-	relative := strings.trim_prefix(path, path_of(trial, ""))
+	relative := strings.trim_prefix(testkit.slashed(path, context.temp_allocator), testkit.slashed(path_of(trial, ""), context.temp_allocator))
 	return "." if relative == "" else strings.trim_prefix(relative, "/")
 }
 

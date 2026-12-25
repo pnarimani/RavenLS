@@ -104,10 +104,9 @@ document_path :: proc(client: ^Client, uri: string) -> string {
 	path, _ := workspace.path_from_uri(uri, client.allocator)
 	inside := strings.trim_prefix(path, client.directory)
 	if len(inside) == len(path) {
-		return path
+		return slashed(path, client.allocator)
 	}
-	slashed, _ := strings.replace_all(strings.trim_left(inside, `/\`), `\`, "/", client.allocator)
-	return slashed
+	return slashed(strings.trim_left(inside, `/\`), client.allocator)
 }
 
 code_at :: proc(client: ^Client, path: string) -> string {
