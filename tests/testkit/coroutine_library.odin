@@ -1,7 +1,6 @@
 package testkit
 
-COROUTINE_LIBRARY :: `
-=== co/internal.odin
+COROUTINE_LIBRARY :: `=== co/internal.odin
 #+private
 package co
 

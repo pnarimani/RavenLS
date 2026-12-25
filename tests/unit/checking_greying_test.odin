@@ -32,6 +32,7 @@ Greyed_Editor :: struct {
 
 	mutex:     sync.Mutex,
 	asked:     [dynamic]string,
+	followed:  [dynamic]string,
 }
 
 @(test)
@@ -51,8 +52,35 @@ typing_in_a_body_greys_only_that_file :: proc(t: ^testing.T) {
 	expect_greyed(t, editor, {"a.odin", "b.odin"})
 }
 
+@(test)
+a_new_index_checks_the_coroutines_of_every_open_file_again :: proc(t: ^testing.T) {
+	context.allocator = runtime.heap_allocator()
+	editor := start_greyed_editor()
+	defer stop_greyed_editor(editor)
+	show_greyed(editor, "a.odin", 1, "package a\n")
+	expect_greyed(t, editor, {"a.odin"})
+	show_greyed(editor, "b.odin", 1, "package a\n")
+	expect_greyed(t, editor, {"a.odin", "b.odin"})
+	expect_followed(t, editor, {"a.odin", "b.odin"})
+	for _ in 0 ..< 5 {
+		checking.SERVICE.index_changed(editor.service, &editor.owner)
+	}
+	expect_followed(t, editor, {"a.odin", "b.odin"})
+	expect_greyed(t, editor, {})
+}
+
+@(test)
+coroutines_are_checked_for_clients_that_cannot_grey_code :: proc(t: ^testing.T) {
+	context.allocator = runtime.heap_allocator()
+	editor := start_greyed_editor(tags = nil)
+	defer stop_greyed_editor(editor)
+	show_greyed(editor, "a.odin", 1, "package a\n")
+	expect_followed(t, editor, {"a.odin"})
+	expect_greyed(t, editor, {})
+}
+
 @(private = "file")
-start_greyed_editor :: proc() -> ^Greyed_Editor {
+start_greyed_editor :: proc(tags := []lsp.Diagnostic_Tag{.Unnecessary}) -> ^Greyed_Editor {
 	editor := new(Greyed_Editor)
 	editor.directory = workspace.canonical_path(testkit.create_directory(nil))
 	testkit.configure_odin_root(editor.directory, ODIN_ROOT)
@@ -61,12 +89,19 @@ start_greyed_editor :: proc() -> ^Greyed_Editor {
 	arenas.init(&editor.documents, syntax.ARENA_LIMITS)
 	workspace.init_sources(&editor.sources, &editor.documents)
 	editor.asked = make([dynamic]string)
-	editor.client.capabilities.text_document.publish_diagnostics.tag_support.value_set = slice.clone([]lsp.Diagnostic_Tag{.Unnecessary})
+	editor.followed = make([dynamic]string)
+	editor.client.capabilities.text_document.publish_diagnostics.tag_support.value_set = slice.clone(tags)
 	editor.host = {
 		client = &editor.client,
 		allocator = context.allocator,
 		server = editor,
 		procedures = {
+			coroutine_problems = proc(host: ^service.Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator: runtime.Allocator) -> service.Coroutine_Problems {
+				editor := (^Greyed_Editor)(host.server)
+				sync.guard(&editor.mutex)
+				append(&editor.followed, strings.clone(path[strings.last_index_byte(path, '/') + 1:]))
+				return {}
+			},
 			inactive_code = proc(host: ^service.Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator: runtime.Allocator) -> service.Inactive_Code {
 				editor := (^Greyed_Editor)(host.server)
 				sync.guard(&editor.mutex)
@@ -122,21 +157,32 @@ show_greyed :: proc(editor: ^Greyed_Editor, name: string, version: int, code: st
 
 @(private = "file")
 expect_greyed :: proc(t: ^testing.T, editor: ^Greyed_Editor, names: []string, loc := #caller_location) {
-	wait_for_greying(editor, len(names))
-	time.sleep(testkit.QUIET_TIME)
-	sync.guard(&editor.mutex)
-	slice.sort(editor.asked[:])
-	testing.expectf(t, slice.equal(editor.asked[:], names), "greyed %v, not %v", editor.asked[:], names, loc = loc)
-	for name in editor.asked {
-		delete(name)
-	}
-	clear(&editor.asked)
+	expect_asked(t, editor, &editor.asked, names, loc)
 }
 
 @(private = "file")
-wait_for_greying :: proc(editor: ^Greyed_Editor, count: int) {
+expect_followed :: proc(t: ^testing.T, editor: ^Greyed_Editor, names: []string, loc := #caller_location) {
+	expect_asked(t, editor, &editor.followed, names, loc)
+}
+
+@(private = "file")
+expect_asked :: proc(t: ^testing.T, editor: ^Greyed_Editor, asked: ^[dynamic]string, names: []string, loc: runtime.Source_Code_Location) {
+	wait_for_greying(editor, asked, len(names))
+	time.sleep(testkit.QUIET_TIME)
+	sync.guard(&editor.mutex)
+	slice.sort(asked[:])
+	different := slice.unique(slice.clone(asked[:], context.temp_allocator)) if asked == &editor.followed else asked[:]
+	testing.expectf(t, slice.equal(different, names), "asked about %v, not %v", asked[:], names, loc = loc)
+	for name in asked {
+		delete(name)
+	}
+	clear(asked)
+}
+
+@(private = "file")
+wait_for_greying :: proc(editor: ^Greyed_Editor, asked: ^[dynamic]string, count: int) {
 	for _ in 0 ..< 500 {
-		if sync.guard(&editor.mutex); len(editor.asked) >= count {
+		if sync.guard(&editor.mutex); len(asked) >= count {
 			return
 		}
 		time.sleep(10 * time.Millisecond)
@@ -152,6 +198,10 @@ stop_greyed_editor :: proc(editor: ^Greyed_Editor) {
 	arenas.destroy(&editor.listings)
 	arenas.destroy(&editor.settings)
 	delete(editor.client.capabilities.text_document.publish_diagnostics.tag_support.value_set)
+	for name in editor.followed {
+		delete(name)
+	}
+	delete(editor.followed)
 	delete(editor.asked)
 	os.remove_all(editor.directory)
 	delete(editor.directory)
