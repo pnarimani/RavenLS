@@ -497,6 +497,106 @@ extract_parameter_moves_a_value_that_is_computed_before_the_guard_around_it :: p
 }
 
 @(test)
+extract_parameter_refuses_variants_with_another_type_for_a_used_parameter :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT_PARAMETER, "another variant of 'open' has another type for 'fd'", `
+=== game/io_darwin.odin
+ package game
+
+ open :: proc(fd: i32) -> i32 {
+ 	return <sel|fd + 1|>
+ }
+=== game/io_linux.odin
+ package game
+
+ open :: proc(fd: i32) -> i32 {
+ 	return fd
+ }
+=== game/io_windows.odin
+ package game
+
+ open :: proc(fd: uintptr) -> i32 {
+ 	return i32(fd)
+ }
+=== game/use.odin
+ package game
+
+ run :: proc() {
+ 	_ = open(3)
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_accepts_variants_that_differ_in_an_unused_parameter :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "next", diff = `
+=== game/io_darwin.odin
+ package game
+
+-open :: proc(fd: i32, flags: i32) -> i32 {
+-	return <sel|fd + 1|>
++open :: proc(fd: i32, flags: i32, next: i32) -> i32 {
++	return next
+ }
+=== game/io_linux.odin
+ package game
+
+-open :: proc(fd: i32, flags: i32) -> i32 {
++open :: proc(fd: i32, flags: i32, next: i32) -> i32 {
+ 	return fd
+ }
+=== game/io_windows.odin
+ package game
+
+-open :: proc(fd: i32, flags: u32) -> i32 {
++open :: proc(fd: i32, flags: u32, next: i32) -> i32 {
+ 	return fd
+ }
+=== game/use.odin
+ package game
+
+ run :: proc() {
+-	_ = open(3, 0)
++	_ = open(3, 0, i32(3) + 1)
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_accepts_variants_with_other_defaults_that_every_call_replaces :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "next", diff = `
+=== game/io_darwin.odin
+ package game
+
+-open :: proc(size := 512) -> int {
+-	return <sel|size + 1|>
++open :: proc(size := 512, next: int) -> int {
++	return next
+ }
+=== game/io_linux.odin
+ package game
+
+-open :: proc(size := 4096) -> int {
++open :: proc(size := 4096, next: int) -> int {
+ 	return size
+ }
+=== game/io_windows.odin
+ package game
+
+-open :: proc(size := 4096) -> int {
++open :: proc(size := 4096, next: int) -> int {
+ 	return size
+ }
+=== game/use.odin
+ package game
+
+ run :: proc() {
+-	_ = open(8)
++	_ = open(8, 8 + 1)
+ }
+`, is_indexed = true)
+}
+
+@(test)
 extract_parameter_refuses_values_that_need_a_constant :: proc(t: ^testing.T) {
 	expect_refused_refactoring(t, EXTRACT_PARAMETER, "a constant can only be indexed with a constant", `
  package game

@@ -277,6 +277,10 @@ write_variants :: proc(r: ^Refactoring, x: ^Extraction, addition: Addition, plac
 			refuse_declaration(r, &work, site.offset, fmt.aprintf("another variant of '%s' has other parameters", procedure.name.name))
 			return
 		}
+		if name, differs := parameter_of_another_type(x, file, procedure); differs {
+			refuse_declaration(r, &work, site.offset, fmt.aprintf("another variant of '%s' has another type for '%s'", procedure.name.name, name))
+			return
+		}
 		declared: refactor.Declared
 		if addition.variant == .Default {
 			declared = write_default(&r.plan, x, file, procedure, addition.name)
@@ -307,6 +311,28 @@ has_same_parameters :: proc(first, second: Procedure) -> bool {
 		}
 	}
 	return true
+}
+
+@(private = "file")
+parameter_of_another_type :: proc(x: ^Extraction, file: ^syntax.File, procedure: Procedure) -> (name: string, is_found: bool) {
+	for use in x.uses {
+		own := x.procedure.parameters[use.index]
+		if type_as_written(x.file, own.field) != type_as_written(file, procedure.parameters[use.index].field) {
+			return own.name, true
+		}
+	}
+	return
+}
+
+@(private = "file")
+type_as_written :: proc(file: ^syntax.File, field: ^ast.Field) -> string {
+	if field.type != nil {
+		return syntax.source_of(file, field.type)
+	}
+	if literal, is_literal := field.default_value.derived.(^ast.Basic_Lit); is_literal {
+		return fmt.aprint(literal.tok.kind)
+	}
+	return syntax.source_of(file, field.default_value)
 }
 
 @(private = "file")
