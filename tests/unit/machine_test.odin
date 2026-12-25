@@ -63,6 +63,12 @@ pressure_rises_at_once_and_falls_after_calm_seconds :: proc(t: ^testing.T) {
 		{77, .Low, .Low},
 		{80, .Unknown, .Low},
 		{120, .Plenty, .Plenty},
+		{121, .Critical, .Critical},
+		{130, .Low, .Critical},
+		{150, .Low, .Critical},
+		{151, .Plenty, .Low},
+		{180, .Plenty, .Low},
+		{181, .Plenty, .Plenty},
 	}
 	for step in steps {
 		pressure := machine.settle(&settled, step.measured, time.tick_add(start, time.Duration(step.second) * time.Second))
@@ -107,10 +113,10 @@ the_tightest_container_around_the_server_counts :: proc(t: ^testing.T) {
 
 	testkit.write_file(directory, "box/memory.max", "1073741824\n")
 	testkit.write_file(directory, "box/memory.current", "1063741824\n")
-	testkit.write_file(directory, "box/memory.stat", "anon 5\nfile 9\ninactive_file 3000000\n")
+	testkit.write_file(directory, "box/memory.stat", "anon 5\nfile 9\ninactive_file 3000000\nactive_file 2000000\n")
 	testkit.write_file(directory, "box/inner/memory.max", "max\n")
 	testkit.write_file(directory, "box/inner/memory.current", "4096\n")
-	expected := machine.Memory{GIGABYTE, 13_000_000}
+	expected := machine.Memory{GIGABYTE, 14_000_000}
 	testing.expect_value(t, machine.within_containers(computer, directory, "0::/box/inner\n"), expected)
 	testing.expect_value(t, machine.within_containers(computer, directory, "0::/\n"), computer)
 	testing.expect_value(t, machine.within_containers(computer, directory, "4:memory:/box\n"), computer)

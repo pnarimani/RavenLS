@@ -35,14 +35,20 @@ CALM_BEFORE_GROWTH :: 30 * time.Second
 Settled :: struct {
 	pressure: Pressure,
 	since:    time.Tick,
+	worst:    Pressure,
 }
 
 settle :: proc(settled: ^Settled, measured: Pressure, now: time.Tick) -> Pressure {
 	if measured == .Unknown {
 		return settled.pressure
 	}
-	if measured >= settled.pressure || time.tick_diff(settled.since, now) >= CALM_BEFORE_GROWTH {
-		settled^ = {measured, now}
+	if measured >= settled.pressure {
+		settled^ = {measured, now, .Unknown}
+		return measured
+	}
+	settled.worst = max(settled.worst, measured)
+	if time.tick_diff(settled.since, now) >= CALM_BEFORE_GROWTH {
+		settled^ = {settled.worst, now, .Unknown}
 	}
 	return settled.pressure
 }

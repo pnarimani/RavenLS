@@ -57,8 +57,10 @@ within_containers :: proc(computer: Memory, root, membership: string) -> Memory 
 container_memory :: proc(directory: string) -> (memory: Memory, ok: bool) {
 	limit := strconv.parse_int(read_text(directory, "memory.max"), 10) or_return
 	used := strconv.parse_int(read_text(directory, "memory.current"), 10) or_return
-	reclaimable, _ := number_after(read_text(directory, "memory.stat"), "inactive_file ")
-	return {limit, max(0, limit - used + reclaimable)}, true
+	usage := read_text(directory, "memory.stat")
+	idle_files, _ := number_after(usage, "inactive_file ")
+	active_files, _ := number_after(usage, "active_file ")
+	return {limit, max(0, limit - used + idle_files + active_files / 2)}, true
 }
 
 @(private = "file")
