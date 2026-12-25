@@ -7,6 +7,7 @@ import "core:sync"
 
 IS_QUARANTINING :: .Address in ODIN_SANITIZER_FLAGS
 QUARANTINE_SIZE :: 64
+NEVER_RELEASED :: "an arena was never released"
 
 Kind :: enum {
 	Contiguous,
@@ -37,6 +38,9 @@ init :: proc(pool: ^Pool, limits: Limits, allocator := context.allocator) {
 }
 
 destroy :: proc(pool: ^Pool) {
+	when ODIN_DEBUG {
+		assert(live_count(pool) == 0, NEVER_RELEASED)
+	}
 	give_back_free(pool)
 	delete(pool.free)
 	for arena in pool.released {
