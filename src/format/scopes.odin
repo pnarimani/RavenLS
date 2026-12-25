@@ -38,6 +38,7 @@ Scope :: struct {
 	is_cast:          bool,
 	is_assembly:      bool,
 	is_padded:        bool,
+	control_flow:     tokenizer.Token_Kind,
 	question_count:   i8,
 	colon_count:      i8,
 	header_count:     i8,
@@ -81,6 +82,9 @@ follow_token :: proc(state: ^State, index: int) {
 	if was_at_start {
 		scope.is_at_start = false
 		scope.element_line = line
+	}
+	if starts_statement && state.style.blank_lines_after_control_flow > 0 {
+		separate_from_control_flow(state, index, scope)
 	}
 
 	#partial switch token.kind {
@@ -131,6 +135,58 @@ follow_token :: proc(state: ^State, index: int) {
 	case .Close_Brace, .Close_Paren, .Close_Bracket:
 		if len(state.scopes) > 1 {
 			pop(&state.scopes)
+		}
+	}
+}
+
+@(private = "file")
+separate_from_control_flow :: proc(state: ^State, index: int, scope: ^Scope) {
+	#partial switch state.tokens[index].kind {
+	case .Semicolon:
+		return
+	case .Else, .Where, .Close_Brace, .Close_Paren, .Close_Bracket:
+		scope.control_flow = .Invalid
+		return
+	}
+	before := scope.control_flow
+	scope.control_flow = control_flow_of(state.tokens, index)
+	if before == .Invalid || before == .Defer && scope.control_flow == .Defer || state.tokens[index].kind == .Case {
+		return
+	}
+	first := index
+	for state.tokens[first - 1].kind == .Comment && state.tokens[first - 1].starts_line {
+		first -= 1
+	}
+	if !state.tokens[first].starts_line {
+		return
+	}
+	for token in state.tokens[first:index + 1] {
+		if token.line_breaks > 1 {
+			return
+		}
+	}
+	state.tokens[first].needs_blank_line = true
+}
+
+@(private = "file")
+control_flow_of :: proc(tokens: []Token, start: int) -> tokenizer.Token_Kind {
+	index := start
+	for {
+		#partial switch tokens[index].kind {
+		case .If, .When, .For, .Switch, .Defer:
+			return tokens[index].kind
+		case .Ident:
+			if tokens[index + 1].kind != .Colon {
+				return .Invalid
+			}
+			index += 2
+		case .Hash:
+			index += 2
+		case:
+			return .Invalid
+		}
+		if tokens[index - 1].ends_statement {
+			return .Invalid
 		}
 	}
 }
