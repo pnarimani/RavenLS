@@ -1,0 +1,68 @@
+package bench
+
+import "../src/check"
+import "../src/workspace"
+import "../tests/testkit"
+import "core:fmt"
+import "core:os"
+import "core:slice"
+import "core:strings"
+import "core:time"
+
+CHECK_PROJECT :: Benchmark{"ravenls check, 100 packages with 24,000 lines", Latency{time.Second, 20, check_whole_project}}
+CHECK_FILE :: Benchmark{"ravenls check of one file among 100 packages", Latency{500 * time.Millisecond, 20, check_one_file}}
+
+@(private = "file")
+PACKAGE_COUNT :: 100
+@(private = "file")
+PROCEDURES_IN_A_PACKAGE :: 20
+
+@(private = "file")
+create_project :: proc() -> (directory: string) {
+	library, _ := testkit.parse_project(testkit.COROUTINE_LIBRARY)
+	files := slice.to_dynamic(library)
+	for i in 0 ..< PACKAGE_COUNT {
+		code := strings.builder_make()
+		fmt.sbprintf(&code, "package game_%d\n\nimport \"../co\"\n", i)
+		if i % 10 != 0 {
+			fmt.sbprintf(&code, "import previous \"../game_%d\"\n", i - 1)
+		}
+		for k in 0 ..< PROCEDURES_IN_A_PACKAGE {
+			fmt.sbprintf(&code, "\nwalk_%d :: proc(names: []string) {{\n\tpath := make([]int, 10)\n", k)
+			if k == 0 {
+				strings.write_string(&code, "\tdefer delete(path)\n")
+			}
+			fmt.sbprintf(&code, "\tfor name, i in names {{\n\t\tpath[i %% len(path)] = len(name)\n\t\tif i > 3 {{\n\t\t\t%swalk_%d(names[i:])\n\t\t}}\n\t}}\n", "previous." if i % 10 != 0 else "", (k + 1) % PROCEDURES_IN_A_PACKAGE if i % 10 != 0 else k)
+			strings.write_string(&code, "\tco.wait(1)\n")
+			if k > 0 {
+				strings.write_string(&code, "\tdelete(path)\n")
+			}
+			strings.write_string(&code, "}\n")
+		}
+		append(&files, testkit.Project_File{path = fmt.aprintf("game_%d/game.odin", i), source = {text = strings.to_string(code)}})
+	}
+	directory = testkit.create_directory(files[:])
+	testkit.configure_odin_root(directory, ODIN_ROOT)
+	return workspace.canonical_path(directory)
+}
+
+@(private = "file")
+check_paths :: proc(recorder: ^Recorder, paths: []string, expected: int) {
+	directory := create_project()
+	defer os.remove_all(directory)
+	for next_sample(recorder) {
+		begin(recorder)
+		answer := check.run(paths, directory, allocator = context.temp_allocator)
+		end(recorder)
+		recorder.is_failed ||= answer.exit_code != 1 || strings.count(answer.output, "warning: ") != expected || answer.messages != ""
+		free_all(context.temp_allocator)
+	}
+}
+
+check_whole_project :: proc(recorder: ^Recorder) {
+	check_paths(recorder, nil, PACKAGE_COUNT)
+}
+
+check_one_file :: proc(recorder: ^Recorder) {
+	check_paths(recorder, {"game_55/game.odin"}, 1)
+}
