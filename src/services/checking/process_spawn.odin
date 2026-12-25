@@ -91,7 +91,11 @@ run_program :: proc(slot: ^Process_Slot, program: Program, limits: Process_Limit
 }
 
 @(private = "file")
+spawning: sync.Mutex
+
+@(private = "file")
 spawn :: proc(program: Program) -> (process: Process, output: posix.FD, ok: bool) {
+	sync.guard(&spawning)
 	ends: [2]posix.FD
 	if posix.pipe(&ends) != .OK {
 		return
