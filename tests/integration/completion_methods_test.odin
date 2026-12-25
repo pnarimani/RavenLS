@@ -510,8 +510,8 @@ collect_values :: proc(file: int, code: string, statement: ^ast.Stmt, line_start
 
 @(private = "file")
 check :: proc(directory: string) -> string {
-	_, _, errors, _ := os.process_exec({command = {"odin", "check", directory, "-no-entry-point", "-max-error-count:100000"}}, context.allocator)
-	return string(errors)
+	errors, _ := testkit.run({"odin", "check", directory, "-no-entry-point", "-max-error-count:100000"})
+	return errors
 }
 
 @(private = "file")

@@ -17,8 +17,7 @@ only_imports_that_the_compiler_calls_unused_are_removed_from_real_libraries :: p
 	complaints := make(map[string]string)
 	for name in REAL_PACKAGES {
 		directory, _ := os.join_path({ODIN_ROOT, name}, context.allocator)
-		_, _, errors, _ := os.process_exec({command = {"odin", "check", directory, "-no-entry-point", "-vet-unused-imports"}}, context.allocator)
-		complaints[directory] = string(errors)
+		complaints[directory], _ = testkit.run({"odin", "check", directory, "-no-entry-point", "-vet-unused-imports"})
 	}
 	for file in files {
 		params := lsp.Code_Action_Params {

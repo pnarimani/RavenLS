@@ -114,7 +114,7 @@ literal_at :: proc(file: ^syntax.File, offset: int) -> ^ast.Comp_Lit {
 	#reverse for node, i in path {
 		#partial switch found in node.derived {
 		case ^ast.Comp_Lit:
-			if !are_blocks_closed(file, path[:i]) {
+			if !syntax.are_blocks_closed(file, path[:i]) {
 				return nil
 			}
 			if offset <= found.close.offset {
@@ -141,25 +141,9 @@ is_within :: proc(block: ^ast.Block_Stmt, offset: int) -> bool {
 }
 
 @(private = "file")
-are_blocks_closed :: proc(file: ^syntax.File, around: []^ast.Node) -> bool {
-	for node in around {
-		block, is_block := node.derived.(^ast.Block_Stmt)
-		if is_block && !block.uses_do && !is_closing_brace(file, block.close.offset) {
-			return false
-		}
-	}
-	return true
-}
-
-@(private = "file")
-is_closing_brace :: proc(file: ^syntax.File, offset: int) -> bool {
-	return offset < len(file.text) && file.text[offset] == '}'
-}
-
-@(private = "file")
 is_whole :: proc(file: ^syntax.File, literal: ^ast.Comp_Lit) -> bool {
 	open, close := literal.open.offset, literal.close.offset
-	if close <= open || !is_closing_brace(file, close) {
+	if close <= open || !syntax.is_closing_brace(file, close) {
 		return false
 	}
 	for error in syntax.errors(file) {

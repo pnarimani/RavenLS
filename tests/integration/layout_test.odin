@@ -74,8 +74,8 @@ layouts_agree_with_the_compiler :: proc(t: ^testing.T) {
 	defer testkit.remove_directory(directory)
 	testkit.configure_odin_root(directory, ODIN_ROOT)
 	program := testkit.path_in(directory, "layouts.bin")
-	state, output, errors, _ := os.process_exec({command = {"odin", "run", directory, strings.concatenate({"-out:", program})}}, context.allocator)
-	if !testing.expectf(t, state.success, "the compiler refused the program: %s", string(errors)) {
+	output, succeeded := testkit.run({"odin", "run", directory, strings.concatenate({"-out:", program})})
+	if !testing.expectf(t, succeeded, "the compiler refused the program: %s", output) {
 		return
 	}
 
@@ -168,8 +168,8 @@ expect_layouts_of_compiler :: proc(t: ^testing.T, directory, target: string) {
 		"-export-semantics:json",
 		strings.concatenate({"-export-semantics-file:", export}),
 	}
-	state, _, errors, _ := os.process_exec({command = command}, context.allocator)
-	if !testing.expectf(t, state.success, "the compiler refused the package: %s", string(errors)) {
+	errors, succeeded := testkit.run(command)
+	if !testing.expectf(t, succeeded, "the compiler refused the package: %s", errors) {
 		return
 	}
 	data, _ := os.read_entire_file(export, context.allocator)

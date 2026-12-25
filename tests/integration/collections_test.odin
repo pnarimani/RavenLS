@@ -73,8 +73,8 @@ copies_of_real_libraries_become_a_collection_that_the_compiler_accepts :: proc(t
 	testing.expect_value(t, config, "{\n\t\"collections\": {\"deps\": \"third_party/deps\"}\n}\n")
 
 	collection := testkit.join_source("-collection:deps=", testkit.path_in(directory, "third_party/deps"))
-	_, output, errors, run_error := os.process_exec({command = {"odin", "check", directory, "-no-entry-point", collection}}, context.allocator)
-	testing.expectf(t, run_error == nil && len(errors) == 0, "%s%s", output, errors)
+	output, succeeded := testkit.run({"odin", "check", directory, "-no-entry-point", collection})
+	testing.expectf(t, succeeded && output == "", "%s", output)
 
 	for number in 4 ..< 8 {
 		testing.expectf(t, len(titles_at(client, u32(number))) == 0, "%s is still offered", lines[number])
