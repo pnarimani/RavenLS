@@ -64,10 +64,11 @@ jobs:
           echo "$RUNNER_TEMP/VSCode-linux-x64/bin" >> "$GITHUB_PATH"
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: .github/run.sh xvfb-run -a make vscode-test vsix
+      - run: editors/tests/package_test.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: ravenls.vsix
-          path: bin/ravenls.vsix
+          name: ravenls-linux-x64.vsix
+          path: bin/ravenls-linux-x64.vsix
 
   jetbrains:
     runs-on: ubuntu-24.04
@@ -93,6 +94,7 @@ jobs:
           install CLION https://download.jetbrains.com/cpp/CLion-2026.1.4.tar.gz
           install RIDER https://download.jetbrains.com/rider/JetBrains.Rider-2026.2.2.tar.gz
       - run: DOWNLOAD=1 .github/run.sh make jetbrains-test jetbrains-zip
+      - run: editors/tests/package_test.sh
       - uses: actions/upload-artifact@v4
         with:
           name: ravenls-jetbrains.zip
