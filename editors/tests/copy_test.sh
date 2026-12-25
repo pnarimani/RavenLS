@@ -6,7 +6,7 @@ if [ "$(uname)" != Darwin ]; then
 	exit 0
 fi
 tests=$(cd "$(dirname "$0")" && pwd)
-scratch=$(mktemp -d "${TMPDIR:-/tmp}/odinls-copy.XXXXXX")
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/ravenls-copy.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 
 fake_application() {

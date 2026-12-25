@@ -9,7 +9,7 @@ FEATURE := request.Feature {
 }
 
 @(private)
-COMMAND :: "odinls.addCollection"
+COMMAND :: "ravenls.addCollection"
 
 @(private)
 Addition :: struct {

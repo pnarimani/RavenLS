@@ -71,7 +71,7 @@ encode_syntax_edit :: proc(project: ^Project, line: u32) -> string {
 
 edit_to_check :: proc(recorder: ^Recorder) {
 	recorder.skipped = WARMUP_COUNT - SLOW_WARMUP_COUNT
-	root, _ := os.make_directory_temp("", "odinls-bench-root-*", context.allocator)
+	root, _ := os.make_directory_temp("", "ravenls-bench-root-*", context.allocator)
 	defer delete(root)
 	defer os.remove_all(root)
 	for directory in ([]string{"base", "core"}) {

@@ -18,7 +18,7 @@ PACKAGE_COUNT :: 500
 FILES_PER_PACKAGE :: 3
 
 prepare_check :: proc(recorder: ^Recorder) {
-	created, _ := os.make_directory_temp("", "odinls-bench-*", context.allocator)
+	created, _ := os.make_directory_temp("", "ravenls-bench-*", context.allocator)
 	defer delete(created)
 	defer os.remove_all(created)
 	root := workspace.canonical_path(created, context.allocator)

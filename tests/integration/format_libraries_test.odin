@@ -343,7 +343,7 @@ free_line_starts :: proc(code: string) -> []int {
 with_region_turned_off :: proc(code: string, first_line, last_line: int) -> (marked, region: string) {
 	starts := free_line_starts(code)
 	first, last := starts[first_line], starts[last_line]
-	return strings.concatenate({code[:first], "// odinls: format off\n", code[first:last], "// odinls: format on\n", code[last:]}), code[first:last]
+	return strings.concatenate({code[:first], "// ravenls: format off\n", code[first:last], "// ravenls: format on\n", code[last:]}), code[first:last]
 }
 
 @(private = "file")

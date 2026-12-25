@@ -210,7 +210,7 @@ when ODIN_OS_STRING == "plan9" {
 main :: proc() {
 	missing()
 }
-=== odinls.json
+=== ravenls.json
 {"grey_inactive_code": false}
 `)
 	defer stop_server(client)
@@ -393,7 +393,7 @@ when ODIN_OS_STRING == "windows" {
 when ODIN_OS_STRING == "plan9" {
 	never :: true
 }
-=== odinls.json
+=== ravenls.json
 {"target": "linux_amd64"}
 `)
 	defer stop_server(client)
@@ -407,7 +407,7 @@ when ODIN_OS_STRING == "plan9" <hint: not compiled for linux_amd64|{
 	never :: true
 }|>
 `)
-	testkit.change_on_disk(client, "odinls.json", `{"target": "windows_amd64"}`)
+	testkit.change_on_disk(client, "ravenls.json", `{"target": "windows_amd64"}`)
 	expect_diagnostics(client, `=== main.odin
 package main
 
@@ -435,7 +435,7 @@ main :: proc() {
 package main
 
 phone :: proc() {}
-=== odinls.json
+=== ravenls.json
 {"target": "darwin_arm64"}
 `)
 	defer stop_server(client)
@@ -467,7 +467,7 @@ main :: proc() {
 	half := (
 <error: expected an operand|<error: expected ')', got '}'|}|>|>
 `)
-	testkit.change_on_disk(client, "odinls.json", `{"target": "darwin_arm64", "check_flags": ["-subtarget:iphone"]}`)
+	testkit.change_on_disk(client, "ravenls.json", `{"target": "darwin_arm64", "check_flags": ["-subtarget:iphone"]}`)
 	expect_diagnostics(client, `=== main.odin
 package main
 

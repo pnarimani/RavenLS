@@ -33,7 +33,7 @@ INVERSIONS :: [2]string{"Invert if", "Invert when"}
 SWAP :: "Invert if and swap the branches"
 
 @(private = "file")
-PROBE_FILE :: "odinls_probe.odin"
+PROBE_FILE :: "ravenls_probe.odin"
 
 @(private = "file")
 Place :: struct {
@@ -539,7 +539,7 @@ check_partial_orders :: proc(inverter: ^Inverter, name: string, applied: []Appli
 		operands := make([dynamic]string)
 		flipped_in(inverter.original[one.path], before.cond, false, &flips, &operands)
 		for flip, i in flips {
-			replaced, was_replaced := strings.replace(rewritten.edit.text, flip, fmt.aprintf("(odinls_probe_total(%s) && %s)", operands[i], flip), 1)
+			replaced, was_replaced := strings.replace(rewritten.edit.text, flip, fmt.aprintf("(ravenls_probe_total(%s) && %s)", operands[i], flip), 1)
 			if was_replaced {
 				rewritten.edit.text = replaced
 				count += 1
@@ -556,7 +556,7 @@ check_partial_orders :: proc(inverter: ^Inverter, name: string, applied: []Appli
 	if count == 0 {
 		return
 	}
-	probe := strings.concatenate({"package ", package_name, "\n\nimport odinls_intrinsics \"base:intrinsics\"\n\n@(private)\nodinls_probe_total :: proc \"contextless\" (x: $T) -> bool where !odinls_intrinsics.type_is_float(T), !odinls_intrinsics.type_is_bit_set(T), !odinls_intrinsics.type_is_complex(T), !odinls_intrinsics.type_is_quaternion(T) {\n\treturn true\n}\n"})
+	probe := strings.concatenate({"package ", package_name, "\n\nimport ravenls_intrinsics \"base:intrinsics\"\n\n@(private)\nravenls_probe_total :: proc \"contextless\" (x: $T) -> bool where !ravenls_intrinsics.type_is_float(T), !ravenls_intrinsics.type_is_bit_set(T), !ravenls_intrinsics.type_is_complex(T), !ravenls_intrinsics.type_is_quaternion(T) {\n\treturn true\n}\n"})
 	probe_path := strings.concatenate({name, "/", PROBE_FILE})
 	testkit.write_file(inverter.directory, probe_path, probe)
 	for path, ones in wrapped {

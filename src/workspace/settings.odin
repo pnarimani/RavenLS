@@ -10,7 +10,7 @@ import "core:slice"
 import "core:strings"
 import "core:sync"
 
-CONFIG_NAME :: "odinls.json"
+CONFIG_NAME :: "ravenls.json"
 
 SETTINGS_ARENA_LIMITS :: arenas.Limits {
 	reserve    = 1 << 30,

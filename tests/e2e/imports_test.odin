@@ -7,7 +7,7 @@ import "core:testing"
 @(test)
 the_binary_adds_sorts_and_removes_imports :: proc(t: ^testing.T) {
 	root := testkit.odin_root_config(testkit.fixture_root(context.temp_allocator))
-	client := start_server(t, testkit.join_source("\n=== main.odin\npackage game\n=== odinls.json\n", root, "\n"))
+	client := start_server(t, testkit.join_source("\n=== main.odin\npackage game\n=== ravenls.json\n", root, "\n"))
 	defer stop_server(client)
 	expect_symbol_search(client, "strings.to_upper", {"function strings.to_upper"})
 	type_in_editor(client, `
@@ -60,7 +60,7 @@ package game
 import "core:os"
 
 main :: proc() { fmt.println(1) }
-=== odinls.json
+=== ravenls.json
 {"check_flags": ["-vet-unused-imports"]}
 `)
 	defer stop_server(client)

@@ -151,7 +151,7 @@ new_settings_restart_the_check :: proc(t: ^testing.T) {
 	client := open_with_compiler(t, HANGING)
 	defer testkit.disconnect(client)
 	testkit.wait_for_compiler_runs(client, 1)
-	testkit.change_on_disk(client, "odinls.json", `{"odin_root": "odin", "check_flags": ["-vet"]}`)
+	testkit.change_on_disk(client, "ravenls.json", `{"odin_root": "odin", "check_flags": ["-vet"]}`)
 	testkit.wait_for_compiler_runs(client, 2)
 	testing.expect_value(t, running_compilers(client), 1)
 	testing.expect(t, strings.contains(testkit.compiler_runs(client)[1], "-vet"))
@@ -161,7 +161,7 @@ new_settings_restart_the_check :: proc(t: ^testing.T) {
 the_user_hears_once_about_ignored_flags :: proc(t: ^testing.T) {
 	client := open_with_compiler(t, "exit 0")
 	defer testkit.disconnect(client)
-	testkit.change_on_disk(client, "odinls.json", `{"odin_root": "odin", "check_flags": ["-help", "-vet", "-show-timings"]}`)
+	testkit.change_on_disk(client, "ravenls.json", `{"odin_root": "odin", "check_flags": ["-help", "-vet", "-show-timings"]}`)
 	type_and_wait(client, "package game\n\nx := 1\n")
 	type_and_wait(client, "package game\n\nx := 2\n")
 	expect_messages(client, "-help, -show-timings")
@@ -417,7 +417,7 @@ create_library :: proc(client: ^testkit.Client) -> (directory: string) {
 	context.allocator = context.temp_allocator
 	directory = workspace.canonical_path(testkit.create_directory(nil))
 	testkit.write_file(directory, "lib.odin", "package lib\n\nx := y\n")
-	testkit.change_on_disk(client, "odinls.json", fmt.tprintf(`{{"odin_root": "odin", "collections": {{"mine": "%s"}}}}`, directory))
+	testkit.change_on_disk(client, "ravenls.json", fmt.tprintf(`{{"odin_root": "odin", "collections": {{"mine": "%s"}}}}`, directory))
 	return
 }
 
@@ -455,7 +455,7 @@ a_file_for_another_target_keeps_its_syntax_errors :: proc(t: ^testing.T) {
 a_list_that_was_cut_does_not_clear_other_files :: proc(t: ^testing.T) {
 	client := open_with_compiler(t, "exit 0", "\n=== main.odin\npackage game\n=== other.odin\npackage game\n\nx := y\n")
 	defer testkit.disconnect(client)
-	testkit.change_on_disk(client, "odinls.json", `{"odin_root": "odin", "check_flags": ["-max-error-count:1"]}`)
+	testkit.change_on_disk(client, "ravenls.json", `{"odin_root": "odin", "check_flags": ["-max-error-count:1"]}`)
 	expect_no_diagnostics(client, "package game\n")
 	testkit.replace_fake_compiler(client, testkit.compiler_error(client, "other.odin", UNDECLARED, "Undeclared name: y"))
 	testkit.change_document(client, "main.odin", "package game\n\nz := )\n")
@@ -482,7 +482,7 @@ an_open_library_file_is_checked_once_it_belongs_to_the_project :: proc(t: ^testi
 		return false
 	}
 	testing.expect(t, !was_checked(client, directory))
-	testkit.change_on_disk(client, "odinls.json", `{"odin_root": "odin"}`)
+	testkit.change_on_disk(client, "ravenls.json", `{"odin_root": "odin"}`)
 	started := time.tick_now()
 	for !was_checked(client, directory) && time.tick_since(started) < testkit.ANSWER_TIMEOUT {
 		time.sleep(time.Millisecond)
@@ -504,7 +504,7 @@ a_session_gives_back_all_its_memory :: proc(t: ^testing.T) {
 		time.sleep(checking.TYPING_PAUSE / 2)
 	}
 	expect_diagnostics(client, "package game\n\nimport \"tools\"\n\nx := <error: Undeclared name|y|>\n\n")
-	testkit.change_on_disk(client, "odinls.json", `{"odin_root": "odin", "check_flags": ["-vet"]}`)
+	testkit.change_on_disk(client, "ravenls.json", `{"odin_root": "odin", "check_flags": ["-vet"]}`)
 	testkit.change_on_disk(client, "tools/tools.odin", "package tools\n\nz := 1\n")
 	testkit.change_document(client, "main.odin", "package game\n\nx := (\n")
 	testkit.close_document(client, "main.odin")

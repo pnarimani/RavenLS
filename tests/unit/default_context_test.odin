@@ -313,7 +313,7 @@ quick_fix_ignores_a_name_declared_after_the_inserted_line :: proc(t: ^testing.T)
 @(test)
 quick_fix_needs_no_import_inside_the_runtime_package :: proc(t: ^testing.T) {
 	expect_quick_fix(t, "Add 'context = default_context()'", `
-=== odinls.json
+=== ravenls.json
  {"odin_root": "."}
 === core/empty.odin
  package empty

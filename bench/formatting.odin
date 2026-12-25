@@ -90,7 +90,7 @@ format_untidy_file :: proc(recorder: ^Recorder) {
 }
 
 format_file_without_blank_lines :: proc(recorder: ^Recorder) {
-	folder, error := os.make_directory_temp("", "odinls-bench-*", context.allocator)
+	folder, error := os.make_directory_temp("", "ravenls-bench-*", context.allocator)
 	fmt.assertf(error == nil, "could not create a directory: %v", error)
 	defer delete(folder)
 	defer os.remove_all(folder)

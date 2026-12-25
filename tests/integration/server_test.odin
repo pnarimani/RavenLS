@@ -38,7 +38,7 @@ LOOKUPS := []request.Method{request.method("test/findInImport", find_in_import, 
 @(test)
 requests_reach_every_collection_through_the_server :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
-	files, _ := testkit.parse_project("\n=== odinls.json\n{\"collections\": {\"engine\": \"engine\"}}\n=== main.odin\npackage game\n=== engine/render/render.odin\npackage render\n\nold :: proc() {}\n")
+	files, _ := testkit.parse_project("\n=== ravenls.json\n{\"collections\": {\"engine\": \"engine\"}}\n=== main.odin\npackage game\n=== engine/render/render.odin\npackage render\n\nold :: proc() {}\n")
 	options := testkit.default_options()
 	options.features = {{methods = LOOKUPS}}
 	client := testkit.start_in_process_server(t, files, options)

@@ -125,14 +125,14 @@ tasks {
 		environment("CFFIXED_USER_HOME", home.path)
 		systemProperty("java.io.tmpdir", temporary.path)
 		systemProperty("user.home", home.path)
-		systemProperty("java.util.prefs.PreferencesFactory", "odinls.MemoryPreferences")
+		systemProperty("java.util.prefs.PreferencesFactory", "ravenls.MemoryPreferences")
 		systemProperty("jetbrainsd.discovery.enabled", "false")
 		systemProperty("jetbrainsd.launch.on.start", "false")
 		systemProperty("jetbrainsd.uri.handling.enabled", "false")
 		systemProperty("java.awt.headless", "true")
-		systemProperty("odinls.editors", "$repository/editors")
-		systemProperty("odinls.canned", "$repository/bin/canned-server")
-		systemProperty("odinls.real", "$repository/bin/odinls")
+		systemProperty("ravenls.editors", "$repository/editors")
+		systemProperty("ravenls.canned", "$repository/bin/canned-server")
+		systemProperty("ravenls.real", "$repository/bin/ravenls")
 		outputs.upToDateWhen { false }
 		testLogging {
 			events(TestLogEvent.FAILED)

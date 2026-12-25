@@ -8,7 +8,7 @@ the_binary_formats_files_selections_and_typed_lines :: proc(t: ^testing.T) {
 	client := testkit.start_server(t, `
 === game.odin
 package game
-=== odinls.json
+=== ravenls.json
 {"format": {"max_blank_lines": 1}}
 `)
 	defer testkit.stop_server(client)
@@ -63,7 +63,7 @@ the_binary_separates_control_flow_if_the_project_asks_for_it :: proc(t: ^testing
 	client := testkit.start_server(t, `
 === game.odin
 package game
-=== odinls.json
+=== ravenls.json
 {"format": {"blank_lines_after_control_flow": 1}}
 `)
 	defer testkit.stop_server(client)

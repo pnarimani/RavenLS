@@ -118,7 +118,7 @@ find :: proc(client: ^testkit.Client, method, text: string, loc := #caller_locat
 
 @(private = "file")
 PROJECT :: `
-=== odinls.json
+=== ravenls.json
 {"collections": {"engine": "libs/engine"}}
 === main.odin
 package game

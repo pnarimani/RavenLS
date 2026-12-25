@@ -156,11 +156,11 @@ send_refreshes :: proc(refreshing: ^Refreshing) {
 		capabilities := refreshing.host.client.capabilities.workspace
 		if capabilities.inlay_hint.refresh_support {
 			count += 1
-			service.request(refreshing.host, fmt.tprintf("odinls/refresh/%d", count), "workspace/inlayHint/refresh")
+			service.request(refreshing.host, fmt.tprintf("ravenls/refresh/%d", count), "workspace/inlayHint/refresh")
 		}
 		if capabilities.semantic_tokens.refresh_support {
 			count += 1
-			service.request(refreshing.host, fmt.tprintf("odinls/refresh/%d", count), "workspace/semanticTokens/refresh")
+			service.request(refreshing.host, fmt.tprintf("ravenls/refresh/%d", count), "workspace/semanticTokens/refresh")
 		}
 		sent = time.tick_now()
 		free_all(context.temp_allocator)

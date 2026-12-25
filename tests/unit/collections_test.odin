@@ -58,7 +58,7 @@ a_folder_with_the_name_of_the_collection_is_added_to_a_new_settings_file :: proc
  package game
 
  import gui "kit:<|>ui"
-=== odinls.json
+=== ravenls.json
 +{
 +	"collections": {"kit": "libs/kit"}
 +}
@@ -74,7 +74,7 @@ a_collection_is_added_to_the_settings_file_that_is_there :: proc(t: ^testing.T) 
  import gui "kit:<|>ui"
 === libs/kit/ui/ui.odin
  package ui
-=== odinls.json
+=== ravenls.json
  {
  	// the libraries of the tests
  	"odin_root": "$ODIN",
@@ -92,7 +92,7 @@ a_collection_is_added_to_the_settings_file_that_is_there :: proc(t: ^testing.T) 
  import gui "kit:<|>ui"
 === libs/kit/ui/ui.odin
  package ui
-=== odinls.json
+=== ravenls.json
 -{"odin_root": "$ODIN"}
 +{"odin_root": "$ODIN", "collections": {"kit": "libs/kit"}}
 `)
@@ -281,7 +281,7 @@ names_and_folders_may_have_spaces_and_other_letters :: proc(t: ^testing.T) {
  import gui "mein <|>kït:ui"
 === die bibliotheken/mein kït/ui/ui.odin
  package ui
-=== odinls.json
+=== ravenls.json
 -{"odin_root": "$ODIN"}
 +{"odin_root": "$ODIN", "collections": {"mein kït": "die bibliotheken/mein kït"}}
 `)
@@ -305,7 +305,7 @@ folders_of_every_workspace_folder_are_offered_from_the_settings_folder :: proc(t
 package game
 
 import gui "kit:<|>ui"
-=== game/odinls.json
+=== game/ravenls.json
 {}
 === tools/kit/ui/ui.odin
 package ui
@@ -373,7 +373,7 @@ a_settings_file_that_cannot_be_read_is_not_offered_a_change :: proc(t: ^testing.
 	client := testkit.start_indexed_server(t, project(KIT_UI, UI_PACKAGE))
 	defer testkit.disconnect(client)
 	expect_offered(client, KIT_UI, {`> Add collection "kit": "libs/kit"`})
-	testkit.change_on_disk(client, "odinls.json", "{\"collections\": ")
+	testkit.change_on_disk(client, "ravenls.json", "{\"collections\": ")
 	testkit.wait_for_index(client)
 	expect_offered(client, KIT_UI, nil)
 }
@@ -393,7 +393,7 @@ run_add :: proc(client: ^testkit.Client, name, directory: string) -> i64 {
 	object["directory"] = json.String(directory)
 	arguments := make([]json.Value, 1)
 	arguments[0] = object
-	return testkit.send_request(client, "workspace/executeCommand", lsp.Execute_Command_Params{"odinls.addCollection", arguments})
+	return testkit.send_request(client, "workspace/executeCommand", lsp.Execute_Command_Params{"ravenls.addCollection", arguments})
 }
 
 @(private = "file")
@@ -488,7 +488,7 @@ a_settings_file_that_cannot_be_written_is_reported :: proc(t: ^testing.T) {
 		answer, _ := testkit.wait_for_answer(client, run_add(client, "kit", folder_in(client, "libs/kit")))
 		testing.expect_value(t, answer.error, "")
 		message, shown := testkit.wait_for_call(client, .Notification, "window/showMessage", 10 * time.Second)
-		testing.expectf(t, shown && strings.contains(message.params, "odinls.json"), "got %q", message.params)
+		testing.expectf(t, shown && strings.contains(message.params, "ravenls.json"), "got %q", message.params)
 		testing.expect_value(t, settings_of(client), before)
 		testing.expect_value(t, os.chmod(config, {.Read_User, .Write_User}), nil)
 	}
@@ -571,7 +571,7 @@ package ui
 		testing.expect_value(t, action.title, `Add collection "kit": "."`)
 		testkit.request_result(client, "workspace/executeCommand", lsp.Execute_Command_Params{command.command, command.arguments}, json.Value)
 	}
-	testing.expect_value(t, testkit.read_file(client.directory, "kit/odinls.json"), "{\n\t\"collections\": {\"kit\": \".\"}\n}\n")
+	testing.expect_value(t, testkit.read_file(client.directory, "kit/ravenls.json"), "{\n\t\"collections\": {\"kit\": \".\"}\n}\n")
 }
 
 @(test)

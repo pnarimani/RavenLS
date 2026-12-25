@@ -38,7 +38,7 @@ hurt :: proc(player: ^Player, by: ^Weapon) {
 
 @(test)
 the_binary_adds_the_import_of_a_completed_name :: proc(t: ^testing.T) {
-	config := strings.concatenate({"\n=== other.odin\npackage game\n=== odinls.json\n", testkit.odin_root_config(testkit.fixture_root(context.temp_allocator)), "\n"}, context.temp_allocator)
+	config := strings.concatenate({"\n=== other.odin\npackage game\n=== ravenls.json\n", testkit.odin_root_config(testkit.fixture_root(context.temp_allocator)), "\n"}, context.temp_allocator)
 	client := start_server(t, config)
 	defer stop_server(client)
 	wait_until_offered(client, "\npackage game\n\nmain :: proc() {\n\tname := to_up<|>\n}\n", "strings.to_upper")
@@ -57,7 +57,7 @@ the_binary_adds_the_import_of_a_completed_name :: proc(t: ^testing.T) {
 
 @(test)
 the_binary_turns_a_value_and_a_dot_into_a_call :: proc(t: ^testing.T) {
-	config := strings.concatenate({"\n=== other.odin\npackage game\n=== odinls.json\n", testkit.odin_root_config(testkit.fixture_root(context.temp_allocator)), "\n"}, context.temp_allocator)
+	config := strings.concatenate({"\n=== other.odin\npackage game\n=== ravenls.json\n", testkit.odin_root_config(testkit.fixture_root(context.temp_allocator)), "\n"}, context.temp_allocator)
 	client := start_server(t, config)
 	defer stop_server(client)
 	wait_until_offered(client, "\npackage game\n\nmain :: proc() {\n\tname := \"odin\"\n\tx := name.contai<|>\n}\n", "contains")
@@ -111,7 +111,7 @@ package free
 
 launch :: proc() {}
 launch_later :: proc() {}
-=== odinls.json
+=== ravenls.json
 `, testkit.odin_root_config(testkit.fixture_root()), "\n"})
 	client := start_server(t, project)
 	defer stop_server(client)

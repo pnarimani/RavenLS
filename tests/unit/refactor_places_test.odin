@@ -488,7 +488,7 @@ refactorings_know_the_library_behind_a_link :: proc(t: ^testing.T) {
  check :: proc(value: int, code := #caller_expression(value)) {}
 === linked -> sdk
 
-=== odinls.json
+=== ravenls.json
  {"odin_root": "linked"}
 === main.odin
  package game
@@ -509,7 +509,7 @@ package trace
 
 check :: proc(value: int, code := #caller_expression(value)) {}
 === linked -> sdk
-=== odinls.json
+=== ravenls.json
 {"odin_root": "linked"}
 === main.odin
 package game

@@ -10,7 +10,7 @@ import "core:time"
 
 @(private = "file")
 start_indexed_server :: proc(t: ^testing.T, source: string) -> ^testkit.Client {
-	config := strings.concatenate({"=== odinls.json\n", testkit.odin_root_config(testkit.fixture_root(context.temp_allocator)), "\n"}, context.temp_allocator)
+	config := strings.concatenate({"=== ravenls.json\n", testkit.odin_root_config(testkit.fixture_root(context.temp_allocator)), "\n"}, context.temp_allocator)
 	client := testkit.start_server(t, strings.concatenate({source, config}, context.temp_allocator), testkit.ECHO_SERVER)
 	testkit.wait_for_index(client)
 	return client
@@ -108,14 +108,14 @@ the_binary_follows_a_changed_configuration :: proc(t: ^testing.T) {
 	defer testkit.stop_server(client)
 	expect_search(client, "heal", {"build/made.odin heal_made", "main.odin heal_player"})
 	root, _ := strings.replace_all(testkit.fixture_root(context.temp_allocator), `\`, "/", context.temp_allocator)
-	testkit.change_on_disk(client, "odinls.json", strings.concatenate({`{"odin_root": "`, root, `", "exclude": ["build"]}`}, context.temp_allocator))
+	testkit.change_on_disk(client, "ravenls.json", strings.concatenate({`{"odin_root": "`, root, `", "exclude": ["build"]}`}, context.temp_allocator))
 	expect_search(client, "heal", {"main.odin heal_player"})
 }
 
 @(test)
 the_binary_follows_the_folders_that_are_open :: proc(t: ^testing.T) {
 	config := testkit.odin_root_config(testkit.fixture_root(context.temp_allocator))
-	client := start_indexed_server(t, strings.concatenate({"\n=== main.odin\npackage main\n=== player.odin\npackage main\n\nheal_player :: proc() {}\n=== game/main.odin\npackage game\n\nheal_saved :: proc() {}\n=== game/odinls.json\n", config, "\n"}, context.temp_allocator))
+	client := start_indexed_server(t, strings.concatenate({"\n=== main.odin\npackage main\n=== player.odin\npackage main\n\nheal_player :: proc() {}\n=== game/main.odin\npackage game\n\nheal_saved :: proc() {}\n=== game/ravenls.json\n", config, "\n"}, context.temp_allocator))
 	defer testkit.stop_server(client)
 	expect_search(client, "heal", {"game/main.odin heal_saved", "player.odin heal_player"})
 	testkit.open_document(client, "game/main.odin", "package game\n\nheal_typed :: proc() {}\n")

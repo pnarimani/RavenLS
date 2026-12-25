@@ -7,7 +7,7 @@ import "core:sync"
 import "core:testing"
 import "core:thread"
 
-ODINLS := Binary{"ODINLS_BINARY", "bin/odinls"}
+RAVENLS := Binary{"RAVENLS_BINARY", "bin/ravenls"}
 ECHO_SERVER := Binary{"ECHO_SERVER_BINARY", "bin/echo-server"}
 EXIT_TIMEOUT :: ANSWER_TIMEOUT
 
@@ -27,7 +27,7 @@ Server_Process :: struct {
 @(private = "file")
 spawn_mutex: sync.Mutex
 
-connect_to_binary :: proc(t: ^testing.T, files: []Project_File, which := ODINLS) -> ^Client {
+connect_to_binary :: proc(t: ^testing.T, files: []Project_File, which := RAVENLS) -> ^Client {
 	client := create_client(t, files)
 	context.allocator = client.allocator
 	binary := os.get_env(which.variable, client.allocator)
@@ -116,13 +116,13 @@ start_with_environment :: proc(t: ^testing.T, environment, source: string, suffi
 	context.allocator = context.temp_allocator
 	directory := create_directory(nil)
 	defer remove_directory(directory)
-	binary := os.get_env(ODINLS.variable, context.allocator)
+	binary := os.get_env(RAVENLS.variable, context.allocator)
 	if binary == "" {
-		binary = ODINLS.default_path
+		binary = RAVENLS.default_path
 	}
 	absolute, _ := os.get_absolute_path(binary, context.allocator)
-	write_file(directory, "odinls", fmt.tprintf("#!/bin/sh\nexport %s\nexec /usr/bin/perl -e '$SIG{{PIPE}} = \"DEFAULT\"; exec @ARGV' '%s' %s\n", environment, absolute, suffix))
-	wrapper := path_in(directory, "odinls")
+	write_file(directory, "ravenls", fmt.tprintf("#!/bin/sh\nexport %s\nexec /usr/bin/perl -e '$SIG{{PIPE}} = \"DEFAULT\"; exec @ARGV' '%s' %s\n", environment, absolute, suffix))
+	wrapper := path_in(directory, "ravenls")
 	_ = os.change_mode(wrapper, os.Permissions_All)
 	return start_server(t, source, {"", wrapper})
 }

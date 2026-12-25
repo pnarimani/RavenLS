@@ -10,7 +10,7 @@ export type Surroundings = {
 
 export function locateServer(setting: string, surroundings: Surroundings): string | undefined {
 	const { workspace, home, searchPath } = surroundings;
-	const wanted = setting.trim() || 'odinls';
+	const wanted = setting.trim() || 'ravenls';
 	const expanded = wanted.replace(/^~(?=[\\/])/, () => home).replace('${workspaceFolder}', () => workspace ?? '.');
 	const isBareName = !/[\\/]/.test(expanded);
 	const candidates = isBareName

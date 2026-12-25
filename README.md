@@ -24,14 +24,14 @@ It stays fast in large projects: most answers take [under 10ms](docs/PERFORMANCE
 
 1. [Build the server](docs/BUILDING.md).
 2. [Set up your editor](docs/EDITORS.md).
-3. If your project needs its own collections, defines or target, add an [`odinls.json`](docs/CONFIG.md).
+3. If your project needs its own collections, defines or target, add a [`ravenls.json`](docs/CONFIG.md).
 
 ## Documentation
 
 | Document | Content |
 | --- | --- |
 | [Building](docs/BUILDING.md) | Building the server and the editor plugins, running the tests |
-| [Editors](docs/EDITORS.md) | Installing odinls in Neovim, VS Code and JetBrains IDEs |
-| [Configuration](docs/CONFIG.md) | Every setting of `odinls.json` |
+| [Editors](docs/EDITORS.md) | Installing RavenLS in Neovim, VS Code and JetBrains IDEs |
+| [Configuration](docs/CONFIG.md) | Every setting of `ravenls.json` |
 | [Formatting](docs/FORMATTING.md) | What the formatter changes and what it leaves alone |
 | [Performance](docs/PERFORMANCE.md) | Targets and benchmark results |

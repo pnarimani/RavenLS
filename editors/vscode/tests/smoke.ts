@@ -22,8 +22,8 @@ type Place = {
 	client: Server;
 };
 
-const project = realpathSync(process.env.ODINLS_PROJECT!);
-const areAnswersCanned = process.env.ODINLS_ANSWERS === 'canned';
+const project = realpathSync(process.env.RAVENLS_PROJECT!);
+const areAnswersCanned = process.env.RAVENLS_ANSWERS === 'canned';
 const patienceMs = 15_000;
 
 export async function run(): Promise<void> {
@@ -38,13 +38,13 @@ export async function run(): Promise<void> {
 		}
 	};
 
-	if (process.env.ODINLS_ANSWERS === 'untrusted') {
+	if (process.env.RAVENLS_ANSWERS === 'untrusted') {
 		await attempt('no server in a folder that is not trusted', checkUntrustedFolder);
 		report(failures === 0 ? 'passed' : 'failed');
 		return;
 	}
 
-	const features: Feature[] = JSON.parse(readFileSync(process.env.ODINLS_FEATURES!, 'utf8'));
+	const features: Feature[] = JSON.parse(readFileSync(process.env.RAVENLS_FEATURES!, 'utf8'));
 	for (const feature of features) {
 		if (feature.landed || areAnswersCanned) {
 			await attempt(feature.check, () => checkFeature(feature));
@@ -59,7 +59,7 @@ export async function run(): Promise<void> {
 			await forgetEdits();
 		}
 		await attempt('a silent program at the end', async () => {
-			writeFileSync(join(process.env.ODINLS_LIBRARIES!, 'left-running'), String(await startSilentProgram()));
+			writeFileSync(join(process.env.RAVENLS_LIBRARIES!, 'left-running'), String(await startSilentProgram()));
 		});
 	}
 	if (!areAnswersCanned) {
@@ -72,7 +72,7 @@ export async function run(): Promise<void> {
 }
 
 function report(line: string): void {
-	appendFileSync(process.env.ODINLS_REPORT!, line + '\n');
+	appendFileSync(process.env.RAVENLS_REPORT!, line + '\n');
 }
 
 async function checkFeature(feature: Feature): Promise<void> {
@@ -177,7 +177,7 @@ const featureChecks: Record<string, (feature: Feature, place: Place) => Promise<
 	},
 
 	'collection': async (feature, { document, position }) => {
-		const path = join(project, 'odinls.json');
+		const path = join(project, 'ravenls.json');
 		const before = readFileSync(path, 'utf8');
 		const messages = () => vscode.languages.getDiagnostics(document.uri).map(({ message }) => message).join('\n');
 		await eventually(messages, 'Unknown library collection');
@@ -291,8 +291,8 @@ const serverChecks: Record<string, () => Promise<void>> = {
 			await forgetEdits();
 		}
 	},
-	'odinls.json is created, changed, deleted and created again': async () => {
-		const path = join(project, 'odinls.json');
+	'ravenls.json is created, changed, deleted and created again': async () => {
+		const path = join(project, 'ravenls.json');
 		const before = readFileSync(path, 'utf8');
 		const definition = await healthDefinitions();
 		const use = (collection: string) => writeFileSync(path, `{"collections": {"engine": "../libraries/${collection}"}}`);
@@ -314,13 +314,13 @@ const serverChecks: Record<string, () => Promise<void>> = {
 	},
 
 	'a workspace folder is added and removed': async () => {
-		const path = join(project, 'odinls.json');
+		const path = join(project, 'ravenls.json');
 		const before = readFileSync(path, 'utf8');
 		const definition = await healthDefinitions();
 		const client = await runningClient();
 		rmSync(path);
 		await eventually(definition, 'none');
-		const uri = vscode.Uri.file(join(process.env.ODINLS_LIBRARIES!, 'configured'));
+		const uri = vscode.Uri.file(join(process.env.RAVENLS_LIBRARIES!, 'configured'));
 		ensure(vscode.workspace.updateWorkspaceFolders(1, 0, { uri }), 'the editor refuses the folder');
 		await eventually(definition, 'first/health/health.odin');
 		ensure(await runningClient() === client, 'the new folder restarts the server');
@@ -349,46 +349,46 @@ async function checkUntrustedFolder(): Promise<void> {
 	const { client, problems } = await extension();
 	ensure(!vscode.workspace.isTrusted, 'the folder is trusted, so this test proves nothing');
 	ensure(document.languageId === 'odin', 'the language is unknown');
-	const path = vscode.workspace.getConfiguration('odinls').get<string>('server.path');
+	const path = vscode.workspace.getConfiguration('ravenls').get<string>('server.path');
 	ensure(path === undefined || !path.includes('planted'), 'the folder chooses the program');
-	await vscode.commands.executeCommand('odinls.restart');
+	await vscode.commands.executeCommand('ravenls.restart');
 	await pause(3000);
 	ensure(client() === undefined, 'a server is running');
 	ensure(problems.length === 0, 'the extension searched for a server');
-	ensure(!existsSync(join(process.env.ODINLS_LIBRARIES!, 'planted-ran')), 'the program of the folder was started');
+	ensure(!existsSync(join(process.env.RAVENLS_LIBRARIES!, 'planted-ran')), 'the program of the folder was started');
 }
 
 const extensionChecks: Record<string, () => Promise<void>> = {
 	'restart': async () => {
 		await open('main.odin');
 		const before = await runningClient();
-		await vscode.commands.executeCommand('odinls.restart');
+		await vscode.commands.executeCommand('ravenls.restart');
 		const after = await runningClient();
 		ensure(before !== after, 'the same client is still running');
 		ensure(!before.isRunning(), 'the old server is still running');
 	},
 
 	'show output': async () => {
-		await vscode.commands.executeCommand('odinls.showOutput');
+		await vscode.commands.executeCommand('ravenls.showOutput');
 	},
 
 	'a server that ends at once': async () => {
 		await useServer(program('ends', 'exit 1'));
 		await pause(1000);
-		await useServer(process.env.ODINLS_BINARY!);
+		await useServer(process.env.RAVENLS_BINARY!);
 		await runningClient();
 	},
 
 	'a program that only repeats what it hears': async () => {
 		await useServer('/bin/cat');
 		await pause(1000);
-		await useServer(process.env.ODINLS_BINARY!);
+		await useServer(process.env.RAVENLS_BINARY!);
 		await runningClient();
 	},
 
 	'a program that never answers': async () => {
 		const silent = await startSilentProgram();
-		await useServer(process.env.ODINLS_BINARY!);
+		await useServer(process.env.RAVENLS_BINARY!);
 		await runningClient();
 		await until(() => !isAlive(silent), 'the program is still running');
 	},
@@ -398,7 +398,7 @@ const extensionChecks: Record<string, () => Promise<void>> = {
 		const before = await runningClient();
 		const frozen = before.processId!;
 		process.kill(frozen, 'SIGSTOP');
-		await vscode.commands.executeCommand('odinls.restart');
+		await vscode.commands.executeCommand('ravenls.restart');
 		ensure(await runningClient() !== before, 'the same client is still running');
 		await until(() => !isAlive(frozen), 'the frozen server is still there');
 	},
@@ -407,7 +407,7 @@ const extensionChecks: Record<string, () => Promise<void>> = {
 		await open('main.odin');
 		const client = await runningClient();
 		for (const name of ['odin/core/health/health.odin', 'loose/health.odin']) {
-			const document = await vscode.workspace.openTextDocument(join(process.env.ODINLS_LIBRARIES!, name));
+			const document = await vscode.workspace.openTextDocument(join(process.env.RAVENLS_LIBRARIES!, name));
 			await vscode.window.showTextDocument(document);
 			await featureChecks['hover']!({ expect: 'heal :: proc' } as Feature, { document, client, position: new vscode.Position(2, 0) });
 		}
@@ -417,16 +417,16 @@ const extensionChecks: Record<string, () => Promise<void>> = {
 	'missing server': async () => {
 		const { problems, client } = await extension();
 		const count = problems.length;
-		await useServer('/nowhere/odinls');
+		await useServer('/nowhere/ravenls');
 		await until(() => problems.length > count, 'nobody tells the user that the server is missing');
-		ensure(problems.at(-1)!.includes('/nowhere/odinls'), `the message does not name the path: ${problems.at(-1)}`);
+		ensure(problems.at(-1)!.includes('/nowhere/ravenls'), `the message does not name the path: ${problems.at(-1)}`);
 		ensure(client() === undefined, 'the old server is still in use');
-		await useServer(process.env.ODINLS_BINARY!);
+		await useServer(process.env.RAVENLS_BINARY!);
 		await runningClient();
 	},
 
-	'schema of odinls.json': async () => {
-		const document = await open('odinls.json');
+	'schema of ravenls.json': async () => {
+		const document = await open('ravenls.json');
 		ensure(document.languageId === 'jsonc', `the language is ${document.languageId}`);
 		await type(document, 1, '"colour": 1, "target": 2');
 		const messages = () => vscode.languages.getDiagnostics(document.uri).map(({ message }) => message).join('\n');
@@ -456,7 +456,7 @@ const extensionChecks: Record<string, () => Promise<void>> = {
 
 	'trace': async () => {
 		const client = await runningClient();
-		const settings = vscode.workspace.getConfiguration('odinls');
+		const settings = vscode.workspace.getConfiguration('ravenls');
 		const traffic = () => readLog().split('\n').filter((line) => line.includes('workspace/symbol')).length;
 		const ask = async () => {
 			await client.sendRequest('workspace/symbol', { query: 'heal' });
@@ -529,23 +529,23 @@ const expectedColours: [text: string, scope: string][] = [
 ];
 
 function readLog(): string {
-	const names = readdirSync(process.env.ODINLS_LOGS!, { recursive: true, encoding: 'utf8' });
-	const files = names.filter((name) => name.endsWith('odinls.log'));
-	return files.map((name) => readFileSync(join(process.env.ODINLS_LOGS!, name), 'utf8')).join('');
+	const names = readdirSync(process.env.RAVENLS_LOGS!, { recursive: true, encoding: 'utf8' });
+	const files = names.filter((name) => name.endsWith('RavenLS.log'));
+	return files.map((name) => readFileSync(join(process.env.RAVENLS_LOGS!, name), 'utf8')).join('');
 }
 
 async function useServer(path: string): Promise<void> {
-	await vscode.workspace.getConfiguration('odinls').update('server.path', path, vscode.ConfigurationTarget.Global);
+	await vscode.workspace.getConfiguration('ravenls').update('server.path', path, vscode.ConfigurationTarget.Global);
 }
 
 function program(name: string, script: string): string {
-	const path = join(process.env.ODINLS_LIBRARIES!, name);
+	const path = join(process.env.RAVENLS_LIBRARIES!, name);
 	writeFileSync(path, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
 	return path;
 }
 
 async function startSilentProgram(): Promise<number> {
-	const processes = join(process.env.ODINLS_LIBRARIES!, 'silent-processes');
+	const processes = join(process.env.RAVENLS_LIBRARIES!, 'silent-processes');
 	await useServer(program('silent', `echo $$ >"${processes}"\nexec sleep 600`));
 	await until(() => existsSync(processes) && readFileSync(processes, 'utf8') !== '', 'the program does not start');
 	const started = Number(readFileSync(processes, 'utf8'));
@@ -563,7 +563,7 @@ function isAlive(id: number): boolean {
 }
 
 async function extension(): Promise<Extension> {
-	return vscode.extensions.getExtension<Extension>('odinls.odinls')!.activate();
+	return vscode.extensions.getExtension<Extension>('ravenls.ravenls')!.activate();
 }
 
 const acceptedMethods = [
@@ -617,7 +617,7 @@ async function runningClient(): Promise<Server> {
 }
 
 async function open(name: string): Promise<vscode.TextDocument> {
-	const document = await vscode.workspace.openTextDocument(join(process.env.ODINLS_PROJECT!, name));
+	const document = await vscode.workspace.openTextDocument(join(process.env.RAVENLS_PROJECT!, name));
 	await vscode.window.showTextDocument(document);
 	return document;
 }

@@ -15,15 +15,15 @@ let output: vscode.LogOutputChannel;
 const problems: string[] = [];
 
 export function activate(context: vscode.ExtensionContext): Extension {
-	output = vscode.window.createOutputChannel('odinls', { log: true });
+	output = vscode.window.createOutputChannel('RavenLS', { log: true });
 	context.subscriptions.push(
 		output,
-		vscode.commands.registerCommand('odinls.restart', restart),
-		vscode.commands.registerCommand('odinls.showOutput', () => output.show()),
-		vscode.commands.registerCommand('odinls.rename', startRename),
+		vscode.commands.registerCommand('ravenls.restart', restart),
+		vscode.commands.registerCommand('ravenls.showOutput', () => output.show()),
+		vscode.commands.registerCommand('ravenls.rename', startRename),
 		vscode.workspace.onDidGrantWorkspaceTrust(restart),
 		vscode.workspace.onDidChangeConfiguration((change) => {
-			if (change.affectsConfiguration('odinls.server')) {
+			if (change.affectsConfiguration('ravenls.server')) {
 				void restart();
 			}
 		}),
@@ -58,7 +58,7 @@ function start(): void {
 	if (!vscode.workspace.isTrusted) {
 		return;
 	}
-	const path = vscode.workspace.getConfiguration('odinls').get('server.path', 'odinls');
+	const path = vscode.workspace.getConfiguration('ravenls').get('server.path', 'ravenls');
 	const workspace = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
 	const command = locateServer(path, {
 		workspace,
@@ -75,12 +75,12 @@ function start(): void {
 }
 
 async function reportMissingServer(path: string): Promise<void> {
-	const problem = `The Odin language server was not found at "${path}". Build it with "make release" and choose bin/odinls in the settings.`;
+	const problem = `The Odin language server was not found at "${path}". Build it with "make release" and choose bin/ravenls in the settings.`;
 	problems.push(problem);
 	output.error(problem);
 	const openSettings = 'Open Settings';
 	if (await vscode.window.showErrorMessage(problem, openSettings) === openSettings) {
-		await vscode.commands.executeCommand('workbench.action.openSettings', 'odinls.server.path');
+		await vscode.commands.executeCommand('workbench.action.openSettings', 'ravenls.server.path');
 	}
 }
 

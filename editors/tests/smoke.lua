@@ -1,5 +1,5 @@
-local project = vim.uv.fs_realpath(vim.env.ODINLS_PROJECT)
-local is_canned = vim.env.ODINLS_ANSWERS == 'canned'
+local project = vim.uv.fs_realpath(vim.env.RAVENLS_PROJECT)
+local is_canned = vim.env.RAVENLS_ANSWERS == 'canned'
 local patience_ms = 10000
 
 local function read(path)
@@ -24,10 +24,10 @@ end
 local function attached_client(buffer)
   local client
   vim.wait(patience_ms, function()
-    client = vim.lsp.get_clients({ bufnr = buffer, name = 'odinls' })[1]
+    client = vim.lsp.get_clients({ bufnr = buffer, name = 'ravenls' })[1]
     return client ~= nil and client.initialized
   end, 20)
-  return assert(client, 'no odinls client is attached')
+  return assert(client, 'no ravenls client is attached')
 end
 
 local function eventually(answer, expected)
@@ -182,7 +182,7 @@ checks['code action'] = function(row)
 end
 
 checks['collection'] = function(row, buffer)
-  local path = project .. '/odinls.json'
+  local path = project .. '/ravenls.json'
   local before = read(path)
   local function messages()
     return vim.iter(vim.diagnostic.get(buffer)):map(function(diagnostic)
@@ -360,10 +360,10 @@ editor_checks['mappings appear only if the server supports them'] = function(buf
   assert(mapped() == 'n \\f, n gW, n gd, x \\f')
   local capabilities = client.server_capabilities
   client.server_capabilities = {}
-  vim.api.nvim_exec_autocmds('LspAttach', { group = 'odinls.suggested', buffer = buffer, data = { client_id = client.id } })
+  vim.api.nvim_exec_autocmds('LspAttach', { group = 'ravenls.suggested', buffer = buffer, data = { client_id = client.id } })
   client.server_capabilities = capabilities
   local unexpected = mapped()
-  vim.api.nvim_exec_autocmds('LspAttach', { group = 'odinls.suggested', buffer = buffer, data = { client_id = client.id } })
+  vim.api.nvim_exec_autocmds('LspAttach', { group = 'ravenls.suggested', buffer = buffer, data = { client_id = client.id } })
   assert(unexpected == '', unexpected .. ' is mapped although the server supports nothing')
 end
 
@@ -377,15 +377,15 @@ local function answers_hover_in(path, client)
 end
 
 editor_checks['library files use the running server'] = function(_, client)
-  answers_hover_in(vim.env.ODINLS_LIBRARIES .. '/odin/core/health/health.odin', client)
-  answers_hover_in(vim.env.ODINLS_LIBRARIES .. '/loose/health.odin', client)
+  answers_hover_in(vim.env.RAVENLS_LIBRARIES .. '/odin/core/health/health.odin', client)
+  answers_hover_in(vim.env.RAVENLS_LIBRARIES .. '/loose/health.odin', client)
 end
 
 editor_checks['another project gets its own server'] = function(_, client)
-  vim.cmd.edit(vim.fn.fnameescape(vim.env.ODINLS_LIBRARIES .. '/other/health.odin'))
+  vim.cmd.edit(vim.fn.fnameescape(vim.env.RAVENLS_LIBRARIES .. '/other/health.odin'))
   local other = attached_client(vim.api.nvim_get_current_buf())
   assert(other.id ~= client.id, 'the server of the first project is used')
-  answers_hover_in(vim.env.ODINLS_LIBRARIES .. '/odin/core/health/other.odin', other)
+  answers_hover_in(vim.env.RAVENLS_LIBRARIES .. '/odin/core/health/other.odin', other)
   other:stop(true)
   assert(vim.wait(patience_ms, function()
     return other:is_stopped()
@@ -417,8 +417,8 @@ local function health_definitions()
   return definition, client
 end
 
-server_checks['odinls.json is created, changed, deleted and created again'] = function()
-  local path = project .. '/odinls.json'
+server_checks['ravenls.json is created, changed, deleted and created again'] = function()
+  local path = project .. '/ravenls.json'
   local before = read(path)
   local definition = health_definitions()
   local function use(collection)
@@ -442,12 +442,12 @@ server_checks['odinls.json is created, changed, deleted and created again'] = fu
 end
 
 server_checks['a workspace folder is added and removed'] = function()
-  local path = project .. '/odinls.json'
+  local path = project .. '/ravenls.json'
   local before = read(path)
   local definition, client = health_definitions()
   vim.fn.delete(path)
   eventually(definition, 'none')
-  local folder = vim.env.ODINLS_LIBRARIES .. '/configured'
+  local folder = vim.env.RAVENLS_LIBRARIES .. '/configured'
   vim.lsp.buf.add_workspace_folder(folder)
   eventually(definition, 'first/health/health.odin')
   vim.lsp.buf.remove_workspace_folder(folder)
@@ -477,7 +477,7 @@ local function accept(child, case)
   local function offered()
     return run([[
       local position = vim.lsp.util.make_position_params(0, 'utf-8')
-      local answer = vim.lsp.get_clients({ bufnr = 0, name = 'odinls' })[1]:request_sync('textDocument/completion', position, 10000, 0)
+      local answer = vim.lsp.get_clients({ bufnr = 0, name = 'ravenls' })[1]:request_sync('textDocument/completion', position, 10000, 0)
       local result = answer and answer.result or {}
       return vim.iter(result.items or result):map(function(item)
         return item.label
@@ -527,13 +527,13 @@ local function accept(child, case)
 end
 
 server_checks['an accepted method is written as a call'] = function()
-  local child = vim.fn.jobstart({ vim.v.progpath, '-n', '-i', 'NONE', '--clean', '--embed', '--headless', '-u', vim.env.ODINLS_EDITORS .. '/tests/user_init.lua' }, { rpc = true, cwd = project })
+  local child = vim.fn.jobstart({ vim.v.progpath, '-n', '-i', 'NONE', '--clean', '--embed', '--headless', '-u', vim.env.RAVENLS_EDITORS .. '/tests/user_init.lua' }, { rpc = true, cwd = project })
   local passed, problem = xpcall(function()
     vim.rpcrequest(child, 'nvim_command', 'set completeopt=menu,menuone,noselect')
     vim.rpcrequest(child, 'nvim_command', 'edit main.odin')
     assert(vim.wait(patience_ms, function()
-      return vim.rpcrequest(child, 'nvim_exec_lua', 'return #vim.lsp.get_clients({ bufnr = 0, name = "odinls" })', {}) > 0
-    end, 50), 'no odinls client is attached')
+      return vim.rpcrequest(child, 'nvim_exec_lua', 'return #vim.lsp.get_clients({ bufnr = 0, name = "ravenls" })', {}) > 0
+    end, 50), 'no ravenls client is attached')
     for _, case in ipairs(accepted) do
       accept(child, case)
     end
@@ -553,7 +553,7 @@ local function run(name, action)
   forget_edits()
 end
 
-for _, row in ipairs(vim.json.decode(read(vim.env.ODINLS_FEATURES))) do
+for _, row in ipairs(vim.json.decode(read(vim.env.RAVENLS_FEATURES))) do
   if row.landed or is_canned then
     run(row.check, function()
       check(row)

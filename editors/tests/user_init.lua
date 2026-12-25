@@ -1,4 +1,4 @@
-vim.opt.runtimepath:append(vim.env.ODINLS_EDITORS .. '/nvim')
-vim.lsp.config('odinls', { cmd = { vim.env.ODINLS_BINARY } })
-vim.lsp.enable('odinls')
-require('odinls.suggested')
+vim.opt.runtimepath:append(vim.env.RAVENLS_EDITORS .. '/nvim')
+vim.lsp.config('ravenls', { cmd = { vim.env.RAVENLS_BINARY } })
+vim.lsp.enable('ravenls')
+require('ravenls.suggested')

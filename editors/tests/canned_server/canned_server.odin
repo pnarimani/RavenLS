@@ -18,7 +18,7 @@ TO_UPPER :: "to_upper"
 SIGNATURE :: "heal :: proc(amount: int)"
 EXTRACTED :: "value"
 COLLECTION_IMPORT :: "import \"kit:"
-ADD_COLLECTION :: "odinls.addCollection"
+ADD_COLLECTION :: "ravenls.addCollection"
 
 @(rodata)
 TOKEN_TYPES := []string{"function"}
@@ -273,7 +273,7 @@ offer_actions :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> 
 }
 
 add_collection :: proc(ctx: ^request.Context, document: lsp.Text_Document_Identifier) -> Maybe(bool) {
-	path, _ := os.join_path({ctx.view.settings.roots[0], "odinls.json"}, context.temp_allocator)
+	path, _ := os.join_path({ctx.view.settings.roots[0], "ravenls.json"}, context.temp_allocator)
 	if os.write_entire_file(path, "{\"collections\": {\"kit\": \"libs/kit\"}}\n") != nil {
 		return false
 	}
@@ -323,7 +323,7 @@ rename_at :: proc(document: lsp.Text_Document_Identifier, position: lsp.Position
 	encoded, _ := json.marshal(lsp.Text_Document_Position_Params{document, position})
 	arguments := make([]json.Value, 1)
 	arguments[0], _ = json.parse(encoded)
-	return {"Rename", "odinls.rename", arguments}
+	return {"Rename", "ravenls.rename", arguments}
 }
 
 invert_check :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> []lsp.Code_Action {

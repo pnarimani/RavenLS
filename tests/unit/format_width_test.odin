@@ -31,7 +31,7 @@ lines_over_the_width_put_every_element_on_its_own_line :: proc(t: ^testing.T) {
 +		allocator,
 +	)
  }
-=== odinls.json
+=== ravenls.json
  {"format": {"line_width": 50}}
 `)
 }
@@ -52,7 +52,7 @@ lists_that_are_still_too_long_are_broken_again :: proc(t: ^testing.T) {
 +		2,
 +	)
  }
-=== odinls.json
+=== ravenls.json
  {"format": {"line_width": 30}}
 `)
 }
@@ -71,7 +71,7 @@ table := [?][3]int{
 	{100000000, 200000000, 300000000},
 	{400000000, 500000000, 600000000},
 }
-=== odinls.json
+=== ravenls.json
 {"format": {"line_width": 30}}
 `)
 }
@@ -94,7 +94,7 @@ names_that_share_a_type_stay_on_one_line :: proc(t: ^testing.T) {
 +	x, y, z: f32,
 +	length_of_the_vector: f32,
 +}
-=== odinls.json
+=== ravenls.json
  {"format": {"line_width": 30}}
 `)
 	expect_formatting(t, `
@@ -108,7 +108,7 @@ names_that_share_a_type_stay_on_one_line :: proc(t: ^testing.T) {
 +		is_alive ? second : third,
 +	)
  }
-=== odinls.json
+=== ravenls.json
  {"format": {"line_width": 30}}
 `)
 }

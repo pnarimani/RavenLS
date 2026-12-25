@@ -2,15 +2,15 @@
 
 ## Server
 
-You need `make` and the [Odin compiler](https://odin-lang.org/docs/install/) on your `PATH`. odinls is developed and tested with `dev-2026-12`.
+You need `make` and the [Odin compiler](https://odin-lang.org/docs/install/) on your `PATH`. RavenLS is developed and tested with `dev-2026-12`.
 
 ```sh
-git clone https://github.com/pnarimani/RavenLS.git odinls
-cd odinls
+git clone https://github.com/pnarimani/RavenLS.git ravenls
+cd ravenls
 make release
 ```
 
-This creates `bin/odinls`. Put it on your `PATH`, or [tell your editor](EDITORS.md) where it is.
+This creates `bin/ravenls`. Put it on your `PATH`, or [tell your editor](EDITORS.md) where it is.
 
 | Platform | State |
 | --- | --- |
@@ -20,7 +20,7 @@ This creates `bin/odinls`. Put it on your `PATH`, or [tell your editor](EDITORS.
 
 ## VS Code extension
 
-Needs Node.js 24 or newer. Creates `bin/odinls.vsix`.
+Needs Node.js 24 or newer. Creates `bin/ravenls.vsix`.
 
 ```sh
 make vsix
@@ -28,7 +28,7 @@ make vsix
 
 ## JetBrains plugin
 
-Needs IntelliJ IDEA 2026.1, which also brings Java. Creates `bin/odinls-jetbrains.zip`.
+Needs IntelliJ IDEA 2026.1, which also brings Java. Creates `bin/ravenls-jetbrains.zip`.
 
 ```sh
 DOWNLOAD=1 make jetbrains-zip
@@ -49,7 +49,7 @@ The Neovim configuration needs no build.
 | `make bench` | The [benchmarks](PERFORMANCE.md) |
 | `make all` | A debug build and all of the above |
 | `make libraries` | Formats all of `base`, `core` and `vendor` and checks the result |
-| `make semantics` | Compares what names mean to odinls and to the compiler |
+| `make semantics` | Compares what names mean to RavenLS and to the compiler |
 | `make editors` | Builds the plugins and tests the server in all three editors |
 | `make clean` | Deletes `bin`, including downloads |
 

@@ -37,7 +37,7 @@ Indexed_Server :: struct {
 
 @(private = "file")
 start_indexed_server :: proc(indexed: ^Indexed_Server, prepare: proc(directory: string) = nil) {
-	directory, _ := os.make_directory_temp("", "odinls-bench-*", context.allocator)
+	directory, _ := os.make_directory_temp("", "ravenls-bench-*", context.allocator)
 	indexed.directory = workspace.canonical_path(directory)
 	if prepare != nil {
 		prepare(indexed.directory)

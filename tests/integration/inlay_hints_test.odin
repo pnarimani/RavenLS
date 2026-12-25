@@ -21,7 +21,7 @@ draw :: proc() {
 	rl.InitWindow(«width:»800, «height:»450, «title:»"game")
 	strings.write_string(&builder, "x")
 }
-=== odinls.json
+=== ravenls.json
 {"inlay_hints": {"declaration_types": true, "multiple_result_types": true}}
 `)
 }
@@ -44,7 +44,7 @@ Key :: enum {
 	Up = int(rl.KeyboardKey.UP),
 	Next«= 266»,
 }
-=== odinls.json
+=== ravenls.json
 {"inlay_hints": {"enum_values": true, "constant_values": true}}
 `)
 }
@@ -62,7 +62,7 @@ main :: proc(position: Position) {
 	numbers«: [2]int» := compress_values(1, 2)
 	_ = x; _ = y; _ = mixed; _ = numbers
 }
-=== odinls.json
+=== ravenls.json
 {"inlay_hints": {"declaration_types": true, "multiple_result_types": true}}
 `)
 }
@@ -81,7 +81,7 @@ main :: proc(position: Position) {
 	b«: struct {v0: int, v1: f32}» := compress_values(**position)
 	c := compress_values(missing(), 2)
 	d := compress_values(
-=== odinls.json
+=== ravenls.json
 {"inlay_hints": {"declaration_types": true, "multiple_result_types": true}}
 `)
 }

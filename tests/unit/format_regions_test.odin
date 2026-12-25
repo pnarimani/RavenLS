@@ -11,12 +11,12 @@ formatting_leaves_regions_alone_that_turn_it_off :: proc(t: ^testing.T) {
 
 -a  := 1
 +a := 1
- // odinls: format off
+ // ravenls: format off
  identity := matrix[2, 2]int {
    1,0,
    0,1,
  } ;
- // odinls: format on
+ // ravenls: format on
 -more  := 2
 +more := 2
 `)
@@ -30,7 +30,7 @@ formatting_that_is_turned_off_stays_off_until_the_end :: proc(t: ^testing.T) {
  main :: proc() {
 -	a()  
 +	a()
- 	// odinls: format off
+ 	// ravenls: format off
  	b( 1 )  
  }
 
@@ -47,9 +47,9 @@ code_moves_around_a_region_that_is_left_alone :: proc(t: ^testing.T) {
  main :: proc() {
 -  a( )
 +	a()
-   // odinls: format off
+   // ravenls: format off
    b( )
-   // odinls: format on
+   // ravenls: format on
 -  if c {
 -    d( )
 -  }
@@ -198,9 +198,9 @@ package game
 
 x := []int{
 	1,
-	// odinls: format off
+	// ravenls: format off
 	2
-	// odinls: format on
+	// ravenls: format on
 }
 `)
 }

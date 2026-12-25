@@ -23,12 +23,12 @@ real | canned | untrusted) ;;
 *) refuse "choose real, canned or untrusted answers instead of \"$answers\"" ;;
 esac
 
-scratch=$(mktemp -d "${TMPDIR:-/tmp}/odinls.XXXXXX")
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/ravenls.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 trap 'exit 1' INT TERM
 
 with_limit() {
-	limit=${ODINLS_LIMIT_SECONDS:-180}
+	limit=${RAVENLS_LIMIT_SECONDS:-180}
 	"$@" &
 	running=$!
 	tenths=0
@@ -53,16 +53,16 @@ for file in first/health/health.odin second/health/health.odin odin/core/health/
 	printf 'package health\n\nheal :: proc() {}\n' >"$libraries/$file"
 done
 
-echo '{"collections": {"engine": "../first"}}' >"$libraries/configured/odinls.json"
+echo '{"collections": {"engine": "../first"}}' >"$libraries/configured/ravenls.json"
 echo '{"folders": [{"path": "project"}]}' >"$scratch/project.code-workspace"
 
-export ODINLS_LIBRARIES="$libraries"
-export ODINLS_EDITORS="$editors"
-export ODINLS_BINARY="$(cd "$(dirname "$binary")" && pwd)/$(basename "$binary")"
-export ODINLS_PROJECT="$scratch/project"
-export ODINLS_FEATURES="$editors/tests/features.json"
-export ODINLS_ANSWERS="$answers"
-export ODINLS_REPORT="$scratch/report"
+export RAVENLS_LIBRARIES="$libraries"
+export RAVENLS_EDITORS="$editors"
+export RAVENLS_BINARY="$(cd "$(dirname "$binary")" && pwd)/$(basename "$binary")"
+export RAVENLS_PROJECT="$scratch/project"
+export RAVENLS_FEATURES="$editors/tests/features.json"
+export RAVENLS_ANSWERS="$answers"
+export RAVENLS_REPORT="$scratch/report"
 
 test_nvim() {
 	command -v nvim >/dev/null || skip "Neovim is not installed"
@@ -85,7 +85,7 @@ start_vscode() {
 		--extensions-dir="$scratch/home/extensions" \
 		--extensionDevelopmentPath="$editors/vscode" \
 		--extensionTestsPath="$editors/vscode/out/smoke.js" \
-		--log=odinls.odinls:trace --disable-extensions --disable-updates --disable-telemetry --disable-crash-reporter \
+		--log=ravenls.ravenls:trace --disable-extensions --disable-updates --disable-telemetry --disable-crash-reporter \
 		--skip-welcome --skip-release-notes --use-inmemory-secretstorage \
 		--disable-renderer-backgrounding --disable-background-timer-throttling --disable-backgrounding-occluded-windows
 	if [ "$answers" != untrusted ]; then
@@ -95,12 +95,12 @@ start_vscode() {
 		open -W -n -g -j -a "$("$editors/tests/copy_without_focus.sh" "${program%/Contents/*}" "$repository/bin")" \
 			--env HOME="$scratch/home" --env PATH="$PATH" \
 			--env ODIN_ROOT="$(odin root)" \
-			--env ODINLS_BINARY="$ODINLS_BINARY" --env ODINLS_PROJECT="$ODINLS_PROJECT" --env ODINLS_FEATURES="$ODINLS_FEATURES" \
-			--env ODINLS_LOGS="$scratch/home/code/logs" --env ODINLS_LIBRARIES="$ODINLS_LIBRARIES" --env ODINLS_ANSWERS="$ODINLS_ANSWERS" --env ODINLS_REPORT="$ODINLS_REPORT" \
+			--env RAVENLS_BINARY="$RAVENLS_BINARY" --env RAVENLS_PROJECT="$RAVENLS_PROJECT" --env RAVENLS_FEATURES="$RAVENLS_FEATURES" \
+			--env RAVENLS_LOGS="$scratch/home/code/logs" --env RAVENLS_LIBRARIES="$RAVENLS_LIBRARIES" --env RAVENLS_ANSWERS="$RAVENLS_ANSWERS" --env RAVENLS_REPORT="$RAVENLS_REPORT" \
 			--stdout "$scratch/log" --stderr "$scratch/log" \
 			--args "$@"
 	else
-		ODINLS_LOGS="$scratch/home/code/logs" "$program" --wait "$@" >"$scratch/log" 2>&1
+		RAVENLS_LOGS="$scratch/home/code/logs" "$program" --wait "$@" >"$scratch/log" 2>&1
 	fi
 }
 
@@ -121,7 +121,7 @@ test_vscode() {
 	mkdir -p "$scratch/home/code/User"
 	cat >"$scratch/home/code/User/settings.json" <<-END
 	{
-		"odinls.server.path": "$ODINLS_BINARY",
+		"ravenls.server.path": "$RAVENLS_BINARY",
 		"telemetry.telemetryLevel": "off",
 		"update.mode": "none",
 		"security.workspace.trust.startupPrompt": "never",
@@ -132,17 +132,17 @@ test_vscode() {
 	END
 	if [ "$answers" = untrusted ]; then
 		mkdir "$scratch/project/.vscode"
-		printf '#!/bin/sh\ntouch "%s"\nexec "%s"\n' "$libraries/planted-ran" "$ODINLS_BINARY" >"$scratch/project/planted"
+		printf '#!/bin/sh\ntouch "%s"\nexec "%s"\n' "$libraries/planted-ran" "$RAVENLS_BINARY" >"$scratch/project/planted"
 		chmod +x "$scratch/project/planted"
-		echo '{"odinls.server.path": "./planted"}' >"$scratch/project/.vscode/settings.json"
+		echo '{"ravenls.server.path": "./planted"}' >"$scratch/project/.vscode/settings.json"
 	fi
 	start_vscode &
 	waiting=$!
 	trap 'stop_vscode; rm -rf "$scratch"' EXIT
 	seconds=0
-	until tail -n 1 "$ODINLS_REPORT" 2>/dev/null | grep -qE '^(passed|failed)$'; do
+	until tail -n 1 "$RAVENLS_REPORT" 2>/dev/null | grep -qE '^(passed|failed)$'; do
 		if ! kill -0 "$waiting" 2>/dev/null || [ "$seconds" -ge 180 ]; then
-			cat "$ODINLS_REPORT" "$scratch/log" 2>/dev/null || true
+			cat "$RAVENLS_REPORT" "$scratch/log" 2>/dev/null || true
 			echo "VS Code ended or took too long before the tests were done"
 			exit 1
 		fi
@@ -154,7 +154,7 @@ test_vscode() {
 		sleep 1
 		seconds=$((seconds + 1))
 	done
-	cat "$ODINLS_REPORT"
+	cat "$RAVENLS_REPORT"
 	if [ -f "$libraries/left-running" ]; then
 		left=$(cat "$libraries/left-running")
 		if kill "$left" 2>/dev/null; then
@@ -163,7 +163,7 @@ test_vscode() {
 		fi
 		echo "ok       a program that never answered ends with VS Code"
 	fi
-	tail -n 1 "$ODINLS_REPORT" | grep -q '^passed$'
+	tail -n 1 "$RAVENLS_REPORT" | grep -q '^passed$'
 }
 
 "test_$editor"

@@ -63,7 +63,7 @@ is_index_ready :: proc() -> bool {
 
 @(private = "file")
 start_session :: proc() {
-	directory, _ := os.make_directory_temp("", "odinls-bench-*", context.allocator)
+	directory, _ := os.make_directory_temp("", "ravenls-bench-*", context.allocator)
 	session.directory = workspace.canonical_path(directory)
 	session.uri = workspace.uri_from_path(session.directory)
 	config, _ := os.join_path({session.directory, workspace.CONFIG_NAME}, context.allocator)

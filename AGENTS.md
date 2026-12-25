@@ -1,6 +1,6 @@
 # AGENTS.md
 
-odinls is a language server for Odin, written in Odin. [docs/BUILDING.md](docs/BUILDING.md) has the build and test commands.
+RavenLS is a language server for Odin, written in Odin. [docs/BUILDING.md](docs/BUILDING.md) has the build and test commands.
 
 ## Performance targets
 
@@ -33,3 +33,4 @@ These are per server process, and one server runs for each open project.
 - Run `make asan` and `make tsan` after changes to memory or threads, and `make semantics` after changes to `src/sema`.
 - Code contains no comments. Commit messages explain the intention.
 - When implementing, create a branch from `main` and commit as you go in small chunks.
+- Only run relevant tests.

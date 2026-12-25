@@ -62,7 +62,7 @@ main :: proc() {
 @(test)
 hover_explains_constants_of_the_compiler :: proc(t: ^testing.T) {
 	expect_hover(t, `
-=== odinls.json
+=== ravenls.json
 {"target": "linux_amd64"}
 === main.odin
 package game
@@ -70,7 +70,7 @@ package game
 when ODIN_<|>OS == .Linux {}
 `, "```odin\nODIN_OS: Odin_OS_Type\n```")
 	expect_hover(t, `
-=== odinls.json
+=== ravenls.json
 {"target": "linux_amd64"}
 === main.odin
 package game

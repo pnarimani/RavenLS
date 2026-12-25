@@ -1,1 +1,1 @@
-rootProject.name = "odinls"
+rootProject.name = "ravenls"

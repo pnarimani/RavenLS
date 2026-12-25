@@ -462,19 +462,19 @@ requests_reach_every_open_file_by_path :: proc(t: ^testing.T) {
 
 @(test)
 changing_the_configuration_takes_effect_without_a_restart :: proc(t: ^testing.T) {
-	client := connect(t, "\n=== odinls.json\n{\"target\": \"linux_amd64\"}\n=== main.odin\npackage game\n", test_options())
+	client := connect(t, "\n=== ravenls.json\n{\"target\": \"linux_amd64\"}\n=== main.odin\npackage game\n", test_options())
 	defer testkit.disconnect(client)
 
 	target, _ := testkit.request_result(client, "test/targetName", struct {}{}, string)
 	testing.expect_value(t, target, "linux_amd64")
-	testkit.change_on_disk(client, "odinls.json", `{"target": "windows_amd64"}`)
+	testkit.change_on_disk(client, "ravenls.json", `{"target": "windows_amd64"}`)
 	target, _ = testkit.request_result(client, "test/targetName", struct {}{}, string)
 	testing.expect_value(t, target, "windows_amd64")
 
-	testkit.change_on_disk(client, "odinls.json", `{"target": `)
+	testkit.change_on_disk(client, "ravenls.json", `{"target": `)
 	message, shown := testkit.wait_for_call(client, .Notification, "window/showMessage")
 	testing.expect(t, shown)
-	testing.expect(t, strings.contains(message.params, "odinls.json is not valid JSON"))
+	testing.expect(t, strings.contains(message.params, "ravenls.json is not valid JSON"))
 	target, _ = testkit.request_result(client, "test/targetName", struct {}{}, string)
 	testing.expect_value(t, target, "windows_amd64")
 }
@@ -487,7 +487,7 @@ expect_target :: proc(client: ^testkit.Client, expected: string, loc := #caller_
 
 @(test)
 settings_follow_the_folders_that_are_open :: proc(t: ^testing.T) {
-	client := connect(t, "\n=== first/odinls.json\n{\"target\": \"linux_arm64\"}\n=== second/odinls.json\n{\"target\": \"windows_amd64\"}\n=== second/main.odin\npackage saved\n", test_options())
+	client := connect(t, "\n=== first/ravenls.json\n{\"target\": \"linux_arm64\"}\n=== second/ravenls.json\n{\"target\": \"windows_amd64\"}\n=== second/main.odin\npackage saved\n", test_options())
 	defer testkit.disconnect(client)
 	testing.expect(t, client.capabilities.workspace.workspace_folders.supported)
 	testing.expect(t, client.capabilities.workspace.workspace_folders.change_notifications)
@@ -506,14 +506,14 @@ settings_follow_the_folders_that_are_open :: proc(t: ^testing.T) {
 
 @(test)
 a_new_folder_counts_even_if_its_configuration_is_broken :: proc(t: ^testing.T) {
-	client := connect(t, "\n=== odinls.json\n{\"target\": \"linux_arm64\"}\n=== broken/odinls.json\n{\"target\":\n", test_options())
+	client := connect(t, "\n=== ravenls.json\n{\"target\": \"linux_arm64\"}\n=== broken/ravenls.json\n{\"target\":\n", test_options())
 	defer testkit.disconnect(client)
 	expect_target(client, "linux_arm64")
 	testkit.change_folders(client, added = {"broken"}, removed = {""})
 	expect_target(client, workspace.host_target().name)
 	message, shown := testkit.wait_for_call(client, .Notification, "window/showMessage")
 	testing.expect(t, shown)
-	testing.expect(t, strings.contains(message.params, "odinls.json is not valid JSON"))
+	testing.expect(t, strings.contains(message.params, "ravenls.json is not valid JSON"))
 }
 
 @(test)
@@ -525,9 +525,9 @@ file_watching_is_requested_when_the_editor_supports_it :: proc(t: ^testing.T) {
 	call, asked := testkit.wait_for_call(client, .Request, "client/registerCapability")
 	testing.expect(t, asked)
 	testing.expect(t, strings.contains(call.params, `{"globPattern":"**/*.odin"}`), "the editor would not report every change")
-	testing.expect(t, strings.contains(call.params, `{"globPattern":"**/odinls.json"}`), "the editor would not report every change")
+	testing.expect(t, strings.contains(call.params, `{"globPattern":"**/ravenls.json"}`), "the editor would not report every change")
 	testing.expect(t, strings.contains(call.params, `{"globPattern":"**/*","kind":5}`), "nobody would tell us that a folder is gone")
-	testkit.send_raw(client, `{"jsonrpc":"2.0","id":"odinls/watch","result":null}`)
+	testkit.send_raw(client, `{"jsonrpc":"2.0","id":"ravenls/watch","result":null}`)
 	expect_document(client, "main.odin", "package game\n")
 }
 

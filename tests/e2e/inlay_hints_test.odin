@@ -4,7 +4,7 @@ import "core:strings"
 import "core:testing"
 
 @(private = "file")
-TYPES_ON :: `=== odinls.json
+TYPES_ON :: `=== ravenls.json
 {"inlay_hints": {"declaration_types": true, "multiple_result_types": true}}
 `
 
@@ -72,7 +72,7 @@ main :: proc() {
 
 @(test)
 inlay_hints_show_in_every_place_that_is_switched_on :: proc(t: ^testing.T) {
-	config :: `=== odinls.json
+	config :: `=== ravenls.json
 {"inlay_hints": {
 	"declaration_types": true, "multiple_result_types": true, "loop_types": true,
 	"return_names": true, "enum_values": true, "constant_values": true,

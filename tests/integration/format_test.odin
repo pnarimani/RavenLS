@@ -7,7 +7,7 @@ import "core:testing"
 start_with_config :: proc(t: ^testing.T, config: string) -> ^testkit.Client {
 	options := testkit.default_options()
 	options.position_encodings = {"utf-16"}
-	files := []testkit.Project_File{{"notes.odin", {text = "package game\n"}}, {"odinls.json", {text = config}}}
+	files := []testkit.Project_File{{"notes.odin", {text = "package game\n"}}, {"ravenls.json", {text = config}}}
 	return testkit.start_in_process_server(t, files, options)
 }
 

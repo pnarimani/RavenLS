@@ -81,7 +81,7 @@ agreement :: proc(counts: Counts, aspect: Aspect) -> f64 {
 }
 
 ask_compiler :: proc(directory, target: string, error_text: ^string = nil, flags: []string = nil) -> (answers: export.Semantics, problem: string) {
-	output, error := os.create_temp_file("", "odinls-semantics-*", {})
+	output, error := os.create_temp_file("", "ravenls-semantics-*", {})
 	if error != nil {
 		return {}, "could not create a temporary file"
 	}

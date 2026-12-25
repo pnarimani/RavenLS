@@ -148,7 +148,7 @@ move :: proc() {
 @(test)
 when_branches_are_chosen_for_the_configured_target_and_defines :: proc(t: ^testing.T) {
 	expect_resolution(t, `
-=== odinls.json
+=== ravenls.json
 {"target": "windows_amd64", "defines": {"FAST": true}}
 === main.odin
 package game
@@ -185,7 +185,7 @@ main :: proc() {
 @(test)
 files_for_other_targets_are_ignored :: proc(t: ^testing.T) {
 	expect_resolution(t, `
-=== odinls.json
+=== ravenls.json
 {"target": "linux_amd64"}
 === main.odin
 package game
@@ -213,7 +213,7 @@ open :: proc() {}
 @(test)
 files_for_another_project_are_ignored :: proc(t: ^testing.T) {
 	expect_resolution(t, `
-=== odinls.json
+=== ravenls.json
 {"target": "linux_amd64"}
 === game/mine.odin
 #+build-project-name game, shared
@@ -251,7 +251,7 @@ main :: proc() {
 @(test)
 a_library_is_compiled_for_the_program_that_imports_it :: proc(t: ^testing.T) {
 	expect_resolution(t, `
-=== odinls.json
+=== ravenls.json
 {"target": "linux_amd64"}
 === game/main.odin
 package game
@@ -739,7 +739,7 @@ main :: proc() { a := <ref|screen|> }
 the_default_variant_of_a_system_is_the_system :: proc(t: ^testing.T) {
 	for tag in ([]string{"darwin:default", "darwin:generic", "!darwin:iphone"}) {
 		expect_resolution(t, strings.concatenate({`
-=== odinls.json
+=== ravenls.json
 {"target": "darwin_arm64"}
 === mac.odin
 #+build `, tag, `
@@ -770,7 +770,7 @@ main :: proc(information: runtime.Type_Info_Procedure) {
 @(test)
 system_libraries_of_windows_use_its_calling_convention :: proc(t: ^testing.T) {
 	expect_resolution(t, `
-=== odinls.json
+=== ravenls.json
 {"target": "windows_amd64"}
 === main.odin
 package game
