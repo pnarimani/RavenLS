@@ -6,6 +6,12 @@ import "../syntax"
 import "../workspace"
 import "core:os"
 
+@(private)
+Draft_Of :: struct {
+	file:          syntax.File_Id,
+	configuration: int,
+}
+
 compiles_here :: proc(ctx: ^Context, declaration: ^index.Declaration) -> bool {
 	configuration := configuration_of_file(ctx)
 	if configuration == 0 {
@@ -46,14 +52,15 @@ is_package_compiled_here :: proc(ctx: ^Context, directory: string) -> bool {
 
 @(private = "file")
 draft_here :: proc(ctx: ^Context, settings: ^workspace.Settings, path, import_path: string) -> (draft: index.Draft, ok: bool) {
-	if known, is_known := ctx.drafts[path]; is_known {
-		return known, true
-	}
 	file := file_at(ctx, path)
 	if file == nil {
 		return
 	}
+	key := Draft_Of{file.id, settings.configuration_index}
+	if known, is_known := ctx.drafts[key]; is_known {
+		return known, true
+	}
 	draft = index.draft_file(file, {import_path = import_path}, settings)
-	ctx.drafts[file.path] = draft
+	ctx.drafts[key] = draft
 	return draft, true
 }

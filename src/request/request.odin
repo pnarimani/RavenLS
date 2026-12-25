@@ -41,7 +41,7 @@ Context :: struct {
 	file:         ^syntax.File,
 	resolver:     sema.Session,
 	failure:      Failure,
-	drafts:       map[string]index.Draft,
+	drafts:       map[Draft_Of]index.Draft,
 	follows:      Follows,
 	branch:       Maybe(int),
 }

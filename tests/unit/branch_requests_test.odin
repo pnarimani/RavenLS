@@ -1,8 +1,11 @@
 package unit_tests
 
+import "../../src/index"
 import "../../src/lsp"
 import "../../src/request"
 import "../testkit"
+import "core:os"
+import "core:slice"
 import "core:sync"
 import "core:testing"
 import "core:time"
@@ -59,6 +62,43 @@ search_until_cancelled_in_another_build :: proc(ctx: ^request.Context, params: l
 	}
 	sync.atomic_store(&reader.was_cancelled, request.is_cancelled(ctx))
 	return nil
+}
+
+@(private = "file")
+TWO_SYSTEMS :: `
+=== main_windows.odin
+package game
+=== main_linux.odin
+package game
+=== values.odin
+package game
+
+when ODIN_OS == .Windows {
+	Caption :: 1
+}
+=== ravenls.json
+{"target": "darwin_arm64"}
+`
+
+@(private = "file")
+caption_compiles_in_each_file :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> []bool {
+	directory := os.dir(ctx.file.path)
+	pkg := index.Package{directory = directory}
+	declaration := index.Declaration{name = "Caption", path = testkit.path_in(directory, "values.odin"), pkg = pkg}
+	answers := make([]bool, 2)
+	answers[0] = request.compiles_here(ctx, &declaration)
+	ctx.file = request.file_at(ctx, testkit.path_in(directory, "main_linux.odin"))
+	answers[1] = request.compiles_here(ctx, &declaration)
+	return answers
+}
+
+@(test)
+what_a_file_declares_is_read_again_for_a_file_of_another_system :: proc(t: ^testing.T) {
+	methods := []request.Method{request.method("test/captionCompiles", caption_compiles_in_each_file)}
+	client := connect_providers_to(t, TWO_SYSTEMS, {{methods = methods}})
+	defer testkit.disconnect(client)
+	answers, _ := testkit.request_result(client, "test/captionCompiles", document_params(client, "main_windows.odin"), []bool)
+	testing.expectf(t, slice.equal(answers, []bool{true, false}), "got %v", answers)
 }
 
 @(private = "file")
