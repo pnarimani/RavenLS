@@ -136,3 +136,19 @@ the_binary_completes_declarations_assembly_directives_and_field_tags :: proc(t: 
 		stop_server(client)
 	}
 }
+
+@(test)
+the_binary_escapes_the_value_of_a_double_quoted_field_tag :: proc(t: ^testing.T) {
+	source := "\npackage game\n\nEntity :: struct {\n\tname: string \"js<|>\"\n}\n"
+	client := start_server(t, source)
+	defer stop_server(client)
+	expect_no_completions(client, source, typed = "\"")
+	expect_completion_edit(client, "json", `
+ package game
+
+ Entity :: struct {
+-	name: string "js<|>"
++	name: string "json:\"\""
+ }
+`)
+}

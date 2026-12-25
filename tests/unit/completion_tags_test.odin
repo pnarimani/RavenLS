@@ -24,3 +24,60 @@ field_tags_replace_what_was_typed :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+field_tags_in_double_quotes_escape_the_quotes_of_their_value :: proc(t: ^testing.T) {
+	expect_tag_edit(t, "json", `
+ package game
+
+ Entity :: struct {
+-	name: string "js<|>"
++	name: string "json:\\"$1\\""
+ }
+`)
+	expect_tag_edit(t, "fmt", `
+ package game
+
+ Entity :: struct {
+-	name: string "json:\"name\" fm<|>"
++	name: string "json:\"name\" fmt:\\"$1\\""
+ }
+`)
+	expect_tag_edit(t, "json", `
+ package game
+
+ Entity :: struct {
+-	name: string "js<|>
++	name: string "json:\\"$1\\"
+ }
+`)
+	expect_completions(t, "package game\n\nEntity :: struct {\n\tname: string \"json:\\\"name\\\" <|>\"\n}\n", {"fmt"}, {"json"})
+}
+
+@(private = "file")
+expect_tag_edit :: proc(t: ^testing.T, accept, diff: string, loc := #caller_location) {
+	editor := testkit.start_editor(t, {snippets = true}, loc)
+	defer testkit.stop_server(editor, loc)
+	expect_completion_edit(editor, accept, diff, loc)
+}
+
+@(test)
+field_tags_in_double_quotes_are_completed_without_snippets :: proc(t: ^testing.T) {
+	editor := testkit.start_editor(t, {})
+	defer testkit.stop_server(editor)
+	expect_completion_edit(editor, "json", `
+ package game
+
+ Entity :: struct {
+-	name: string "js<|>"
++	name: string "json:\"\""
+ }
+`)
+}
+
+@(test)
+field_tag_keys_wait_to_be_asked_for_after_a_quote :: proc(t: ^testing.T) {
+	expect_no_completions(t, "package game\n\nEntity :: struct {\n\tname: string \"<|>\"\n}\n", typed = "\"")
+	expect_no_completions(t, "package game\n\nEntity :: struct {\n\tname: string \"<|>\n}\n", typed = "\"")
+	expect_completions(t, "package game\n\nEntity :: struct {\n\tname: string \"<|>\"\n}\n", {"json"})
+}

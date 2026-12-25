@@ -205,3 +205,19 @@ hidden :: proc() {}
 	defer testkit.disconnect(client)
 	expect_completions(client, source, {"help"}, {"hidden"})
 }
+
+@(test)
+completion_keeps_double_quoted_field_tags_valid_in_half_typed_code :: proc(t: ^testing.T) {
+	editor := testkit.start_editor(t, {snippets = true})
+	defer testkit.stop_server(editor)
+	testkit.expect_completion_edit(editor, "json", `
+ package game
+
+ Entity :: struct {
+-	name: string "js<|>
++	name: string "json:\\"$1\\"
+
+ main :: proc() {
+`)
+	expect_no_completions(t, "package game\n\nEntity :: struct {\n\tname: string \"<|>\n\nmain :: proc() {\n", typed = "\"")
+}

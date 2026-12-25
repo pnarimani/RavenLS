@@ -22,7 +22,7 @@ OPTIMIZATION_MODES := []string{"none", "favor_size"}
 BUILD_EXTRAS := []string{"ignore", "darwin:ios", "linux:android"}
 
 @(private)
-offer_texts :: proc(c: ^Completer) {
+offer_texts :: proc(c: ^Completer, is_triggered: bool) {
 	last := len(c.lexemes) - 1
 	if kind_at(c, last) == .File_Tag {
 		offer_file_tag(c)
@@ -32,7 +32,9 @@ offer_texts :: proc(c: ^Completer) {
 		return
 	}
 	if is_field_tag(c) {
-		offer_field_tag(c)
+		if !is_triggered {
+			offer_field_tag(c)
+		}
 		return
 	}
 	#partial switch kind_at(c, last - 1) {
@@ -61,6 +63,7 @@ Tag_Position :: struct {
 	used:             map[string]bool,
 	in_value:         bool,
 	key_start, key_end: int,
+	value_quote:      string,
 }
 
 @(private = "file")
@@ -81,9 +84,10 @@ tag_position :: proc(c: ^Completer) -> (position: Tag_Position, ok: bool) {
 		return
 	}
 	quote := text[0]
+	position.value_quote = `"` if quote == '`' else `\"`
 	content_start := lexeme.start + 1
 	content_end := lexeme.end
-	if len(text) >= 2 && text[len(text) - 1] == quote {
+	if len(text) >= 2 && text[len(text) - 1] == quote && (quote == '`' || !is_escaped(text, len(text) - 1)) {
 		content_end = lexeme.end - 1
 	}
 	cursor := c.start + len(c.prefix)
@@ -112,7 +116,7 @@ tag_position :: proc(c: ^Completer) -> (position: Tag_Position, ok: bool) {
 		key_start := offset
 		for offset < len(content) {
 			ch := content[offset]
-			if ch == ':' || ch == '"' || ch < ' ' || ch == 0x7f {
+			if ch == ':' || ch == '"' || ch == '\\' && quote == '"' || ch < ' ' || ch == 0x7f {
 				break
 			}
 			offset += 1
@@ -123,18 +127,11 @@ tag_position :: proc(c: ^Completer) -> (position: Tag_Position, ok: bool) {
 			position.key_end = content_start + offset
 			return position, true
 		}
-		if offset + 1 < len(content) && content[offset] == ':' && content[offset + 1] == '"' {
-			value_start := offset + 2
+		if offset < len(content) && content[offset] == ':' && strings.has_prefix(content[offset + 1:], position.value_quote) {
+			value_start := offset + 1 + len(position.value_quote)
 			offset = value_start
-			for offset < len(content) {
-				if content[offset] == '\\' {
-					offset += 2
-					continue
-				}
-				if content[offset] == '"' {
-					break
-				}
-				offset += 1
+			for offset < len(content) && !strings.has_prefix(content[offset:], position.value_quote) {
+				offset += 2 if content[offset] == '\\' else 1
 			}
 			value_end := min(offset, len(content))
 			if pos >= value_start && pos <= value_end {
@@ -148,7 +145,7 @@ tag_position :: proc(c: ^Completer) -> (position: Tag_Position, ok: bool) {
 				position.used[key] = true
 			}
 			if offset < len(content) {
-				offset += 1
+				offset += len(position.value_quote)
 				continue
 			}
 			break
@@ -177,7 +174,11 @@ offer_field_tag :: proc(c: ^Completer) {
 		if position.used[word.name] {
 			continue
 		}
-		insert := strings.concatenate({word.name, ":\"$1\"" if expands else ":\"\""})
+		quote := position.value_quote
+		if expands {
+			quote = snippet_text(quote)
+		}
+		insert := strings.concatenate({word.name, ":", quote, "$1" if expands else "", quote})
 		offer(c, {
 			label   = word.name,
 			kind    = .Property,
