@@ -32,7 +32,9 @@ uri_from_path :: proc(path: string, allocator := context.allocator) -> string {
 	uri := strings.builder_make(0, len(path) + 16, allocator)
 	strings.write_string(&uri, FILE_SCHEME)
 	when ODIN_OS == .Windows {
-		strings.write_byte(&uri, '/')
+		if path[0] != '/' && path[0] != '\\' {
+			strings.write_byte(&uri, '/')
+		}
 	}
 	for i in 0 ..< len(path) {
 		character := path[i]
