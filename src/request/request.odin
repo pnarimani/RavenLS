@@ -81,7 +81,6 @@ pause :: proc(ctx: ^Context) {
 @(private = "file")
 release_file :: proc(ctx: ^Context) {
 	if ctx.file != nil {
-		sema.ask_from(&ctx.resolver, nil)
 		syntax.release(ctx.file)
 		ctx.file = nil
 	}
@@ -153,9 +152,6 @@ run :: proc(ctx: ^Context, method: Method, id: lsp.Request_Id, params, path: str
 			fail(ctx, .Invalid_Params, "the document is neither open nor readable")
 		} else {
 			ctx.file = syntax.retain(file)
-			if method.follows_program {
-				sema.ask_from(&ctx.resolver, ctx.file)
-			}
 		}
 	}
 	if !is_cancelled(ctx) && ctx.failure.code == .None {

@@ -5,22 +5,15 @@ import "../snapshot"
 import "../syntax"
 
 Session :: struct {
-	files:      ^snapshot.Request_Files,
-	cache:      ^Cache,
-	token:      ^cancellation.Token,
-	program:    ^Program,
-	kept:       int,
-	asked_from: ^syntax.File,
-	home:       Maybe(string),
+	files:   ^snapshot.Request_Files,
+	cache:   ^Cache,
+	token:   ^cancellation.Token,
+	program: ^Program,
+	kept:    int,
 }
 
 begin :: proc(files: ^snapshot.Request_Files, cache: ^Cache, token: ^cancellation.Token) -> Session {
 	return {files = files, cache = cache, token = token}
-}
-
-ask_from :: proc(session: ^Session, file: ^syntax.File) {
-	session.asked_from = file
-	session.home = nil
 }
 
 end :: proc(session: ^Session) {

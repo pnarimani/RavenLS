@@ -25,7 +25,7 @@ TRIGGERS := []string{"(", ","}
 RETRIGGERS := []string{")", "="}
 
 @(private = "file")
-METHODS := []request.Method{request.method("textDocument/signatureHelp", help, follows_program = true)}
+METHODS := []request.Method{request.method("textDocument/signatureHelp", help)}
 
 @(private = "file")
 help :: proc(ctx: ^request.Context, params: lsp.Text_Document_Position_Params) -> Maybe(lsp.Signature_Help) {

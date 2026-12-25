@@ -16,7 +16,7 @@ FEATURE := request.Feature {
 }
 
 @(private = "file")
-METHODS := []request.Method{request.method("textDocument/inlayHint", hints_of_range, follows_program = true)}
+METHODS := []request.Method{request.method("textDocument/inlayHint", hints_of_range)}
 
 @(private)
 Hinting :: struct {

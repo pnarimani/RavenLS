@@ -17,7 +17,7 @@ FEATURE := request.Feature {
 }
 
 @(private = "file")
-METHODS := []request.Method{request.method("textDocument/hover", explain, follows_program = true)}
+METHODS := []request.Method{request.method("textDocument/hover", explain)}
 
 @(private)
 Subject :: struct {

@@ -15,12 +15,11 @@ Speed :: enum {
 }
 
 Method :: struct {
-	name:            string,
-	stale:           Stale_Policy,
-	speed:           Speed,
-	needs_document:  bool,
-	follows_program: bool,
-	run:             proc(ctx: ^Context, id: lsp.Request_Id, params: string) -> (response: string),
+	name:           string,
+	stale:          Stale_Policy,
+	speed:          Speed,
+	needs_document: bool,
+	run:            proc(ctx: ^Context, id: lsp.Request_Id, params: string) -> (response: string),
 }
 
 Feature :: struct {
@@ -45,7 +44,6 @@ method :: proc "contextless" (
 	$handle: proc(ctx: ^Context, params: $P) -> $R,
 	stale := Stale_Policy.Cancel,
 	speed := Speed.Quick,
-	follows_program := false,
 ) -> Method {
 	run :: proc(ctx: ^Context, id: lsp.Request_Id, raw_params: string) -> (response: string) {
 		params: P
@@ -59,5 +57,5 @@ method :: proc "contextless" (
 		}
 		return lsp.encode_result(id, result)
 	}
-	return {name, stale, speed, intrinsics.type_has_field(P, "text_document"), follows_program, run}
+	return {name, stale, speed, intrinsics.type_has_field(P, "text_document"), run}
 }
