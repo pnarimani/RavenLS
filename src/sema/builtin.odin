@@ -115,6 +115,8 @@ check_builtin_call :: proc(c: ^Program, scope: ^Scope, node: ^ast.Call_Expr, sym
 	#partial switch builtin.builtin {
 	case .Offset_Of, .Offset_Of_Member:
 		return check_offset_of(c, scope, node)
+	case .Compress_Values:
+		return check_compress_values(c, scope, node, hint)
 	case .Swizzle, .Min, .Max, .Abs, .Clamp, .Complex, .Quaternion:
 	case .Intrinsic:
 		return check_intrinsic_call(c, scope, node, builtin, hint)
@@ -166,11 +168,6 @@ check_builtin_call :: proc(c: ^Program, scope: ^Scope, node: ^ast.Call_Expr, sym
 		return {mode = .Value, type = first.type}
 	case .Expand_Values:
 		return expand_values_of(c, first.type)
-	case .Compress_Values:
-		if hint != nil {
-			return {mode = .Value, type = hint}
-		}
-		return compress_values_of(c, operands[:])
 	case .Min, .Max, .Abs, .Clamp:
 		return check_extremum(c, builtin.builtin, operands[:])
 	case .Soa_Zip:
@@ -181,7 +178,7 @@ check_builtin_call :: proc(c: ^Program, scope: ^Scope, node: ^ast.Call_Expr, sym
 		return {mode = .No_Value}
 	case .Raw_Data:
 		return {mode = .Value, type = raw_data_type(c, first.type)}
-	case .None, .Offset_Of, .Offset_Of_Member, .Intrinsic:
+	case .None, .Offset_Of, .Offset_Of_Member, .Compress_Values, .Intrinsic:
 	}
 	return INVALID
 }
@@ -275,31 +272,48 @@ expand_values_of :: proc(c: ^Program, type: ^Type) -> Operand {
 }
 
 @(private = "file")
-compress_values_of :: proc(c: ^Program, operands: []Operand) -> Operand {
-	if len(operands) == 0 {
-		return INVALID
-	}
-	if len(operands) == 1 {
-		return {mode = .Value, type = default_type(operands[0].type)}
-	}
-	same := true
-	for operand in operands[1:] {
-		if !are_identical(c, operands[0].type, operand.type) {
-			same = false
-			break
+check_compress_values :: proc(c: ^Program, scope: ^Scope, node: ^ast.Call_Expr, hint: ^Type) -> Operand {
+	types := make([dynamic]^Type, 0, len(node.args), context.temp_allocator)
+	starts_with_many, is_unknown := false, false
+	for argument, i in node.args {
+		operand := check_expression(c, scope, argument)
+		if tuple, is_tuple := exact_variant(operand.type, Tuple); is_tuple && operand.mode == .Value {
+			starts_with_many ||= i == 0
+			is_unknown ||= len(tuple.types) == 0
+			append(&types, ..tuple.types)
+		} else {
+			append(&types, single_value(c, operand).type)
 		}
 	}
-	if same {
-		return {mode = .Value, type = array_of(c, default_type(operands[0].type), i64(len(operands)))}
+	if hint != nil {
+		return {mode = .Value, type = hint}
 	}
-	fields := make([]^Symbol, len(operands), c.owner.allocator)
-	for operand, i in operands {
+	if len(types) == 0 || is_unknown || slice.contains(types[:], nil) {
+		return INVALID
+	}
+	return compress_values_of(c, types[:], starts_with_many)
+}
+
+@(private = "file")
+compress_values_of :: proc(c: ^Program, types: []^Type, starts_with_many: bool) -> Operand {
+	if len(types) == 1 {
+		return {mode = .Value, type = default_type(types[0])}
+	}
+	same := !starts_with_many
+	for type in types[1:] {
+		same &&= are_identical(c, types[0], type)
+	}
+	if same {
+		return {mode = .Value, type = array_of(c, default_type(types[0]), i64(len(types)))}
+	}
+	fields := make([]^Symbol, len(types), c.owner.allocator)
+	for type, i in types {
 		field := new(Symbol, c.owner.allocator)
 		field^ = {
 			name  = fmt.aprintf("v%d", i, allocator = c.owner.allocator),
 			kind  = .Field,
 			state = .Resolved,
-			type  = default_type(operand.type),
+			type  = default_type(type),
 		}
 		fields[i] = field
 	}

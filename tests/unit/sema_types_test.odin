@@ -427,6 +427,48 @@ main :: proc() {
 }
 
 @(test)
+compress_values_takes_every_value_of_its_arguments :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+Position :: struct { x: int, y: f32 }
+Same :: struct { x, y: int }
+Single :: struct { x: int }
+
+two :: proc() -> (int, string) { return 1, "a" }
+pair :: proc() -> (int, int) { return 1, 2 }
+chosen :: proc() -> (int, bool) #optional_ok { return 1, true }
+
+main :: proc(position: Position, same: Same, single: Single, count: int, values: [2]int) {
+	a := compress_values(two())
+	<type: struct {v0: int, v1: string}|a|>
+	b := compress_values(**position)
+	<type: struct {v0: int, v1: f32}|b|>
+	c := compress_values(**position, 3)
+	<type: struct {v0: int, v1: f32, v2: int}|c|>
+	d := compress_values(pair())
+	<type: struct {v0: int, v1: int}|d|>
+	e := compress_values(**same, count)
+	<type: struct {v0: int, v1: int, v2: int}|e|>
+	f := compress_values(count, **same)
+	<type: [3]int|f|>
+	g := compress_values(**values)
+	<type: struct {v0: int, v1: int}|g|>
+	h := compress_values("a", pair())
+	<type: struct {v0: string, v1: int, v2: int}|h|>
+	i := compress_values(**single, count)
+	<type: [2]int|i|>
+	j := compress_values(**single)
+	<type: int|j|>
+	k := compress_values(chosen())
+	<type: int|k|>
+	l := compress_values((pair()))
+	<type: struct {v0: int, v1: int}|l|>
+}
+`)
+}
+
+@(test)
 matrices_multiply_to_matrices :: proc(t: ^testing.T) {
 	expect_resolution(t, `
 package game

@@ -63,3 +63,35 @@ main :: proc(position: Position) {
 }
 `)
 }
+
+@(test)
+inlay_hints_show_every_value_that_compression_takes :: proc(t: ^testing.T) {
+	source := `
+package game
+
+Position :: struct { x: int, y: f32 }
+
+two :: proc() -> (int, string) { return 1, "a" }
+
+main :: proc(position: Position) {
+	a := compress_values(two())
+	b := compress_values(**position)
+	c := compress_values(missing(), 2)
+}
+`
+	client := start_server(t, source)
+	defer stop_server(client)
+	expect_hints(client, `
+package game
+
+Position :: struct { x: int, y: f32 }
+
+two :: proc() -> (int, string) { return 1, "a" }
+
+main :: proc(position: Position) {
+	a«: struct {v0: int, v1: string}» := compress_values(two())
+	b«: struct {v0: int, v1: f32}» := compress_values(**position)
+	c := compress_values(missing(), 2)
+}
+`)
+}

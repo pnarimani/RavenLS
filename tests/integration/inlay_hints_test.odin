@@ -39,3 +39,20 @@ main :: proc(position: Position) {
 }
 `)
 }
+
+@(test)
+hints_of_compressed_values_take_every_value_in_half_typed_code :: proc(t: ^testing.T) {
+	expect_hints(t, `
+package game
+
+Position :: struct { x: int, y: f32 }
+
+two :: proc() -> (int, string) { return 1, "a" }
+
+main :: proc(position: Position) {
+	a«: struct {v0: int, v1: string}» := compress_values(two())
+	b«: struct {v0: int, v1: f32}» := compress_values(**position)
+	c := compress_values(missing(), 2)
+	d := compress_values(
+`)
+}
