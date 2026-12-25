@@ -108,7 +108,8 @@ a_refused_rename_says_why :: proc(t: ^testing.T) {
 	params.new_name = "other"
 	answer, _ := testkit.wait_for_answer(client, testkit.send_request(client, "textDocument/rename", params))
 	testing.expect_value(t, testkit.error_code_of(answer), lsp.Error_Code.Request_Failed)
-	testing.expectf(t, strings.contains(answer.error, "already declared in game/other.odin:3"), "%s", answer.error)
+	message, _ := strings.replace_all(answer.error, `\\`, "/", context.temp_allocator)
+	testing.expectf(t, strings.contains(message, "already declared in game/other.odin:3"), "%s", answer.error)
 }
 
 @(test)

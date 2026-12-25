@@ -7,8 +7,9 @@ import "core:sync"
 import "core:testing"
 import "core:thread"
 
-RAVENLS := Binary{"RAVENLS_BINARY", "bin/ravenls"}
-ECHO_SERVER := Binary{"ECHO_SERVER_BINARY", "bin/echo-server"}
+RAVENLS := Binary{"RAVENLS_BINARY", "bin/ravenls" + EXECUTABLE_SUFFIX}
+ECHO_SERVER := Binary{"ECHO_SERVER_BINARY", "bin/echo-server" + EXECUTABLE_SUFFIX}
+EXECUTABLE_SUFFIX :: ".exe" when ODIN_OS == .Windows else ""
 EXIT_TIMEOUT :: ANSWER_TIMEOUT
 
 Binary :: struct {
@@ -34,6 +35,7 @@ connect_to_binary :: proc(t: ^testing.T, files: []Project_File, which := RAVENLS
 	if binary == "" {
 		binary = which.default_path
 	}
+	binary, _ = os.get_absolute_path(binary, client.allocator)
 	ignore_broken_pipes()
 	fmt.assertf(os.exists(binary), "%s does not exist: build it first, or set %s", binary, which.variable)
 
@@ -64,6 +66,8 @@ spawn :: proc(server: ^Server_Process, binary: string) {
 	child_input, own_input, input_error := os.pipe()
 	own_output, child_output, output_error := os.pipe()
 	fmt.assertf(input_error == nil && output_error == nil, "could not create pipes")
+	keep_private_end(own_input)
+	keep_private_end(own_output)
 	process, error := os.process_start({command = {binary}, stdin = child_input, stdout = child_output, stderr = os.stderr})
 	fmt.assertf(error == nil, "could not start %s: %v", binary, error)
 	_ = os.close(child_input)

@@ -106,6 +106,9 @@ main :: proc() { game.heal("five") }
 
 @(test)
 a_missing_compiler_is_mentioned_once :: proc(t: ^testing.T) {
+	if testkit.skipped_on_windows() {
+		return
+	}
 	client := testkit.start_with_environment(t, "PATH=/nowhere", `
 === main.odin
 package game
@@ -130,6 +133,9 @@ package base
 
 @(test)
 without_a_temporary_directory_saved_code_is_checked :: proc(t: ^testing.T) {
+	if testkit.skipped_on_windows() {
+		return
+	}
 	client := testkit.start_with_environment(t, "TMPDIR=/nowhere", `
 package game
 
