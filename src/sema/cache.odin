@@ -29,6 +29,7 @@ Cache :: struct {
 	programs:         arenas.Pool,
 	mutex:            sync.Mutex,
 	known:            map[syntax.File_Id]Known_Table,
+	newest:           map[string]syntax.File_Id,
 	idle:             [dynamic]^Program,
 	table_budget:     int,
 	table_memory:     int,
@@ -48,6 +49,7 @@ Known_Table :: struct {
 @(private)
 Declaration_Table :: struct {
 	using declarations: Declarations,
+	path:               string,
 	arena:              ^virtual.Arena,
 	pool:               ^arenas.Pool,
 	reference_count:    int,
@@ -63,6 +65,7 @@ init_cache :: proc(cache: ^Cache, table_budget := TABLE_BUDGET, budget := PROGRA
 	cache.step_limit = MAX_STEPS
 	cache.library_interval = LIBRARY_INTERVAL
 	cache.known = make(map[syntax.File_Id]Known_Table, allocator)
+	cache.newest = make(map[string]syntax.File_Id, allocator)
 	cache.idle = make([dynamic]^Program, allocator)
 }
 
@@ -111,6 +114,7 @@ destroy_cache :: proc(cache: ^Cache) {
 		release_table(known.table)
 	}
 	delete(cache.known)
+	delete(cache.newest)
 	arenas.destroy(&cache.programs)
 	arenas.destroy(&cache.tables)
 }
@@ -178,14 +182,26 @@ take_table :: proc(cache: ^Cache, file: ^syntax.File) -> ^Declaration_Table {
 		release_table(table)
 		return retain_table(winner.table)
 	}
+	if newest, has_newest := cache.newest[file.path]; has_newest {
+		if newest > file.id {
+			return table
+		}
+		forget_table(cache, newest)
+	}
 	cache.clock += 1
 	cache.known[file.id] = {table, cache.clock}
+	cache.newest[table.path] = file.id
 	cache.table_memory += memory_of_table(table)
 	retain_table(table)
 	for cache.table_memory > cache.table_budget && len(cache.known) > 0 {
 		forget_least_used(cache)
 	}
 	return table
+}
+
+remembered_tables :: proc(cache: ^Cache) -> int {
+	sync.guard(&cache.mutex)
+	return len(cache.known)
 }
 
 remembered_declarations :: proc(cache: ^Cache) -> int {
@@ -232,9 +248,16 @@ forget_least_used :: proc(cache: ^Cache) {
 			oldest, oldest_use = id, known.last_used
 		}
 	}
-	cache.table_memory -= memory_of_table(cache.known[oldest].table)
-	release_table(cache.known[oldest].table)
-	delete_key(&cache.known, oldest)
+	forget_table(cache, oldest)
+}
+
+@(private = "file")
+forget_table :: proc(cache: ^Cache, id: syntax.File_Id) {
+	table := cache.known[id].table
+	cache.table_memory -= memory_of_table(table)
+	delete_key(&cache.known, id)
+	delete_key(&cache.newest, table.path)
+	release_table(table)
 }
 
 @(private = "file")
@@ -243,6 +266,7 @@ create_table :: proc(pool: ^arenas.Pool, file: ^syntax.File) -> ^Declaration_Tab
 	allocator := virtual.arena_allocator(arena)
 	table := new(Declaration_Table, allocator)
 	table.arena = arena
+	table.path = clone_string(file.path, allocator)
 	table.pool = pool
 	table.reference_count = 1
 	collect_declarations(&table.declarations, file, allocator)

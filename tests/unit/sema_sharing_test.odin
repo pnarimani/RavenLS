@@ -4,6 +4,7 @@ import "../../src/arenas"
 import "../../src/cancellation"
 import "../../src/sema"
 import "../../src/snapshot"
+import "../../src/syntax"
 import "../testkit"
 import "base:runtime"
 import "core:mem"
@@ -463,4 +464,35 @@ a_growing_request_replaces_idle_programs :: proc(t: ^testing.T) {
 	read_library(&shared.resolver.session, "core/net")
 	read_library(&shared.resolver.session, "core/strings")
 	testing.expect_value(t, len(shared.resolver.cache.idle), 0)
+}
+
+@(test)
+a_late_request_for_an_old_version_does_not_replace_the_newest_declarations :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	shared := open_shared()
+	defer close_shared(shared)
+	resolver := shared.resolver
+	cache := &resolver.cache
+	names_with :: proc(shared: Shared, file: ^syntax.File) -> int {
+		view := shared.resolver.view^
+		view.open_files = {file}
+		files := snapshot.begin_files(&view)
+		defer snapshot.end_files(&files)
+		session := new(sema.Session)
+		session^ = sema.begin(&files, &shared.resolver.cache, &shared.resolver.token)
+		defer sema.end(session)
+		return len(sema.names_in(session, file))
+	}
+	path := testkit.path_in(resolver.directory, "main.odin")
+	old := syntax.create(&resolver.documents, path, 1, "package game\n\nfirst :: 1\n")
+	new := syntax.create(&resolver.documents, path, 2, "package game\n\nfirst :: 1\nsecond :: 2\n")
+	defer syntax.release(old)
+	defer syntax.release(new)
+	testing.expect_value(t, names_with(shared, old), 1)
+	testing.expect(t, old.id in cache.known)
+	testing.expect_value(t, names_with(shared, new), 2)
+	testing.expect(t, new.id in cache.known && old.id not_in cache.known)
+	testing.expect_value(t, names_with(shared, old), 1)
+	testing.expect(t, new.id in cache.known && old.id not_in cache.known)
+	testing.expect_value(t, len(cache.newest), len(cache.known))
 }

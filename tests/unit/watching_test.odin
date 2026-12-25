@@ -9,6 +9,7 @@ import "../../src/workspace"
 import "../testkit"
 import "core:fmt"
 import "core:slice"
+import "core:strings"
 import "core:sync"
 import "core:testing"
 import "core:time"
@@ -16,11 +17,12 @@ import "core:time"
 @(private = "file")
 Memory_In_Use :: struct {
 	files, packages, file_budget, package_budget: int,
+	tables, table_memory: int,
 }
 
 @(private = "file")
 tell_memory :: proc(ctx: ^request.Context, params: struct {}) -> Memory_In_Use {
-	return {workspace.loaded_memory(ctx.view.sources), sema.idle_memory(ctx.resolver.cache), workspace.source_budget(ctx.view.sources), sema.room_in(ctx.resolver.cache)}
+	return {workspace.loaded_memory(ctx.view.sources), sema.idle_memory(ctx.resolver.cache), workspace.source_budget(ctx.view.sources), sema.room_in(ctx.resolver.cache), sema.remembered_tables(ctx.resolver.cache), sema.remembered_declarations(ctx.resolver.cache)}
 }
 
 @(private = "file")
@@ -155,4 +157,27 @@ editing_goes_on_while_the_pressure_changes_all_the_time :: proc(t: ^testing.T) {
 		testkit.change_document(client, "main.odin", fmt.tprintf("%s\nx_%d := 1\nbroken :: proc( {{\n", CODE, i))
 		ask_for_hover(client)
 	}
+}
+
+@(test)
+edits_leave_no_declarations_of_earlier_versions_behind :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	EDITS :: 200
+	simulated := Simulated{.Plenty}
+	client := open_code(t, &simulated)
+	defer testkit.disconnect(client)
+	code := strings.builder_make()
+	strings.write_string(&code, CODE)
+	for i in 0 ..< 1_000 {
+		fmt.sbprintf(&code, "\nvalue_%d :: proc(count: int) -> int {{\n\treturn count\n}}\n", i)
+	}
+	testkit.change_document(client, "main.odin", strings.to_string(code))
+	ask_for_hover(client)
+	before := memory_in(client)
+	for i in 0 ..< EDITS {
+		testkit.change_document(client, "main.odin", fmt.tprintf("%s\nx_%d := 1\n", strings.to_string(code), i))
+		ask_for_hover(client)
+	}
+	after := memory_in(client)
+	testing.expectf(t, after.tables <= before.tables + 1, "%d edits turned %d tables into %d, from %d to %d bytes", EDITS, before.tables, after.tables, before.table_memory, after.table_memory)
 }
