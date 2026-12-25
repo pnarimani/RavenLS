@@ -104,8 +104,7 @@ Summary :: struct {
 MAX_PARAMETERS :: 64
 
 Knowledge :: struct {
-	bodies:    map[Procedure_Key]^Body,
-	summaries: map[Procedure_Key]^Summary,
+	bodies: map[Procedure_Key]^Body,
 }
 
 @(private)
@@ -113,6 +112,7 @@ Analysis :: struct {
 	using knowledge: ^Knowledge,
 	session:         ^sema.Session,
 	reach:           Reach,
+	summaries:       map[Procedure_Key]^Summary,
 	tentative:       [dynamic]Procedure_Key,
 	depth:           int,
 	started:         map[Procedure_Key]bool,
@@ -128,12 +128,12 @@ find :: proc(session: ^sema.Session, file: ^syntax.File, reach: Reach, start := 
 	known := knowledge if knowledge != nil else &only_here
 	if known.bodies == nil {
 		known.bodies = make(map[Procedure_Key]^Body)
-		known.summaries = make(map[Procedure_Key]^Summary)
 	}
 	analysis := Analysis {
 		knowledge = known,
 		session   = session,
 		reach     = reach,
+		summaries = make(map[Procedure_Key]^Summary),
 		tentative = make([dynamic]Procedure_Key),
 		started   = make(map[Procedure_Key]bool),
 		findings  = make([dynamic]Finding),

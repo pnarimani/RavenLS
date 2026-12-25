@@ -135,3 +135,96 @@ a_search_for_mistakes_that_is_cut_off_says_so :: proc(t: ^testing.T) {
 	defer testkit.close_checked_project(project)
 	testkit.expect_check(project, {arguments = {"game/file_3.odin"}, output = "No problems in 1 file\n", messages = "note: game/file_3.odin is too complex to find every mistake with coroutines in it.\n"})
 }
+
+@(test)
+programs_next_to_files_without_main_do_not_mix_up_their_procedures :: proc(t: ^testing.T) {
+	testkit.expect_one_check(t, strings.concatenate({`
+=== tools/a.odin
+package a
+
+import "../co"
+
+helper :: proc() {
+	co.wait(1)
+}
+
+main :: proc() {
+	co.start(helper)
+}
+=== tools/b.odin
+package b
+
+import "../co"
+
+helper :: proc() {}
+
+run :: proc() {
+	defer done()
+	helper()
+}
+
+done :: proc() {}
+
+main :: proc() {
+	co.start(run)
+}
+=== tools/one.odin
+package one
+=== tools/two.odin
+package two
+`, testkit.COROUTINE_LIBRARY}, context.temp_allocator), {
+		arguments = {"tools/b.odin"},
+		output = "No problems in 1 file\n",
+		messages = "note: The files in tools were checked one by one, because main is declared in a.odin and b.odin. If they belong together, keep only one main.\n",
+	})
+}
+
+@(test)
+procedures_that_call_each_other_hide_no_mistake_in_another_file :: proc(t: ^testing.T) {
+	project := testkit.open_checked_project(t, strings.concatenate({`
+=== game/a.odin
+package game
+
+import "core:fmt"
+
+first :: proc() {
+	ping(fmt.tprintf("a"), 3)
+}
+=== game/b.odin
+package game
+
+import "core:fmt"
+
+second :: proc() {
+	pong(fmt.tprintf("b"), 3)
+}
+=== game/pair.odin
+package game
+
+import "../co"
+
+ping :: proc(text: string, n: int) {
+	pong(text, n)
+	co.wait(1)
+	use(text)
+}
+
+pong :: proc(text: string, n: int) {
+	if n > 0 {
+		ping(text, n - 1)
+	}
+}
+
+use :: proc(text: string) {}
+`, testkit.COROUTINE_LIBRARY}, context.temp_allocator))
+	defer testkit.close_checked_project(project)
+	FIRST :: `game/a.odin:6:7: warning: This temporary memory may be reused while 'ping' is paused
+    game/pair.odin:8:6: 'ping' uses it here
+`
+	SECOND :: `game/b.odin:6:7: warning: This temporary memory may be reused while 'pong' is paused
+    game/pair.odin:8:6: 'ping' uses it here
+`
+	testkit.expect_check(project, {arguments = {"game/a.odin"}, output = FIRST + "1 warning in 1 file\n", exit_code = 1})
+	testkit.expect_check(project, {arguments = {"game/b.odin"}, output = SECOND + "1 warning in 1 file\n", exit_code = 1})
+	testkit.expect_check(project, {output = FIRST + SECOND + "2 warnings in 5 files\n", exit_code = 1})
+}
