@@ -474,6 +474,23 @@ delete_parameter_refuses_values_that_come_from_one_call :: proc(t: ^testing.T) {
 }
 
 @(test)
+delete_parameter_refuses_values_of_one_call_behind_other_values_of_a_variadic_one :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, DELETE_PARAMETER, "one of the values of 'pair()' is the argument of 'rest'", `
+ package game
+
+ f :: proc(a: int, <|>rest: ..int) {}
+
+ pair :: proc() -> (int, int) {
+ 	return 1, 2
+ }
+
+ run :: proc() {
+ 	f(0, 1, pair())
+ }
+`, is_indexed = true)
+}
+
+@(test)
 delete_parameter_refuses_names_that_others_need :: proc(t: ^testing.T) {
 	expect_refused_refactoring(t, DELETE_PARAMETER, "'x' declares 'T', which is used", `
  package game

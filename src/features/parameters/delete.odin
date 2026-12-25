@@ -363,7 +363,7 @@ delete_from_call :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call, de
 	for argument, i in arguments {
 		is_deleted := parameter_of(parameters, argument) == deletion.at
 		if argument.name == "" && argument.count > 1 {
-			covers := argument.slot <= deletion.at && (deletion.at < argument.slot + argument.count || parameters[deletion.at].is_variadic)
+			covers := deletion.at < argument.slot + argument.count && (argument.slot <= deletion.at || parameters[deletion.at].is_variadic)
 			if covers {
 				value := syntax.source_of(work.file, argument.value)
 				refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("one of the values of '%s' is the argument of '%s'", value, deletion.name))
