@@ -177,3 +177,11 @@ the_binary_offers_omitempty_only_after_the_name_of_a_json_key :: proc(t: ^testin
 		stop_server(client)
 	}
 }
+
+@(test)
+the_binary_offers_typed_constants_no_attribute_of_types :: proc(t: ^testing.T) {
+	source := "\npackage game\n\nColor :: struct { r: u8 }\n\n@(<|>)\nRED :: Color{1}\n"
+	client := start_server(t, source)
+	defer stop_server(client)
+	expect_completions(client, source, {"private", "tag"}, {"deprecated", "objc_class", "raddbg_type_view"})
+}

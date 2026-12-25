@@ -2,6 +2,7 @@ package unit_tests
 
 import "../../src/lsp"
 import "../testkit"
+import "core:strings"
 import "core:testing"
 
 @(private = "file")
@@ -194,4 +195,33 @@ alignment_asks_for_its_value :: proc(t: ^testing.T) {
 +@(align=$1)
  x: int
 `)
+}
+
+@(private = "file")
+TYPES_AND_VALUES :: `package game
+
+Color :: struct { r, g: u8 }
+Pool :: struct($T: typeid) { values: []T }
+red: Color
+`
+
+@(test)
+typed_constants_take_only_the_attributes_of_constants :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	constants := []string{"RED :: Color{1, 0}", "LIMIT :: i64(5)", "SIZES :: [2]int{1, 2}", "PAIR :: struct{x: int}{1}", "NONE :: Unknown{}", "SIZE :: size_of(Color)"}
+	for constant in constants {
+		expect_completions(t, strings.concatenate({TYPES_AND_VALUES, "@(<|>)\n", constant, "\n"}), {"private", "tag"}, {"deprecated", "objc_class", "raddbg_type_view"})
+		expect_no_completions(t, strings.concatenate({TYPES_AND_VALUES, "@(dep<|>\n", constant, "\n"}))
+		expect_completions(t, strings.concatenate({TYPES_AND_VALUES, "@<|>\n", constant, "\n"}), {"private"}, {"deprecated"})
+		expect_completions(t, strings.concatenate({TYPES_AND_VALUES, "main :: proc() {\n\t@(<|>)\n\t", constant, "\n}\n"}), {"tag"}, {"deprecated", "objc_class"})
+	}
+}
+
+@(test)
+names_for_types_keep_the_attributes_of_types :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	types := []string{"T :: Color", "T :: Pool(int)", "T :: type_of(red)", "T :: [2]int", "T :: struct{x: int}", "T :: #type proc()", "T :: Unknown(int)"}
+	for type in types {
+		expect_completions(t, strings.concatenate({TYPES_AND_VALUES, "@(<|>)\n", type, "\n"}), {"deprecated", "objc_class"})
+	}
 }

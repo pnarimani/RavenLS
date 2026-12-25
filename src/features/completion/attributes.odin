@@ -339,6 +339,7 @@ inspect_declaration :: proc(c: ^Completer) -> Declaration {
 
 @(private = "file")
 declaration_after_name :: proc(c: ^Completer, r: ^Reader, base: int) -> Declaration {
+	name := base + r.token.pos.offset
 	advance(r)
 	for r.token.kind == .Comma {
 		advance(r)
@@ -355,6 +356,9 @@ declaration_after_name :: proc(c: ^Completer, r: ^Reader, base: int) -> Declarat
 	advance(r)
 	if r.token.kind == .Colon {
 		advance(r)
+		if declaration, ok := declared_value(c, name); ok {
+			return declaration
+		}
 		return value_declaration(c, r, base)
 	}
 	if r.token.kind == .Eq {
@@ -393,6 +397,24 @@ typed_declaration :: proc(r: ^Reader) -> Declaration {
 }
 
 @(private = "file")
+declared_value :: proc(c: ^Completer, name: int) -> (declaration: Declaration, ok: bool) {
+	symbol := sema.symbol_at(c.session, c.ctx.file, name)
+	if symbol == nil {
+		return
+	}
+	type := sema.type_of(c.session, symbol)
+	#partial switch symbol.kind {
+	case .Type:
+		return {subjects = {.Type}, is_known = true}, true
+	case .Constant:
+		if type != nil {
+			return {subjects = {.Constant}, is_known = true}, true
+		}
+	}
+	return
+}
+
+@(private = "file")
 value_declaration :: proc(c: ^Completer, r: ^Reader, base: int) -> Declaration {
 	if r.token.kind == .Semicolon || r.token.kind == .EOF {
 		return {subjects = ANY_VALUE, is_known = false}
@@ -412,6 +434,9 @@ value_declaration :: proc(c: ^Completer, r: ^Reader, base: int) -> Declaration {
 	if r.token.kind == .Semicolon || r.token.kind == .EOF {
 		return {subjects = ANY_VALUE, is_known = false}
 	}
+	if r.token.kind != .Proc && ends_in_literal(r^) {
+		return {subjects = {.Constant}, is_known = true}
+	}
 	#partial switch r.token.kind {
 	case .Proc:
 		return procedure_declaration(c, r, base)
@@ -426,6 +451,7 @@ value_declaration :: proc(c: ^Completer, r: ^Reader, base: int) -> Declaration {
 @(private = "file")
 identifier_declaration :: proc(c: ^Completer, r: ^Reader, base: int) -> Declaration {
 	offset := base + r.token.pos.offset
+	name := r.token.text
 	advance(r)
 	for r.token.kind == .Period {
 		advance(r)
@@ -433,9 +459,21 @@ identifier_declaration :: proc(c: ^Completer, r: ^Reader, base: int) -> Declarat
 			break
 		}
 		offset = base + r.token.pos.offset
+		name = ""
 		advance(r)
 	}
-	if symbol := sema.symbol_at(c.session, c.ctx.file, offset); symbol != nil {
+	symbol := sema.symbol_at(c.session, c.ctx.file, offset)
+	if symbol == nil && name != "" {
+		symbol = symbol_in_reach(c, name)
+	}
+	#partial switch r.token.kind {
+	case .Open_Paren:
+		if symbol != nil && gives_a_value(symbol) {
+			return {subjects = {.Constant}, is_known = true}
+		}
+		return {subjects = {.Type, .Constant}, is_known = true}
+	}
+	if symbol != nil {
 		#partial switch symbol.kind {
 		case .Type:
 			return {subjects = {.Type}, is_known = true}
@@ -446,6 +484,49 @@ identifier_declaration :: proc(c: ^Completer, r: ^Reader, base: int) -> Declarat
 		}
 	}
 	return {subjects = {.Type, .Constant}, is_known = true}
+}
+
+@(private = "file")
+gives_a_value :: proc(symbol: ^sema.Symbol) -> bool {
+	#partial switch symbol.kind {
+	case .Type:
+		return symbol.generic == nil
+	case .Builtin:
+		return symbol.name != "type_of"
+	}
+	return false
+}
+
+@(private = "file")
+symbol_in_reach :: proc(c: ^Completer, name: string) -> ^sema.Symbol {
+	for visible in sema.visible_names(c.session, c.ctx.file, c.start, context.temp_allocator) {
+		if visible.symbol.name == name {
+			sema.type_of(c.session, visible.symbol)
+			return visible.symbol
+		}
+	}
+	return nil
+}
+
+@(private = "file")
+ends_in_literal :: proc(reader: Reader) -> bool {
+	r := reader
+	depth, braces, bodies := 0, 0, 0
+	for r.token.kind != .EOF && !(depth == 0 && r.token.kind == .Semicolon) {
+		#partial switch r.token.kind {
+		case .Open_Brace:
+			braces += int(depth == 0)
+			depth += 1
+		case .Open_Paren, .Open_Bracket:
+			depth += 1
+		case .Close_Brace, .Close_Paren, .Close_Bracket:
+			depth -= 1
+		case .Struct, .Union, .Enum, .Bit_Field:
+			bodies += int(depth == 0)
+		}
+		advance(&r)
+	}
+	return braces > bodies
 }
 
 @(private = "file")
