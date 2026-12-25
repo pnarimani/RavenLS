@@ -356,10 +356,7 @@ declaration_after_name :: proc(c: ^Completer, r: ^Reader, base: int) -> Declarat
 	advance(r)
 	if r.token.kind == .Colon {
 		advance(r)
-		if declaration, ok := declared_value(c, name); ok {
-			return declaration
-		}
-		return value_declaration(c, r, base)
+		return value_declaration(c, r, base, name)
 	}
 	if r.token.kind == .Eq {
 		return {subjects = {.Variable}, is_known = true, has_initializer = true}
@@ -415,7 +412,7 @@ declared_value :: proc(c: ^Completer, name: int) -> (declaration: Declaration, o
 }
 
 @(private = "file")
-value_declaration :: proc(c: ^Completer, r: ^Reader, base: int) -> Declaration {
+value_declaration :: proc(c: ^Completer, r: ^Reader, base, name: int) -> Declaration {
 	if r.token.kind == .Semicolon || r.token.kind == .EOF {
 		return {subjects = ANY_VALUE, is_known = false}
 	}
@@ -434,8 +431,13 @@ value_declaration :: proc(c: ^Completer, r: ^Reader, base: int) -> Declaration {
 	if r.token.kind == .Semicolon || r.token.kind == .EOF {
 		return {subjects = ANY_VALUE, is_known = false}
 	}
-	if r.token.kind != .Proc && ends_in_literal(r^) {
-		return {subjects = {.Constant}, is_known = true}
+	if r.token.kind != .Proc {
+		if declaration, ok := declared_value(c, name); ok {
+			return declaration
+		}
+		if ends_in_literal(r^) {
+			return {subjects = {.Constant}, is_known = true}
+		}
 	}
 	#partial switch r.token.kind {
 	case .Proc:

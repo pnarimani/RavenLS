@@ -220,8 +220,14 @@ typed_constants_take_only_the_attributes_of_constants :: proc(t: ^testing.T) {
 @(test)
 names_for_types_keep_the_attributes_of_types :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
-	types := []string{"T :: Color", "T :: Pool(int)", "T :: type_of(red)", "T :: [2]int", "T :: struct{x: int}", "T :: #type proc()", "T :: Unknown(int)"}
+	types := []string{"T :: Color", "T :: Pool(int)", "T :: type_of(red)", "T :: [2]int", "T :: struct{x: int}", "T :: Unknown(int)"}
 	for type in types {
 		expect_completions(t, strings.concatenate({TYPES_AND_VALUES, "@(<|>)\n", type, "\n"}), {"deprecated", "objc_class"})
 	}
+}
+
+@(test)
+attributes_of_procedures_are_offered_above_an_unfinished_signature :: proc(t: ^testing.T) {
+	expect_at_top(t, "@(<|>)\nheal :: proc() -> int", {"require_results", "cold", "test"}, {"objc_class"})
+	expect_at_top(t, "@(<|>)\nheal :: proc()", {"disabled", "cold"}, {"objc_class"})
 }

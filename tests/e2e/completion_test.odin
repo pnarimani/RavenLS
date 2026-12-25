@@ -185,3 +185,11 @@ the_binary_offers_typed_constants_no_attribute_of_types :: proc(t: ^testing.T) {
 	defer stop_server(client)
 	expect_completions(client, source, {"private", "tag"}, {"deprecated", "objc_class", "raddbg_type_view"})
 }
+
+@(test)
+the_binary_offers_procedure_attributes_above_an_unfinished_signature :: proc(t: ^testing.T) {
+	source := "\npackage game\n\n@(<|>)\nheal :: proc() -> int\n"
+	client := start_server(t, source)
+	defer stop_server(client)
+	expect_completions(client, source, {"require_results", "cold"}, {"objc_class"})
+}
