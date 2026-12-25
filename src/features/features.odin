@@ -15,6 +15,7 @@ import "imports"
 import "inlay_hints"
 import "invert_if"
 import "links"
+import "parameters"
 import "paths"
 import "references"
 import "rename"
@@ -41,6 +42,7 @@ ALL := []request.Feature{
 	inlay_hints.FEATURE,
 	invert_if.FEATURE,
 	links.FEATURE,
+	parameters.FEATURE,
 	paths.FEATURE,
 	references.FEATURE,
 	rename.FEATURE,

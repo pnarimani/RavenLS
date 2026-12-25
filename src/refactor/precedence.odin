@@ -101,13 +101,25 @@ needs_parentheses :: proc(code: string, path: []^ast.Node, value: ^ast.Node) -> 
 	if len(path) > 1 && level_of(value) < level_needed(path[len(path) - 2], place) {
 		return true
 	}
-	if unary, is_unary := value.derived.(^ast.Unary_Expr); is_unary && (unary.op.kind == .Sub || unary.op.kind == .And) {
-		before, _ := syntax.extent_of(place)
-		if before > 0 && before <= len(code) && code[before - 1] == unary.op.text[0] {
-			return true
-		}
+	before, _ := syntax.extent_of(place)
+	if sign := leading_sign(value); sign != 0 && before > 0 && before <= len(code) && code[before - 1] == sign {
+		return true
 	}
 	return has_bare_braces(value) && is_in_header(path)
+}
+
+@(private = "file")
+leading_sign :: proc(node: ^ast.Node) -> u8 {
+	#partial switch value in node.derived {
+	case ^ast.Unary_Expr:
+		#partial switch value.op.kind {
+		case .Add, .Sub, .And:
+			return value.op.text[0]
+		}
+	case ^ast.Binary_Expr:
+		return leading_sign(value.left)
+	}
+	return 0
 }
 
 @(private = "file")

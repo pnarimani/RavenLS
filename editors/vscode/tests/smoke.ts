@@ -193,6 +193,21 @@ const featureChecks: Record<string, (feature: Feature, place: Place) => Promise<
 		writeFileSync(path, before);
 	},
 
+	'refactoring': async (feature, { document, position }) => {
+		const before = document.getText();
+		await eventually(async () => {
+			if (document.getText() === before) {
+				const refactor = vscode.CodeActionKind.Refactor.value;
+				const actions = await ask<vscode.CodeAction[]>('vscode.executeCodeActionProvider', document.uri, new vscode.Range(position, position), refactor, 10);
+				const edit = actions.find(({ title }) => title === feature.title)?.edit;
+				if (edit !== undefined) {
+					await vscode.workspace.applyEdit(edit);
+				}
+			}
+			return document.getText();
+		}, feature.expect);
+	},
+
 	'rewrite': async (feature, { document, position }) => {
 		await eventually(async () => {
 			const actions = await ask<vscode.CodeAction[]>('vscode.executeCodeActionProvider', document.uri, new vscode.Range(position, position));
@@ -215,11 +230,22 @@ const featureChecks: Record<string, (feature: Feature, place: Place) => Promise<
 		};
 		await eventually(async () => {
 			const offered = await ask<vscode.CodeAction[]>('vscode.executeCodeActionProvider', document.uri, selection, extract);
-			if (offered[0]?.title !== feature.title) {
+			const at = offered.findIndex(({ title }) => title === feature.title);
+			if (at < 0) {
 				return offered.map(({ title }) => title).join('\n');
 			}
 			editor.selection = selection;
-			await vscode.commands.executeCommand('editor.action.codeAction', { kind: extract, apply: 'first' });
+			if (at === 0) {
+				await vscode.commands.executeCommand('editor.action.codeAction', { kind: extract, apply: 'first' });
+			} else {
+				const resolved = await ask<vscode.CodeAction[]>('vscode.executeCodeActionProvider', document.uri, selection, extract, at + 1);
+				const action = resolved[at];
+				if (action?.edit === undefined || action.command === undefined) {
+					return `${feature.title} comes without an edit and a command`;
+				}
+				await vscode.workspace.applyEdit(action.edit);
+				await vscode.commands.executeCommand(action.command.command, ...action.command.arguments ?? []);
+			}
 			await until(() => renamed !== '', 'the editor does not start to rename');
 			return `renaming ${renamed}`;
 		}, feature.expect);

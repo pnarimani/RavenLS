@@ -185,3 +185,22 @@ a_small_file_does_not_keep_the_memory_of_a_large_one_before_it :: proc(t: ^testi
 	kept := int(small.arena.curr_block.committed)
 	testing.expectf(t, kept <= 2 * syntax.memory_of(small), "a file of %d bytes keeps %d bytes", syntax.memory_of(small), kept)
 }
+
+@(test)
+parsing_a_short_body_again_takes_little_memory :: proc(t: ^testing.T) {
+	pool: arenas.Pool
+	arenas.init(&pool, syntax.ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+	file := syntax.create(&pool, "main.odin", 1, "package game\nmain :: proc() {\n\tcount += 1\n}\n")
+	defer syntax.release(file)
+	syntax.skip_bodies(file)
+	main := value_named(file, "main").derived.(^ast.Proc_Lit)
+
+	tracker: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&tracker, context.temp_allocator)
+	defer mem.tracking_allocator_destroy(&tracker)
+	context.allocator = mem.tracking_allocator(&tracker)
+	body := syntax.PARSE_AGAIN.find(syntax.PARSE_AGAIN.data, file, main)
+	testing.expect(t, len(body.derived.(^ast.Block_Stmt).stmts) == 1)
+	testing.expectf(t, tracker.total_memory_allocated < 4 << 10, "%d bytes allocated", tracker.total_memory_allocated)
+}

@@ -197,11 +197,20 @@ singular :: proc(name: string) -> string {
 }
 
 free_name :: proc(ctx: ^request.Context, found: ^Scan, at: int, base: string) -> string {
+	return free_name_in(ctx, {{found, at}}, base)
+}
+
+Scope :: struct {
+	found: ^Scan,
+	at:    int,
+}
+
+free_name_in :: proc(ctx: ^request.Context, scopes: []Scope, base: string) -> string {
 	declared: []index.Declaration
 	if ctx.view.index != nil {
-		declared = index.declarations_in_package(ctx.view.index, workspace.directory_of(found.file.path), context.temp_allocator)
+		declared = index.declarations_in_package(ctx.view.index, workspace.directory_of(scopes[0].found.file.path), context.temp_allocator)
 	}
-	for i in 1 ..= MAX_TRIES {
+	next: for i in 1 ..= MAX_TRIES {
 		name := base
 		if i > 1 {
 			buffer := strings.builder_make()
@@ -209,9 +218,12 @@ free_name :: proc(ctx: ^request.Context, found: ^Scan, at: int, base: string) ->
 			strings.write_int(&buffer, i)
 			name = strings.to_string(buffer)
 		}
-		if is_name_free(found, at, name, declared) {
-			return name
+		for scope in scopes {
+			if !is_name_free(scope.found, scope.at, name, declared) {
+				continue next
+			}
 		}
+		return name
 	}
 	return ""
 }

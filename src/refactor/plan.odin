@@ -43,6 +43,7 @@ Plan :: struct {
 	watched:      [dynamic]string,
 	also:         [dynamic]string,
 	imports:      [dynamic]^File_Imports,
+	inspection:   Inspection,
 	is_sorted:    bool,
 }
 

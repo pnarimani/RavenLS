@@ -61,10 +61,17 @@ walk_with_bodies :: proc(visitor: ^ast.Visitor, file: ^File, node: ^ast.Node, bo
 	ast.walk(&inner, node)
 }
 
+@(private = "file")
+NODE_BYTES_PER_SOURCE_BYTE :: 64
+
 PARSE_AGAIN := Body_Finder{find = parse_body_once}
 
 @(private = "file")
 parse_body_once :: proc(data: rawptr, file: ^File, literal: ^ast.Proc_Lit) -> ^ast.Stmt {
 	memory: Body_Memory
+	if is_body_skipped(file, literal) {
+		length := literal.body.end.offset - literal.body.pos.offset
+		memory.nodes = make([]byte, clamp(length * NODE_BYTES_PER_SOURCE_BYTE, 1 << 10, parser.NODE_CHUNK_SIZE))
+	}
 	return parse_body(file, literal, &memory)
 }

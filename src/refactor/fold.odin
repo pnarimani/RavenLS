@@ -130,6 +130,169 @@ compute_around :: proc(session: ^sema.Session, file: ^syntax.File, path: []^ast.
 	return result, at, true
 }
 
+compile_problem :: proc(session: ^sema.Session, file: ^syntax.File, expression: ^ast.Expr) -> (problem: string) {
+	Walk :: struct {
+		session: ^sema.Session,
+		file:    ^syntax.File,
+		problem: string,
+	}
+	walk := Walk{session = session, file = file}
+	visitor := ast.Visitor {
+		data = &walk,
+		visit = proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
+			walk := (^Walk)(visitor.data)
+			if node == nil || walk.problem != "" {
+				return nil
+			}
+			walk.problem = node_problem(walk.session, walk.file, node)
+			return visitor
+		},
+	}
+	ast.walk(&visitor, expression)
+	return walk.problem
+}
+
+@(private = "file")
+node_problem :: proc(session: ^sema.Session, file: ^syntax.File, node: ^ast.Node) -> string {
+	OVERFLOW :: "a constant would not fit its type"
+	#partial switch value in node.derived {
+	case ^ast.Binary_Expr:
+		#partial switch value.op.kind {
+		case .Quo, .Mod, .Mod_Mod:
+			if divisor, known := constant_of(session, file, value.right); known {
+				if number, is_number := sema.as_float(divisor); is_number && number == 0 {
+					return "a division by zero would be written"
+				}
+			}
+		}
+		if !sema.is_comparison(value.op.kind) && !is_range_operator(value.op.kind) {
+			if result, known := constant_of(session, file, value); known && !is_held_by(session, file, value, result) {
+				return OVERFLOW
+			}
+		}
+	case ^ast.Unary_Expr:
+		if value.op.kind == .Sub {
+			if result, known := constant_of(session, file, value); known && !is_held_by(session, file, value, result) {
+				return OVERFLOW
+			}
+		}
+	case ^ast.Call_Expr:
+		if is_conversion(session, file, value) {
+			if result, known := constant_of(session, file, value.args[0]); known && !is_held_by(session, file, value, result) {
+				return OVERFLOW
+			}
+		}
+	case ^ast.Type_Cast:
+		if value.tok.kind != .Transmute {
+			if result, known := constant_of(session, file, value.expr); known && !is_held_by(session, file, value, result) {
+				return OVERFLOW
+			}
+		}
+	case ^ast.Index_Expr:
+		if index, known := constant_of(session, file, value.index); known {
+			number := index.(i128) or_break
+			count := sequence_length(session, file, value.expr) or_break
+			if number < 0 || count >= 0 && number >= count {
+				return "a constant index would be out of range"
+			}
+		}
+	case ^ast.Slice_Expr:
+		return slice_problem(session, file, value)
+	}
+	return ""
+}
+
+@(private = "file")
+slice_problem :: proc(session: ^sema.Session, file: ^syntax.File, sliced: ^ast.Slice_Expr) -> string {
+	OUT_OF_RANGE :: "a constant slice bound would be out of range"
+	type := sema.base_type(sema.type_of_expression(session, file, sliced.expr))
+	takes_negative := false
+	if type != nil {
+		_, takes_negative = type.variant.(sema.Multi_Pointer)
+	}
+	count, is_sequence := sequence_length(session, file, sliced.expr)
+	lowest: i128
+	has_lowest: bool
+	for bound, i in ([]^ast.Expr{sliced.low, sliced.high}) {
+		if bound == nil {
+			continue
+		}
+		result := constant_of(session, file, bound) or_continue
+		number := result.(i128) or_continue
+		if number < 0 && !takes_negative || is_sequence && count >= 0 && number > count || has_lowest && lowest > number {
+			return OUT_OF_RANGE
+		}
+		if i == 0 {
+			lowest, has_lowest = number, true
+		}
+	}
+	return ""
+}
+
+@(private = "file")
+constant_of :: proc(session: ^sema.Session, file: ^syntax.File, node: ^ast.Expr) -> (result: sema.Value, known: bool) {
+	#partial switch value in node.derived {
+	case ^ast.Paren_Expr:
+		return constant_of(session, file, value.expr)
+	case ^ast.Unary_Expr:
+		inner := constant_of(session, file, value.expr) or_return
+		return negated(value.op.kind, inner)
+	case ^ast.Binary_Expr:
+		if is_range_operator(value.op.kind) {
+			return
+		}
+		left := constant_of(session, file, value.left) or_return
+		right := constant_of(session, file, value.right) or_return
+		return evaluate(value.op.kind, left, right, sema.type_of_expression(session, file, value))
+	}
+	operand := sema.operand_of_expression(session, file, node) or_return
+	if operand.mode != .Constant || operand.value == nil {
+		return
+	}
+	return operand.value, true
+}
+
+@(private = "file")
+is_held_by :: proc(session: ^sema.Session, file: ^syntax.File, node: ^ast.Expr, result: sema.Value) -> bool {
+	lowest, highest, is_limited := integer_limits(sema.type_of_expression(session, file, node))
+	if !is_limited {
+		return true
+	}
+	#partial switch number in result {
+	case i128:
+		return lowest <= number && number <= highest
+	case f64:
+		return f64(lowest) <= number && number <= f64(highest) && number == f64(i128(number))
+	}
+	return true
+}
+
+@(private = "file")
+sequence_length :: proc(session: ^sema.Session, file: ^syntax.File, indexed: ^ast.Expr) -> (count: i128, ok: bool) {
+	type := sema.base_type(sema.type_of_expression(session, file, indexed))
+	if type != nil {
+		if pointer, is_pointer := type.variant.(sema.Pointer); is_pointer {
+			type = sema.base_type(pointer.element)
+		}
+	}
+	if type != nil {
+		#partial switch variant in type.variant {
+		case sema.Array:
+			return i128(variant.count), true
+		case sema.Slice, sema.Dynamic_Array:
+			return -1, true
+		case sema.Map:
+			return
+		}
+	}
+	if constant, known := constant_of(session, file, indexed); known {
+		if text, is_string := constant.(string); is_string {
+			return i128(len(text)), true
+		}
+	}
+	return
+}
+
 @(private = "file")
 is_alike_operand :: proc(session: ^sema.Session, file: ^syntax.File, other: ^ast.Expr, type: ^sema.Type, default_name: string) -> bool {
 	name, is_dependent := dependence(session, file, other)
