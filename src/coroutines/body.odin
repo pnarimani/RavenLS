@@ -2,15 +2,15 @@ package coroutines
 
 @(private)
 Body :: struct {
-	procedure:            Procedure,
-	parameters:           []int,
-	steps:                []Step,
-	calls:                [dynamic]^Call,
-	loops:                [dynamic]^Loop,
-	reads:                map[int]int,
-	sets_allocator:       bool,
-	sets_temporary:       bool,
-	runs_coroutines:      bool,
+	procedure:       Procedure,
+	parameters:      []int,
+	steps:           []Step,
+	calls:           [dynamic]^Call,
+	loops:           [dynamic]^Loop,
+	reads:           map[int]int,
+	sets_allocator:  bool,
+	sets_temporary:  bool,
+	runs_coroutines: bool,
 }
 
 @(private)

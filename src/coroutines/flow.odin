@@ -32,17 +32,17 @@ State :: struct {
 
 @(private)
 Frame :: struct {
-	label:       string,
-	loop:        ^Loop,
-	is_open:     bool,
-	depth:       int,
-	exit, next:  State,
+	label:      string,
+	loop:       ^Loop,
+	is_open:    bool,
+	depth:      int,
+	exit, next: State,
 }
 
 @(private)
 Pending :: struct {
-	deferred:   ^Deferred,
-	guard:      ^Call,
+	deferred: ^Deferred,
+	guard:    ^Call,
 }
 
 @(private)

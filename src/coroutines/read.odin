@@ -7,13 +7,13 @@ import "core:os"
 
 @(private)
 Reader :: struct {
-	analysis:  ^Analysis,
-	session:   ^sema.Session,
-	file:      ^syntax.File,
-	body:      ^Body,
-	steps:     [dynamic]Step,
-	targets:   [dynamic]Target,
-	borrowed:  map[int]bool,
+	analysis: ^Analysis,
+	session:  ^sema.Session,
+	file:     ^syntax.File,
+	body:     ^Body,
+	steps:    [dynamic]Step,
+	targets:  [dynamic]Target,
+	borrowed: map[int]bool,
 }
 
 @(private)
