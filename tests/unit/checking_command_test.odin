@@ -35,14 +35,20 @@ a_single_file_is_checked_on_its_own :: proc(t: ^testing.T) {
 
 @(test)
 the_configuration_reaches_the_compiler :: proc(t: ^testing.T) {
-	target, _ := workspace.parse_target("windows_amd64")
+	when ODIN_OS == .Windows {
+		target_name :: "linux_amd64"
+	} else {
+		target_name :: "windows_amd64"
+	}
+	target, _ := workspace.parse_target(target_name)
+	engine := workspace.canonical_path(#directory, context.temp_allocator)
 	settings := workspace.Settings {
 		target = target,
-		collections = {{"base", "/odin/base"}, {"core", "/odin/core"}, {"engine", #directory}, {"gone", #directory + "/gone"}, {"vendor", "/odin/vendor"}},
+		collections = {{"base", "/odin/base"}, {"core", "/odin/core"}, {"engine", engine}, {"gone", strings.concatenate({engine, "/gone"}, context.temp_allocator)}, {"vendor", "/odin/vendor"}},
 		defines = {{"DEBUG_MENU", "true"}, {"TITLE", "My Game"}},
 		check_flags = {"-vet", "-strict-style"},
 	}
-	expected := strings.concatenate({"/odin/odin check /game -json-errors -no-entry-point -max-error-count:1000 -target:windows_amd64 -collection:engine=", #directory, " -define:DEBUG_MENU=true -define:TITLE=My Game -vet -strict-style"}, context.temp_allocator)
+	expected := strings.concatenate({"/odin/odin check /game -json-errors -no-entry-point -max-error-count:1000 -target:", target_name, " -collection:engine=", engine, " -define:DEBUG_MENU=true -define:TITLE=My Game -vet -strict-style"}, context.temp_allocator)
 	expect_command(t, settings, {packages = {"/game"}}, expected, {.Json_Errors})
 }
 
