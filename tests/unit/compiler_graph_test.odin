@@ -309,6 +309,19 @@ independent_programs_in_one_folder_are_checked_file_by_file :: proc(t: ^testing.
 }
 
 @(test)
+closed_programs_in_one_folder_are_checked_file_by_file_on_request :: proc(t: ^testing.T) {
+	trial: Trial_Workspace
+	open_workspace(&trial, t, SCRIPTS)
+	defer close_workspace(&trial)
+	trial.conflicts = {"scripts/clean.odin", "mixed/one.odin"}
+	trial.graph.checks_closed_programs = true
+	for name in ([]string{"scripts", "mixed", "game"}) {
+		compiler.want_directory(&trial.graph, trial.view, path_of(&trial, name))
+	}
+	testing.expect_value(t, check_everything(&trial), "game mixed scripts, mixed/one.odin, mixed/two.odin, scripts/build.odin, scripts/clean.odin, game")
+}
+
+@(test)
 folders_that_only_look_like_scripts_are_checked_as_packages :: proc(t: ^testing.T) {
 	trial: Trial_Workspace
 	open_workspace(&trial, t, SCRIPTS)

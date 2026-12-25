@@ -1,0 +1,66 @@
+package testkit
+
+import "../../src/check"
+import "base:runtime"
+import "core:fmt"
+import "core:os"
+import "core:strings"
+import "core:testing"
+
+Check_Run :: struct {
+	arguments: []string,
+	folder:    string,
+	output:    string,
+	messages:  string,
+	exit_code: int,
+}
+
+Checked_Project :: struct {
+	t:         ^testing.T,
+	directory: string,
+	binary:    string,
+}
+
+open_checked_project :: proc(t: ^testing.T, source: string, uses_binary := false, loc := #caller_location) -> (project: Checked_Project) {
+	context.allocator = context.temp_allocator
+	project.t = t
+	project.directory = create_directory(parse_or_report(t, source, loc))
+	if uses_binary {
+		binary := os.get_env(RAVENLS.variable, context.allocator)
+		project.binary, _ = os.get_absolute_path(binary if binary != "" else RAVENLS.default_path, context.allocator)
+	}
+	return
+}
+
+close_checked_project :: proc(project: Checked_Project) {
+	remove_directory(project.directory)
+}
+
+expect_check :: proc(project: Checked_Project, expected: Check_Run, loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	answer := run_check(project, expected.arguments, expected.folder)
+	output := strings.trim_prefix(expected.output, "\n")
+	messages := strings.trim_prefix(expected.messages, "\n")
+	testing.expectf(project.t, answer.output == output, "the output is\n%s\nnot\n%s", answer.output, output, loc = loc)
+	testing.expectf(project.t, answer.messages == messages, "the messages are\n%s\nnot\n%s", answer.messages, messages, loc = loc)
+	testing.expectf(project.t, answer.exit_code == expected.exit_code, "the exit code is %d, not %d", answer.exit_code, expected.exit_code, loc = loc)
+}
+
+run_check :: proc(project: Checked_Project, arguments: []string, folder := "", environment: []string = nil, allocator := context.temp_allocator) -> check.Answer {
+	directory := path_in(project.directory, folder, context.temp_allocator)
+	if project.binary == "" {
+		return check.run(arguments, directory, allocator = allocator)
+	}
+	command := make([dynamic]string, context.temp_allocator)
+	append(&command, project.binary, "check")
+	append(&command, ..arguments)
+	state, output, messages, error := os.process_exec({command = command[:], working_dir = directory, env = environment}, allocator)
+	fmt.assertf(error == nil, "could not run %s: %v", project.binary, error)
+	return {string(output), string(messages), state.exit_code}
+}
+
+expect_one_check :: proc(t: ^testing.T, source: string, expected: Check_Run, loc: runtime.Source_Code_Location = #caller_location) {
+	project := open_checked_project(t, source, loc = loc)
+	defer close_checked_project(project)
+	expect_check(project, expected, loc)
+}

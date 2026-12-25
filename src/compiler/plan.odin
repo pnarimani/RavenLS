@@ -25,7 +25,7 @@ next_check :: proc(graph: ^Graph, view: ^snapshot.View, abilities: Abilities, al
 		if node.state != .Wanted {
 			continue
 		}
-		if !has_work(node) {
+		if !has_work(graph, node) {
 			node.state = .Checked
 			continue
 		}
@@ -43,7 +43,7 @@ next_check :: proc(graph: ^Graph, view: ^snapshot.View, abilities: Abilities, al
 		}
 		if urgency == .Script {
 			check.nodes = nodes[:1]
-			check.single_file = unchecked_script(nodes[0]).path
+			check.single_file = unchecked_script(graph, nodes[0]).path
 			return check, true
 		}
 		limit := MAX_PACKAGES_PER_CHECK if .Several_Packages in abilities && !nodes[0].is_alone else 1
@@ -144,17 +144,17 @@ urgency_of :: proc(node: ^Node) -> Urgency {
 }
 
 @(private = "file")
-has_work :: proc(node: ^Node) -> bool {
+has_work :: proc(graph: ^Graph, node: ^Node) -> bool {
 	if node.is_script {
-		return unchecked_script(node) != nil
+		return unchecked_script(graph, node) != nil
 	}
 	return takes_part(node)
 }
 
 @(private = "file")
-unchecked_script :: proc(node: ^Node) -> ^Code_File {
+unchecked_script :: proc(graph: ^Graph, node: ^Node) -> ^Code_File {
 	for &file in node.files {
-		if file.is_included && file.is_open && !file.is_checked {
+		if file.is_included && (file.is_open || graph.checks_closed_programs) && !file.is_checked {
 			return &file
 		}
 	}

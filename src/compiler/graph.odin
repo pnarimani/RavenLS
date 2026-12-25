@@ -54,13 +54,14 @@ Code_File :: struct {
 }
 
 Graph :: struct {
-	nodes:       map[string]^Node,
-	is_complete: bool,
-	is_walking:  bool,
-	walk:        workspace.Package_Walk,
-	last_mark:   int,
-	reader:      workspace.Bulk_Reader,
-	allocator:   runtime.Allocator,
+	nodes:                  map[string]^Node,
+	checks_closed_programs: bool,
+	is_complete:            bool,
+	is_walking:             bool,
+	walk:                   workspace.Package_Walk,
+	last_mark:              int,
+	reader:                 workspace.Bulk_Reader,
+	allocator:              runtime.Allocator,
 }
 
 init_graph :: proc(graph: ^Graph, allocator := context.allocator) {
