@@ -1,5 +1,7 @@
 package e2e_tests
 
+import "../testkit"
+import "core:strings"
 import "core:testing"
 
 @(test)
@@ -53,4 +55,34 @@ hover_explains_alignment_and_field_tags :: proc(t: ^testing.T) {
 	client = start_server(t, alignment)
 	expect_hover(client, alignment, "Sets the alignment of the variable in bytes.")
 	stop_server(client)
+}
+
+@(test)
+hover_reaches_library_code_built_for_a_root_package_without_main :: proc(t: ^testing.T) {
+	source := `
+=== specs/specs.odin
+package specs
+
+import "../lib"
+
+check_the_specs :: proc() {
+	_ = lib.wh<|>o
+}
+=== lib/a.odin
+#+build-project-name specs
+package lib
+
+who :: 1
+=== game/main.odin
+package game
+
+import "../lib"
+
+main :: proc() {}
+`
+	config := strings.concatenate({"=== odinls.json\n", testkit.odin_root_config(testkit.fixture_root(context.temp_allocator)), "\n"}, context.temp_allocator)
+	client := start_server(t, strings.concatenate({source, config}, context.temp_allocator))
+	defer stop_server(client)
+	expect_symbol_search(client, "check_the_specs", {"function specs.check_the_specs"})
+	expect_hover(client, source, "who :: 1")
 }

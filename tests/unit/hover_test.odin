@@ -428,3 +428,60 @@ without_closing_brace :: proc(source: string) -> string {
 	shortened, _ := strings.replace(source, "en()\n}", "en(\n", 1)
 	return shortened
 }
+
+@(private = "file")
+LIBRARY_OF_A_PROGRAM_AND_ITS_SPECS :: `
+=== specs/specs.odin
+package specs
+
+import "../lib"
+
+check :: proc() {
+	_ = lib.wh<|>o
+}
+=== lib/a.odin
+#+build-project-name specs
+package lib
+
+who :: 1
+=== game/main.odin
+package game
+
+import "../lib"
+
+main :: proc() {}
+`
+
+@(test)
+a_package_without_main_that_nothing_imports_builds_the_library_too :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	half_typed, _ := strings.replace(LIBRARY_OF_A_PROGRAM_AND_ITS_SPECS, "o\n}", "o(\n", 1)
+	for source in ([]string{LIBRARY_OF_A_PROGRAM_AND_ITS_SPECS, half_typed}) {
+		files, _ := testkit.parse_project(source)
+		client := testkit.start_indexed_project(t, files)
+		defer testkit.disconnect(client)
+		expect_hover(client, source, "who :: 1")
+	}
+}
+
+@(test)
+a_package_that_nothing_imports_is_compiled_under_its_own_name :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	source := `
+=== specs/specs.odin
+package specs
+
+check :: proc() {
+	_ = <|>hidden
+}
+=== specs/a.odin
+#+build-project-name !specs
+package specs
+
+hidden :: 1
+`
+	files, _ := testkit.parse_project(source)
+	client := testkit.start_indexed_project(t, files)
+	defer testkit.disconnect(client)
+	expect_no_hover(client, source)
+}

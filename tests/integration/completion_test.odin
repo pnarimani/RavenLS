@@ -250,3 +250,37 @@ completion_offers_procedure_attributes_above_an_unfinished_signature :: proc(t: 
 completion_gives_diverging_procedures_no_results_while_half_typed :: proc(t: ^testing.T) {
 	expect_completions(t, "package game\n\n@(<|>)\ndie :: proc() -> ! {\n\tfor {\n", {"disabled", "cold"}, {"require_results"})
 }
+
+@(test)
+completion_offers_library_code_for_a_root_package_without_main :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	source := `
+=== specs/specs.odin
+package specs
+
+import "../lib"
+
+check :: proc() {
+	lib.<|>
+=== lib/a.odin
+#+build-project-name specs
+package lib
+
+help :: proc() {}
+=== lib/b.odin
+#+build-project-name other
+package lib
+
+hidden :: proc() {}
+=== game/main.odin
+package game
+
+import "../lib"
+
+main :: proc() {}
+`
+	files, _ := testkit.parse_project(source)
+	client := testkit.start_indexed_project(t, files)
+	defer testkit.disconnect(client)
+	expect_completions(client, source, {"help"}, {"hidden"})
+}
