@@ -23,11 +23,12 @@ Reading :: struct {
 }
 
 Reader :: struct {
-	data: rawptr,
-	read: proc(data: rawptr) -> Reading,
+	data:     rawptr,
+	read:     proc(data: rawptr) -> Reading,
+	interval: time.Duration,
 }
 
-THIS :: Reader{nil, read_this}
+THIS :: Reader{nil, read_this, time.Second}
 
 CALM_BEFORE_GROWTH :: 30 * time.Second
 

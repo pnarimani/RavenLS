@@ -2,6 +2,7 @@ package indexing
 
 import "../../cancellation"
 import "../../index"
+import "../../machine"
 import "../../service"
 import "../../syntax"
 import "../../workspace"
@@ -52,7 +53,7 @@ start_build :: proc(indexing: ^Indexing) -> ^Build {
 	build.host = indexing.host
 	build.settings = workspace.retain_settings(indexing.settings)
 	build.reference_count = 2
-	workspace.init_bulk_reader(&build.reader, allocator = indexing.host.allocator)
+	workspace.init_bulk_reader(&build.reader, machine.limits_now(build.host.machine).reading, allocator = indexing.host.allocator)
 	service.submit(build.host, divide_work, build, release_build, .Requested)
 	return build
 }

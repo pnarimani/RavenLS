@@ -83,6 +83,13 @@
 			"type": "boolean",
 			"description": "Warn about mistakes with coroutines, such as a defer that is skipped if the coroutine is stopped while it is paused. On unless set to false.",
 			"default": true
+		},
+		"check_delay": {
+			"type": "integer",
+			"description": "Milliseconds between the last edit and the start of the compiler, which finds the errors. Unless set, 50 while the computer is plugged in and 150 on battery.",
+			"minimum": 0,
+			"maximum": 5000,
+			"examples": [100]
 		}
 	}
 }

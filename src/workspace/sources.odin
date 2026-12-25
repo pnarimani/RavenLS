@@ -372,3 +372,8 @@ find_oldest_unused :: proc(sources: ^Sources, newest: ^syntax.File) -> ^Source {
 	}
 	return nil
 }
+
+source_budget :: proc(sources: ^Sources) -> int {
+	sync.guard(&sources.mutex)
+	return sources.budget
+}

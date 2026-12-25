@@ -2,6 +2,8 @@ package unit_tests
 
 import "../../src/arenas"
 import "../../src/cancellation"
+import "../../src/machine"
+import "../../src/services/checking"
 import "../../src/snapshot"
 import "../../src/syntax"
 import "../../src/workspace"
@@ -151,6 +153,10 @@ mistakes_in_the_configuration_are_explained :: proc(t: ^testing.T) {
 		{`{"format": {"line_width": 5}}`, `format setting "line_width" must be between 20 and 1000`},
 		{`{"format": {"tab_width": "4"}}`, `format setting "tab_width" must be between 1 and 16`},
 		{`{"format": {"alignment": ""}}`, `format setting "alignment" must be one of ["keep", "always", "never"]`},
+		{`{"check_delay": -1}`, `setting "check_delay" must be between 0 and 5000`},
+		{`{"check_delay": 5001}`, `setting "check_delay" must be between 0 and 5000`},
+		{`{"check_delay": 0.5}`, `setting "check_delay" must be between 0 and 5000`},
+		{`{"check_delay": "50"}`, `setting "check_delay" must be between 0 and 5000`},
 		{`{"inlay_hint_types": true}`, `unknown setting "inlay_hint_types"`},
 		{`{"inlay_hints": {"loops": true}}`, `unknown setting "loops"`},
 		{`{"inlay_hints": {"loop_types": 1}}`, `has the wrong type`},
@@ -161,6 +167,31 @@ mistakes_in_the_configuration_are_explained :: proc(t: ^testing.T) {
 		defer close_project(&project)
 		found := len(project.settings.problems) == 1 && strings.contains(project.settings.problems[0], c.problem)
 		testing.expectf(t, found, "%s: expected a problem about %q, got %q", c.config, c.problem, project.settings.problems)
+	}
+}
+
+@(test)
+the_pause_before_a_check_follows_the_power_unless_it_is_configured :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	Case :: struct {
+		config:   string,
+		power:    machine.Power,
+		expected: int,
+	}
+	for c in ([]Case {
+			{`{}`, .Unknown, 150},
+			{`{}`, .Battery, 150},
+			{`{}`, .Plugged_In, 50},
+			{`{"check_delay": null}`, .Plugged_In, 50},
+			{`{"check_delay": 0}`, .Battery, 0},
+			{`{"check_delay": 700}`, .Plugged_In, 700},
+			{`{"check_delay": 9000}`, .Plugged_In, 50},
+		}) {
+		project: Project
+		open_project(t, &project, strings.concatenate({"\n=== ravenls.json\n", c.config, "\n"}))
+		defer close_project(&project)
+		pause := checking.typing_pause(project.settings, c.power)
+		testing.expectf(t, pause == time.Duration(c.expected) * time.Millisecond, "%s with %v: %v", c.config, c.power, pause)
 	}
 }
 

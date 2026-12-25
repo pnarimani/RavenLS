@@ -64,13 +64,13 @@ read_number :: proc(setting: ^int, name: string, value: json.Value, least, most:
 	setting^ = number
 }
 
-@(private = "file")
+@(private)
 is_unset :: proc(value: json.Value) -> bool {
 	_, is_null := value.(json.Null)
 	return value == nil || is_null
 }
 
-@(private = "file")
+@(private)
 whole_number :: proc(value: json.Value) -> (number: int, ok: bool) {
 	#partial switch content in value {
 	case json.Integer:

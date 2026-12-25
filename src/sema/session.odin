@@ -9,7 +9,6 @@ Session :: struct {
 	cache:   ^Cache,
 	token:   ^cancellation.Token,
 	program: ^Program,
-	kept:    int,
 }
 
 begin :: proc(files: ^snapshot.Request_Files, cache: ^Cache, token: ^cancellation.Token) -> Session {
@@ -39,14 +38,9 @@ program_of :: proc(session: ^Session) -> ^Program {
 	return session.program
 }
 
-keep_at_most :: proc(session: ^Session, budget: int) {
-	session.kept = budget
-}
-
 @(private)
 budget_of :: proc(session: ^Session) -> int {
-	room := room_in(session.cache)
-	return min(session.kept, room) if session.kept > 0 else room
+	return room_in(session.cache)
 }
 
 is_loaded :: proc(session: ^Session, directory: string) -> bool {

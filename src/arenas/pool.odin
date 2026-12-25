@@ -46,6 +46,10 @@ destroy :: proc(pool: ^Pool) {
 	delete(pool.released)
 }
 
+keep_at_most :: proc(pool: ^Pool, bytes: uint) {
+	sync.atomic_store(&pool.limits.keep_bytes, bytes)
+}
+
 give_back_free :: proc(pool: ^Pool) {
 	sync.guard(&pool.mutex)
 	for arena in pool.free {
@@ -93,10 +97,11 @@ live_count :: proc(pool: ^Pool) -> int {
 @(private)
 recycle :: proc(pool: ^Pool, arena: ^virtual.Arena) -> bool {
 	virtual.arena_free_all(arena)
-	if arena.curr_block == nil || arena.kind == .Growing && arena.curr_block.reserved > pool.limits.keep_bytes {
+	keep_bytes := sync.atomic_load(&pool.limits.keep_bytes)
+	if arena.curr_block == nil || arena.kind == .Growing && arena.curr_block.reserved > keep_bytes {
 		return false
 	}
-	virtual.arena_trim(arena, pool.limits.keep_bytes)
+	virtual.arena_trim(arena, keep_bytes)
 	sync.guard(&pool.mutex)
 	if len(pool.free) == pool.limits.max_free {
 		return false

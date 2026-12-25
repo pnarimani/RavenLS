@@ -4,6 +4,7 @@ import "../arenas"
 import "../cancellation"
 import "../index"
 import "../lsp"
+import "../machine"
 import "../snapshot"
 import "../syntax"
 import "../threads"
@@ -25,6 +26,7 @@ Host :: struct {
 	client:     ^lsp.Client,
 	allocator:  runtime.Allocator,
 	index_pool: ^arenas.Pool,
+	machine:    ^machine.State,
 	server:     rawptr,
 	procedures: Host_Procedures,
 }
