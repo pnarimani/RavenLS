@@ -14,7 +14,7 @@ A fast language server for [Odin](https://odin-lang.org).
 - Organize imports, and quick fixes for missing and unused ones
 - A quick fix that adds `context = runtime.default_context()` to `proc "c"` and other procedures without a context
 - Formatter for files, selections and as you type, [configurable per project](docs/CONFIG.md#formatter)
-- Semantic highlighting and inlay hints for types and parameter names
+- Semantic highlighting and inlay hints for parameter names, types and values, switched per place
 - Greyed out `when` branches and files that your target does not compile
 
 It stays fast in large projects: most answers take [under 10ms](docs/PERFORMANCE.md).
