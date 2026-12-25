@@ -58,7 +58,10 @@ begin :: proc(recorder: ^Recorder) {
 }
 
 end :: proc(recorder: ^Recorder) {
-	elapsed := time.tick_since(recorder.started)
+	record(recorder, time.tick_since(recorder.started))
+}
+
+record :: proc(recorder: ^Recorder, elapsed: time.Duration) {
 	if recorder.skipped < WARMUP_COUNT {
 		recorder.skipped += 1
 		return

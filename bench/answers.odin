@@ -12,6 +12,7 @@ ANSWER_LIMIT :: 10 * time.Millisecond
 HOVER_ANYWHERE :: Benchmark{"hover at any place of 5,000 lines", Latency{QUICK_LIMIT, 2_000, hover_anywhere}}
 HOVER_AFTER_EDIT :: Benchmark{"edit to hover", Latency{QUICK_LIMIT, 500, hover_after_edit}}
 HOVER_IN_A_LARGE_CACHE :: Benchmark{"resolve under the cursor with base and core cached", Latency{2 * time.Millisecond, 1_000, resolve_in_a_large_cache}}
+WAIT_WHILE_GIVING_BACK :: Benchmark{"longest wait while memory is given back", Latency{5 * time.Millisecond, 3, wait_while_memory_is_given_back}}
 GIVE_BACK_MEMORY :: Benchmark{"give back the memory of base and core", Latency{200 * time.Millisecond, 2, give_back_memory}}
 EDITS_MEMORY :: Benchmark{"memory after 1,000 edits with plenty of memory", Memory{90 << 20, edit_and_hover}}
 HOVER_LARGE_STRUCT :: Benchmark{"edit to hover on a struct of 700 fields", Latency{QUICK_LIMIT, 500, hover_large_struct}}

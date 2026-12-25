@@ -8,6 +8,7 @@ import "../src/sema"
 import "../src/server"
 import "../src/snapshot"
 import "../src/syntax"
+import "../src/threads"
 import "../src/workspace"
 import "../tests/testkit"
 import "core:encoding/json"
@@ -322,6 +323,49 @@ resolve_in_a_large_cache :: proc(recorder: ^Recorder) {
 		symbol := sema.symbol_at(&resolver.session, main_file(project), name.start)
 		end(recorder)
 		recorder.is_failed ||= name.symbol != nil && symbol == nil
+		free_all(context.temp_allocator)
+	}
+}
+
+@(private = "file")
+Waiting :: struct {
+	sources: ^workspace.Sources,
+	is_over: bool,
+	longest: time.Duration,
+}
+
+@(private = "file")
+ask_for_changes :: proc(waiting: ^Waiting) {
+	threads.set_urgency(.Interactive)
+	for !sync.atomic_load(&waiting.is_over) {
+		started := time.tick_now()
+		_ = workspace.changes_in(waiting.sources, "")
+		waiting.longest = max(waiting.longest, time.tick_since(started))
+		time.sleep(20 * time.Microsecond)
+	}
+}
+
+wait_while_memory_is_given_back :: proc(recorder: ^Recorder) {
+	recorder.skipped = WARMUP_COUNT
+	for next_sample(recorder) {
+		project := open_project()
+		resolver := project.resolver
+		resolve_libraries(resolver, restart)
+		testkit.end_resolving(resolver)
+		before := workspace.loaded_memory(&resolver.sources)
+		sema.forget_programs(&resolver.cache)
+		waiting := Waiting {
+			sources = &resolver.sources,
+		}
+		thread := threads.start(&waiting, ask_for_changes)
+		workspace.limit_sources(&resolver.sources, 0)
+		workspace.trim_sources(&resolver.sources)
+		sync.atomic_store(&waiting.is_over, true)
+		threads.destroy(thread)
+		record(recorder, waiting.longest)
+		recorder.is_failed ||= workspace.loaded_memory(&resolver.sources) >= before
+		testkit.begin_resolving(resolver)
+		close_project(project)
 		free_all(context.temp_allocator)
 	}
 }
