@@ -270,6 +270,7 @@ apply_elsewhere :: proc(board: ^Board, result: Result) {
 		if !entry.is_open {
 			replace_file(entry, file_result.file)
 		} else if entry.file.text != file_result.file.text {
+			reported[entry] = entry.elsewhere.items[:]
 			continue
 		}
 		entry.is_library = file_result.is_library

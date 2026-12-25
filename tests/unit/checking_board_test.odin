@@ -673,3 +673,32 @@ forgetting_the_calling_package_removes_the_error_of_the_generic_code :: proc(t: 
 	checking.keep_only(&trial.board, {"/game/lib"}, false)
 	expect_published(&trial, CLEARED_ERROR)
 }
+
+@(private = "file")
+report_elsewhere :: proc(trial: ^Board_Trial, code, message: string, path := "/game/main.odin") {
+	context.allocator = context.temp_allocator
+	marked, problem := testkit.parse_markers(code)
+	testing.expect_value(trial.t, problem, "")
+	file := syntax.create(&trial.files, path, 0, marked.text, strings.concatenate({"file://", path}))
+	defer syntax.release(file)
+	result: checking.Result
+	problems := []checking.Problem{{start = marked.ranges[0].start, end = marked.ranges[0].end, severity = .Error, message = message, label = "windows"}}
+	result.files = {{file = file, problems = problems}}
+	checking.apply_elsewhere(&trial.board, result)
+}
+
+@(test)
+errors_of_another_profile_outlast_a_round_that_read_older_text :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+
+	type_version(&trial, 1, "package game\nx := y\n")
+	clear(&trial.published)
+	report_elsewhere(&trial, "package game\nx := <error|y|>\n", "Undeclared name: y")
+	expect_published(&trial, "/game/main.odin version 1: package game\nx := <error: [windows] Undeclared name: y|y|>\n")
+	type_version(&trial, 2, "package game\nx := y\n\n")
+	clear(&trial.published)
+	report_elsewhere(&trial, "package game\nx := <error|y|>\n", "Undeclared name: y")
+	expect_published(&trial)
+}
