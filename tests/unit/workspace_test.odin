@@ -552,9 +552,6 @@ a_change_during_a_load_is_noticed_by_the_next_load :: proc(t: ^testing.T) {
 
 @(test)
 linked_directories_are_followed_without_going_in_circles :: proc(t: ^testing.T) {
-	if testkit.skipped_on_windows() {
-		return
-	}
 	context.allocator = context.temp_allocator
 	project, _ := testkit.parse_project("\n=== main.odin\npackage main\n=== game/player.odin\npackage game\n")
 	directory := testkit.create_directory(project)
@@ -562,9 +559,9 @@ linked_directories_are_followed_without_going_in_circles :: proc(t: ^testing.T) 
 	library, _ := testkit.parse_project("\n=== render.odin\npackage render\n")
 	elsewhere := testkit.create_directory(library)
 	defer testkit.remove_directory(elsewhere)
-	testing.expect(t, os.symlink(elsewhere, join(directory, "render")) == nil)
-	testing.expect(t, os.symlink(directory, join(directory, "game", "loop")) == nil)
-	testing.expect(t, os.symlink(join(elsewhere, "render.odin"), join(directory, "game", "shared.odin")) == nil)
+	testing.expect(t, testkit.create_link(elsewhere, join(directory, "render")) == nil)
+	testing.expect(t, testkit.create_link(directory, join(directory, "game", "loop")) == nil)
+	testing.expect(t, testkit.create_link(join(elsewhere, "render.odin"), join(directory, "game", "shared.odin")) == nil)
 
 	expected := []workspace.Package{{"", directory}, {"game", join(directory, "game")}, {"render", elsewhere}}
 	packages := workspace.list_packages(directory)
@@ -810,9 +807,6 @@ a_survey_lists_the_files_and_sizes_of_every_package_at_once :: proc(t: ^testing.
 
 @(test)
 many_changed_paths_are_resolved_like_single_ones :: proc(t: ^testing.T) {
-	if testkit.skipped_on_windows() {
-		return
-	}
 	context.allocator = context.temp_allocator
 	directory := testkit.create_directory({})
 	defer testkit.remove_directory(directory)
@@ -820,8 +814,8 @@ many_changed_paths_are_resolved_like_single_ones :: proc(t: ^testing.T) {
 	defer testkit.remove_directory(elsewhere)
 	testkit.write_file(directory, "main.odin", "package main\n")
 	testkit.write_file(elsewhere, "shared.odin", "package shared\n")
-	testing.expect_value(t, os.symlink(join(elsewhere, "shared.odin"), join(directory, "linked.odin")), nil)
-	testing.expect_value(t, os.symlink(elsewhere, join(directory, "folder")), nil)
+	testing.expect_value(t, testkit.create_link(join(elsewhere, "shared.odin"), join(directory, "linked.odin")), nil)
+	testing.expect_value(t, testkit.create_link(elsewhere, join(directory, "folder")), nil)
 	directories := make(map[string]string)
 	for name in ([]string{"main.odin", "linked.odin", "folder", "folder/shared.odin", "folder/missing.odin", "gone/missing.odin", "main.odin"}) {
 		path := join(directory, name)
@@ -835,4 +829,20 @@ a_path_is_inside_a_folder_whichever_separator_it_uses :: proc(t: ^testing.T) {
 	testing.expect(t, workspace.is_inside("/project/game/main.odin", "/project/game"), "a POSIX path inside a POSIX folder")
 	testing.expect(t, !workspace.is_inside(`C:\project\game2\main.odin`, `C:\project\game`), "a sibling that starts the same way")
 	testing.expect(t, !workspace.is_inside(`C:\project\gamer`, `C:\project\game`), "a name that only starts the same way")
+}
+
+@(test)
+a_link_stands_for_the_folder_or_file_it_points_to :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	directory := testkit.create_directory(nil)
+	defer testkit.remove_directory(directory)
+	folder := testkit.path_in(directory, "real")
+	testing.expect_value(t, os.make_directory(folder), nil)
+	testkit.write_file(directory, "real/main.odin", "package real\n")
+	folder_link := testkit.path_in(directory, "link")
+	testing.expect_value(t, testkit.create_link(folder, folder_link), nil)
+	testing.expect_value(t, workspace.canonical_path(folder_link), workspace.canonical_path(folder))
+	file_link := testkit.path_in(directory, "main.odin")
+	testing.expect_value(t, testkit.create_link(testkit.path_in(folder, "main.odin"), file_link), nil)
+	testing.expect_value(t, workspace.canonical_path(file_link), workspace.canonical_path(testkit.path_in(folder, "main.odin")))
 }
