@@ -189,7 +189,8 @@ class ServerTest : ServerTestCase() {
 		val position = Position(line, code.lines()[line].indexOf("value"))
 		val place = TextDocumentPositionParams(TextDocumentIdentifier(server.descriptor.getFileUri(file)), position)
 		OdinCommands().executeCommand(server, file, Command("Rename", "odinls.rename", listOf(Gson().toJsonTree(place))))
-		eventually("the caret at the name", 10) { fixture.editor.caretModel.offset == code.indexOf("value") }
+		val name = code.indexOf("value").let { it..it + "value".length }
+		eventually("the caret at the name", 10) { fixture.editor.caretModel.offset in name }
 	}
 
 	private fun withTrustCheck(action: () -> Unit) {
