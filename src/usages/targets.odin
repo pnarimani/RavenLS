@@ -22,10 +22,10 @@ targets_with_variants :: proc(search: ^Search, subject: ^Subject) -> []workspace
 	}
 	known := make([dynamic]string, context.temp_allocator)
 	append(&known, choice_for(variants, search.view.settings.target))
-	for name in OTHER_TARGETS {
+	for name in workspace.OTHER_TARGETS {
 		target := workspace.parse_target(name) or_continue
 		choice := choice_for(variants, target)
-		is_usual := depends_on_system && target.os != search.view.settings.target.os && slice.contains(USUAL_TARGETS, name)
+		is_usual := depends_on_system && target.os != search.view.settings.target.os && slice.contains(workspace.USUAL_TARGETS, name)
 		if is_usual || brings_another_file(choice, known[:]) {
 			append(&targets, target)
 			append(&known, choice)

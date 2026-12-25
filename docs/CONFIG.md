@@ -4,7 +4,7 @@ RavenLS reads `ravenls.json` from the folder that you open in the editor. The fi
 
 ## Sample
 
-This contains every setting. Copy only what you need: `odin_root`, `collections`, `target`, `defines`, `check_flags` and `exclude` are examples, and the rest are the defaults.
+This contains every setting. Copy only what you need: `odin_root`, `collections`, `target`, `defines`, `check_flags`, `exclude`, `profiles` and `default_profile` are examples, and the rest are the defaults.
 
 ```json5
 {
@@ -21,6 +21,11 @@ This contains every setting. Copy only what you need: `odin_root`, `collections`
 	},
 	"check_flags": ["-vet", "-strict-style"],
 	"exclude": ["build", "vendored/old"],
+	"profiles": {
+		"game": {"target": "windows_amd64"},
+		"editor": {"defines": {"EDITOR": true}, "check_flags": ["-debug"]}
+	},
+	"default_profile": "editor",
 
 	// Editor
 	"inlay_hints": {
@@ -67,6 +72,23 @@ This contains every setting. Copy only what you need: `odin_root`, `collections`
 You rarely have to write `collections` by hand: if an import names an unknown collection and your workspace has a folder with that name, a quick fix adds it.
 
 Flags that would change what is checked or how it is reported are ignored with a message: `-help`, `-json-errors`, `-overlay`, `-no-entry-point`, `-file`, `-workspace`, `-target`, `-error-pos-style`, `-show-*`, `-export-*`, and `-collection` for `base`, `core` and `vendor`. Use `target` instead of `-target`.
+
+## Profiles
+
+A project that is built in several ways names each way in `profiles`. RavenLS reads your code as the active profile builds it, and turns to the others for code that the active one does not compile.
+
+| Setting | Meaning | Default |
+| --- | --- | --- |
+| `profiles` | Profiles by name. Each can set `target`, `defines` and `check_flags` | None |
+| `default_profile` | The active profile | None: the settings outside of `profiles` are active |
+
+A profile starts from the `target`, `defines` and `check_flags` outside of `profiles`. Its `target` replaces that one, its `defines` replace values of the same name, and its `check_flags` are added to the others.
+
+Code is read with the first of these that compiles it:
+
+1. The active profile.
+2. The other profiles, in the order of their names.
+3. Other targets, such as `windows_amd64`, `linux_amd64`, `darwin_arm64` and `js_wasm32`, with the defines and flags of the active profile.
 
 ## Editor
 

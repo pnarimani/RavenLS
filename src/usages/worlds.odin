@@ -11,33 +11,6 @@ import "base:runtime"
 import "core:os"
 import "core:strings"
 
-@(private, rodata)
-OTHER_TARGETS := []string {
-	"windows_amd64",
-	"linux_amd64",
-	"darwin_arm64",
-	"js_wasm32",
-	"freebsd_amd64",
-	"openbsd_amd64",
-	"netbsd_amd64",
-	"wasi_wasm32",
-	"orca_wasm32",
-	"linux_arm64",
-	"darwin_amd64",
-	"linux_i386",
-	"windows_i386",
-	"linux_arm32",
-	"linux_riscv64",
-	"freestanding_amd64_sysv",
-	"freestanding_wasm32",
-	"js_wasm64p32",
-	"freestanding_arm64",
-	"freestanding_riscv64",
-	"darwin_arm64:iphone",
-	"darwin_arm64:iphonesimulator",
-	"linux_arm64:android",
-}
-
 @(private = "file")
 SHARE_OF_A_WORLD :: 16
 
@@ -51,9 +24,6 @@ world_budget :: proc(ctx: ^request.Context) -> int {
 
 @(private)
 MAX_WORLDS :: 2
-
-@(private, rodata)
-USUAL_TARGETS := []string{"windows_amd64", "linux_amd64", "darwin_arm64", "js_wasm32"}
 
 @(private)
 World :: struct {
@@ -82,6 +52,7 @@ world_for :: proc(search: ^Search, target: workspace.Target) -> ^World {
 create_world :: proc(view: ^snapshot.View, target: workspace.Target, ctx: ^request.Context) -> ^World {
 	world := new(World)
 	world.settings = view.settings^
+	world.settings.owner = nil
 	world.settings.target = target
 	world.settings.reference_count = 1
 	arenas.init(&world.pool, workspace.LISTINGS_ARENA_LIMITS, runtime.heap_allocator())
@@ -112,7 +83,7 @@ session_for :: proc(search: ^Search, file: ^syntax.File) -> ^sema.Session {
 	if search.uses_one_target || index.is_active(file, search.view.settings.target) {
 		return search.resolver
 	}
-	for name in OTHER_TARGETS {
+	for name in workspace.OTHER_TARGETS {
 		target := workspace.parse_target(name) or_continue
 		if index.is_active(file, target) {
 			return &world_for(search, target).session
@@ -123,7 +94,7 @@ session_for :: proc(search: ^Search, file: ^syntax.File) -> ^sema.Session {
 
 @(private)
 resolve_in_other_worlds :: proc(search: ^Search, file: ^syntax.File, occurrence: ^sema.Occurrence) -> ^sema.Session {
-	for name in USUAL_TARGETS {
+	for name in workspace.USUAL_TARGETS {
 		target := workspace.parse_target(name) or_continue
 		if target.os == search.view.settings.target.os || !index.is_active(file, target) {
 			continue
