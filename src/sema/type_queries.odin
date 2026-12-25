@@ -141,7 +141,6 @@ is_untyped :: proc(type: ^Type) -> bool {
 	return .Untyped in found.families
 }
 
-@(private)
 is_known :: proc(type: ^Type) -> bool {
 	return type != nil && basic_kind_of(type) != .Invalid || type != nil && type.variant != nil && !is_basic_variant(type)
 }

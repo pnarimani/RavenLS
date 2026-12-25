@@ -2,7 +2,6 @@ package integration_tests
 
 import "../../src/lsp"
 import "../testkit"
-import "core:os"
 import "core:strings"
 import "core:testing"
 
@@ -121,9 +120,9 @@ output_of_program :: proc(t: ^testing.T, code: string) -> string {
 	directory := testkit.create_directory(files)
 	defer testkit.remove_directory(directory)
 	program := testkit.path_in(directory, "program.bin")
-	state, output, errors, _ := os.process_exec({command = {"odin", "run", directory, strings.concatenate({"-out:", program})}}, context.allocator)
-	testing.expectf(t, state.success, "the program does not run:\n%s\n%s", code, string(errors))
-	return string(output)
+	output, succeeded := testkit.run({"odin", "run", directory, strings.concatenate({"-out:", program})})
+	testing.expectf(t, succeeded, "the program does not run:\n%s\n%s", code, output)
+	return output
 }
 
 @(test)

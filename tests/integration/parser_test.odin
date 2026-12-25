@@ -177,8 +177,8 @@ nesting_that_the_compiler_accepts_is_not_too_deep_for_us :: proc(t: ^testing.T) 
 		files := []testkit.Project_File{{path = "main.odin", source = {text = code}}}
 		directory := testkit.create_directory(files)
 		defer testkit.remove_directory(directory)
-		state, _, errors, _ := os.process_exec({command = {"odin", "check", directory, "-no-entry-point"}}, context.allocator)
-		testing.expectf(t, state.success, "the compiler refuses %d times %q: %s", shape.count, shape.open, errors)
+		errors, succeeded := testkit.run({"odin", "check", directory, "-no-entry-point"})
+		testing.expectf(t, succeeded, "the compiler refuses %d times %q: %s", shape.count, shape.open, errors)
 
 		file := syntax.create(&pool, "main.odin", 0, code)
 		defer syntax.release(file)

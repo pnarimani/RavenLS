@@ -22,6 +22,7 @@ import "rename"
 import "selection"
 import "semantic_tokens"
 import "signatures"
+import "switch_cases"
 import "using_actions"
 import "variables"
 import "workspace_symbols"
@@ -48,6 +49,7 @@ ALL := []request.Feature{
 	selection.FEATURE,
 	semantic_tokens.FEATURE,
 	signatures.FEATURE,
+	switch_cases.FEATURE,
 	using_actions.FEATURE,
 	variables.FEATURE,
 	workspace_symbols.FEATURE,

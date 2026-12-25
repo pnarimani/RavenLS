@@ -283,6 +283,10 @@ agreement_of_value :: proc(c: ^Program, type, target: ^Type, value: Value = nil)
 	return .None
 }
 
+is_same_type :: proc(session: ^Session, a, b: ^Type) -> bool {
+	return is_known(a) && is_known(b) && are_identical(program_of(session), a, b)
+}
+
 variants_in :: proc(session: ^Session, type: ^Type) -> []^Type {
 	found := variant_of(type, Union)
 	return variants_of(program_of(session), found) if found != nil else nil

@@ -21,6 +21,8 @@ USING_ACTIONS_AFTER_EDIT :: Benchmark{"edit to the actions of a using", Latency{
 CONTEXT_ACTIONS_AFTER_EDIT :: Benchmark{"edit to the actions of a call in a proc \"c\"", Latency{ANSWER_LIMIT, 500, context_actions_after_edit}}
 FILLED_FIELDS_AFTER_EDIT :: Benchmark{"edit to filled struct fields", Latency{ANSWER_LIMIT, 500, filled_fields_after_edit}}
 FILLED_PROCEDURES_AFTER_EDIT :: Benchmark{"edit to filled struct fields of procedures", Latency{ANSWER_LIMIT, 500, filled_procedures_after_edit}}
+FILLED_CASES_AFTER_EDIT :: Benchmark{"edit to filled cases of a large enum", Latency{ANSWER_LIMIT, 500, filled_cases_after_edit}}
+FILLED_VARIANTS_AFTER_EDIT :: Benchmark{"edit to filled cases of a large union", Latency{ANSWER_LIMIT, 500, filled_variants_after_edit}}
 
 MORE_IMPORTS :: "import \"core:math/linalg/hlsl\"\nimport vk \"vendor:vulkan\"\n"
 
@@ -121,15 +123,40 @@ filled_procedures_after_edit :: proc(recorder: ^Recorder) {
 	fill_and_resolve(recorder, "vk.Device_VTable{", "CmdDraw = nil")
 }
 
+filled_cases_after_edit :: proc(recorder: ^Recorder) {
+	switch_and_resolve(recorder, MORE_IMPORTS, "format: vk.Format", "format", "case .BC1_RGB_UNORM_BLOCK:")
+}
+
+filled_variants_after_edit :: proc(recorder: ^Recorder) {
+	switch_and_resolve(recorder, MORE_IMPORTS + "import \"base:runtime\"\n", "info: ^runtime.Type_Info", "v in info.variant", "case ^runtime.Type_Info_Named:")
+}
+
+@(private = "file")
+Resolved_Action :: struct {
+	title, wanted: string,
+}
+
 @(private = "file")
 fill_and_resolve :: proc(recorder: ^Recorder, $LITERAL: string, wanted: string) {
-	code := strings.concatenate({MORE_CODE, "fill_the_limits :: proc() {\n\tlimits := " + LITERAL + "}\n}\n"})
+	body := "fill_the_limits :: proc() {\n\tlimits := " + LITERAL + "}\n}\n"
+	resolve_at(recorder, MORE_IMPORTS, body, LITERAL, {{"Fill missing struct fields", wanted}})
+}
+
+@(private = "file")
+switch_and_resolve :: proc(recorder: ^Recorder, imports: string, $PARAMETER, $SUBJECT: string, wanted: string) {
+	body := "complete_the_switch :: proc(" + PARAMETER + ") {\n\tswitch " + SUBJECT + " {\n\t}\n}\n"
+	resolve_at(recorder, imports, body, "switch " + SUBJECT + " {", {{"Fill missing switch cases", wanted}, {"Add #partial to switch", "#partial "}})
+}
+
+@(private = "file")
+resolve_at :: proc(recorder: ^Recorder, imports, body, place: string, expected: []Resolved_Action) {
+	code := strings.concatenate({MORE_CODE, body})
 	conversation: Conversation
-	recorder.is_failed ||= !begin_conversation(&conversation, features.ALL, MORE_IMPORTS, code)
+	recorder.is_failed ||= !begin_conversation(&conversation, features.ALL, imports, code)
 	defer end_conversation(&conversation)
 	conversation.answers.keeps = true
 	code = conversation.project.code
-	cursor := position_of(code, strings.last_index(code, LITERAL) + len(LITERAL))
+	cursor := position_of(code, strings.last_index(code, place) + len(place))
 	edited := position_of(code, strings.last_index(code, "\tother := table"))
 	for version := 1; next_sample(recorder); version += 1 {
 		context.allocator = context.temp_allocator
@@ -140,7 +167,7 @@ fill_and_resolve :: proc(recorder: ^Recorder, $LITERAL: string, wanted: string) 
 		}
 		edit := lsp.encode_notification("textDocument/didChange", lsp.Did_Change_Params{{conversation.uri, version}, {change}}, context.temp_allocator)
 		found := conversation.answers.count
-		conversation.answers.wanted = "Fill missing struct fields"
+		conversation.answers.wanted = expected[0].title
 		begin(recorder)
 		server.post(conversation.running, edit)
 		ask(&conversation, version, "textDocument/codeAction", cursor)
@@ -149,16 +176,18 @@ fill_and_resolve :: proc(recorder: ^Recorder, $LITERAL: string, wanted: string) 
 			result: []lsp.Code_Action,
 		}
 		recorder.is_failed ||= conversation.answers.count == found || !lsp.decode(conversation.answers.body, &offered)
-		conversation.answers.wanted = wanted
-		found = conversation.answers.count
-		for action in offered.result {
-			if action.title == "Fill missing struct fields" {
-				server.post(conversation.running, lsp.encode_request(i64(version), "codeAction/resolve", action, context.temp_allocator))
-				recorder.is_failed ||= !wait_for_answer(&conversation)
+		for each in expected {
+			conversation.answers.wanted = each.wanted
+			found = conversation.answers.count
+			for action in offered.result {
+				if action.title == each.title {
+					server.post(conversation.running, lsp.encode_request(i64(version), "codeAction/resolve", action, context.temp_allocator))
+					recorder.is_failed ||= !wait_for_answer(&conversation)
+				}
 			}
+			recorder.is_failed ||= conversation.answers.count == found
 		}
 		end(recorder)
-		recorder.is_failed ||= conversation.answers.count == found
 		free_all(context.temp_allocator)
 	}
 }

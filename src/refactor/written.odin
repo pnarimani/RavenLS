@@ -1,16 +1,14 @@
-package fill_fields
+package refactor
 
-import "../../refactor"
-import "../../sema"
-import "../../snapshot"
-import "../../syntax"
+import "../sema"
+import "../snapshot"
+import "../syntax"
 import "core:fmt"
 import "core:slice"
 
-@(private)
-check_fill :: proc(plan: ^refactor.Plan, session: ^sema.Session, file: ^syntax.File) {
+check_written :: proc(plan: ^Plan, session: ^sema.Session, file: ^syntax.File) {
 	ctx := plan.search.ctx
-	code := refactor.new_text_of(plan, file)
+	code := new_text_of(plan, file)
 	errors := len(syntax.errors(file))
 	view := new_clone(session.files.view^)
 	cache := session.cache
@@ -25,7 +23,7 @@ check_fill :: proc(plan: ^refactor.Plan, session: ^sema.Session, file: ^syntax.F
 	defer sema.end(after)
 
 	if len(syntax.errors(edited)) > errors {
-		refactor.refuse(plan, "the result would have a syntax error")
+		refuse(plan, "the result would have a syntax error")
 		return
 	}
 	offsets := make([dynamic]int)
@@ -33,7 +31,7 @@ check_fill :: proc(plan: ^refactor.Plan, session: ^sema.Session, file: ^syntax.F
 	for change in plan.by_path[file.path].edits {
 		for used in change.uses {
 			append(&offsets, change.moved + used.at)
-			append(&expected, refactor.moved_target(plan, used.target))
+			append(&expected, moved_target(plan, used.target))
 		}
 	}
 	found := sema.occurrences_at(after, edited, offsets[:], context.temp_allocator)
@@ -47,15 +45,15 @@ check_fill :: proc(plan: ^refactor.Plan, session: ^sema.Session, file: ^syntax.F
 				continue
 			}
 		}
-		if !refactor.is_cancelled(plan) {
-			refactor.refuse(plan, fmt.aprintf("a new name would mean something else: %q", name_at(edited.text, offset)))
+		if !is_cancelled(plan) {
+			refuse(plan, fmt.aprintf("a new name would mean something else: %q", word_at(edited.text, offset)))
 		}
 		return
 	}
 }
 
 @(private = "file")
-name_at :: proc(code: string, start: int) -> string {
+word_at :: proc(code: string, start: int) -> string {
 	end := start
 	for end < len(code) && (code[end] == '_' || 'a' <= code[end] && code[end] <= 'z' || 'A' <= code[end] && code[end] <= 'Z' || '0' <= code[end] && code[end] <= '9' || code[end] >= 0x80) {
 		end += 1
