@@ -239,3 +239,33 @@ a_file_that_cannot_be_read_is_named :: proc(t: ^testing.T) {
 		testing.expect(t, strings.contains(answer.messages, "failed: These files could not be read, so this is incomplete: game/player.odin\n"))
 	}
 }
+
+@(test)
+a_named_file_that_cannot_be_read_is_not_blamed_on_the_target :: proc(t: ^testing.T) {
+	when ODIN_OS != .Windows {
+		project := testkit.open_checked_project(t, PACKAGE_WITH_HELPER)
+		defer testkit.close_checked_project(project)
+		path := testkit.path_in(project.directory, "game/player.odin", context.temp_allocator)
+		testing.expect_value(t, os.chmod(path, {}), nil)
+		defer os.chmod(path, os.perm(0o644))
+		answer := testkit.run_check(project, {"game/player.odin"})
+		testing.expect_value(t, answer.exit_code, 2)
+		testing.expectf(t, strings.has_suffix(answer.messages, "failed: These files could not be read, so this is incomplete: game/player.odin\n"), "the messages are\n%s", answer.messages)
+	}
+}
+
+@(test)
+a_failed_check_only_mentions_coroutines_if_they_were_looked_for :: proc(t: ^testing.T) {
+	when ODIN_OS != .Windows {
+		TOO_OLD :: "failed: This Odin compiler is too old to report its errors"
+		for warns in ([]bool{true, false}) {
+			project := testkit.open_checked_project(t, fmt.tprintf("\n=== game/ravenls.json\n{{\"odin_root\": \"../compiler\", \"warn_about_coroutines\": %v}}\n=== game/game.odin\npackage game\n", warns))
+			defer testkit.close_checked_project(project)
+			testkit.create_compiler(project.directory, "exit 0")
+			searched := ", so only mistakes with coroutines were looked for" if warns else ""
+			answer := testkit.run_check(project, nil, "game")
+			testing.expect_value(t, answer.exit_code, 2)
+			testing.expect_value(t, answer.messages, fmt.tprintf("%s%s. Please update Odin.\n", TOO_OLD, searched))
+		}
+	}
+}

@@ -196,7 +196,7 @@ examine :: proc(job: ^Job, worker_count: int) {
 	for note in job.compiled.notes {
 		add_note(job, &job.notes, note)
 	}
-	if job.compiled.file_count == 0 {
+	if job.compiled.file_count == 0 && job.failure == "" {
 		job.failure = fmt.aprintf("Nothing was checked, because none of this code is built for %s.", job.settings.target.name, allocator = job.allocator)
 	}
 }

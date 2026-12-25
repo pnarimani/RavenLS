@@ -211,9 +211,9 @@ failure_text :: proc(job: ^Job, failure: compiler.Failure, detail := "") -> stri
 	line, _, _ := strings.partition(strings.trim_space(detail), "\n")
 	switch failure {
 	case .Missing:
-		return "There is no compiler to check the code with, so only mistakes with coroutines were looked for." + (" Put odin on the PATH, or set \"odin_root\" in " + workspace.CONFIG_NAME + ".")
+		return strings.concatenate({"There is no compiler to check the code with", searched_instead(job), ". Put odin on the PATH, or set \"odin_root\" in " + workspace.CONFIG_NAME + "."})
 	case .Too_Old:
-		return "This Odin compiler is too old to report its errors, so only mistakes with coroutines were looked for. Please update Odin."
+		return strings.concatenate({"This Odin compiler is too old to report its errors", searched_instead(job), ". Please update Odin."})
 	case .Crashed:
 		return "The Odin compiler crashed, so its errors are incomplete."
 	case .Timed_Out:
@@ -227,4 +227,9 @@ failure_text :: proc(job: ^Job, failure: compiler.Failure, detail := "") -> stri
 	case .No_Overlay, .No_Temporary_Directory, .Ignored_Flags:
 	}
 	return "The Odin compiler could not check this code."
+}
+
+@(private = "file")
+searched_instead :: proc(job: ^Job) -> string {
+	return ", so only mistakes with coroutines were looked for" if job.settings.warns_about_coroutines else ""
 }

@@ -28,6 +28,19 @@ main :: proc() {
 }
 `
 
+@(private = "file")
+environment_without_odin :: proc() -> []string {
+	environment := make([dynamic]string, context.temp_allocator)
+	inherited, _ := os.environ(context.temp_allocator)
+	for variable in inherited {
+		if !strings.has_prefix(variable, "PATH=") && !strings.has_prefix(variable, "ODIN_ROOT=") {
+			append(&environment, variable)
+		}
+	}
+	append(&environment, "PATH=/usr/bin:/bin")
+	return environment[:]
+}
+
 @(test)
 the_program_checks_a_project_and_exits :: proc(t: ^testing.T) {
 	project := testkit.open_checked_project(t, strings.concatenate({GAME, testkit.COROUTINE_LIBRARY}, context.temp_allocator), uses_binary = true)
@@ -60,17 +73,25 @@ a_check_without_a_compiler_still_finds_mistakes_with_coroutines :: proc(t: ^test
 	when ODIN_OS != .Windows {
 		project := testkit.open_checked_project(t, strings.concatenate({GAME, testkit.COROUTINE_LIBRARY}, context.temp_allocator), uses_binary = true)
 		defer testkit.close_checked_project(project)
-		environment := make([dynamic]string, context.temp_allocator)
-		inherited, _ := os.environ(context.temp_allocator)
-		for variable in inherited {
-			if !strings.has_prefix(variable, "PATH=") && !strings.has_prefix(variable, "ODIN_ROOT=") {
-				append(&environment, variable)
-			}
-		}
-		append(&environment, "PATH=/usr/bin:/bin")
-		answer := testkit.run_check(project, nil, environment = environment[:])
+		answer := testkit.run_check(project, nil, environment = environment_without_odin())
 		testing.expect_value(t, answer.exit_code, 2)
 		testing.expect(t, strings.has_prefix(answer.output, "main.odin:11:2: warning: "))
 		testing.expect(t, strings.contains(answer.messages, "\nfailed: There is no compiler to check the code with"))
+	}
+}
+
+@(test)
+a_check_without_a_compiler_only_claims_what_it_did :: proc(t: ^testing.T) {
+	when ODIN_OS != .Windows {
+		project := testkit.open_checked_project(t, `
+=== ravenls.json
+{"target": "linux_amd64", "warn_about_coroutines": false}
+=== game/game_windows.odin
+package game
+`, uses_binary = true)
+		defer testkit.close_checked_project(project)
+		answer := testkit.run_check(project, nil, environment = environment_without_odin())
+		testing.expect_value(t, answer.exit_code, 2)
+		testing.expectf(t, strings.has_suffix(answer.messages, "\nfailed: There is no compiler to check the code with. Put odin on the PATH, or set \"odin_root\" in ravenls.json.\n"), "the messages are\n%s", answer.messages)
 	}
 }
