@@ -10,7 +10,7 @@ expect_types :: proc(t: ^testing.T, source: string, expected: []string, loc := #
 	indexed := start_index(t, source, loc = loc)
 	defer stop_index(indexed)
 	lines := make([dynamic]string)
-	for found in index.declarations_in_package(indexed.snapshot, WORKSPACE) {
+	for found in index.declarations_in_package(indexed.snapshot, at(WORKSPACE)) {
 		append(&lines, fmt.tprintf("%s | %s", found.name, found.type))
 	}
 	expect_lines(t, lines[:], expected, loc)

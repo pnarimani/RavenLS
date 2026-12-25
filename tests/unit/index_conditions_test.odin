@@ -11,7 +11,7 @@ expect_names :: proc(t: ^testing.T, source: string, expected: []string, target :
 	indexed := start_index(t, source, index_settings(target, defines), loc)
 	defer stop_index(indexed)
 	names := make([dynamic]string)
-	for found in index.declarations_in_package(indexed.snapshot, WORKSPACE) {
+	for found in index.declarations_in_package(indexed.snapshot, at(WORKSPACE)) {
 		append(&names, strings.concatenate({found.name, " ?"}) if .Conditional in found.flags else found.name)
 	}
 	expect_lines(t, names[:], expected, loc)
@@ -150,7 +150,7 @@ flags_for_the_compiler_choose_a_branch :: proc(t: ^testing.T) {
 	indexed := start_index(t, "package game\n\nwhen ODIN_DEBUG { debug :: 1 }\nwhen ODIN_PLATFORM_SUBTARGET == .iPhone { phone :: 1 } else { desk :: 1 }\nwhen ODIN_DISABLE_ASSERT { careless :: 1 }\n", settings)
 	defer stop_index(indexed)
 	names := make([dynamic]string)
-	for found in index.declarations_in_package(indexed.snapshot, WORKSPACE) {
+	for found in index.declarations_in_package(indexed.snapshot, at(WORKSPACE)) {
 		append(&names, found.name)
 	}
 	expect_lines(t, names[:], {"debug", "phone"})

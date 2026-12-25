@@ -66,9 +66,9 @@ a_prefix_finds_names_in_any_case_and_leaves_out_private_ones :: proc(t: ^testing
 
 @(test)
 the_own_package_sees_its_private_names :: proc(t: ^testing.T) {
-	expect_exported(t, {name = "to_secret", from = "/odin/core/strings/other.odin"}, {"core:strings to_secret"})
-	expect_exported(t, {name = "to_file", from = "/odin/core/strings/other.odin"}, {})
-	expect_exported(t, {name = "to_file", from = "/odin/core/strings/conversion.odin"}, {"core:strings to_file"})
+	expect_exported(t, {name = "to_secret", from = at("/odin/core/strings/other.odin")}, {"core:strings to_secret"})
+	expect_exported(t, {name = "to_file", from = at("/odin/core/strings/other.odin")}, {})
+	expect_exported(t, {name = "to_file", from = at("/odin/core/strings/conversion.odin")}, {"core:strings to_file"})
 }
 
 @(private = "file")
@@ -118,7 +118,7 @@ package main
 `)
 	defer stop_index(indexed)
 	seen_from :: proc(indexed: ^Indexed, path: string) -> []string {
-		return names_of(index.exported(indexed.snapshot, {is_prefix = true, from = path}))
+		return names_of(index.exported(indexed.snapshot, {is_prefix = true, from = at(path)}))
 	}
 	expect_lines(t, seen_from(indexed, "/odin/vendor/zip/zip.odin"), {"here", "shared"})
 	expect_lines(t, seen_from(indexed, "/odin/vendor/zip/more.odin"), {"shared"})
@@ -132,7 +132,7 @@ intrinsics_are_indexed_although_no_build_contains_their_file :: proc(t: ^testing
 	indexed := start_index(t, source)
 	defer stop_index(indexed)
 	expect_lines(t, names_of(index.exported(indexed.snapshot, {is_prefix = true, leaves_out_builtin = true})), {"trap"})
-	found, _ := index.find_package(indexed.snapshot, "/odin/base/intrinsics")
+	found, _ := index.find_package(indexed.snapshot, at("/odin/base/intrinsics"))
 	testing.expect(t, found.is_for_target)
 }
 

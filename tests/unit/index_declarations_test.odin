@@ -127,7 +127,7 @@ declarations_reach_from_their_name_to_the_end_of_their_value :: proc(t: ^testing
 	indexed := start_index(t, source)
 	defer stop_index(indexed)
 	pieces := make([dynamic]string)
-	for found in index.declarations_in_package(indexed.snapshot, WORKSPACE) {
+	for found in index.declarations_in_package(indexed.snapshot, at(WORKSPACE)) {
 		append(&pieces, source[found.start:found.end])
 	}
 	slice.sort(pieces[:])

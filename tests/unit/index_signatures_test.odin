@@ -24,7 +24,7 @@ expect_descriptions :: proc(t: ^testing.T, source: string, expected: []string, s
 	indexed := start_index(t, source, settings, loc)
 	defer stop_index(indexed)
 	lines := make([dynamic]string)
-	for found in index.declarations_in_package(indexed.snapshot, WORKSPACE) {
+	for found in index.declarations_in_package(indexed.snapshot, at(WORKSPACE)) {
 		append(&lines, describe(found))
 	}
 	expect_lines(t, lines[:], expected, loc)
@@ -101,7 +101,7 @@ a_huge_value_is_cut_between_characters :: proc(t: ^testing.T) {
 	text := strings.repeat("ä", 1_000)
 	indexed := start_index(t, fmt.tprintf("package game\n\nLONG :: \"%s\"\n", text))
 	defer stop_index(indexed)
-	signature := index.declarations_in_package(indexed.snapshot, WORKSPACE)[0].signature
+	signature := index.declarations_in_package(indexed.snapshot, at(WORKSPACE))[0].signature
 	testing.expect(t, len(signature) <= index.MAX_SIGNATURE_LENGTH)
 	testing.expect(t, strings.has_suffix(signature, "ä..."))
 }
