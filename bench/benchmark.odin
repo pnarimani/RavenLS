@@ -7,8 +7,10 @@ import "core:slice"
 import "core:strings"
 import "core:time"
 
-WARMUP_COUNT :: 100
-ROUND_COUNT :: 5
+WARMUP_COUNT :: 30
+ROUND_COUNT :: 3
+ROUND_TIME :: 500 * time.Millisecond
+FEWEST_SAMPLES :: 20
 
 Result :: struct {
 	p50, p99, worst: time.Duration,
@@ -41,11 +43,14 @@ Recorder :: struct {
 	taken:     int,
 	skipped:   int,
 	started:   time.Tick,
+	measured:  time.Duration,
 	is_failed: bool,
+	is_timed:  bool,
 }
 
 next_sample :: proc(recorder: ^Recorder) -> bool {
-	return recorder.taken < len(recorder.samples) && !recorder.is_failed
+	is_long_enough := recorder.is_timed && recorder.measured >= ROUND_TIME && recorder.taken >= FEWEST_SAMPLES
+	return recorder.taken < len(recorder.samples) && !is_long_enough && !recorder.is_failed
 }
 
 begin :: proc(recorder: ^Recorder) {
@@ -60,12 +65,13 @@ end :: proc(recorder: ^Recorder) {
 	}
 	recorder.samples[recorder.taken] = elapsed
 	recorder.taken += 1
+	recorder.measured += elapsed
 }
 
 run_benchmarks :: proc(benchmarks: []Benchmark, filter: string) -> (found, all_passed: bool) {
 	all_passed = true
 	for benchmark in benchmarks {
-		if !strings.contains(benchmark.name, filter) {
+		if !is_chosen(benchmark.name, filter) {
 			continue
 		}
 		found = true
@@ -79,6 +85,16 @@ run_benchmarks :: proc(benchmarks: []Benchmark, filter: string) -> (found, all_p
 		all_passed &&= passed
 	}
 	return
+}
+
+is_chosen :: proc(name, filter: string) -> bool {
+	rest := filter
+	for part in strings.split_iterator(&rest, "|") {
+		if strings.contains(name, part) {
+			return true
+		}
+	}
+	return filter == ""
 }
 
 run_latency_rounds :: proc(name: string, latency: Latency) -> (passed: bool) {
@@ -109,18 +125,20 @@ run_latency_rounds :: proc(name: string, latency: Latency) -> (passed: bool) {
 
 measure :: proc(benchmark: Latency) -> (result: Result) {
 	recorder := Recorder {
-		samples = make([]time.Duration, benchmark.sample_count),
+		samples  = make([]time.Duration, benchmark.sample_count),
+		is_timed = true,
 	}
 	defer delete(recorder.samples)
 	benchmark.run(&recorder)
 	if recorder.is_failed {
 		return
 	}
-	slice.sort(recorder.samples)
+	samples := recorder.samples[:recorder.taken]
+	slice.sort(samples)
 	return {
-		p50 = percentile(recorder.samples, 50),
-		p99 = percentile(recorder.samples, 99),
-		worst = recorder.samples[len(recorder.samples) - 1],
+		p50 = percentile(samples, 50),
+		p99 = percentile(samples, 99),
+		worst = samples[len(samples) - 1],
 		is_finished = true,
 	}
 }
