@@ -106,9 +106,10 @@ takes :: proc(ctx: ^Context, configuration, offset: int) -> bool {
 	defer snapshot.release(view)
 	files := snapshot.begin_files(view)
 	defer snapshot.end_files(&files)
-	session := sema.begin(&files, ctx.resolver.cache, &ctx.cancellation)
-	defer sema.end(&session)
-	return sema.is_compiled_at(&session, ctx.file, offset)
+	session := new(sema.Session, context.temp_allocator)
+	session^ = sema.begin(&files, ctx.resolver.cache, &ctx.cancellation)
+	defer sema.end(session)
+	return sema.is_compiled_at(session, ctx.file, offset)
 }
 
 reconfigure :: proc(ctx: ^Context, configuration: int) {
