@@ -110,6 +110,23 @@ cancelling_ends_a_program_and_its_children_at_once :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_requested_cancellation_ends_a_program_that_closed_its_output :: proc(t: ^testing.T) {
+	for closing in ([]string{"", "exec >&- 2>&-; "}) {
+		slot: compiler.Process_Slot
+		requester := thread.create_and_start_with_poly_data(&slot, proc(slot: ^compiler.Process_Slot) {
+			time.sleep(100 * time.Millisecond)
+			compiler.request_cancellation(slot)
+		})
+		defer thread.destroy(requester)
+		started := time.tick_now()
+		outcome := run_script(&slot, strings.concatenate({closing, "sleep 1000"}, context.temp_allocator))
+		testing.expect_value(t, outcome.ending, compiler.Ending.Cancelled)
+		testing.expect(t, time.tick_since(started) < LIMITS.duration / 2)
+		expect_gone(t, slot.process)
+	}
+}
+
+@(test)
 programs_run_at_a_low_priority :: proc(t: ^testing.T) {
 	slot: compiler.Process_Slot
 	outcome := run_script(&slot, "for i in $(seq 200); do nice=$(ps -o nice= -p $$); [ $nice -eq 10 ] && break; sleep 0.01; done; echo $nice")

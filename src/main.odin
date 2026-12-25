@@ -21,7 +21,10 @@ main :: proc() {
 @(private = "file")
 check_project :: proc(arguments: []string) -> (exit_code: int) {
 	directory, _ := os.get_working_directory(context.allocator)
-	answer := check.run(arguments, directory)
+	interruption := new(check.Interruption)
+	check.stop_on_signals(interruption)
+	answer := check.run(arguments, directory, interruption = interruption)
+	check.end_with_signal()
 	_, _ = os.write_string(os.stdout, answer.output)
 	_, _ = os.write_string(os.stderr, answer.messages)
 	return answer.exit_code

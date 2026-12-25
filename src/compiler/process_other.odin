@@ -40,7 +40,7 @@ run_program :: proc(slot: ^Process_Slot, program: Program, limits: Process_Limit
 		sync.guard(&slot.mutex)
 		slot.process = process
 		slot.is_running = true
-		if slot.is_cancelled {
+		if is_process_cancelled(slot) {
 			kill_process(process)
 		}
 	}
@@ -57,7 +57,7 @@ run_program :: proc(slot: ^Process_Slot, program: Program, limits: Process_Limit
 	sync.guard(&slot.mutex)
 	slot.is_running = false
 	outcome.exit_code = state.exit_code
-	if slot.is_cancelled {
+	if is_process_cancelled(slot) {
 		outcome.ending = .Cancelled
 	}
 	return

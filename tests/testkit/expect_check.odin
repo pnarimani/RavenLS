@@ -78,3 +78,12 @@ expect_one_check :: proc(t: ^testing.T, source: string, expected: Check_Run, loc
 	defer close_checked_project(project)
 	expect_check(project, expected, loc)
 }
+
+create_compiler :: proc(directory, script: string) {
+	write_file(directory, "compiler/odin", fmt.tprintf("#!/bin/sh\nexport ODIN_ROOT='%s'\nodin='%s/odin'\n%s", ODIN_ROOT, ODIN_ROOT, script))
+	for folder in ([]string{"base", "core", "vendor"}) {
+		create_link(path_in(ODIN_ROOT, folder, context.temp_allocator), directory, join_source("compiler/", folder))
+	}
+	error := os.chmod(path_in(directory, "compiler/odin", context.temp_allocator), os.perm(0o755))
+	fmt.assertf(error == nil, "could not make the compiler executable: %v", error)
+}

@@ -2,6 +2,7 @@ package check
 
 import "../arenas"
 import "../cancellation"
+import "../compiler"
 import "../coroutines"
 import "../index"
 import "../sema"
@@ -23,6 +24,16 @@ Answer :: struct {
 	exit_code: int,
 }
 
+Interruption :: struct {
+	stop: cancellation.Token,
+	slot: compiler.Process_Slot,
+}
+
+interrupt :: proc(interruption: ^Interruption) {
+	cancellation.cancel(&interruption.stop)
+	compiler.request_cancellation(&interruption.slot)
+}
+
 @(private)
 Job :: struct {
 	heap:         runtime.Allocator,
@@ -41,7 +52,7 @@ Job :: struct {
 	semantics:    sema.Cache,
 	workers:      tasks.Pool,
 	running:      sync.Wait_Group,
-	stop:         cancellation.Token,
+	interruption: ^Interruption,
 	view:         ^snapshot.View,
 	indexed_view: ^snapshot.View,
 	reach:        coroutines.Reach,
@@ -61,13 +72,15 @@ Compiled :: struct {
 	file_count: int,
 }
 
-run :: proc(arguments: []string, directory: string, worker_count := 0, allocator := context.allocator) -> Answer {
+run :: proc(arguments: []string, directory: string, worker_count := 0, interruption: ^Interruption = nil, allocator := context.allocator) -> Answer {
 	read, problem := read_arguments(arguments, context.temp_allocator)
 	if read.wants_help {
 		return {output = strings.clone(HELP, allocator)}
 	}
 	job := new(Job)
 	defer free(job)
+	uninterrupted: Interruption
+	job.interruption = interruption if interruption != nil else &uninterrupted
 	job.heap = context.allocator
 	job.allocator = virtual.arena_allocator(&job.arena)
 	defer virtual.arena_destroy(&job.arena)
@@ -83,6 +96,9 @@ run :: proc(arguments: []string, directory: string, worker_count := 0, allocator
 		job.notes = make([dynamic]string, job.allocator)
 		examine(job, worker_count if worker_count > 0 else clamp(os.get_processor_core_count(), 2, 16))
 		report = {findings_of(job, workspace.canonical_path(directory, context.temp_allocator)), job.compiled.file_count, len(job.compiled.hidden), job.notes[:], ""}
+	}
+	if cancellation.is_cancelled(&job.interruption.stop) {
+		return {exit_code = 2}
 	}
 	report.failure = job.failure
 	exit_code := exit_code_of(report)

@@ -68,7 +68,7 @@ run_program :: proc(slot: ^Process_Slot, program: Program, limits: Process_Limit
 		sync.guard(&slot.mutex)
 		slot.process = process
 		slot.is_running = true
-		if slot.is_cancelled {
+		if is_process_cancelled(slot) {
 			kill_process(process)
 		}
 	}
@@ -190,6 +190,10 @@ wait_for_exit :: proc(slot: ^Process_Slot, started: time.Tick, limits: Process_L
 			ending^ = .Timed_Out
 			kill_process(slot.process)
 		}
+		if ending^ == .Finished && is_process_cancelled(slot) {
+			ending^ = .Cancelled
+			kill_process(slot.process)
+		}
 		time.sleep(EXIT_POLL_INTERVAL)
 	}
 	return
@@ -202,7 +206,7 @@ has_exited :: proc(slot: ^Process_Slot, status: ^c.int, ending: Ending) -> bool 
 	if posix.waitid(.P_PID, posix.id_t(slot.process), &info, {.EXITED, .NOHANG, .NOWAIT}) == 0 && info.si_signo == nil {
 		return false
 	}
-	if ending != .Finished || slot.is_cancelled {
+	if ending != .Finished || is_process_cancelled(slot) {
 		kill_process(slot.process)
 	}
 	posix.waitpid(slot.process, status, {})

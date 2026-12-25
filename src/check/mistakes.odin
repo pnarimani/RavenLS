@@ -1,5 +1,6 @@
 package check
 
+import "../cancellation"
 import "../compiler"
 import "../coroutines"
 import "../index"
@@ -100,6 +101,9 @@ search_package :: proc(data: rawptr) {
 	search := (^Search)(data)
 	job := search.job
 	defer sync.wait_group_done(&job.running)
+	if cancellation.is_cancelled(&job.interruption.stop) {
+		return
+	}
 	context.allocator = context.temp_allocator
 	shared := job.indexed_view
 	paths := snapshot.package_files(shared, search.directory)
@@ -137,7 +141,7 @@ search_files :: proc(job: ^Job, view: ^snapshot.View, directory: string, paths: 
 	files := snapshot.begin_files(view)
 	defer snapshot.end_files(&files)
 	session := new(sema.Session)
-	session^ = sema.begin(&files, &job.semantics, &job.stop)
+	session^ = sema.begin(&files, &job.semantics, &job.interruption.stop)
 	defer sema.end(session)
 	projects := index.programs_importing(view.index, directory)
 	names := make([dynamic]string)

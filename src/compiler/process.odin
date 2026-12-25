@@ -46,18 +46,21 @@ last_start_time :: proc() -> time.Tick {
 
 cancel_process :: proc(slot: ^Process_Slot) {
 	sync.guard(&slot.mutex)
-	slot.is_cancelled = true
+	sync.atomic_store(&slot.is_cancelled, true)
 	if slot.is_running {
 		kill_process(slot.process)
 	}
 }
 
+request_cancellation :: proc(slot: ^Process_Slot) {
+	sync.atomic_store(&slot.is_cancelled, true)
+}
+
 allow_process :: proc(slot: ^Process_Slot) {
 	sync.guard(&slot.mutex)
-	slot.is_cancelled = false
+	sync.atomic_store(&slot.is_cancelled, false)
 }
 
 is_process_cancelled :: proc(slot: ^Process_Slot) -> bool {
-	sync.guard(&slot.mutex)
-	return slot.is_cancelled
+	return sync.atomic_load(&slot.is_cancelled)
 }

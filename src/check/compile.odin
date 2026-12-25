@@ -12,17 +12,17 @@ MAX_ATTEMPTS :: 3
 @(private)
 compile :: proc(job: ^Job) {
 	context.allocator = job.heap
-	slot: compiler.Process_Slot
+	slot := &job.interruption.slot
 	tool: compiler.Compiler
 	defer delete(tool.path)
-	failure := compiler.find(&tool, job.settings, &slot)
+	failure := compiler.find(&tool, job.settings, slot)
 	for _ in 0 ..< MAX_ATTEMPTS {
 		job.compiled = {
 			found  = make([dynamic]Found, job.allocator),
 			notes  = make([dynamic]string, job.allocator),
 			hidden = make(map[string]bool, job.allocator),
 		}
-		if compile_once(job, tool, failure, &slot) != .Outdated {
+		if compile_once(job, tool, failure, slot) != .Outdated {
 			return
 		}
 	}

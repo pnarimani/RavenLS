@@ -2,8 +2,6 @@
 package integration_tests
 
 import "../testkit"
-import "core:fmt"
-import "core:os"
 import "core:testing"
 
 @(private = "file")
@@ -16,12 +14,7 @@ package game
 
 x := missing
 `)
-	testkit.write_file(project.directory, "compiler/odin", fmt.tprintf("#!/bin/sh\nexport ODIN_ROOT='%s'\nodin='%s/odin'\n%s", ODIN_ROOT, ODIN_ROOT, script))
-	for folder in ([]string{"base", "core", "vendor"}) {
-		testkit.create_link(testkit.path_in(ODIN_ROOT, folder, context.temp_allocator), project.directory, testkit.join_source("compiler/", folder))
-	}
-	error := os.chmod(testkit.path_in(project.directory, "compiler/odin", context.temp_allocator), os.perm(0o755))
-	fmt.assertf(error == nil, "could not make the compiler executable: %v", error)
+	testkit.create_compiler(project.directory, script)
 	return project
 }
 
