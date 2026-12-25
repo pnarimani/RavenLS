@@ -13,6 +13,7 @@ import "core:time"
 USAGES_OF_A_LOCAL :: Benchmark{"usages of a local after an edit", Latency{10 * time.Millisecond, 300, find_usages_of_a_local}}
 USAGES_IN_CORE :: Benchmark{"usages of a widely used name in a copy of core", Latency{1 * time.Second, 5, find_usages_in_core}}
 FIRST_USAGES_IN_CORE :: Benchmark{"first usages of that name in a copy of core", Latency{100 * time.Millisecond, 5, find_first_usages_in_core}}
+USAGES_OF_A_COMMON_WORD :: Benchmark{"usages of a declaration whose name is everywhere in core", Latency{200 * time.Millisecond, 5, find_usages_of_a_common_word}}
 RENAME_IN_CORE :: Benchmark{"rename a type used across a copy of core", Latency{1 * time.Second, 5, rename_in_core}}
 USAGES_MEMORY :: Benchmark{"memory after usages and renames in core", Memory{300 << 20, search_and_rename_in_core}}
 
@@ -23,6 +24,9 @@ MIN_USAGES_IN_CORE :: 2_000
 
 @(private = "file")
 MIN_RENAMED_FILES :: 20
+
+@(private = "file")
+MIN_USAGES_OF_A_COMMON_WORD :: 100
 
 @(private = "file")
 tester: testing.T
@@ -145,6 +149,21 @@ find_first_usages_in_core :: proc(recorder: ^Recorder) {
 			_ = testkit.wait_for_call(client, .Notification, lsp.PROGRESS, time.Millisecond) or_break
 		}
 		recorder.is_failed ||= !has_first || !has_answer
+	}
+}
+
+find_usages_of_a_common_word :: proc(recorder: ^Recorder) {
+	directory := copy_core()
+	defer testkit.remove_directory(directory)
+	client := start_editor(directory)
+	defer testkit.disconnect(client)
+	params := reference_params(client, spot_in(client, "core/c/libc/types.odin", "\nin"))
+	recorder.skipped = WARMUP_COUNT
+	for next_sample(recorder) {
+		begin(recorder)
+		locations, _ := testkit.request_result(client, "textDocument/references", params, []lsp.Location)
+		end(recorder)
+		recorder.is_failed ||= len(locations) < MIN_USAGES_OF_A_COMMON_WORD
 	}
 }
 
