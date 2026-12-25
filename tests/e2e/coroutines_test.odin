@@ -183,3 +183,57 @@ main :: proc() {
 }
 `)
 }
+
+@(test)
+a_fix_solves_the_warning_about_a_coroutine :: proc(t: ^testing.T) {
+	client := start_server(t, with_library(`
+=== main.odin
+package main
+
+import "co"
+
+intro :: proc() {
+	path := make([]int, 3)
+	defer delete(path)
+	co.wait(1)
+}
+
+main :: proc() {
+	co.start(intro)
+}
+`))
+	defer stop_server(client)
+	expect_diagnostics(client, `
+=== main.odin
+package main
+
+import "co"
+
+intro :: proc() {
+	path := make([]int, 3)
+	<warning: skipped if the coroutine is stopped|defer delete(path)|>
+	co.wait(1)
+}
+
+main :: proc() {
+	co.start(intro)
+}
+`)
+	expect_quick_fix(client, "Allocate 'path' with 'co.allocator()' instead", `
+=== main.odin
+ package main
+ 
+ import "co"
+ 
+ intro :: proc() {
+-	path := make([]int, 3)
+-	def<|>er delete(path)
++	path := make([]int, 3, co.allocator())
+ 	co.wait(1)
+ }
+ 
+ main :: proc() {
+ 	co.start(intro)
+ }
+`, solves = "skipped if the coroutine is stopped")
+}

@@ -25,6 +25,17 @@ Editors that support it also show where the coroutine can pause.
 
 Calls through procedure values are not followed, so a mistake behind one is not found.
 
+## Quick fixes
+
+| Fix | What it does |
+| --- | --- |
+| Allocate 'path' with 'co.allocator()' instead | Replaces a skipped `defer delete(path)`: the memory now belongs to the coroutine, which frees it even if it is stopped |
+| Use 'co.on_exit' to run this when the coroutine ends | Replaces a skipped `defer close(door)`. The call then runs when the whole coroutine ends, not when the procedure returns |
+| Allocate with 'co.allocator()' instead | Replaces temporary memory that is used after a pause, also from `fmt.tprintf` and its relatives |
+| Remove 'delete' | Removes a release of memory that the coroutine frees by itself |
+
+A fix is only offered where it is known to fit. For example, `co.on_exit` takes a procedure with at most one pointer, so other calls keep their `defer`. Before a fix is applied, the changed procedure is checked again. If the change would cause another problem, the fix is refused and says why.
+
 ## Supporting a coroutine library
 
 The library marks the one procedure that every pause goes through:
@@ -43,6 +54,6 @@ These procedures of the marked package are recognized by their names:
 | Name | Meaning |
 | --- | --- |
 | `start` | Starts the procedure given first as a coroutine. A coroutine started with `owner` is expected to end with its owner |
-| `on_exit` | Runs the procedure given first when the coroutine ends or is stopped |
-| `allocator` | Returns an allocator whose memory is freed when the coroutine ends |
+| `on_exit` | Runs the procedure given first when the coroutine ends or is stopped. Used by the quick fixes |
+| `allocator` | Returns an allocator whose memory is freed when the coroutine ends. Used by the quick fixes |
 | `update`, `destroy`, `stop_everything` | Run or end coroutines, so their caller is taken to manage them |

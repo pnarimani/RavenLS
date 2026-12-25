@@ -129,10 +129,11 @@ find :: proc(session: ^sema.Session, file: ^syntax.File, reach: Reach, start := 
 		started   = make(map[Procedure_Key]bool),
 		findings  = make([dynamic]Finding),
 	}
-	if !sema.resolve_between(session, file, start, end) {
+	first, last := declarations_around(file, start, end)
+	if !sema.resolve_between(session, file, first, last) {
 		return nil
 	}
-	written := procedures_in(&analysis, file, start, end)
+	written := procedures_in(&analysis, file, first, last)
 	for procedure in written {
 		body := read_body(&analysis, file, procedure.literal, procedure.procedure)
 		analysis.bodies[key_of(procedure.procedure)] = body
@@ -149,6 +150,18 @@ find :: proc(session: ^sema.Session, file: ^syntax.File, reach: Reach, start := 
 		return a.start < b.start || a.start == b.start && a.rule < b.rule
 	})
 	return analysis.findings[:]
+}
+
+@(private = "file")
+declarations_around :: proc(file: ^syntax.File, start, end: int) -> (first, last: int) {
+	first, last = start, end
+	for declaration in syntax.tree(file).decls {
+		declaration_start, declaration_end := syntax.extent_of(declaration)
+		if declaration_start <= end && start <= declaration_end {
+			first, last = min(first, declaration_start), max(last, declaration_end)
+		}
+	}
+	return
 }
 
 @(private)
