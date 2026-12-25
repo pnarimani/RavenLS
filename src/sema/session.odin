@@ -43,6 +43,11 @@ keep_at_most :: proc(session: ^Session, budget: int) {
 	session.kept = budget
 }
 
+is_cut_off :: proc(session: ^Session) -> bool {
+	c := session.program
+	return c != nil && c.is_aborted && !c.is_too_deep
+}
+
 @(private)
 budget_of :: proc(session: ^Session) -> int {
 	return min(session.kept, session.cache.budget) if session.kept > 0 else session.cache.budget
