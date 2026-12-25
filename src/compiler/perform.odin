@@ -92,7 +92,7 @@ conclude :: proc(run: Run, prepared: Prepared, outcome: Outcome, allocator := co
 	switch {
 	case len(performed.outdated) > 0:
 		performed.verdict = .Outdated
-	case separate_programs(run.graph, run.view, check, broken):
+	case separate_programs(run.graph, run.view, check, checked_alone(run.graph, broken)):
 		release_problems(performed.collected)
 		return {verdict = .Separated}
 	case:

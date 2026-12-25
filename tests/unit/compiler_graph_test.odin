@@ -351,6 +351,53 @@ a_syntax_error_does_not_prove_that_a_folder_is_one_package :: proc(t: ^testing.T
 	testing.expect_value(t, check_everything(&trial), "tools, tools/one.odin, tools/two.odin")
 }
 
+@(private = "file")
+BROKEN_PROGRAMS :: "\n=== tools/one.odin\npackage main\nmain :: proc() {}\n=== tools/two.odin\npackage main\nmain :: proc() {\n\tx := )\n}\n"
+
+@(private = "file")
+conclude_with_syntax_error :: proc(trial: ^Trial_Workspace, path: string) -> compiler.Verdict {
+	context.allocator = context.temp_allocator
+	check, has_work := compiler.next_check(&trial.graph, trial.view, {.Several_Packages})
+	testing.expect(trial.t, has_work)
+	slot: compiler.Process_Slot
+	run := compiler.Run{reading = {&trial.graph, trial.view, false, .Utf8}, directory = trial.directory, slot = &slot}
+	report := fmt.tprintf(
+		`{{
+"error_count": 1, "errors": [{{"type": "error", "pos": {{"file": %q, "offset": 37, "line": 4, "column": 7, "end_column": 8}}, "msgs": ["Syntax Error: Expected an operand"]}}]}}`,
+		path_of(trial, path),
+	)
+	performed := compiler.conclude(run, compiler.prepare(run, check), {output = report, exit_code = 1})
+	defer compiler.release_problems(performed.collected)
+	if performed.verdict == .Checked {
+		testing.expect_value(trial.t, len(performed.files), 1)
+	}
+	return performed.verdict
+}
+
+@(test)
+a_syntax_error_in_a_closed_program_is_reported :: proc(t: ^testing.T) {
+	for opened in ([]string{"", "tools/one.odin"}) {
+		trial: Trial_Workspace
+		open_workspace(&trial, t, BROKEN_PROGRAMS)
+		defer close_workspace(&trial)
+		want_packages(&trial, "tools")
+		if opened != "" {
+			open_saved(&trial, opened)
+		}
+		testing.expect_value(t, conclude_with_syntax_error(&trial, "tools/two.odin"), compiler.Verdict.Checked)
+	}
+}
+
+@(test)
+a_broken_program_that_will_be_checked_alone_separates_its_folder :: proc(t: ^testing.T) {
+	trial: Trial_Workspace
+	open_workspace(&trial, t, BROKEN_PROGRAMS)
+	defer close_workspace(&trial)
+	want_packages(&trial, "tools")
+	open_saved(&trial, "tools/two.odin")
+	testing.expect_value(t, conclude_with_syntax_error(&trial, "tools/two.odin"), compiler.Verdict.Separated)
+}
+
 @(test)
 a_mistyped_package_name_does_not_split_a_folder_with_one_program :: proc(t: ^testing.T) {
 	for source in ([]string {

@@ -171,6 +171,34 @@ separate_programs :: proc(graph: ^Graph, view: ^snapshot.View, check: Check, pat
 	return
 }
 
+@(private)
+checked_alone :: proc(graph: ^Graph, broken_paths: []string) -> []string {
+	if graph.checks_closed_programs {
+		return broken_paths
+	}
+	alone := make([dynamic]string, context.temp_allocator)
+	for path in broken_paths {
+		if !holds_closed_file(graph, os.dir(path), broken_paths) {
+			append(&alone, path)
+		}
+	}
+	return alone[:]
+}
+
+@(private = "file")
+holds_closed_file :: proc(graph: ^Graph, directory: string, paths: []string) -> bool {
+	node := find_node(graph, directory)
+	if node == nil {
+		return false
+	}
+	for path in paths {
+		if file := find_file(node, path); file != nil && !file.is_open {
+			return true
+		}
+	}
+	return false
+}
+
 @(private = "file")
 drop_vanished :: proc(nodes: []^Node) -> (any_vanished: bool) {
 	for node in nodes {
