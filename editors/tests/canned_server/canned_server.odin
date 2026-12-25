@@ -24,6 +24,8 @@ TOKEN_TYPES := []string{"function"}
 
 @(rodata)
 TAGS := []lsp.Diagnostic_Tag{.Unnecessary}
+CHECKED :: "if health <= 0 {\n\t\thealth = 1\n\t}\n"
+INVERTED :: "if health > 0 {\n\t\treturn\n\t}\n\thealth = 1\n"
 
 FEATURES := []request.Feature {
 	{
@@ -37,7 +39,7 @@ FEATURES := []request.Feature {
 			request.method("textDocument/rangeFormatting", format_range),
 			request.method("workspace/symbol", find_symbol),
 			request.method("textDocument/semanticTokens/full", colour_heal),
-			request.method("textDocument/inlayHint", hint_total),
+			request.method("textDocument/inlayHint", hint_argument),
 		},
 		completion = {complete = complete, trigger_characters = {"."}},
 		code_actions = {offer = offer_actions, kinds = {lsp.QUICK_FIX, lsp.REFACTOR_EXTRACT}},
@@ -57,6 +59,7 @@ FEATURES := []request.Feature {
 			}
 		},
 	},
+	{code_actions = {offer = invert_check, kinds = {lsp.REFACTOR_REWRITE}}},
 }
 
 SERVICES := []service.Service {
@@ -128,16 +131,16 @@ colour_heal :: proc(ctx: ^request.Context, _: lsp.Text_Document_Params) -> (toke
 	return
 }
 
-hint_total :: proc(ctx: ^request.Context, _: Range_Params) -> []lsp.Inlay_Hint {
-	places := places_of(ctx.file.text, "total")
+hint_argument :: proc(ctx: ^request.Context, _: Range_Params) -> []lsp.Inlay_Hint {
+	places := places_of(ctx.file.text, "spread")
 	if len(places) == 0 {
 		return {}
 	}
 	hints := make([]lsp.Inlay_Hint, 1)
 	label := make([]lsp.Inlay_Hint_Label_Part, 1)
-	label[0] = {value = ": int"}
-	end := places[0] + len("total")
-	hints[0] = {position = request.range_of(ctx, ctx.file, end, end).start, label = label, kind = .Type}
+	label[0] = {value = "low:"}
+	end := places[len(places) - 1] + len("spread(")
+	hints[0] = {position = request.range_of(ctx, ctx.file, end, end).start, label = label, kind = .Parameter}
 	return hints
 }
 
@@ -302,6 +305,21 @@ extract_variable :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) 
 		edit    = lsp.Workspace_Edit{changes = changes},
 		command = lsp.Command{"Rename", "odinls.rename", arguments},
 	}
+	return actions
+}
+
+invert_check :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> []lsp.Code_Action {
+	start := strings.index(ctx.file.text, CHECKED)
+	offset := request.offset_at(ctx, params.range.start)
+	if start < 0 || offset < start || offset >= start + len(CHECKED) {
+		return nil
+	}
+	edits := make([]lsp.Text_Edit, 1)
+	edits[0] = {request.range_of(ctx, ctx.file, start, start + len(CHECKED)), INVERTED}
+	changes := make(map[string][]lsp.Text_Edit)
+	changes[ctx.file.uri] = edits
+	actions := make([]lsp.Code_Action, 1)
+	actions[0] = {title = "Invert if", kind = lsp.REFACTOR_REWRITE, edit = lsp.Workspace_Edit{changes = changes}}
 	return actions
 }
 

@@ -57,15 +57,21 @@
 			"items": {"type": "string"},
 			"examples": [["build", "vendored/old"]]
 		},
-		"inlay_hint_types": {
-			"type": "boolean",
-			"description": "Show the types of variables that are declared without one, such as x := f(). On unless set to false.",
-			"default": true
-		},
-		"inlay_hint_parameters": {
-			"type": "boolean",
-			"description": "Show the names of parameters before the arguments of a call, where the argument does not say it already. On unless set to false.",
-			"default": true
+		"inlay_hints": {
+			"type": "object",
+			"description": "Which hints the editor shows inside of the code, one switch per place. Only the names of parameters are on unless switched.",
+			"additionalProperties": false,
+			"properties": {
+				"parameter_names": {"type": "boolean", "description": "Names of parameters before arguments that are not literals and do not say the name already.", "default": true},
+				"literal_parameter_names": {"type": "boolean", "description": "Names of parameters before numbers, strings, runes, true, false and nil.", "default": true},
+				"declaration_types": {"type": "boolean", "description": "Types of variables declared without one, such as x := f().", "default": false},
+				"multiple_result_types": {"type": "boolean", "description": "Types of variables that share one value, such as a, b := f().", "default": false},
+				"loop_types": {"type": "boolean", "description": "Types of the variables of for loops.", "default": false},
+				"return_names": {"type": "boolean", "description": "Names of the results before the values that a procedure with named results returns.", "default": false},
+				"enum_values": {"type": "boolean", "description": "Numbers of enum members that have no written value.", "default": false},
+				"constant_values": {"type": "boolean", "description": "Results of computed constants, such as WIDTH * 4.", "default": false}
+			},
+			"examples": [{"declaration_types": true, "loop_types": true}]
 		},
 		"grey_inactive_code": {
 			"type": "boolean",

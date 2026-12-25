@@ -18,6 +18,7 @@ HIGHLIGHT_AFTER_EDIT :: Benchmark{"edit to highlights of a variable", Latency{AN
 HIGHLIGHT_EVERYWHERE :: Benchmark{"edit to highlights of a field used 300 times", Latency{ANSWER_LIMIT, 500, highlight_everywhere}}
 HIGHLIGHT_IN_A_LONG_PROCEDURE :: Benchmark{"edit to highlights of a variable used 3,000 times", Latency{ANSWER_LIMIT, 200, highlight_in_a_long_procedure}}
 USING_ACTIONS_AFTER_EDIT :: Benchmark{"edit to the actions of a using", Latency{ANSWER_LIMIT, 500, using_actions_after_edit}}
+CONTEXT_ACTIONS_AFTER_EDIT :: Benchmark{"edit to the actions of a call in a proc \"c\"", Latency{ANSWER_LIMIT, 500, context_actions_after_edit}}
 FILLED_FIELDS_AFTER_EDIT :: Benchmark{"edit to filled struct fields", Latency{ANSWER_LIMIT, 500, filled_fields_after_edit}}
 FILLED_PROCEDURES_AFTER_EDIT :: Benchmark{"edit to filled struct fields of procedures", Latency{ANSWER_LIMIT, 500, filled_procedures_after_edit}}
 FILLED_CASES_AFTER_EDIT :: Benchmark{"edit to filled cases of a large enum", Latency{ANSWER_LIMIT, 500, filled_cases_after_edit}}
@@ -31,6 +32,11 @@ ask_for_answers :: proc(camera: rl.Camera3D, table: vk.Device_VTable) {
 	rl.DrawCubeV(camera.position, target, rl.RED)
 	bits := hlsl.asint(camera.position)
 	other := table
+}
+answered :: proc() {}
+called_from_c :: proc "c" () {
+	rl.DrawFPS(0, 0)
+	answered()
 }
 `
 
@@ -103,6 +109,10 @@ highlight_in_parser :: proc(recorder: ^Recorder, place: string) {
 
 using_actions_after_edit :: proc(recorder: ^Recorder) {
 	edit_to_answer_at(recorder, "textDocument/codeAction", "using camera", "explicit names")
+}
+
+context_actions_after_edit :: proc(recorder: ^Recorder) {
+	edit_to_answer_at(recorder, "textDocument/codeAction", "answered()\n", "default_context")
 }
 
 filled_fields_after_edit :: proc(recorder: ^Recorder) {
@@ -192,7 +202,6 @@ edit_to_answer_at :: proc(recorder: ^Recorder, method, place, wanted: string) {
 	edit_and_ask(recorder, &conversation, method, start + strings.index(code[start:], place) + 1, wanted)
 }
 
-@(private = "file")
 edit_and_ask :: proc(recorder: ^Recorder, conversation: ^Conversation, method: string, offset: int, wanted: string) {
 	conversation.answers.wanted = wanted
 	code := conversation.project.code
@@ -216,7 +225,6 @@ edit_and_ask :: proc(recorder: ^Recorder, conversation: ^Conversation, method: s
 	}
 }
 
-@(private = "file")
 ask :: proc(conversation: ^Conversation, id: int, method: string, position: lsp.Position) {
 	request: string
 	if method == "textDocument/codeAction" {

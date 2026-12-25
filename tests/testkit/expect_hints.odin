@@ -137,6 +137,27 @@ expect_hint_target :: proc(t: ^testing.T, source, part: string, loc := #caller_l
 	report(t, loc, "no hint shows %q", part)
 }
 
+expect_hint_style :: proc(t: ^testing.T, source: string, kind: Maybe(lsp.Inlay_Hint_Kind), pads_left, pads_right: bool, loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	session, ok := begin_session(t, parse_or_report(t, source, loc), loc)
+	defer end_session(session)
+	if !ok {
+		return
+	}
+	hints, answered := hints_in(session.client, session.main.path, session.main.source.text, loc)
+	if !answered {
+		return
+	}
+	if len(hints) != 1 {
+		report(t, loc, "expected one hint, got %d", len(hints))
+		return
+	}
+	hint := hints[0]
+	if hint.kind != kind || (hint.padding_left == true) != pads_left || (hint.padding_right == true) != pads_right {
+		report(t, loc, "wrong style: kind %v, padding %v and %v", hint.kind, hint.padding_left, hint.padding_right)
+	}
+}
+
 hints_in :: proc(client: ^Client, path, code: string, loc := #caller_location) -> (hints: []lsp.Inlay_Hint, ok: bool) {
 	params := lsp.Inlay_Hint_Params {
 		text_document = {uri_in(client, path)},

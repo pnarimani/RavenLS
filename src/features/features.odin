@@ -3,6 +3,7 @@ package features
 import "../request"
 import "collections"
 import "completion"
+import "default_context"
 import "definition"
 import "document_symbols"
 import "fill_fields"
@@ -12,6 +13,7 @@ import "highlight"
 import "hover"
 import "imports"
 import "inlay_hints"
+import "invert_if"
 import "links"
 import "paths"
 import "references"
@@ -27,6 +29,7 @@ import "workspace_symbols"
 ALL := []request.Feature{
 	collections.FEATURE,
 	completion.FEATURE,
+	default_context.FEATURE,
 	definition.FEATURE,
 	document_symbols.FEATURE,
 	fill_fields.FEATURE,
@@ -36,6 +39,7 @@ ALL := []request.Feature{
 	hover.FEATURE,
 	imports.FEATURE,
 	inlay_hints.FEATURE,
+	invert_if.FEATURE,
 	links.FEATURE,
 	paths.FEATURE,
 	references.FEATURE,
