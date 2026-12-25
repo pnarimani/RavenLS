@@ -495,8 +495,8 @@ write_value :: proc(r: ^Refactoring, written: ^refactor.Text, work: ^File_Work, 
 				refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("'%s' would be evaluated twice", passed))
 				return
 			}
-			reads_memory = effects.reads_memory
-			reads ||= effects.reads_anything || effects.can_panic
+			reads_memory = refactor.may_be_changed(found, effects)
+			reads ||= effects.can_panic
 		}
 		if reads_memory {
 			reads = true

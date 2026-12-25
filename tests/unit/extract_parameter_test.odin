@@ -372,6 +372,51 @@ extract_parameter_refuses_arguments_that_cannot_be_evaluated_twice :: proc(t: ^t
 }
 
 @(test)
+extract_parameter_refuses_to_read_a_local_again_after_a_call_that_can_change_it :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT_PARAMETER, "'modify' may change what 'x' reads", `
+ package game
+
+ modify :: proc(p: ^int) -> int {
+ 	p^ += 1
+ 	return p^
+ }
+
+ f :: proc(a, b: int) -> int {
+ 	return <sel|a * 2|> + b
+ }
+
+ run :: proc() {
+ 	x := 1
+ 	_ = f(x, modify(&x))
+ }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_reads_a_local_again_when_no_call_can_change_it :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "twice", diff = `
+ package game
+
+ modify :: proc(p: ^int) -> int {
+ 	p^ += 1
+ 	return p^
+ }
+
+-f :: proc(a, b: int) -> int {
+-	return <sel|a * 2|> + b
++f :: proc(a, b: int, twice: int) -> int {
++	return twice + b
+ }
+
+ run :: proc() {
+ 	x, y := 1, 2
+-	_ = f(x, modify(&y))
++	_ = f(x, modify(&y), x * 2)
+ }
+`, is_indexed = true)
+}
+
+@(test)
 extract_parameter_refuses_to_replace_a_later_value_of_a_call_with_the_default :: proc(t: ^testing.T) {
 	expect_refused_refactoring(t, EXTRACT_PARAMETER, "the argument of 'c' is one of several values", `
  package game
