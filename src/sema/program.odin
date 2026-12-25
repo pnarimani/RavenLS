@@ -568,7 +568,46 @@ projects_of :: proc(c: ^Program, package_: ^Package) -> []string {
 		append(&projects, workspace.project_name_of(package_.directory))
 	}
 	slice.sort(projects[:])
-	return slice.unique(projects[:])
+	shared := slice.unique(projects[:])
+	if len(shared) > 1 {
+		if at, is_building := slice.linear_search(shared, home_of(c.session)); is_building {
+			return shared[at:][:1]
+		}
+	}
+	return shared
+}
+
+@(private = "file")
+home_of :: proc(session: ^Session) -> string {
+	if home, is_known := session.home.?; is_known {
+		return home
+	}
+	home := find_home(session)
+	session.home = home
+	return home
+}
+
+@(private = "file")
+find_home :: proc(session: ^Session) -> (home: string) {
+	file, view := session.asked_from, session.files.view
+	if file == nil || view.index == nil {
+		return
+	}
+	directory := directory_of(file.path)
+	tags := syntax.tree(file).tags[:]
+	is_shared := false
+	for program in index.programs_importing(view.index, directory, context.temp_allocator) {
+		name := workspace.project_name_of(program)
+		if !workspace.matches_project_tags(tags, name) {
+			continue
+		}
+		if program == directory {
+			return name
+		}
+		is_shared ||= home != "" && home != name
+		home = name
+	}
+	return "" if is_shared else home
 }
 
 @(private = "file")

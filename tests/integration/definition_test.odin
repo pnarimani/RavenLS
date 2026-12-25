@@ -77,3 +77,37 @@ definition_follows_edits_in_another_file :: proc(t: ^testing.T) {
 `)
 	expect_definition(client, AFTER_THE_EDIT)
 }
+
+@(test)
+definition_leads_to_the_variant_of_the_program_that_asks :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	source := `
+=== game/main.odin
+package game
+
+import "../lib"
+
+main :: proc() {
+	_ = lib.chos<|>en(
+=== tool/main.odin
+package tool
+
+import "../lib"
+
+main :: proc() {}
+=== lib/aaa.odin
+#+build-project-name tool
+package lib
+
+chosen :: proc() -> string { return "" }
+=== lib/mine.odin
+#+build-project-name game
+package lib
+
+<def|chosen|> :: proc() -> int { return 1 }
+`
+	files, _ := testkit.parse_project(source, testkit.KNOWN_LABELS)
+	client := testkit.start_indexed_project(t, files)
+	defer testkit.disconnect(client)
+	expect_definition(client, source)
+}

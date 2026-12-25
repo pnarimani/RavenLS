@@ -86,3 +86,71 @@ main :: proc() {}
 	expect_symbol_search(client, "check_the_specs", {"function specs.check_the_specs"})
 	expect_hover(client, source, "who :: 1")
 }
+
+@(test)
+hover_shows_each_program_its_own_variant_of_a_library :: proc(t: ^testing.T) {
+	library :: `=== lib/aaa.odin
+#+build-project-name tool
+package lib
+
+chosen :: proc() -> string { return "" }
+=== lib/mine.odin
+#+build-project-name game
+package lib
+
+chosen :: proc() -> int { return 1 }
+`
+	game :: `
+=== game/main.odin
+package game
+
+import "../lib"
+
+main_of_the_game :: proc() {
+	_ = lib.chos<|>en()
+}
+
+main :: proc() {}
+` + library
+	tool :: `
+=== tool/main.odin
+package tool
+
+import "../lib"
+
+main_of_the_tool :: proc() {
+	_ = lib.chos<|>en()
+}
+
+main :: proc() {}
+` + library
+	start :: `
+=== game/main.odin
+package game
+
+import "../lib"
+
+main_of_the_game :: proc() {
+	_ = lib.chosen()
+}
+
+main :: proc() {}
+=== tool/main.odin
+package tool
+
+import "../lib"
+
+main_of_the_tool :: proc() {
+	_ = lib.chosen()
+}
+
+main :: proc() {}
+` + library
+	config := strings.concatenate({"=== odinls.json\n", testkit.odin_root_config(testkit.fixture_root(context.temp_allocator)), "\n"}, context.temp_allocator)
+	client := start_server(t, strings.concatenate({start, config}, context.temp_allocator))
+	defer stop_server(client)
+	expect_symbol_search(client, "main_of_the", {"function game.main_of_the_game", "function tool.main_of_the_tool"})
+	expect_hover(client, game, "chosen :: proc() -> int")
+	expect_hover(client, tool, "chosen :: proc() -> string")
+	expect_hover(client, game, "chosen :: proc() -> int")
+}

@@ -284,3 +284,37 @@ main :: proc() {}
 	defer testkit.disconnect(client)
 	expect_completions(client, source, {"help"}, {"hidden"})
 }
+
+@(test)
+completion_offers_the_variants_of_the_program_that_asks :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	source := `
+=== game/main.odin
+package game
+
+import "../lib"
+
+main :: proc() {
+	lib.<|>
+=== tool/main.odin
+package tool
+
+import "../lib"
+
+main :: proc() {}
+=== lib/aaa.odin
+#+build-project-name tool
+package lib
+
+tool_only :: proc() {}
+=== lib/mine.odin
+#+build-project-name game
+package lib
+
+game_only :: proc() {}
+`
+	files, _ := testkit.parse_project(source)
+	client := testkit.start_indexed_project(t, files)
+	defer testkit.disconnect(client)
+	expect_completions(client, source, {"game_only"}, {"tool_only"})
+}

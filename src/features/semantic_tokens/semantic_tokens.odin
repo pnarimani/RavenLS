@@ -24,9 +24,9 @@ FEATURE := request.Feature {
 
 @(private = "file")
 METHODS := []request.Method {
-	request.method("textDocument/semanticTokens/full", all_tokens, speed = .Slow),
-	request.method("textDocument/semanticTokens/full/delta", changed_tokens, speed = .Slow),
-	request.method("textDocument/semanticTokens/range", tokens_of_range),
+	request.method("textDocument/semanticTokens/full", all_tokens, speed = .Slow, follows_program = true),
+	request.method("textDocument/semanticTokens/full/delta", changed_tokens, speed = .Slow, follows_program = true),
+	request.method("textDocument/semanticTokens/range", tokens_of_range, follows_program = true),
 }
 
 @(private = "file")

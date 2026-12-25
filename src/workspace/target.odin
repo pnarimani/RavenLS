@@ -92,7 +92,6 @@ project_alternatives :: proc(tag: tokenizer.Token) -> (alternatives: string, ok:
 	return rest, len(rest) < len(line) && rest != "" && (rest[0] == ' ' || rest[0] == '\t')
 }
 
-@(private = "file")
 matches_project_tags :: proc(tags: []tokenizer.Token, project: string) -> bool {
 	for tag in tags {
 		if alternatives, found := project_alternatives(tag); found && !matches_any_project(alternatives, project) {
