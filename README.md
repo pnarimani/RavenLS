@@ -19,7 +19,7 @@ A fast language server for [Odin](https://odin-lang.org).
 - Greyed out `when` branches and files that your target does not compile
 - Warnings about [mistakes with coroutines](docs/COROUTINES.md), such as a `defer` that is skipped if the coroutine is stopped, with quick fixes
 
-It stays fast in large projects: most answers take [under 10ms](docs/PERFORMANCE.md).
+It stays fast in large projects: most answers take [under 5 ms](docs/PERFORMANCE.md).
 
 ## Getting started
 
