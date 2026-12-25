@@ -1460,3 +1460,54 @@ rename_of_a_type_parameter_reaches_nested_procedures :: proc(t: ^testing.T) {
  }
 `)
 }
+
+@(test)
+renaming_reaches_library_files_tagged_for_the_program :: proc(t: ^testing.T) {
+	expect_rename(t, "heal", `
+=== game/main.odin
+ package game
+
+ import "../lib"
+
+ main :: proc() {
+-	lib.he<|>lp()
++	lib.heal()
+ }
+=== lib/a.odin
+ package lib
+
+-help :: proc() {}
++heal :: proc() {}
+=== lib/b.odin
+ #+build-project-name game
+ package lib
+
+-twice :: proc() { help() }
++twice :: proc() { heal() }
+`)
+}
+
+@(test)
+renaming_at_a_declaration_in_a_tagged_library_file_reaches_the_program :: proc(t: ^testing.T) {
+	expect_rename(t, "heal", `
+=== game/main.odin
+ package game
+
+ import "../lib"
+
+ main :: proc() {
+-	lib.help()
++	lib.heal()
+ }
+=== lib/a.odin
+ package lib
+
+ other :: 1
+=== lib/b.odin
+ #+build-project-name game
+ package lib
+
+-he<|>lp :: proc() {}
++heal :: proc() {}
+`)
+}

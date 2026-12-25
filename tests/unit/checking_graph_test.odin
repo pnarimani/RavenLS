@@ -397,6 +397,35 @@ package game
 }
 
 @(test)
+library_files_tagged_for_a_program_connect_it_to_what_they_import :: proc(t: ^testing.T) {
+	trial: Trial_Workspace
+	open_workspace(&trial, t, `
+=== game/main.odin
+package game
+import "../lib"
+main :: proc() {}
+=== lib/a.odin
+#+build-project-name game
+package lib
+import "../util"
+=== util/util.odin
+package util
+`)
+	defer close_workspace(&trial)
+	type(&trial, "util/util.odin", "package util\nx := 1\n")
+	testing.expect_value(t, check_everything(&trial), "util, game")
+	type(&trial, "lib/a.odin", "#+build-project-name game\npackage lib\nimport \"../util\"\ny := 2\n")
+	check, has_work := checking.next_check(&trial.graph, trial.view, {.Several_Packages})
+	testing.expect(t, has_work)
+	covered := checking.covered_directories(&trial.graph, check, context.temp_allocator)
+	names := make([dynamic]string, context.temp_allocator)
+	for directory in covered {
+		append(&names, inside(&trial, directory))
+	}
+	testing.expect_value(t, strings.join(names[:], " ", context.temp_allocator), "game lib util")
+}
+
+@(test)
 libraries_are_not_checked_but_their_users_are :: proc(t: ^testing.T) {
 	trial: Trial_Workspace
 	open_workspace(&trial, t, "\n=== app/app.odin\npackage app\nimport \"core:strings\"\n=== tools/tools.odin\npackage tools\n")

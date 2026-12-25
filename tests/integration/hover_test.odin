@@ -1,8 +1,10 @@
 package integration_tests
 
+import "../../src/lsp"
 import "../testkit"
 import "core:strings"
 import "core:testing"
+import "core:time"
 
 @(test)
 hover_shows_the_documentation_of_the_core_library :: proc(t: ^testing.T) {
@@ -185,4 +187,49 @@ package game
 speed: int
 `, "```odin\n@(align)\n```\n\nSets the alignment of the variable in bytes.")
 	expect_hover(t, "\npackage game\n\nEntity :: struct {\n\tname: string `"+`js<|>on:"name"`+"`\n}\n", "```odin\njson:\"name\"\n```\n\nThe key in JSON")
+}
+
+@(private = "file")
+LIBRARY_FOR_TWO_PROGRAMS :: `
+=== lib/use.odin
+package lib
+
+total :: proc() { hid<|>den() }
+=== lib/aaa.odin
+#+build-project-name !game
+package lib
+
+hidden :: proc() {}
+=== game/main.odin
+package game
+
+main :: proc() {}
+`
+
+@(test)
+a_library_follows_the_program_that_starts_to_import_it :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project(LIBRARY_FOR_TWO_PROGRAMS)
+	client := testkit.start_indexed_project(t, files)
+	defer testkit.disconnect(client)
+	expect_hover(client, LIBRARY_FOR_TWO_PROGRAMS, "hidden :: proc()")
+	testkit.type_in_editor(client, `
+=== game/main.odin
+ package game
+
++import "../lib"
++
+ main :: proc() {}
+`)
+	code := testkit.code_at(client, "lib/use.odin")
+	params := lsp.Text_Document_Position_Params{{testkit.uri_in(client, "lib/use.odin")}, testkit.position_in(client, code, strings.index(code, "den()"))}
+	started := time.tick_now()
+	for time.tick_since(started) < testkit.ANSWER_TIMEOUT {
+		answer, answered := testkit.request_result(client, "textDocument/hover", params, Maybe(lsp.Hover))
+		if _, is_shown := answer.?; !answered || !is_shown {
+			return
+		}
+		time.sleep(5 * time.Millisecond)
+	}
+	testing.expect(t, false, "the file for other programs is still compiled")
 }

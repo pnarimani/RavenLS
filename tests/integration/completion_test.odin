@@ -177,3 +177,31 @@ completion_knows_declarations_assembly_directives_and_field_tags :: proc(t: ^tes
 	expect_completions(t, "package game\n\nsum :: asm(a: u64) [ #<|> ] { mov a, a }\n", {"align_stack", "clobber", "preserve", "pure", "volatile"}, {"load", "partial"})
 	expect_completions(t, "package game\n\nEntity :: struct {\n\tname: string `<|>`\n}\n", {"json", "fmt", "cbor"}, {"parse", "health"})
 }
+
+@(test)
+completion_follows_the_program_while_its_code_is_half_typed :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	source := `
+=== game/main.odin
+package game
+
+import "../lib"
+
+main :: proc() {
+	lib.<|>
+=== lib/a.odin
+#+build-project-name game
+package lib
+
+help :: proc() {}
+=== lib/b.odin
+#+build-project-name !game
+package lib
+
+hidden :: proc() {}
+`
+	files, _ := testkit.parse_project(source)
+	client := testkit.start_indexed_project(t, files)
+	defer testkit.disconnect(client)
+	expect_completions(client, source, {"help"}, {"hidden"})
+}

@@ -110,3 +110,36 @@ a_refused_rename_says_why :: proc(t: ^testing.T) {
 	testing.expect_value(t, testkit.error_code_of(answer), lsp.Error_Code.Request_Failed)
 	testing.expectf(t, strings.contains(answer.error, "already declared in game/other.odin:3"), "%s", answer.error)
 }
+
+@(test)
+rename_reaches_the_program_from_a_library_file_tagged_for_it :: proc(t: ^testing.T) {
+	client := start_indexed_server(t, `
+=== lib/b.odin
+#+build-project-name game
+package lib
+
+he<|>lp :: proc() {}
+=== game/main.odin
+package game
+
+import "../lib"
+
+main :: proc() { lib.help() }
+`)
+	defer stop_server(client)
+	testkit.expect_rename(client, "heal", `
+=== lib/b.odin
+ #+build-project-name game
+ package lib
+
+-he<|>lp :: proc() {}
++heal :: proc() {}
+=== game/main.odin
+ package game
+
+ import "../lib"
+
+-main :: proc() { lib.help() }
++main :: proc() { lib.heal() }
+`)
+}

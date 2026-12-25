@@ -388,3 +388,43 @@ main :: proc() {
 }
 `, "```odin\ndata: int\n```")
 }
+
+@(private = "file")
+TWO_PROGRAM_FILES :: `
+=== game/main.odin
+package game
+
+import "../lib"
+
+main :: proc() {
+	lib.chos<|>en()
+}
+=== lib/aaa.odin
+#+build-project-name !game
+package lib
+
+chosen :: proc() -> string { return "" }
+=== lib/mine.odin
+#+build-project-name game
+package lib
+
+chosen :: proc() -> int { return 1 }
+`
+
+@(test)
+hover_skips_library_files_the_program_is_not_built_with :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	sources := []string{TWO_PROGRAM_FILES, without_closing_brace(TWO_PROGRAM_FILES)}
+	for source in sources {
+		files, _ := testkit.parse_project(source)
+		client := testkit.start_indexed_project(t, files)
+		defer testkit.disconnect(client)
+		expect_hover(client, source, "chosen :: proc() -> int")
+	}
+}
+
+@(private = "file")
+without_closing_brace :: proc(source: string) -> string {
+	shortened, _ := strings.replace(source, "en()\n}", "en(\n", 1)
+	return shortened
+}

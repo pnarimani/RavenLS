@@ -47,6 +47,7 @@ Code_File :: struct {
 	imports:       []^Node,
 	declares_main: bool,
 	is_included:   bool,
+	is_buildable:  bool,
 	is_open:       bool,
 	is_broken:     bool,
 	is_checked:    bool,
@@ -287,7 +288,7 @@ refresh_tainted :: proc(graph: ^Graph) {
 
 @(private = "file")
 breaks_the_check :: proc(file: Code_File) -> bool {
-	return file.is_broken && file.is_included
+	return file.is_broken && file.is_buildable
 }
 
 @(private = "file")
@@ -394,13 +395,14 @@ record_file :: proc(graph: ^Graph, view: ^snapshot.View, node: ^Node, path, code
 		imports       = resolve_imports(graph, view, node.directory, header.imports),
 		declares_main = header.declares_main,
 		is_included   = header.is_included && workspace.is_package_file(os.base(path), view.settings.target),
+		is_buildable  = header.is_buildable && workspace.is_package_file(os.base(path), view.settings.target),
 	}
-	was_included: bool
+	was_buildable: bool
 	if file == nil {
 		append(&node.files, recorded)
 		node.is_script = false
 	} else {
-		was_included = file.is_included
+		was_buildable = file.is_buildable
 		if file.package_name != recorded.package_name || file.declares_main != recorded.declares_main {
 			node.is_script = false
 		}
@@ -408,12 +410,12 @@ record_file :: proc(graph: ^Graph, view: ^snapshot.View, node: ^Node, path, code
 		destroy_file(graph, file^)
 		file^ = recorded
 	}
-	if recorded.is_included {
+	if recorded.is_buildable {
 		for imported in recorded.imports {
 			append(&imported.importers, node)
 		}
 	}
-	return .Changed if was_included || recorded.is_included else .None
+	return .Changed if was_buildable || recorded.is_buildable else .None
 }
 
 @(private = "file")
@@ -491,6 +493,13 @@ takes_part :: proc(node: ^Node) -> bool {
 }
 
 @(private = "file")
+holds_code :: proc(node: ^Node) -> bool {
+	return slice.any_of_proc(node.files[:], proc(file: Code_File) -> bool {
+		return file.is_buildable
+	})
+}
+
+@(private = "file")
 next_mark :: proc(graph: ^Graph) -> int {
 	graph.last_mark += 1
 	return graph.last_mark
@@ -498,7 +507,7 @@ next_mark :: proc(graph: ^Graph) -> int {
 
 @(private = "file")
 disconnect :: proc(node: ^Node, file: Code_File) {
-	if !file.is_included {
+	if !file.is_buildable {
 		return
 	}
 	for imported in file.imports {
@@ -551,7 +560,7 @@ marked_nodes :: proc(graph: ^Graph, mark: int) -> [dynamic]^Node {
 marked_directories :: proc(graph: ^Graph, mark: int, allocator := context.allocator) -> []string {
 	directories := make([dynamic]string, allocator)
 	for _, node in graph.nodes {
-		if node.mark == mark && !node.is_library && takes_part(node) {
+		if node.mark == mark && !node.is_library && holds_code(node) {
 			append(&directories, strings.clone(node.directory, allocator))
 		}
 	}

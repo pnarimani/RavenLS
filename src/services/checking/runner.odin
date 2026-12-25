@@ -507,7 +507,7 @@ repeated_missing_imports :: proc(seen: ^Sources_Seen, covered: []string, report:
 			continue
 		}
 		for recorded in node.files {
-			if !recorded.is_included || !imports_any(recorded, missing) {
+			if !recorded.is_buildable || !imports_any(recorded, missing) {
 				continue
 			}
 			file := file_seen(seen, recorded.path)

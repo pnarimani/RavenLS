@@ -75,11 +75,9 @@ a_file_for_another_target_adds_no_names :: proc(t: ^testing.T) {
 }
 
 @(test)
-a_file_for_another_project_adds_no_names :: proc(t: ^testing.T) {
-	expect_names(t, "#+build-project-name other\npackage game\n\nheal :: 1\n", {})
-	expect_names(t, "#+build-project-name work\npackage game\n\nheal :: 1\n", {"heal"})
-	expect_names(t, "#+build-project-name !other\npackage game\n\nheal :: 1\n", {"heal"})
-	expect_names(t, "#+build-project-name !work\npackage game\n\nheal :: 1\n", {})
+a_file_tagged_for_a_project_keeps_its_names_as_any_program_may_import_it :: proc(t: ^testing.T) {
+	expect_names(t, "#+build-project-name other\npackage game\n\nheal :: 1\n", {"heal"})
+	expect_names(t, "#+build-project-name !work\npackage game\n\nheal :: 1\n", {"heal"})
 }
 
 @(test)

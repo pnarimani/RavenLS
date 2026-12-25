@@ -42,8 +42,8 @@ subtarget_of :: proc(settings: ^Settings) -> runtime.Odin_Platform_Subtarget_Typ
 	return .Default
 }
 
-belongs_to_target :: proc(name: string, tags: []tokenizer.Token, target: Target, project := "") -> bool {
-	return is_package_file(name, target) && matches_build_tags(tags, target, project)
+belongs_to_target :: proc(name: string, tags: []tokenizer.Token, target: Target, projects: []string = nil) -> bool {
+	return is_package_file(name, target) && matches_build_tags(tags, target, projects)
 }
 
 project_name_of :: proc(directory: string) -> string {
@@ -52,21 +52,50 @@ project_name_of :: proc(directory: string) -> string {
 	return trimmed[slash + 1:]
 }
 
-matches_build_tags :: proc(tags: []tokenizer.Token, target: Target, project := "") -> bool {
+matches_build_tags :: proc(tags: []tokenizer.Token, target: Target, projects: []string = nil) -> bool {
 	for tag in tags {
 		line, _, _ := strings.partition(tag.text, "//")
 		line = strings.trim_space(line)
 		if line == "#+ignore" {
 			return false
 		}
-		if rest := strings.trim_prefix(line, "#+build-project-name"); len(rest) < len(line) && rest != "" && (rest[0] == ' ' || rest[0] == '\t') {
-			if !matches_any_project(rest, project) {
-				return false
-			}
-			continue
-		}
 		rest := strings.trim_prefix(line, "#+build")
 		if len(rest) < len(line) && rest != "" && (rest[0] == ' ' || rest[0] == '\t') && !matches_any_alternative(rest, target) {
+			return false
+		}
+	}
+	if len(projects) == 0 {
+		return true
+	}
+	for project in projects {
+		if matches_project_tags(tags, project) {
+			return true
+		}
+	}
+	return false
+}
+
+has_project_tag :: proc(tags: []tokenizer.Token) -> bool {
+	for tag in tags {
+		if _, found := project_alternatives(tag); found {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+project_alternatives :: proc(tag: tokenizer.Token) -> (alternatives: string, ok: bool) {
+	line, _, _ := strings.partition(tag.text, "//")
+	line = strings.trim_space(line)
+	rest := strings.trim_prefix(line, "#+build-project-name")
+	return rest, len(rest) < len(line) && rest != "" && (rest[0] == ' ' || rest[0] == '\t')
+}
+
+@(private = "file")
+matches_project_tags :: proc(tags: []tokenizer.Token, project: string) -> bool {
+	for tag in tags {
+		if alternatives, found := project_alternatives(tag); found && !matches_any_project(alternatives, project) {
 			return false
 		}
 	}

@@ -248,6 +248,27 @@ main :: proc() {
 }
 
 @(test)
+a_library_is_compiled_for_the_program_that_imports_it :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+=== odinls.json
+{"target": "linux_amd64"}
+=== game/main.odin
+package game
+
+import "../lib"
+
+main :: proc() {
+	_ = lib.<ref|WHO|>
+}
+=== lib/a.odin
+#+build-project-name game
+package lib
+
+<def|WHO|> :: 1
+`)
+}
+
+@(test)
 labels_resolve_from_every_kind_of_branch :: proc(t: ^testing.T) {
 	expect_resolution(t, `
 package game
