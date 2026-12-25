@@ -12,6 +12,8 @@ import "core:time"
 CHECK_PROJECT :: Benchmark{"ravenls check, 100 packages with 24,000 lines", Latency{time.Second, 20, check_whole_project}}
 CHECK_FILE :: Benchmark{"ravenls check of one file among 100 packages", Latency{500 * time.Millisecond, 20, check_one_file}}
 
+CHECK_SHARED_FILE :: Benchmark{"ravenls check of one file that 100 packages import", Latency{time.Second, 20, check_shared_file}}
+
 CHECK_LARGE_PACKAGE :: Benchmark{"ravenls check, one package with 20,000 lines", Latency{time.Second, 10, check_large_package}}
 
 @(private = "file")
@@ -73,13 +75,17 @@ create_large_package :: proc() -> (directory: string) {
 }
 
 @(private = "file")
-check_paths :: proc(recorder: ^Recorder, directory: string, paths: []string, expected: int) {
+check_paths :: proc(recorder: ^Recorder, directory: string, paths: []string, expected: int, told := "") {
 	defer os.remove_all(directory)
 	for next_sample(recorder) {
 		begin(recorder)
 		answer := check.run(paths, directory, allocator = context.temp_allocator)
 		end(recorder)
-		recorder.is_failed ||= answer.exit_code != 1 || strings.count(answer.output, "warning: ") != expected || answer.messages != ""
+		warnings := strings.count(answer.output, "warning: ")
+		if answer.exit_code != (1 if expected > 0 else 0) || warnings != expected || answer.messages != told {
+			fmt.eprintfln("exit %d, %d warnings, messages: %s", answer.exit_code, warnings, answer.messages)
+			recorder.is_failed = true
+		}
 		free_all(context.temp_allocator)
 	}
 }
@@ -89,7 +95,11 @@ check_whole_project :: proc(recorder: ^Recorder) {
 }
 
 check_one_file :: proc(recorder: ^Recorder) {
-	check_paths(recorder, create_project(), {"game_55/game.odin"}, 1)
+	check_paths(recorder, create_project(), {"game_55/game.odin"}, 5)
+}
+
+check_shared_file :: proc(recorder: ^Recorder) {
+	check_paths(recorder, create_project(), {"co/co.odin"}, 0, "note: 100 problems in other files are not shown.\n")
 }
 
 check_large_package :: proc(recorder: ^Recorder) {
