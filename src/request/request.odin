@@ -37,6 +37,8 @@ Context :: struct {
 	needs_turn:   bool,
 	drafts:       map[string]index.Draft,
 	follows:      Follows,
+	readers:      [dynamic]^Context,
+	branch:       Maybe(int),
 }
 
 Turn :: enum {
@@ -58,6 +60,7 @@ begin :: proc(ctx: ^Context, client: ^lsp.Client, view: ^snapshot.View, cache: ^
 }
 
 end :: proc(ctx: ^Context) {
+	end_readers(ctx)
 	sema.end(&ctx.resolver)
 	release_file(ctx)
 	snapshot.end_files(&ctx.files)
@@ -78,6 +81,8 @@ take_turn :: proc(ctx: ^Context, turn := Turn.Large_Search) -> bool {
 }
 
 pause :: proc(ctx: ^Context) {
+	end_readers(ctx)
+	ctx.readers = nil
 	sema.end(&ctx.resolver)
 	release_file(ctx)
 	snapshot.drop_files(&ctx.files)
@@ -160,7 +165,7 @@ run :: proc(ctx: ^Context, method: Method, id: lsp.Request_Id, params, path: str
 		} else {
 			ctx.file = syntax.retain(file)
 			ctx.follows = method.follows
-			if method.follows != .Nothing {
+			if method.follows == .File || method.follows == .Cursor {
 				follow_file(ctx)
 			}
 		}

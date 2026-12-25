@@ -71,3 +71,51 @@ code_outside_a_branch_and_branches_nothing_takes_are_read_as_before :: proc(t: ^
 	expect_completions(t, with_main("run :: proc() {\n\twhen ODIN_OS == .Darwin {\n\t\topen_<|>\n\t}\n}\n"), excludes = {"open_window"})
 	expect_no_hover(t, with_main("run :: proc() {\n\twhen false {\n\t\topen_w<|>indow(1)\n\t}\n}\n"))
 }
+
+@(test)
+every_branch_is_highlighted_and_hinted_as_a_build_that_takes_it :: proc(t: ^testing.T) {
+	expect_tokens(t, `
+=== main.odin
+package <namespace: declaration|game|>
+
+<function: declaration|run|> :: proc() {
+	when <variable: readonly defaultLibrary|ODIN_OS|> == .<enum_member: defaultLibrary|Windows|> {
+		<variable: declaration|bar|> := <function|open_window|>(1)
+		_ = <variable|bar|>.<property|height|>
+	} else {
+		<variable: declaration|other|> := 1
+		_ = <variable|other|>
+	}
+}
+=== window_windows.odin
+package game
+
+Caption :: struct { height: int }
+
+open_window :: proc(width: int) -> Caption { return {width} }
+=== ravenls.json
+{"target": "darwin_arm64"}
+`)
+	expect_hints(t, `
+=== main.odin
+package game
+
+run :: proc() {
+	when ODIN_OS == .Windows {
+		bar«: Caption» := open_window(1)
+	} else {
+		other«: int» := count()
+	}
+}
+
+count :: proc() -> int { return 1 }
+=== window_windows.odin
+package game
+
+Caption :: struct { height: int }
+
+open_window :: proc(width: int) -> Caption { return {width} }
+=== ravenls.json
+{"target": "darwin_arm64", "inlay_hints": {"declaration_types": true}}
+`)
+}

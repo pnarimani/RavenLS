@@ -191,7 +191,43 @@ find_inactive_code :: proc(host: ^service.Host, view: ^snapshot.View, path: stri
 	session^ = sema.begin(&files, &server.semantics, stop)
 	defer sema.end(session)
 	spans, lingering := sema.inactive_code(session, file, context.temp_allocator)
+	for i in 1 ..< view.settings.project_count {
+		if len(spans) == 0 && len(lingering) == 0 {
+			break
+		}
+		also_spans, also_lingering := inactive_code_of_profile(server, view, i, file, stop)
+		kept := dead_in_both(lingering, also_spans)
+		append(&kept, ..dead_in_both(lingering, also_lingering)[:])
+		append(&kept, ..dead_in_both(spans, also_lingering)[:])
+		both := dead_in_both(spans, also_spans)
+		spans, lingering = both[:], kept[:]
+	}
 	return {file.id, service_spans(spans, allocator), service_spans(lingering, allocator)}
+}
+
+@(private = "file")
+inactive_code_of_profile :: proc(server: ^Server, view: ^snapshot.View, configuration: int, file: ^syntax.File, stop: ^cancellation.Token) -> (spans, lingering: []sema.Span) {
+	profile := snapshot.reconfigured(view, configuration)
+	defer snapshot.release(profile)
+	files := snapshot.begin_files(profile)
+	defer snapshot.end_files(&files)
+	session := new(sema.Session, context.temp_allocator)
+	session^ = sema.begin(&files, &server.semantics, stop)
+	defer sema.end(session)
+	return sema.inactive_code(session, file, context.temp_allocator)
+}
+
+@(private = "file")
+dead_in_both :: proc(first, second: []sema.Span) -> [dynamic]sema.Span {
+	overlaps := make([dynamic]sema.Span, context.temp_allocator)
+	for a in first {
+		for b in second {
+			if start, end := max(a.start, b.start), min(a.end, b.end); start < end {
+				append(&overlaps, sema.Span{start, end})
+			}
+		}
+	}
+	return overlaps
 }
 
 @(private = "file")

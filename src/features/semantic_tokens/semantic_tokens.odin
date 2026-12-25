@@ -67,7 +67,7 @@ tokens_of_range :: proc(ctx: ^request.Context, params: lsp.Semantic_Tokens_Range
 
 @(private = "file")
 data_between :: proc(ctx: ^request.Context, start, end: int) -> []u32 {
-	tokens := collect_tokens(ctx, start, end)
+	tokens := tokens_of_every_branch(ctx, start, end)
 	understood := ctx.client.capabilities.text_document.semantic_tokens
 	legend := legend_for(understood.token_types, understood.token_modifiers)
 	return encode(ctx, legend, tokens)

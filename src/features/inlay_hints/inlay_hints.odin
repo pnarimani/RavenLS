@@ -38,9 +38,36 @@ hints_of_range :: proc(ctx: ^request.Context, params: lsp.Inlay_Hint_Params) -> 
 	}
 	start := request.offset_at(ctx, params.range.start)
 	end := max(start, request.offset_at(ctx, params.range.end))
+	hints := hints_between(ctx, start, end)
+	for branch in request.branches_elsewhere(ctx, start, end) {
+		#reverse for hint, i in hints {
+			if is_in(ctx, hint.position, branch.start, branch.end) {
+				ordered_remove(&hints, i)
+			}
+		}
+		for hint in hints_between(branch.reader, max(start, branch.start), min(end, branch.end)) {
+			if is_in(ctx, hint.position, branch.start, branch.end) {
+				append(&hints, hint)
+			}
+		}
+	}
+	slice.stable_sort_by(hints[:], proc(a, b: lsp.Inlay_Hint) -> bool {
+		return a.position.line < b.position.line || a.position.line == b.position.line && a.position.character < b.position.character
+	})
+	return hints[:]
+}
+
+@(private = "file")
+is_in :: proc(ctx: ^request.Context, position: lsp.Position, start, end: int) -> bool {
+	offset := request.offset_at(ctx, position)
+	return offset >= start && offset < end
+}
+
+@(private = "file")
+hints_between :: proc(ctx: ^request.Context, start, end: int) -> [dynamic]lsp.Inlay_Hint {
 	reading, ok := sema.read_span(&ctx.resolver, ctx.file, start, end)
 	if !ok {
-		return {}
+		return nil
 	}
 	hinting := Hinting{ctx, reading, start, end, make([dynamic]lsp.Inlay_Hint), make([dynamic]^ast.Proc_Lit)}
 	visitor := ast.Visitor {
@@ -48,10 +75,7 @@ hints_of_range :: proc(ctx: ^request.Context, params: lsp.Inlay_Hint_Params) -> 
 		visit = visit_node,
 	}
 	sema.walk_span(reading, &visitor)
-	slice.stable_sort_by(hinting.hints[:], proc(a, b: lsp.Inlay_Hint) -> bool {
-		return a.position.line < b.position.line || a.position.line == b.position.line && a.position.character < b.position.character
-	})
-	return hinting.hints[:]
+	return hinting.hints
 }
 
 @(private = "file")
