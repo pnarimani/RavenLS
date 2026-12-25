@@ -1,5 +1,6 @@
 package sema
 
+import "../workspace"
 import "base:runtime"
 import "core:fmt"
 import "core:odin/ast"
@@ -229,7 +230,7 @@ compiler_constant :: proc(c: ^Program, constant: Compiler_Constant) -> (^Type, V
 	case .ODIN_ENDIAN:
 		return hidden_value(c, ENDIAN_TYPE, "Little")
 	case .ODIN_PLATFORM_SUBTARGET:
-		return hidden_value(c, SUBTARGET_TYPE, "Default")
+		return hidden_value(c, SUBTARGET_TYPE, fmt.aprint(workspace.subtarget_of(c.settings)))
 	case .ODIN_DEFAULT_CALLING_CONVENTION:
 		return hidden_value(c, CONVENTION_TYPE, "Odin")
 	case .ODIN_OPTIMIZATION_MODE:

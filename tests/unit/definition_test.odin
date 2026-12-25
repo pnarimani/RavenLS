@@ -1,5 +1,7 @@
 package unit_tests
 
+import "../testkit"
+import "core:fmt"
 import "core:testing"
 
 @(test)
@@ -89,4 +91,23 @@ package game
 
 count := 1<|>2
 `)
+}
+
+@(test)
+definition_follows_the_configured_subtarget :: proc(t: ^testing.T) {
+	expect_definition(t, fmt.tprintf(`=== main.odin
+package game
+
+when ODIN_PLATFORM_SUBTARGET == .iPhone {{
+	<def|frame|> :: proc() {{}}
+}} else {{
+	frame :: proc() {{}}
+}}
+
+main :: proc() {{
+	fr<|>ame()
+}}
+=== odinls.json
+{{"odin_root": %q, "check_flags": ["-subtarget:iphone"]}}
+`, testkit.fixture_root(context.temp_allocator)))
 }
