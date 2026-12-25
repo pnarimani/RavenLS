@@ -47,9 +47,10 @@ failure_message :: proc(failure: Failure, detail := "", allocator := context.tem
 }
 
 @(private)
-show_failure :: proc(runner: ^Runner, failure: Failure, detail := "") {
-	if failure not_in runner.shown_failures && !cancellation.is_cancelled(&runner.checking.stop) {
-		runner.shown_failures += {failure}
+show_failure :: proc(runner: ^Runner, failure: Failure, detail := "", is_of_a_profile := false) {
+	shown := &runner.shown_for_profiles if is_of_a_profile else &runner.shown_failures
+	if failure not_in shown^ && !cancellation.is_cancelled(&runner.checking.stop) {
+		shown^ += {failure}
 		type := lsp.Message_Type.Warning
 		service.notify(runner.checking.host, "window/showMessage", lsp.Show_Message_Params{type, failure_message(failure, detail)})
 	}

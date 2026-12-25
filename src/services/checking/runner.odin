@@ -25,12 +25,13 @@ PREPARATION_TIME :: 3 * time.Millisecond
 
 @(private)
 Runner :: struct {
-	checking:       ^Checking,
-	graph:          Graph,
-	overlay:        Overlay,
-	compiler:       Compiler,
-	uses_overlay:   bool,
-	shown_failures: bit_set[Failure],
+	checking:           ^Checking,
+	graph:              Graph,
+	overlay:            Overlay,
+	compiler:           Compiler,
+	uses_overlay:       bool,
+	shown_failures:     bit_set[Failure],
+	shown_for_profiles: bit_set[Failure],
 }
 
 @(private)
@@ -180,6 +181,7 @@ adopt_settings :: proc(runner: ^Runner, view: ^snapshot.View) {
 		want_directory(&runner.graph, view, directory)
 	}
 	runner.shown_failures = {}
+	runner.shown_for_profiles = {}
 	runner.compiler.stamp = {}
 	if ignored := ignored_flags(view.settings, context.temp_allocator); len(ignored) > 0 {
 		show_failure(runner, .Ignored_Flags, strings.join(ignored, ", ", context.temp_allocator))

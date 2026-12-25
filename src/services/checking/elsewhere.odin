@@ -86,7 +86,7 @@ check_profile :: proc(runner: ^Runner, view: ^snapshot.View, found: ^Found, allo
 		report, failure, detail := judge(outcome)
 		if problem, has_failed := failure.?; has_failed {
 			if problem == .Rejected {
-				show_failure(runner, problem, fmt.aprintf("(%s profile) %s", view.settings.profile, detail))
+				show_failure(runner, problem, fmt.aprintf("(%s profile) %s", view.settings.profile, detail), is_of_a_profile = true)
 			}
 			continue
 		}

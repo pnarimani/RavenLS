@@ -42,9 +42,9 @@ open_profiled :: proc(t: ^testing.T, project := PROJECT) -> ^testkit.Client {
 }
 
 @(private = "file")
-answering :: proc(client: ^testkit.Client, active, editor: string) {
+answering :: proc(client: ^testkit.Client, active, editor: string, typed := CODE + "\n") {
 	testkit.replace_fake_compiler(client, fmt.tprintf("case \"$*\" in\n*-define:EDITOR=true*)\n%s\n;;\n*)\n%s\n;;\nesac", editor, active))
-	testkit.change_document(client, "main.odin", strings.concatenate({CODE, "\n"}, context.temp_allocator))
+	testkit.change_document(client, "main.odin", typed)
 }
 
 @(private = "file")
@@ -111,4 +111,26 @@ a_slow_profile_does_not_hold_up_the_active_one :: proc(t: ^testing.T) {
 	answering(client, "exit 0", "sleep 1000")
 	testkit.change_document(client, "main.odin", CODE)
 	expect_no_diagnostics(client, CODE)
+}
+
+@(private = "file")
+refused_with :: proc(flag: string) -> string {
+	return fmt.tprintf("echo 'Unknown flag: %s' >&2\nexit 1", flag)
+}
+
+@(private = "file")
+expect_refusal :: proc(client: ^testkit.Client, flag: string, loc := #caller_location) {
+	message, arrived := testkit.wait_for_call(client, .Notification, "window/showMessage")
+	testing.expectf(client.t, arrived && strings.contains(message.params, flag), "nobody said that %s was refused: %s", flag, message.params, loc = loc)
+}
+
+@(test)
+a_refused_profile_does_not_hide_that_the_active_build_is_refused_too :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := open_profiled(t)
+	defer testkit.disconnect(client)
+	answering(client, "exit 0", refused_with("-editor"))
+	expect_refusal(client, "-editor")
+	answering(client, refused_with("-active"), "exit 0", CODE + "\n\n")
+	expect_refusal(client, "-active")
 }
