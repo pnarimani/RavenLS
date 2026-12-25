@@ -59,7 +59,7 @@ start_indexed_server :: proc(indexed: ^Indexed_Server, prepare: proc(directory: 
 	}
 	@(static) services: [1]service.Service
 	services[0] = indexing.SERVICE
-	indexed.server = server.start({features.ALL, services[:], clamp(os.get_processor_core_count(), 2, 16), {indexed, take_answer}})
+	indexed.server = server.start({features.ALL, services[:], clamp(os.get_processor_core_count(), 2, 16), {indexed, take_answer}, simulated_machine()})
 	capabilities: lsp.Client_Capabilities
 	capabilities.workspace.execute_command = lsp.Dynamic_Registration{}
 	if resolves_later {

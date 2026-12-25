@@ -22,15 +22,20 @@ EDIT_TO_MEMBERS :: Benchmark{"edit to members", Latency{REQUEST_LIMIT, 500, proc
 EDIT_TO_NAMES :: Benchmark{"edit to names in scope", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, NAMES)}}}
 EDIT_TO_ONE_LETTER :: Benchmark{"edit to one letter with auto import", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, ONE_LETTER)}}}
 EDIT_TO_THREE_LETTERS :: Benchmark{"edit to three letters with auto import", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, THREE_LETTERS)}}}
-EDIT_TO_METHODS :: Benchmark{"edit to fake methods", Latency{REQUEST_LIMIT, 1_000, proc(recorder: ^Recorder) {complete_after_edit(recorder, METHODS)}}}
+EDIT_TO_METHODS :: Benchmark{"edit to fake methods", Latency{METHODS_LIMIT, 1_000, proc(recorder: ^Recorder) {complete_after_edit(recorder, METHODS)}}}
 EDIT_AMONG_MANY_PACKAGES :: Benchmark{"edit to auto import among 1,000 packages that import each other", Latency{REQUEST_LIMIT, 500, complete_among_many_packages}}
-COMPLETION_MEMORY :: Benchmark{"memory of a server that completes", Memory{300 << 20, complete_everything}}
-EDIT_TO_MIXED_METHODS :: Benchmark{"edit to fake methods with 0 to 3 letters on changing receivers", Latency{REQUEST_LIMIT, 1_000, proc(recorder: ^Recorder) {complete_after_edit(recorder, mixed_methods())}}}
-FIRST_METHODS :: Benchmark{"first fake methods of a server", Latency{REQUEST_LIMIT, 10, complete_methods_first}}
-METHODS_MEMORY :: Benchmark{"memory of a server that completes fake methods", Memory{400 << 20, complete_mixed_methods}}
+COMPLETION_MEMORY :: Benchmark{"memory of a server that completes", Memory{LOW_MEMORY, complete_everything}}
+EDIT_TO_MIXED_METHODS :: Benchmark{"edit to fake methods with 0 to 3 letters on changing receivers", Latency{METHODS_LIMIT, 1_000, proc(recorder: ^Recorder) {complete_after_edit(recorder, mixed_methods())}}}
+FIRST_METHODS :: Benchmark{"first fake methods of a server", Latency{FIRST_LIMIT, 10, complete_methods_first}}
+METHODS_WITH_LOW_MEMORY :: Benchmark{"edit to fake methods while memory is low", Latency{20 * time.Millisecond, 1_000, complete_with_low_memory}}
+METHODS_MEMORY :: Benchmark{"memory of a server that completes fake methods", Memory{LOW_MEMORY, complete_mixed_methods}}
 
 @(private = "file")
-REQUEST_LIMIT :: 10 * time.Millisecond
+REQUEST_LIMIT :: 5 * time.Millisecond
+@(private = "file")
+METHODS_LIMIT :: 8 * time.Millisecond
+@(private = "file")
+FIRST_LIMIT :: 10 * time.Millisecond
 
 @(private = "file")
 PROCEDURES_PER_PACKAGE :: 100
@@ -108,6 +113,12 @@ complete_methods_first :: proc(recorder: ^Recorder) {
 	}
 }
 
+complete_with_low_memory :: proc(recorder: ^Recorder) {
+	simulated.pressure = .Low
+	defer simulated.pressure = .Plenty
+	complete_after_edit(recorder, mixed_methods())
+}
+
 @(private = "file")
 BEGINNINGS := []string{"gl", "sd", "im", "wg", "re", "cr", "ne", "as", "un", "fr", "ge", "se", "de", "ma", "pa", "co", "lo", "wr", "is", "to", "in", "op", "tr", "ha", "en", "dr", "st", "po", "al"}
 
@@ -154,7 +165,7 @@ open_editor :: proc(package_count := 0) -> ^Editor {
 		editor.answer = strings.clone(body, runtime.heap_allocator())
 		sync.post(&editor.answered)
 	}
-	editor.server = server.start({features.ALL, services.ALL, clamp(os.get_processor_core_count(), 2, 16), {editor, take_answer}})
+	editor.server = server.start({features.ALL, services.ALL, clamp(os.get_processor_core_count(), 2, 16), {editor, take_answer}, simulated_machine()})
 	capabilities: lsp.Client_Capabilities
 	capabilities.text_document.completion.completion_item = {
 		snippets          = true,

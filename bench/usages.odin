@@ -15,9 +15,9 @@ USAGES_IN_CORE :: Benchmark{"usages of a widely used name in a copy of core", La
 FIRST_USAGES_IN_CORE :: Benchmark{"first usages of that name in a copy of core", Latency{100 * time.Millisecond, 5, find_first_usages_in_core}}
 USAGES_OF_A_COMMON_WORD :: Benchmark{"usages of a declaration whose name is everywhere in core", Latency{200 * time.Millisecond, 5, find_usages_of_a_common_word}}
 RENAME_IN_CORE :: Benchmark{"rename a type used across a copy of core", Latency{1 * time.Second, 5, rename_in_core}}
-USAGES_MEMORY :: Benchmark{"memory after usages and renames in core", Memory{450 << 20, search_and_rename_in_core}}
+USAGES_MEMORY :: Benchmark{"memory after usages and renames in core", Memory{LOW_MEMORY, search_and_rename_in_core}}
 
-RENAMES_MEMORY :: Benchmark{"memory of eight renames over 300 files", Memory{300 << 20, rename_in_many_files}}
+RENAMES_MEMORY :: Benchmark{"memory of eight renames over 300 files", Memory{LOW_MEMORY, rename_in_many_files}}
 
 @(private = "file")
 MIN_USAGES_IN_CORE :: 2_000
@@ -62,7 +62,9 @@ reference_params :: proc(client: ^testkit.Client, spot: Spot) -> lsp.Reference_P
 
 @(private = "file")
 start_editor :: proc(directory: string) -> ^testkit.Client {
-	return testkit.start_server_in(&tester, directory, testkit.default_options())
+	options := testkit.default_options()
+	options.reader = simulated_machine()
+	return testkit.start_server_in(&tester, directory, options)
 }
 
 @(private = "file")

@@ -6,14 +6,17 @@ import "../src/server"
 import "core:strings"
 import "core:time"
 
+QUICK_LIMIT :: 5 * time.Millisecond
 ANSWER_LIMIT :: 10 * time.Millisecond
 
-HOVER_ANYWHERE :: Benchmark{"hover at any place of 5,000 lines", Latency{ANSWER_LIMIT, 2_000, hover_anywhere}}
-HOVER_AFTER_EDIT :: Benchmark{"edit to hover", Latency{ANSWER_LIMIT, 500, hover_after_edit}}
-HOVER_LARGE_STRUCT :: Benchmark{"edit to hover on a struct of 700 fields", Latency{ANSWER_LIMIT, 500, hover_large_struct}}
+HOVER_ANYWHERE :: Benchmark{"hover at any place of 5,000 lines", Latency{QUICK_LIMIT, 2_000, hover_anywhere}}
+HOVER_AFTER_EDIT :: Benchmark{"edit to hover", Latency{QUICK_LIMIT, 500, hover_after_edit}}
+HOVER_IN_A_LARGE_CACHE :: Benchmark{"resolve under the cursor with base and core cached", Latency{2 * time.Millisecond, 1_000, resolve_in_a_large_cache}}
+GIVE_BACK_MEMORY :: Benchmark{"give back the memory of base and core", Latency{200 * time.Millisecond, 2, give_back_memory}}
+HOVER_LARGE_STRUCT :: Benchmark{"edit to hover on a struct of 700 fields", Latency{QUICK_LIMIT, 500, hover_large_struct}}
 SIGNATURES_AFTER_EDIT :: Benchmark{"edit to signature help", Latency{ANSWER_LIMIT, 500, signatures_after_edit}}
 SIGNATURES_OF_A_LARGE_GROUP :: Benchmark{"edit to signature help on 44 overloads", Latency{ANSWER_LIMIT, 500, signatures_of_a_large_group}}
-TYPE_DEFINITION_AFTER_EDIT :: Benchmark{"edit to type definition", Latency{ANSWER_LIMIT, 500, type_definition_after_edit}}
+TYPE_DEFINITION_AFTER_EDIT :: Benchmark{"edit to type definition", Latency{QUICK_LIMIT, 500, type_definition_after_edit}}
 HIGHLIGHT_AFTER_EDIT :: Benchmark{"edit to highlights of a variable", Latency{ANSWER_LIMIT, 500, highlight_after_edit}}
 HIGHLIGHT_EVERYWHERE :: Benchmark{"edit to highlights of a field used 300 times", Latency{ANSWER_LIMIT, 500, highlight_everywhere}}
 HIGHLIGHT_IN_A_LONG_PROCEDURE :: Benchmark{"edit to highlights of a variable used 3,000 times", Latency{ANSWER_LIMIT, 200, highlight_in_a_long_procedure}}

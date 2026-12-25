@@ -13,7 +13,7 @@ PARAMETER_ACTIONS_NEAR_CALLS :: Benchmark{"parameter actions with 500 calls in t
 PARAMETER_ACTIONS_NEAR_LONG_CALLS :: Benchmark{"parameter actions with 500 calls over several lines", Latency{10 * time.Millisecond, 100, offer_actions_near_long_calls}}
 PARAMETER_ACTIONS_NEAR_OTHER_CALLS :: Benchmark{"parameter actions below 500 calls of another procedure", Latency{10 * time.Millisecond, 100, offer_actions_near_other_calls}}
 PARAMETER_CHANGE :: Benchmark{"change a parameter across 6,000 calls", Latency{1 * time.Second, 5, change_a_parameter}}
-PARAMETER_MEMORY :: Benchmark{"memory of parameter changes over 300 files", Memory{300 << 20, change_parameters_in_many_files}}
+PARAMETER_MEMORY :: Benchmark{"memory of parameter changes over 300 files", Memory{LOW_MEMORY, change_parameters_in_many_files}}
 
 @(private = "file")
 CALLING_FILES :: 300

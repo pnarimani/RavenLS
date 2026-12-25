@@ -6,6 +6,7 @@ import "core:slice"
 import "core:strconv"
 import "core:strings"
 
+LOW_MEMORY :: 300 << 20
 MEASURE_MEMORY :: "--measure-memory"
 
 run_memory_rounds :: proc(name: string, memory: Memory) -> (passed: bool) {
@@ -31,6 +32,7 @@ run_memory_rounds :: proc(name: string, memory: Memory) -> (passed: bool) {
 measure_memory :: proc(name: string) {
 	for benchmark in ALL {
 		if memory, is_memory := benchmark.kind.(Memory); is_memory && benchmark.name == name {
+			simulated.pressure = .Low
 			memory.run()
 			fmt.println(peak_memory())
 		}

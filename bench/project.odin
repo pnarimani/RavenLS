@@ -44,7 +44,7 @@ open_project :: proc(project: ^Project, code: string, odin_root := "") {
 	project.uri = workspace.uri_from_path(path, context.allocator)
 	project.latest.version = -1
 	project.services = {checking.SERVICE}
-	project.running = server.start({features.ALL, project.services[:], 8, {project, watch_diagnostics}})
+	project.running = server.start({features.ALL, project.services[:], 8, {project, watch_diagnostics}, simulated_machine()})
 	folders := []lsp.Workspace_Folder{{workspace.uri_from_path(project.directory, context.temp_allocator), "bench"}}
 	server.post(project.running, lsp.encode_request(i64(0), "initialize", lsp.Initialize_Params{workspace_folders = folders}, context.temp_allocator))
 	server.post(project.running, lsp.encode_notification("textDocument/didOpen", lsp.Did_Open_Params{{project.uri, "odin", 0, code}}, context.temp_allocator))
