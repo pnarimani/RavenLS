@@ -20,6 +20,7 @@ Draft :: struct {
 	place:        Place,
 	package_name: string,
 	is_active:    bool,
+	is_generic:   bool,
 	length:       u32,
 	filter:       []u64,
 	imports:      []u64,
@@ -76,6 +77,7 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 	}
 	collector.path = strings.clone(file.path)
 	collector.place = place
+	collector.is_generic = strings.index_byte(file.text, '$') >= 0
 	collector.length = u32(len(file.text))
 	collector.package_name = strings.clone(collector.tree.pkg_name)
 	collector.declarations = make([dynamic]Draft_Declaration, 0, len(collector.tree.decls))
