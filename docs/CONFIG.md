@@ -90,11 +90,17 @@ Code is read with the first of these that compiles it:
 2. The other profiles, in the order of their names.
 3. Other targets, such as `windows_amd64`, `linux_amd64`, `darwin_arm64` and `js_wasm32`, with the defines and flags of the active profile.
 
+With profiles:
+
+- Only code that no profile compiles is greyed out.
+- Compiler errors from other profiles that compile an open file are listed with the profile's name, such as `[windows]`. They arrive after the active profile's errors.
+- Rename checks every profile, and a change is refused if it could change the meaning of code in one of them.
+
 ## Editor
 
 | Setting | Meaning | Default |
 | --- | --- | --- |
-| `grey_inactive_code` | Grey out `when` branches that are not taken and files that the target leaves out | `true` |
+| `grey_inactive_code` | Grey out `when` branches that are not taken and files that the target leaves out; with `profiles`, only what none of them compiles | `true` |
 | `warn_about_coroutines` | Warn about mistakes with coroutines, see [COROUTINES.md](COROUTINES.md). Only code that uses a coroutine library is checked | `true` |
 | `check_delay` | Milliseconds between the last edit and the start of the compiler, which finds the errors: 0 to 5000. Either one number, or an object with `plugged_in`, `battery` or both. A shorter delay shows errors sooner, but uses more power | 50 while the computer is plugged in, 150 on battery |
 
