@@ -411,20 +411,25 @@ is_always_reached :: proc(x: ^Extraction, path: []^ast.Node) -> bool {
 		if cast(^ast.Node)statement == anchor.statement {
 			break
 		}
-		if may_leave(x, statement) {
+		if may_leave(x, statement, statement.end.offset) {
 			return false
 		}
 	}
-	return true
+	before := x.value.pos.offset
+	if assignment, is_assignment := anchor.statement.derived.(^ast.Assign_Stmt); is_assignment && before < assignment.op.pos.offset {
+		before = assignment.end.offset
+	}
+	return !may_leave(x, anchor.statement, before)
 }
 
 @(private = "file")
-may_leave :: proc(x: ^Extraction, statement: ^ast.Stmt) -> bool {
+may_leave :: proc(x: ^Extraction, statement: ^ast.Node, before: int) -> bool {
 	Walk :: struct {
-		x:     ^Extraction,
-		found: bool,
+		x:      ^Extraction,
+		before: int,
+		found:  bool,
 	}
-	walk := Walk{x = x}
+	walk := Walk{x = x, before = before}
 	visitor := ast.Visitor {
 		data = &walk,
 		visit = proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
@@ -432,12 +437,16 @@ may_leave :: proc(x: ^Extraction, statement: ^ast.Stmt) -> bool {
 				return nil
 			}
 			walk := (^Walk)(visitor.data)
+			is_over := node.end.offset <= walk.before
 			#partial switch value in node.derived {
 			case ^ast.Proc_Lit:
 				return nil
 			case ^ast.Return_Stmt, ^ast.Branch_Stmt, ^ast.Or_Return_Expr, ^ast.Or_Branch_Expr:
-				walk.found = true
+				walk.found ||= is_over
 			case ^ast.Call_Expr:
+				if !is_over {
+					break
+				}
 				type := sema.base_type(refactor.type_of_node(walk.x.found, value.expr))
 				if type != nil {
 					if procedure, is_procedure := type.variant.(sema.Procedure); is_procedure {

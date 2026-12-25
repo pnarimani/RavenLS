@@ -436,6 +436,40 @@ extract_parameter_refuses_to_replace_a_later_value_of_a_call_with_the_default ::
 }
 
 @(test)
+extract_parameter_refuses_to_move_a_value_in_front_of_a_guard_in_its_statement :: proc(t: ^testing.T) {
+	CASES := []string {
+		"return check(n) or_return + <sel|total / n|>, true",
+		"values: [8]int\n\tvalues[<sel|total / n|>] = check(n) or_return\n\treturn values[0], true",
+	}
+	for body in CASES {
+		source := strings.concatenate({"package game\n\ncheck :: proc(n: int) -> (int, bool) {\n\treturn n, n != 0\n}\n\nf :: proc(total, n: int) -> (result: int, ok: bool) {\n\t", body, "\n}\n\nrun :: proc(n: int) {\n\t_, _ = f(10, n)\n}\n"}, context.temp_allocator)
+		expect_refused_refactoring(t, EXTRACT_PARAMETER, "it is only evaluated sometimes", source, is_indexed = true)
+	}
+}
+
+@(test)
+extract_parameter_moves_a_value_that_is_computed_before_the_guard_around_it :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "share", diff = `
+ package game
+
+ check :: proc(n: int) -> (int, bool) {
+ 	return n, n != 0
+ }
+
+-f :: proc(total, n: int) -> (result: int, ok: bool) {
+-	return check(<sel|total / n|>) or_return, true
++f :: proc(total, n: int, share: int) -> (result: int, ok: bool) {
++	return check(share) or_return, true
+ }
+
+ run :: proc() {
+-	_, _ = f(10, 2)
++	_, _ = f(10, 2, 10 / 2)
+ }
+`, is_indexed = true)
+}
+
+@(test)
 extract_parameter_refuses_values_that_need_a_constant :: proc(t: ^testing.T) {
 	expect_refused_refactoring(t, EXTRACT_PARAMETER, "a constant can only be indexed with a constant", `
  package game
