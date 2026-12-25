@@ -175,6 +175,17 @@ the_callers_of_a_generic_procedure_become_related_locations :: proc(t: ^testing.
 		testing.expect_value(t, related.message, "instantiated as 'add($T=string)'")
 		code := "package game\n\nheal :: proc() {}\n"
 		testing.expect_value(t, code[related.start:related.end], "heal")
+		testing.expect(t, related.is_call_site)
+	}
+}
+
+@(test)
+a_previous_declaration_is_not_a_call :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	source, _ := testkit.parse_markers("<error: Redeclaration of 'heal'|heal|> :: proc() {}")
+	problems := read_problems(t, source, {"\tat /game/größe (1)/player.odin(3:1)"})
+	if testing.expect_value(t, len(problems[0].related), 1) {
+		testing.expect(t, !problems[0].related[0].is_call_site)
 	}
 }
 

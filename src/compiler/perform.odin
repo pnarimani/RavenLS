@@ -24,6 +24,7 @@ Prepared :: struct {
 	check:   Check,
 	covered: []string,
 	stamps:  map[string]workspace.Stamp,
+	program: Program,
 }
 
 Verdict :: enum {
@@ -53,18 +54,22 @@ prepare :: proc(run: Run, check: Check, allocator := context.allocator) -> Prepa
 	if check.single_file != "" {
 		note_stamp(run, &stamps, check.single_file)
 	}
-	return {check, covered, stamps}
-}
-
-perform :: proc(run: Run, prepared: Prepared, allocator := context.allocator) -> (performed: Performed) {
-	check := prepared.check
 	settings := run.view.settings
 	program := Program {
 		command   = command_for(run.compiler.path, settings, run.compiler.abilities, check, context.temp_allocator),
 		directory = run.directory,
 		odin_root = settings.odin_root,
 	}
-	outcome := run_program(run.slot, program, CHECK_LIMITS, context.temp_allocator)
+	return {check, covered, stamps, program}
+}
+
+perform :: proc(run: Run, prepared: Prepared, allocator := context.allocator) -> Performed {
+	outcome := run_program(run.slot, prepared.program, CHECK_LIMITS, context.temp_allocator)
+	return conclude(run, prepared, outcome, allocator)
+}
+
+conclude :: proc(run: Run, prepared: Prepared, outcome: Outcome, allocator := context.allocator) -> (performed: Performed) {
+	check := prepared.check
 	if outcome.ending == .Cancelled {
 		return {verdict = .Cancelled}
 	}

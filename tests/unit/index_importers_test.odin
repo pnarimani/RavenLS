@@ -93,3 +93,75 @@ packages_that_import_each_other_are_found_once :: proc(t: ^testing.T) {
 	change_in_index(indexed, "game/game.odin", "package game\n\nimport \"../far\"\n")
 	expect_importers(t, indexed, "game/a.odin", {"far", "game", "game/parts", "mid", "tools"})
 }
+
+@(private = "file")
+REACHING :: `
+=== game/game.odin
+package game
+=== mid/mid.odin
+package mid
+
+import "../game"
+=== mid/windows.odin
+#+build windows
+package mid
+
+import "../game"
+=== far/far.odin
+package far
+
+import "../mid"
+=== broken/broken.odin
+package broken
+
+x := )
+
+import "../game"
+=== broken/open.odin
+package broken
+
+x :: proc( {
+
+import "../helper"
+=== helper/helper.odin
+package helper
+
+helper :: proc(value: $T) {}
+=== app/app.odin
+package app
+
+import "../helper"
+import "../far"
+`
+
+@(private = "file")
+expect_folders :: proc(t: ^testing.T, packages: index.Importers, expected: []string, loc := #caller_location) {
+	found := make([dynamic]string, context.temp_allocator)
+	for name in ([]string{"app", "broken", "far", "game", "helper", "mid"}) {
+		_, candidate := place_in_index(strings.concatenate({name, "/a.odin"}, context.temp_allocator))
+		if index.is_importer(packages, candidate.directory) {
+			append(&found, name)
+		}
+	}
+	expect_lines(t, found[:], expected, loc)
+}
+
+@(test)
+files_that_import_a_package_include_those_of_other_targets_and_broken_ones :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	indexed := start_index(t, REACHING)
+	defer stop_index(indexed)
+	_, game := place_in_index("game/a.odin")
+	importing := index.files_importing(indexed.snapshot, game.directory)
+	found := make([dynamic]string)
+	for path in importing {
+		append(&found, strings.trim_prefix(path, WORKSPACE))
+	}
+	slice.sort(found[:])
+	expect_lines(t, found[:], {"/broken/broken.odin", "/mid/mid.odin", "/mid/windows.odin"})
+	_, helper := place_in_index("helper/a.odin")
+	testing.expect(t, WORKSPACE + "/broken/open.odin" in index.files_importing(indexed.snapshot, helper.directory))
+	reaching := index.packages_reaching(indexed.snapshot, game.directory)
+	expect_folders(t, reaching, {"app", "broken", "far", "game", "mid"})
+	expect_folders(t, index.packages_imported_by(indexed.snapshot, reaching), {"app", "broken", "far", "game", "helper", "mid"})
+}

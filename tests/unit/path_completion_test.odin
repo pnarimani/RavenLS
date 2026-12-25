@@ -91,6 +91,13 @@ foreign_imports_offer_libraries_only :: proc(t: ^testing.T) {
 }
 
 @(test)
+paths_are_found_after_other_declarations :: proc(t: ^testing.T) {
+	expect_paths(t, "Thing :: struct {\n}\n\nforeign import lib {\n\t\"system:c\",\n\t\"../libs/<|>\",\n}", {"game.a"}, {"notes.txt"})
+	expect_paths(t, "Thing :: struct {\n}\n\nLOGO :: #load(\n\t\"../assets/<|>\",\n)", {"icons/", "logo.png"})
+	expect_paths(t, "Thing :: struct {\n}\n\nname := \"<|>\"")
+}
+
+@(test)
 other_text_gets_no_paths :: proc(t: ^testing.T) {
 	expect_paths(t, `name := "<|>"`)
 	expect_paths(t, `// import "<|>"`)

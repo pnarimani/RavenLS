@@ -589,3 +589,88 @@ a_file_without_any_code_has_no_errors :: proc(t: ^testing.T) {
 	type_version(&trial, 3, "\nx := 1\n")
 	testing.expect(t, len(trial.last.diagnostics) > 0, "the package declaration is not missed")
 }
+
+@(private = "file")
+GENERIC :: "/game/lib/lib.odin"
+
+@(private = "file")
+check_generic :: proc(trial: ^Board_Trial, covered: []string, calls: ..string) {
+	context.allocator = context.temp_allocator
+	file := trial.current[GENERIC]
+	if file == nil {
+		file = hold(trial, GENERIC, "x := y\n")
+	}
+	result := checking.Result {
+		covered = covered,
+	}
+	if len(calls) > 0 {
+		related := make([]compiler.Related, len(calls))
+		for path, i in calls {
+			uri := strings.concatenate({"file://", path})
+			related[i] = {path = path, message = "instantiated as 'f($T=int)'", location = {uri = uri}, is_call_site = true}
+		}
+		problems := make([]compiler.Problem, 1)
+		problems[0] = {start = 5, end = 6, severity = .Error, message = "Undeclared\ninstantiated as 'f($T=int)'", related = related}
+		result.files = slice.clone([]compiler.File_Problems{{file, false, problems}})
+	}
+	checking.apply_result(&trial.board, result)
+}
+
+@(private = "file")
+SHOWN_ERROR :: "/game/lib/lib.odin: x := <error: Undeclared|y|>\n"
+
+@(private = "file")
+CLEARED_ERROR :: "/game/lib/lib.odin: x := y\n"
+
+@(test)
+an_error_in_generic_code_stays_until_its_call_is_checked_again :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	check_generic(&trial, {"/game/lib", "/game/use"}, "/game/use/use.odin")
+	expect_published(&trial, SHOWN_ERROR)
+	check_generic(&trial, {"/game/lib"})
+	check_generic(&trial, {"/game/lib", "/game/other"})
+	expect_published(&trial)
+	check_generic(&trial, {"/game/lib", "/game/use"})
+	expect_published(&trial, CLEARED_ERROR)
+}
+
+@(test)
+an_error_from_two_calls_is_shown_once_and_stays_until_both_are_checked :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	check_generic(&trial, {"/game/lib", "/game/use"}, "/game/use/use.odin")
+	check_generic(&trial, {"/game/lib", "/game/tool"}, "/game/tool/tool.odin")
+	testing.expect_value(t, len(trial.board.entries[GENERIC].found.items), 1)
+	clear(&trial.published)
+	check_generic(&trial, {"/game/lib", "/game/use"})
+	testing.expect_value(t, len(trial.board.entries[GENERIC].found.items), 1)
+	check_generic(&trial, {"/game/lib", "/game/tool"})
+	testing.expect(t, GENERIC not_in trial.board.entries)
+}
+
+@(test)
+removing_the_calling_file_removes_the_error_of_the_generic_code :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	check_generic(&trial, {"/game/lib", "/game/use"}, "/game/use/use.odin")
+	expect_published(&trial, SHOWN_ERROR)
+	checking.remove_file(&trial.board, "/game/use/use.odin")
+	expect_published(&trial, CLEARED_ERROR)
+}
+
+@(test)
+forgetting_the_calling_package_removes_the_error_of_the_generic_code :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	check_generic(&trial, {"/game/lib", "/game/use"}, "/game/use/use.odin")
+	expect_published(&trial, SHOWN_ERROR)
+	checking.keep_only(&trial.board, {"/game/lib", "/game/use"}, false)
+	expect_published(&trial)
+	checking.keep_only(&trial.board, {"/game/lib"}, false)
+	expect_published(&trial, CLEARED_ERROR)
+}

@@ -35,7 +35,7 @@ It stays fast in large projects: most answers take [under 10ms](docs/PERFORMANCE
 | [Building](docs/BUILDING.md) | Building the server and the editor plugins, running the tests |
 | [Editors](docs/EDITORS.md) | Installing RavenLS in Neovim, VS Code and JetBrains IDEs |
 | [Configuration](docs/CONFIG.md) | Every setting of `ravenls.json` |
-| [Formatting](docs/FORMATTING.md) | What the formatter changes and what it leaves alone |
+| [Formatting](docs/formatting.md) | What the formatter changes and what it leaves alone |
 | [Checking](docs/CHECK.md) | Checking a project from the command line, also with coding agents |
 | [Coroutines](docs/COROUTINES.md) | Which mistakes with coroutines are found, and how a library supports this |
 | [Performance](docs/PERFORMANCE.md) | Targets and benchmark results |
