@@ -11,6 +11,8 @@ DEFAULT_SOURCE_BUDGET :: 256 << 20
 
 @(private = "file")
 GROWTH_BETWEEN_SEARCHES :: 16
+@(private = "file")
+FILES_IN_BATCH :: 16
 
 Root_Alias :: struct {
 	given:     string,
@@ -23,11 +25,12 @@ Sources :: struct {
 	mutex:      sync.Mutex,
 	aliases:    [dynamic]Root_Alias,
 	renames:    int,
-	files:      map[string]Source,
+	files:      map[string]^Source,
+	oldest:     ^Source,
+	newest:     ^Source,
 	loaded:     int,
 	searches:   int,
 	full_until: int,
-	clock:      int,
 	changes:    map[string]int,
 	edits:      Edits,
 }
@@ -46,24 +49,23 @@ limit_sources :: proc(sources: ^Sources, budget: int) {
 
 @(private)
 Source :: struct {
-	file:      ^syntax.File,
-	stamp:     Stamp,
-	memory:    int,
-	last_used: int,
+	file:   ^syntax.File,
+	stamp:  Stamp,
+	memory: int,
+	older:  ^Source,
+	newer:  ^Source,
 }
 
 init_sources :: proc(sources: ^Sources, pool: ^arenas.Pool, budget := DEFAULT_SOURCE_BUDGET, allocator := context.allocator) {
 	sources.pool = pool
 	sources.budget = budget
-	sources.files = make(map[string]Source, allocator)
+	sources.files = make(map[string]^Source, allocator)
 	sources.aliases = make([dynamic]Root_Alias, allocator)
 	sources.changes = make(map[string]int, allocator)
 }
 
 destroy_sources :: proc(sources: ^Sources) {
-	for _, source in sources.files {
-		syntax.release(source.file)
-	}
+	forget_every_source(sources)
 	delete(sources.files)
 	forget_aliases(sources)
 	delete(sources.aliases)
@@ -83,10 +85,17 @@ use_aliases :: proc(sources: ^Sources, aliases: []Root_Alias) {
 		append(&sources.aliases, Root_Alias{strings.clone(alias.given, sources.aliases.allocator), strings.clone(alias.canonical, sources.aliases.allocator)})
 	}
 	sources.renames += 1
+	forget_every_source(sources)
+}
+
+@(private = "file")
+forget_every_source :: proc(sources: ^Sources) {
 	for _, source in sources.files {
 		syntax.release(source.file)
+		free(source, sources.files.allocator)
 	}
 	clear(&sources.files)
+	sources.oldest, sources.newest = nil, nil
 	sources.loaded = 0
 	sources.full_until = 0
 }
@@ -160,15 +169,18 @@ load_edited :: proc(sources: ^Sources, path: string) -> ^syntax.File {
 
 @(private = "file")
 keep_source :: proc(sources: ^Sources, file: ^syntax.File, stamp: Stamp) {
-	sources.clock += 1
-	sources.files[file.path] = {file, stamp, 0, sources.clock}
-	measure_source(sources, &sources.files[file.path])
+	source := new(Source, sources.files.allocator)
+	source.file = file
+	source.stamp = stamp
+	sources.files[file.path] = source
+	link_as_newest(sources, source)
+	measure_source(sources, source)
 	evict_least_used(sources, file)
 }
 
 return_source :: proc(sources: ^Sources, file: ^syntax.File) {
 	sync.guard(&sources.mutex)
-	source := &sources.files[file.path]
+	source := sources.files[file.path]
 	is_known := source != nil && source.file == file
 	if !is_known && sources.edits.beneath != nil {
 		return_source(sources.edits.beneath, file)
@@ -267,12 +279,12 @@ record_change :: proc(sources: ^Sources, path: string) {
 
 @(private = "file")
 find_current :: proc(sources: ^Sources, path: string, stamp: Stamp) -> ^syntax.File {
-	source := &sources.files[path]
+	source := sources.files[path]
 	if source == nil || source.stamp != stamp {
 		return nil
 	}
-	sources.clock += 1
-	source.last_used = sources.clock
+	unlink(sources, source)
+	link_as_newest(sources, source)
 	return source.file
 }
 
@@ -287,25 +299,76 @@ measure_source :: proc(sources: ^Sources, source: ^Source) {
 remove_source :: proc(sources: ^Sources, path: string) {
 	if source, loaded := sources.files[path]; loaded {
 		delete_key(&sources.files, path)
+		unlink(sources, source)
 		sources.loaded -= source.memory
 		syntax.release(source.file)
+		free(source, sources.files.allocator)
 	}
 }
 
 @(private = "file")
-evict_least_used :: proc(sources: ^Sources, newest: ^syntax.File) {
-	for sources.loaded > max(sources.budget, sources.full_until) {
-		sources.searches += 1
-		oldest: Source
-		for _, source in sources.files {
-			if source.file != newest && !syntax.is_shared(source.file) && (oldest.file == nil || source.last_used < oldest.last_used) {
-				oldest = source
-			}
+link_as_newest :: proc(sources: ^Sources, source: ^Source) {
+	source.older, source.newer = sources.newest, nil
+	if sources.newest != nil {
+		sources.newest.newer = source
+	} else {
+		sources.oldest = source
+	}
+	sources.newest = source
+}
+
+@(private = "file")
+unlink :: proc(sources: ^Sources, source: ^Source) {
+	if source.older != nil {
+		source.older.newer = source.newer
+	} else {
+		sources.oldest = source.newer
+	}
+	if source.newer != nil {
+		source.newer.older = source.older
+	} else {
+		sources.newest = source.older
+	}
+	source.older, source.newer = nil, nil
+}
+
+trim_sources :: proc(sources: ^Sources) {
+	{
+		sync.guard(&sources.mutex)
+		sources.full_until = 0
+	}
+	for {
+		sync.guard(&sources.mutex)
+		if evict_least_used(sources, nil, FILES_IN_BATCH) < FILES_IN_BATCH {
+			return
 		}
-		if oldest.file == nil {
+	}
+}
+
+@(private = "file")
+evict_least_used :: proc(sources: ^Sources, newest: ^syntax.File, most := max(int)) -> (count: int) {
+	for count < most && sources.loaded > max(sources.budget, sources.full_until) {
+		sources.searches += 1
+		unused := find_oldest_unused(sources, newest)
+		if unused == nil {
 			sources.full_until = sources.loaded + sources.budget / GROWTH_BETWEEN_SEARCHES
 			return
 		}
-		remove_source(sources, oldest.file.path)
+		remove_source(sources, unused.file.path)
+		count += 1
 	}
+	return
+}
+
+@(private = "file")
+find_oldest_unused :: proc(sources: ^Sources, newest: ^syntax.File) -> ^Source {
+	for _ in 0 ..< len(sources.files) {
+		source := sources.oldest
+		if source.file != newest && !syntax.is_shared(source.file) {
+			return source
+		}
+		unlink(sources, source)
+		link_as_newest(sources, source)
+	}
+	return nil
 }

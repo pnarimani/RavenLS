@@ -242,6 +242,37 @@ a_full_cache_keeps_what_the_last_request_builds_on :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_lower_limit_gives_packages_back_without_a_request :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	shared := open_shared()
+	defer close_shared(shared)
+	cache := &shared.resolver.cache
+	second: Second_Request
+	begin_second_request(shared, &second)
+	read_library(&second.session, "vendor/raylib")
+	visit_packages(shared)
+	end_second_request(&second)
+	testkit.end_resolving(shared.resolver)
+	testing.expect_value(t, len(cache.idle), 2)
+	roomy := sema.idle_memory(cache)
+
+	sema.limit_cache(cache, 6 << 20, 64 << 10, 1)
+	testing.expect_value(t, sema.idle_memory(cache), roomy)
+	sema.trim_cache(cache)
+	testing.expect_value(t, len(cache.idle), 1)
+	testing.expect(t, sema.idle_memory(cache) > 0)
+	testing.expect(t, sema.idle_memory(cache) <= 6 << 20)
+	testing.expect(t, sema.remembered_declarations(cache) <= 64 << 10)
+
+	sema.limit_cache(cache, 0, 0, 1)
+	sema.trim_cache(cache)
+	testing.expect_value(t, sema.idle_memory(cache), 0)
+	testing.expect_value(t, sema.remembered_declarations(cache), 0)
+	testkit.begin_resolving(shared.resolver)
+	testing.expect(t, symbol_named(shared, &shared.resolver.session, "", "main") != nil)
+}
+
+@(test)
 one_huge_request_does_not_fill_the_cache :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	shared := open_shared()

@@ -17,7 +17,7 @@ begin :: proc(files: ^snapshot.Request_Files, cache: ^Cache, token: ^cancellatio
 }
 
 end :: proc(session: ^Session) {
-	end_within(session, session.cache.budget)
+	end_within(session, max(int))
 }
 
 @(private = "file")
@@ -45,7 +45,8 @@ keep_at_most :: proc(session: ^Session, budget: int) {
 
 @(private)
 budget_of :: proc(session: ^Session) -> int {
-	return min(session.kept, session.cache.budget) if session.kept > 0 else session.cache.budget
+	room := room_in(session.cache)
+	return min(session.kept, room) if session.kept > 0 else room
 }
 
 is_loaded :: proc(session: ^Session, directory: string) -> bool {
@@ -53,7 +54,7 @@ is_loaded :: proc(session: ^Session, directory: string) -> bool {
 	return is_known && package_.is_loaded
 }
 
-trim :: proc(session: ^Session, budget := PROGRAM_BUDGET) {
+trim :: proc(session: ^Session, budget := max(int)) {
 	end_within(session, budget)
 	snapshot.drop_files(session.files)
 }

@@ -13,6 +13,9 @@ MAX_IDLE_PROGRAMS :: 2
 PROGRAM_BUDGET :: 512 << 20
 LIBRARY_INTERVAL :: 5 * time.Second
 
+@(private = "file")
+TABLES_IN_BATCH :: 16
+
 TABLE_ARENA_LIMITS :: arenas.Limits {
 	kind       = .Growing,
 	reserve    = 32 << 10,
@@ -30,6 +33,7 @@ Cache :: struct {
 	table_budget:     int,
 	table_memory:     int,
 	budget:           int,
+	max_idle:         int,
 	step_limit:       int,
 	library_interval: time.Duration,
 	clock:            int,
@@ -55,10 +59,49 @@ init_cache :: proc(cache: ^Cache, table_budget := TABLE_BUDGET, budget := PROGRA
 	cache.allocator = allocator
 	cache.table_budget = table_budget
 	cache.budget = budget
+	cache.max_idle = MAX_IDLE_PROGRAMS
 	cache.step_limit = MAX_STEPS
 	cache.library_interval = LIBRARY_INTERVAL
 	cache.known = make(map[syntax.File_Id]Known_Table, allocator)
 	cache.idle = make([dynamic]^Program, allocator)
+}
+
+room_in :: proc(cache: ^Cache) -> int {
+	return sync.atomic_load(&cache.budget)
+}
+
+limit_cache :: proc(cache: ^Cache, budget, table_budget, max_idle: int) {
+	sync.atomic_store(&cache.budget, budget)
+	sync.guard(&cache.mutex)
+	cache.table_budget = table_budget
+	cache.max_idle = max_idle
+}
+
+trim_cache :: proc(cache: ^Cache) {
+	budget := room_in(cache)
+	forget_surplus_programs(cache, budget = budget)
+	if c := pop_idle(cache, nil); c != nil {
+		forget_unused_packages(c, budget)
+		keep_idle(cache, c)
+		forget_surplus_programs(cache, budget = budget)
+	}
+	for {
+		sync.guard(&cache.mutex)
+		for _ in 0 ..< TABLES_IN_BATCH {
+			if cache.table_memory <= cache.table_budget || len(cache.known) == 0 {
+				return
+			}
+			forget_least_used(cache)
+		}
+	}
+}
+
+idle_memory :: proc(cache: ^Cache) -> (total: int) {
+	sync.guard(&cache.mutex)
+	for c in cache.idle {
+		total += c.idle_memory
+	}
+	return
 }
 
 destroy_cache :: proc(cache: ^Cache) {
@@ -111,14 +154,17 @@ return_program :: proc(cache: ^Cache, c: ^Program, budget: int) {
 		check_ownership(c)
 	}
 	forget_unused_packages(c, budget)
-	c.idle_memory = memory_of_packages(c)
 	shared := budget_of(c.session)
 	c.session = nil
-	{
-		sync.guard(&cache.mutex)
-		append(&cache.idle, c)
-	}
+	keep_idle(cache, c)
 	forget_surplus_programs(cache, budget = shared)
+}
+
+@(private = "file")
+keep_idle :: proc(cache: ^Cache, c: ^Program) {
+	c.idle_memory = memory_of_packages(c)
+	sync.guard(&cache.mutex)
+	append(&cache.idle, c)
 }
 
 @(private)

@@ -401,6 +401,42 @@ the_cache_does_not_search_for_room_while_everything_is_in_use :: proc(t: ^testin
 }
 
 @(test)
+a_lower_budget_gives_files_back_without_a_request :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	FILE_COUNT :: 60
+	disk: Disk
+	open_disk(t, &disk, "package game\n")
+	defer close_disk(t, &disk)
+	path_of :: proc(disk: ^Disk, i: int) -> string {
+		return join(disk.directory, fmt.tprintf("file_%d.odin", i))
+	}
+	used: ^syntax.File
+	for i in 0 ..< FILE_COUNT {
+		testkit.write_file(disk.directory, fmt.tprintf("file_%d.odin", i), "package game\n")
+		file := workspace.load_source(&disk.sources, path_of(&disk, i))
+		if i == 0 {
+			used = file
+		} else {
+			workspace.return_source(&disk.sources, file)
+		}
+	}
+	one_file := workspace.loaded_memory(&disk.sources) / FILE_COUNT
+	workspace.limit_sources(&disk.sources, 3 * one_file)
+	testing.expect(t, workspace.loaded_memory(&disk.sources) > 50 * one_file)
+	workspace.trim_sources(&disk.sources)
+	testing.expect_value(t, workspace.loaded_memory(&disk.sources), 3 * one_file)
+	testing.expect(t, workspace.is_source_loaded(&disk.sources, path_of(&disk, 0)), "a file in use was forgotten")
+	testing.expect(t, workspace.is_source_loaded(&disk.sources, path_of(&disk, FILE_COUNT - 1)), "the newest file was forgotten")
+
+	workspace.limit_sources(&disk.sources, 0)
+	workspace.trim_sources(&disk.sources)
+	testing.expect_value(t, workspace.loaded_memory(&disk.sources), one_file)
+	workspace.return_source(&disk.sources, used)
+	workspace.trim_sources(&disk.sources)
+	testing.expect_value(t, workspace.loaded_memory(&disk.sources), 0)
+}
+
+@(test)
 a_file_changed_behind_our_back_is_read_again :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	disk: Disk
