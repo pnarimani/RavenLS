@@ -15,7 +15,7 @@ Speed comes first, and memory follows the computer. The targets are per server p
 | Compiler errors after an edit, small package | under 200 ms while plugged in and 300 ms on battery, including the pause after typing |
 | Library index ready after start | under 200 ms |
 | Workspace symbol search | under 10 ms |
-| Caches with plenty of memory | an eighth of the computer's memory, at least 512 MB and at most 4 GB |
+| Caches with plenty of memory | an eighth of the computer's memory, at least 512 MB and at most 4 GB; files may take twice their share during a large search |
 | Memory while it is low | under 300 MB |
 | Memory while it is critical | the index, open files and what requests use right now |
 

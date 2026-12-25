@@ -6,11 +6,11 @@ Speed comes first, and memory follows your computer.
 
 | Your computer has | What RavenLS does |
 | --- | --- |
-| Plenty of memory | Its caches may take an eighth of the memory, at least 512 MB and at most 4 GB. Most projects need far less |
-| Little memory left | It gives cached files and packages back at once, runs one compiler at a time and stays below 300 MB |
+| Plenty of memory | Its caches may take an eighth of the memory, at least 512 MB and at most 4 GB. During a large search, such as finding references, cached files may take twice their usual share. Most projects need far less |
+| Little memory left | It gives cached files and packages back at once, runs one compiler at a time and aims to stay below 300 MB |
 | Almost none left | It keeps only the index, open files and what a request uses right now |
 
-The server looks every second. It shrinks at once, but grows again only after 30 calm seconds. "Little" is what macOS reports as memory pressure. On Linux and Windows it means that less than an eighth of the memory, or less than 2 GB, is available. On Linux, the limits of containers count too. On other systems, the caches have fixed limits.
+The server looks every second. It shrinks at once, but grows again only after 30 calm seconds, and only as far as the worst reading in that time allows. "Little" is what macOS reports as memory pressure. On Linux and Windows it means that less than an eighth of the memory is available, or less than 2 GB if that is smaller. On Linux, the limits of containers count too, if they use cgroup v2. On other systems, the caches have fixed limits.
 
 These limits are per project, because each open project has its own server. The compiler, which finds the errors, needs memory of its own.
 
@@ -38,7 +38,8 @@ Measured on 25 December 2026 on a Mac with Apple silicon, 10 cores and 32 GB, wh
 | Compiler errors, small package, plugged in | 106 ms | 200 ms |
 | Index of all collections after a start | 129 ms | 200 ms |
 | Rename a type used across `core` | 220 ms | 1 s |
-| Give the memory of `base` and `core` back | 60 ms | 200 ms |
+| Give the memory of `base` and `core` back, in the background | 60 ms | 200 ms |
+| Longest wait of a request for the file cache during that | 0.04 ms | 5 ms |
 
 The most memory that any benchmark needs while memory is low is 257 MB, for resolving all of `base` and `core`.
 
