@@ -133,7 +133,7 @@ every_file_of_a_large_package_is_searched_for_mistakes :: proc(t: ^testing.T) {
 a_search_for_mistakes_that_is_cut_off_says_so :: proc(t: ^testing.T) {
 	project := open_large_package(t, 1)
 	defer testkit.close_checked_project(project)
-	testkit.expect_check(project, {arguments = {"game/file_3.odin"}, output = "No problems in 1 file\n", messages = "note: game/file_3.odin is too complex to find every mistake with coroutines in it.\n"})
+	testkit.expect_check(project, {arguments = {"game/file_3.odin"}, output = "No problems in 1 file\n", messages = "note: game/file_3.odin is too complex to find every mistake with coroutines in it.\nnote: 39 other files are too complex to find every mistake with coroutines in them.\n"})
 }
 
 @(test)
@@ -224,7 +224,8 @@ use :: proc(text: string) {}
 	SECOND :: `game/b.odin:6:7: warning: This temporary memory may be reused while 'pong' is paused
     game/pair.odin:8:6: 'ping' uses it here
 `
-	testkit.expect_check(project, {arguments = {"game/a.odin"}, output = FIRST + "1 warning in 1 file\n", exit_code = 1})
-	testkit.expect_check(project, {arguments = {"game/b.odin"}, output = SECOND + "1 warning in 1 file\n", exit_code = 1})
+	IN_OTHER :: "note: 1 problem in other files is not shown.\n"
+	testkit.expect_check(project, {arguments = {"game/a.odin"}, output = FIRST + "1 warning in 1 file\n", messages = IN_OTHER, exit_code = 1})
+	testkit.expect_check(project, {arguments = {"game/b.odin"}, output = SECOND + "1 warning in 1 file\n", messages = IN_OTHER, exit_code = 1})
 	testkit.expect_check(project, {output = FIRST + SECOND + "2 warnings in 5 files\n", exit_code = 1})
 }

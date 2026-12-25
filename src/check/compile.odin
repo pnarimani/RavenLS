@@ -22,6 +22,7 @@ compile :: proc(job: ^Job) {
 	for pkg in job.packages {
 		compiler.want_directory(&graph, job.view, pkg.directory)
 	}
+	compiler.want_importing(&graph, job.view, directories_of(job.packages), directories_of(job.surroundings))
 	leave_out_unselected_programs(job, &graph)
 	defer note_unreadable(job, &graph)
 
@@ -49,6 +50,15 @@ compile :: proc(job: ^Job) {
 	}
 	note_programs(job, &graph)
 	note_limit(job)
+}
+
+@(private = "file")
+directories_of :: proc(packages: []workspace.Surveyed_Package) -> []string {
+	directories := make([]string, len(packages), context.temp_allocator)
+	for pkg, i in packages {
+		directories[i] = pkg.directory
+	}
+	return directories
 }
 
 @(private = "file")
@@ -191,8 +201,7 @@ run_check :: proc(job: ^Job, run: compiler.Run, check: compiler.Check) -> compil
 @(private = "file")
 add_problem :: proc(job: ^Job, file: ^syntax.File, problem: compiler.Problem) {
 	if !problem.is_syntax && !is_shown(job, file.path, problem.related) {
-		key := fmt.aprintf("%s:%d:%s", file.path, problem.start, problem.message, allocator = job.allocator)
-		job.compiled.hidden[key] = true
+		add_hidden(job, file.path, problem.start, problem.message)
 		return
 	}
 	related := make([dynamic]Found_Place, context.temp_allocator)

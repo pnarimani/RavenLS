@@ -185,6 +185,16 @@ opening_a_saved_file_checks_only_its_package_once :: proc(t: ^testing.T) {
 }
 
 @(test)
+the_packages_that_import_a_named_one_can_be_wanted_too :: proc(t: ^testing.T) {
+	trial: Trial_Workspace
+	open_workspace(&trial, t, LAYERS)
+	defer close_workspace(&trial)
+	want_packages(&trial, "engine")
+	compiler.want_importing(&trial.graph, trial.view, {path_of(&trial, "engine")}, {path_of(&trial, "app"), path_of(&trial, "game"), path_of(&trial, "tools")})
+	testing.expect_value(t, check_everything(&trial), "app engine game")
+}
+
+@(test)
 an_edit_also_checks_everything_that_imports_the_package :: proc(t: ^testing.T) {
 	trial: Trial_Workspace
 	open_workspace(&trial, t, LAYERS)

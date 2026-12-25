@@ -7,10 +7,11 @@ HELP :: `Usage: ravenls check [paths] [--json]
 Checks the Odin code of a project and lists its problems: the errors of the
 compiler, and mistakes with coroutines.
 
-  paths     Only show problems in these files and folders. Without a path, the
-            whole project is checked. The project is the closest folder above
-            with a ravenls.json, or else with a .git, or else
-            the current folder
+  paths     Only list problems that concern these files and folders. The code
+            that imports them is checked too, and its other problems are only
+            counted. Without a path, the whole project is checked. The project
+            is the closest folder above with a ravenls.json, or else with a
+            .git, or else the current folder
   --json    Write the result as JSON
   --help    Show this text
 

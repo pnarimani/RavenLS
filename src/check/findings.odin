@@ -3,6 +3,7 @@ package check
 import "../lsp"
 import "../syntax"
 import "../text"
+import "core:fmt"
 import "core:slice"
 import "core:strings"
 import "core:sync"
@@ -54,6 +55,12 @@ add_finding :: proc(job: ^Job, list: ^[dynamic]Found, found: Found) {
 		place.message = strings.clone(place.message)
 	}
 	append(list, added)
+}
+
+@(private)
+add_hidden :: proc(job: ^Job, path: string, start: int, message: string) {
+	sync.guard(&job.mutex)
+	job.hidden[fmt.aprintf("%s:%d:%s", path, start, message, allocator = job.allocator)] = true
 }
 
 @(private)

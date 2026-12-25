@@ -244,3 +244,173 @@ package tagged
 		messages  = "note: This is not built for linux_amd64, so it was not checked: game/game_windows.odin, tagged\n",
 	})
 }
+
+@(test)
+a_check_of_a_path_counts_what_is_broken_in_the_code_that_imports_it :: proc(t: ^testing.T) {
+	project := testkit.open_checked_project(t, `
+=== ravenls.json
+{"exclude": ["old"]}
+=== lib/lib.odin
+package lib
+
+renamed :: proc() {}
+=== game/game.odin
+package game
+
+import "../lib"
+
+run :: proc() {
+	lib.original()
+}
+=== app/app.odin
+package app
+
+import "../game"
+
+x := missing
+y :: proc() { game.run() }
+=== tools/tools.odin
+package tools
+
+x := missing
+=== old/old.odin
+package old
+
+import "../lib"
+
+x := lib.original
+=== demo/ravenls.json
+{}
+=== demo/demo.odin
+package demo
+
+import "../lib"
+
+x := lib.original
+`)
+	defer testkit.close_checked_project(project)
+	for path in ([]string{"lib/lib.odin", "lib"}) {
+		testkit.expect_check(project, {arguments = {path}, output = "No problems in 1 file\n", messages = "note: 2 problems in other files are not shown.\n"})
+	}
+	testkit.expect_check(project, {arguments = {"app"}, output = `
+app/app.odin:5:6: error: Undeclared name: missing
+1 error in 1 file
+`, messages = "note: 1 problem in other files is not shown.\n", exit_code = 1})
+}
+
+@(test)
+a_pause_in_a_named_file_shows_the_mistakes_it_causes_elsewhere :: proc(t: ^testing.T) {
+	testkit.expect_one_check(t, strings.concatenate({`
+=== lib/lib.odin
+package lib
+
+import "../co"
+
+rest :: proc() {
+	co.wait(1)
+}
+=== lib/use.odin
+package lib
+
+near :: proc() {
+	defer done()
+	rest()
+}
+
+done :: proc() {}
+=== game/game.odin
+package game
+
+import "../lib"
+
+far :: proc() {
+	defer done()
+	lib.rest()
+}
+
+done :: proc() {}
+`, testkit.COROUTINE_LIBRARY}, context.temp_allocator), {
+		arguments = {"lib/lib.odin"},
+		output = `
+game/game.odin:6:2: warning: This is skipped if the coroutine is stopped while it is paused
+    game/game.odin:7:2: The coroutine can pause here
+    lib/lib.odin:6:2: 'rest' can pause here
+lib/use.odin:4:2: warning: This is skipped if the coroutine is stopped while it is paused
+    lib/use.odin:5:2: The coroutine can pause here
+    lib/lib.odin:6:2: 'rest' can pause here
+2 warnings in 1 file
+`,
+		exit_code = 1,
+	})
+}
+
+@(test)
+mistakes_that_a_named_file_did_not_cause_are_only_counted :: proc(t: ^testing.T) {
+	testkit.expect_one_check(t, strings.concatenate({`
+=== lib/lib.odin
+package lib
+
+SECONDS :: 1
+=== game/game.odin
+package game
+
+import "../co"
+import "../lib"
+
+open :: proc() {
+	defer done()
+	co.wait(lib.SECONDS)
+}
+
+done :: proc() {}
+`, testkit.COROUTINE_LIBRARY}, context.temp_allocator), {
+		arguments = {"lib"},
+		output = "No problems in 1 file\n",
+		messages = "note: 1 problem in other files is not shown.\n",
+	})
+}
+
+@(test)
+half_typed_code_that_imports_a_named_file_is_shown :: proc(t: ^testing.T) {
+	project := testkit.open_checked_project(t, `
+=== lib/lib.odin
+package lib
+
+X :: 1
+=== game/game.odin
+package game
+
+import "../lib"
+
+run :: proc() {
+	x := lib.X +
+}
+`)
+	defer testkit.close_checked_project(project)
+	answer := testkit.run_check(project, {"lib"})
+	testing.expect_value(t, answer.exit_code, 1)
+	testing.expectf(t, strings.has_prefix(answer.output, "game/game.odin:"), "the output is\n%s", answer.output)
+	testing.expect(t, strings.has_prefix(answer.messages, "note: Files with syntax errors"))
+}
+
+@(test)
+programs_that_import_a_named_file_are_checked_one_by_one :: proc(t: ^testing.T) {
+	testkit.expect_one_check(t, `
+=== lib/lib.odin
+package lib
+
+renamed :: proc() {}
+=== tools/one.odin
+package main
+
+import "../lib"
+
+main :: proc() { lib.original() }
+=== tools/two.odin
+package main
+
+import "../lib"
+
+main :: proc() { lib.original() }
+`, {arguments = {"lib"}, output = "No problems in 1 file\n", messages = "note: 2 problems in other files are not shown.\n"})
+}

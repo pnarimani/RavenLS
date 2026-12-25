@@ -127,6 +127,23 @@ want_directory :: proc(graph: ^Graph, view: ^snapshot.View, directory: string) {
 	want(node)
 }
 
+want_importing :: proc(graph: ^Graph, view: ^snapshot.View, directories, candidates: []string) {
+	for directory in candidates {
+		load_node(graph, view, node_at(graph, view, directory))
+	}
+	load_imported(graph, view)
+	mark := next_mark(graph)
+	for directory in directories {
+		node_at(graph, view, directory).mark = mark
+	}
+	mark_importers(graph, mark)
+	for directory in candidates {
+		if node := find_node(graph, directory); node.mark == mark {
+			want(node)
+		}
+	}
+}
+
 complete_graph :: proc(graph: ^Graph, view: ^snapshot.View, stop: ^cancellation.Token = nil) -> bool {
 	if graph.is_complete {
 		return true

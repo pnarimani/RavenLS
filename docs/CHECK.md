@@ -16,9 +16,11 @@ It finds the errors and warnings of `odin check`, and [mistakes with coroutines]
 | Command | What it does |
 | --- | --- |
 | `ravenls check` | Checks the whole project |
-| `ravenls check game menu/menu.odin` | Only shows problems in these files and folders |
+| `ravenls check game menu/menu.odin` | Only shows problems that concern these files and folders |
 | `ravenls check --json` | Writes the result as JSON |
 | `ravenls check --help` | Explains the command |
+
+If you name files or folders, the packages of the project that import them are checked too. A problem elsewhere is listed if it points at code that you named, such as a warning that is caused by a pause in a named file. Other problems are only counted in a note and do not change the exit code, so run `ravenls check` without paths to see them.
 
 The project is the closest folder above with a `ravenls.json`, or else with a `.git`, or else the current folder. The [settings](CONFIG.md) in `ravenls.json` apply, such as `check_flags`, `target`, `exclude` and `warn_about_coroutines`. A folder in `exclude` is only checked if you name it. If other code imports it, its syntax errors are shown and its other problems are only counted in a note. The same goes for projects inside of the project.
 
@@ -68,7 +70,7 @@ means that the check itself failed: fix the reason that it prints, or report it.
 - Lines and columns start at 1, and columns count characters.
 - Paths start at the current folder. Files outside of the project have their whole path.
 - `severity` is `error`, `warning` or `hint`.
-- `hidden` counts problems that are not shown, because they are outside of the files and folders that you named, in a folder in `exclude` or in a project inside of the project.
+- `hidden` counts problems that are not shown, because they are outside of the files and folders that you named, in a folder in `exclude` or in a project inside of the project. Code that is not checked at all, because it has nothing to do with the files that you named, is not counted.
 - `failure` is empty unless the exit code is 2.
 
 ## Limits

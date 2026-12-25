@@ -23,6 +23,7 @@ Selection :: struct {
 @(private)
 Contents :: struct {
 	packages:        []workspace.Surveyed_Package,
+	surroundings:    []workspace.Surveyed_Package,
 	selected:        map[string]bool,
 	nested_projects: []string,
 }
@@ -119,15 +120,26 @@ find_contents :: proc(selection: Selection, settings: ^workspace.Settings, alloc
 	}
 	contents.packages = packages[:]
 	contents.nested_projects = nested[:]
+	if !selection.is_all {
+		surroundings := make([dynamic]workspace.Surveyed_Package)
+		for pkg in workspace.survey_packages(selection.project, excluded = settings.excluded) {
+			if pkg.directory not_in known && project_between(selection.project, pkg.directory) == "" {
+				append(&surroundings, pkg)
+			}
+		}
+		contents.surroundings = surroundings[:]
+	}
 	return
 }
 
 @(private)
 paths_in :: proc(contents: Contents) -> []string {
 	paths := make([dynamic]string, context.temp_allocator)
-	for pkg in contents.packages {
-		for file in pkg.files {
-			append(&paths, file.path)
+	for packages in ([][]workspace.Surveyed_Package{contents.packages, contents.surroundings}) {
+		for pkg in packages {
+			for file in pkg.files {
+				append(&paths, file.path)
+			}
 		}
 	}
 	return paths[:]

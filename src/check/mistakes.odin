@@ -9,6 +9,7 @@ import "../sema"
 import "../snapshot"
 import "../syntax"
 import "../workspace"
+import "core:fmt"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -25,6 +26,7 @@ Chunk :: struct {
 Search :: struct {
 	job:       ^Job,
 	directory: string,
+	is_named:  bool,
 }
 
 @(private)
@@ -86,8 +88,18 @@ find_mistakes :: proc(job: ^Job) {
 	job.reach = coroutines.reach_of(job.indexed_view.index, job.allocator)
 	searches := make([dynamic]Search, job.allocator)
 	for pkg in job.packages {
-		if coroutines.can_reach(job.reach, pkg.directory) && !coroutines.is_library(job.reach, pkg.directory) {
-			append(&searches, Search{job, pkg.directory})
+		add_search(job, &searches, pkg.directory, true)
+	}
+	imported := make([]index.Importers, len(job.packages), context.temp_allocator)
+	for pkg, i in job.packages {
+		imported[i] = index.importers_of(job.indexed_view.index, pkg.directory, context.temp_allocator)
+	}
+	for pkg in job.surroundings {
+		for importers in imported {
+			if index.is_importer(importers, pkg.directory) {
+				add_search(job, &searches, pkg.directory, false)
+				break
+			}
 		}
 	}
 	sync.wait_group_add(&job.running, len(searches))
@@ -95,6 +107,16 @@ find_mistakes :: proc(job: ^Job) {
 		start_task(job, search_package, &search)
 	}
 	sync.wait_group_wait(&job.running)
+	if job.unsearched > 0 {
+		add_note(job, &job.notes, fmt.tprintf("%d other %s too complex to find every mistake with coroutines in %s.", job.unsearched, "file is" if job.unsearched == 1 else "files are", "it" if job.unsearched == 1 else "them"))
+	}
+}
+
+@(private = "file")
+add_search :: proc(job: ^Job, searches: ^[dynamic]Search, directory: string, is_named: bool) {
+	if coroutines.can_reach(job.reach, directory) && !coroutines.is_library(job.reach, directory) {
+		append(searches, Search{job, directory, is_named})
+	}
 }
 
 @(private = "file")
@@ -113,7 +135,7 @@ search_package :: proc(data: rawptr) {
 		return
 	}
 	for path, i in paths {
-		if path not_in job.selected {
+		if search.is_named && path not_in job.selected {
 			continue
 		}
 		listings := workspace.create_listings(&job.listings, job.settings.target, nil, {search.directory, path})
@@ -149,9 +171,6 @@ search_files :: proc(job: ^Job, view: ^snapshot.View, directory: string, paths: 
 	defer snapshot.end_files(&files)
 	knowledge: coroutines.Knowledge
 	for path in paths {
-		if path not_in job.selected {
-			continue
-		}
 		file := snapshot.hold_file(&files, path)
 		if file != nil && workspace.belongs_to_target(os.base(path), syntax.tree(file).tags[:], job.settings.target, names[:]) {
 			search_file(job, &files, file, &knowledge)
@@ -166,16 +185,26 @@ search_file :: proc(job: ^Job, files: ^snapshot.Request_Files, file: ^syntax.Fil
 	defer sema.end(session)
 	for finding in coroutines.find(session, file, job.reach, knowledge = knowledge) {
 		related := make([dynamic]Found_Place)
+		is_shown := file.path in job.selected
 		for cause in finding.causes {
+			is_shown ||= cause.path in job.selected
 			if holder := snapshot.hold_file(files, cause.path); holder != nil {
 				append(&related, Found_Place{location_in(holder, cause.start), cause.message})
 			}
+		}
+		if !is_shown {
+			add_hidden(job, file.path, finding.start, finding.message)
+			continue
 		}
 		severity := lsp.Diagnostic_Severity.Hint if finding.is_hint else .Warning
 		add_finding(job, &job.found, {location_in(file, finding.start), location_in(file, finding.end), severity, finding.message, related[:]})
 	}
 	if sema.is_cut_off(session) {
 		knowledge^ = {}
-		add_note(job, &job.notes, strings.concatenate({shown_path(job, file.path), " is too complex to find every mistake with coroutines in it."}))
+		if file.path in job.selected {
+			add_note(job, &job.notes, strings.concatenate({shown_path(job, file.path), " is too complex to find every mistake with coroutines in it."}))
+		} else {
+			sync.atomic_add(&job.unsearched, 1)
+		}
 	}
 }

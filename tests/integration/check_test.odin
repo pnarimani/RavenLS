@@ -98,11 +98,12 @@ door/door.odin:7:2: warning: This is skipped if the coroutine is stopped while i
 main.odin:6:2: error: Undeclared name: missing
 1 error in 1 file
 `
-	testkit.expect_check(project, {arguments = {"door/door.odin"}, output = DOOR, exit_code = 1})
-	testkit.expect_check(project, {arguments = {"door"}, output = DOOR, exit_code = 1})
-	testkit.expect_check(project, {arguments = {"./door/", "door/door.odin"}, output = DOOR, exit_code = 1})
+	IN_MAIN :: "note: 1 problem in other files is not shown.\n"
+	testkit.expect_check(project, {arguments = {"door/door.odin"}, output = DOOR, messages = IN_MAIN, exit_code = 1})
+	testkit.expect_check(project, {arguments = {"door"}, output = DOOR, messages = IN_MAIN, exit_code = 1})
+	testkit.expect_check(project, {arguments = {"./door/", "door/door.odin"}, output = DOOR, messages = IN_MAIN, exit_code = 1})
 	testkit.expect_check(project, {arguments = {"main.odin"}, output = MAIN, exit_code = 1})
-	testkit.expect_check(project, {arguments = {"co"}, output = "No problems in 2 files\n"})
+	testkit.expect_check(project, {arguments = {"co"}, output = "No problems in 2 files\n", messages = "note: 2 problems in other files are not shown.\n"})
 }
 
 @(test)

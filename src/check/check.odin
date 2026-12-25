@@ -65,6 +65,8 @@ Job :: struct {
 	mutex:        sync.Mutex,
 	found:        [dynamic]Found,
 	notes:        [dynamic]string,
+	hidden:       map[string]bool,
+	unsearched:   int,
 	compiled:     Compiled,
 	stamps:       map[string]workspace.Stamp,
 	is_outdated:  bool,
@@ -75,7 +77,6 @@ Job :: struct {
 Compiled :: struct {
 	found:        [dynamic]Found,
 	notes:        [dynamic]string,
-	hidden:       map[string]bool,
 	file_count:   int,
 	is_cut_short: bool,
 }
@@ -103,10 +104,10 @@ run :: proc(arguments: []string, directory: string, worker_count := 0, step_limi
 		job.found = make([dynamic]Found, job.allocator)
 		job.notes = make([dynamic]string, job.allocator)
 		job.stamps = make(map[string]workspace.Stamp, job.allocator)
+		job.hidden = make(map[string]bool, job.allocator)
 		job.compiled = {
-			found  = make([dynamic]Found, job.allocator),
-			notes  = make([dynamic]string, job.allocator),
-			hidden = make(map[string]bool, job.allocator),
+			found = make([dynamic]Found, job.allocator),
+			notes = make([dynamic]string, job.allocator),
 		}
 		job.selection, job.failure = select(read.paths, directory, job.allocator)
 		if job.failure == "" {
@@ -122,7 +123,7 @@ run :: proc(arguments: []string, directory: string, worker_count := 0, step_limi
 		if is_outdated {
 			job.failure = "The code kept changing while it was checked, so this is incomplete. Check again."
 		}
-		report := Report{findings_of(job), job.compiled.file_count, len(job.compiled.hidden), job.notes[:], job.failure}
+		report := Report{findings_of(job), job.compiled.file_count, len(job.hidden), job.notes[:], job.failure}
 		answer = answer_with(report, read.writes_json, allocator)
 	}
 	return
@@ -159,10 +160,8 @@ examine :: proc(job: ^Job, worker_count: int) {
 		job.failure = problem
 		return
 	}
-	for pkg in job.packages {
-		for file in pkg.files {
-			job.stamps[file.path], _ = workspace.stamp_of(file.path)
-		}
+	for path in paths_in(job.contents) {
+		job.stamps[path], _ = workspace.stamp_of(path)
 	}
 	if len(job.nested_projects) > 0 {
 		names := make([]string, len(job.nested_projects), context.temp_allocator)
