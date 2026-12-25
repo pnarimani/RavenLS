@@ -68,6 +68,7 @@ if [ "$status" != 0 ]; then
 	exit "$status"
 fi
 if [ "$wanted" = zip ]; then
-	cp "$repository/bin/jetbrains/build/distributions/ravenls-0.1.0.zip" "$repository/bin/ravenls-jetbrains.zip"
+	version=$(sed -n 's|.*"version": "\([^"]*\)".*|\1|p' "$repository/editors/vscode/package.json")
+	cp "$repository/bin/jetbrains/build/distributions/ravenls-$version.zip" "$repository/bin/ravenls-jetbrains.zip"
 	echo "bin/ravenls-jetbrains.zip"
 fi

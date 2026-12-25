@@ -12,7 +12,7 @@ plugins {
 	id("org.jetbrains.intellij.platform") version "2.20.1"
 }
 
-version = "0.1.0"
+version = Regex("\"version\": \"([^\"]+)\"").find(file("../vscode/package.json").readText())!!.groupValues[1]
 layout.buildDirectory = file("../../bin/jetbrains/build")
 
 val idea = providers.gradleProperty("idea")
@@ -83,8 +83,16 @@ intellijPlatform {
 	pluginConfiguration {
 		ideaVersion {
 			sinceBuild = "261"
-			untilBuild = "262.*"
+			untilBuild = "263.*"
 		}
+	}
+	signing {
+		certificateChain = providers.environmentVariable("CERTIFICATE_CHAIN")
+		privateKey = providers.environmentVariable("PRIVATE_KEY")
+		password = providers.environmentVariable("PRIVATE_KEY_PASSWORD")
+	}
+	publishing {
+		token = providers.environmentVariable("PUBLISH_TOKEN")
 	}
 	pluginVerification {
 		ides {
@@ -103,10 +111,16 @@ tasks {
 			include("package.json", "language-configuration.json", "syntaxes/**")
 			into(pluginName.map { "$it/textmate" })
 		}
+		from("../../bin/servers") {
+			into(pluginName.map { "$it/server" })
+		}
 	}
 	processResources {
 		from("../vscode/schemas") {
 			into("schemas")
+		}
+		from("../../LICENSE") {
+			into("META-INF")
 		}
 	}
 	val temporary = layout.buildDirectory.dir("temporary").get().asFile

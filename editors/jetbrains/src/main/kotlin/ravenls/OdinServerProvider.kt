@@ -6,6 +6,7 @@ import com.intellij.execution.process.OSProcessHandler
 import com.intellij.execution.process.ProcessEvent
 import com.intellij.execution.process.ProcessListener
 import com.intellij.ide.trustedProjects.TrustedProjects
+import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.components.Service
@@ -27,6 +28,7 @@ import com.intellij.platform.lsp.api.customization.LspCustomization
 import com.intellij.platform.lsp.api.customization.LspFormattingSupport
 import com.intellij.platform.lsp.api.lsWidget.LspServerWidgetItem
 import com.intellij.util.EnvironmentUtil
+import com.intellij.util.system.CpuArch
 import com.intellij.util.concurrency.AppExecutorUtil
 import com.intellij.util.execution.ParametersListUtil
 import org.eclipse.lsp4j.InitializeResult
@@ -54,7 +56,19 @@ class OdinServerProvider : LspServerSupportProvider {
 		Path.of(System.getProperty("user.home")),
 		EnvironmentUtil.getValue("PATH").orEmpty(),
 		SystemInfo.isWindows,
+		bundledServer(),
 	)
+
+	private fun bundledServer(): Path? {
+		val system = when {
+			SystemInfo.isMac -> "darwin"
+			SystemInfo.isLinux -> "linux"
+			else -> return null
+		}
+		val processor = if (CpuArch.isArm64()) "arm64" else "x64"
+		val library = PathManager.getJarPathForClass(OdinServerProvider::class.java) ?: return null
+		return Path.of(library).parent?.parent?.resolve("server/$system-$processor/ravenls")
+	}
 }
 
 private class OdinServer(project: Project, private val root: VirtualFile, private val program: Path) :

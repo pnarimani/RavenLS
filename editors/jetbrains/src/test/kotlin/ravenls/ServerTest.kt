@@ -92,6 +92,13 @@ class ServerTest : ServerTestCase() {
 		eventually("the report of the restart") { "/no/such/other" in output.text }
 	}
 
+	fun `test an empty setting starts the server that the plugin brings`() {
+		service<OdinSettings>().serverPath = ""
+		serverFor(open(folder.resolve("project/main.odin")))
+		val output = fixture.project.service<OdinOutput>().text
+		assertTrue(output, Regex("Starting \\S+/ravenls/server/(darwin|linux)-(arm64|x64)/ravenls in ").containsMatchIn(output))
+	}
+
 	fun `test the output keeps a limited amount of text`() {
 		val output = fixture.project.service<OdinOutput>()
 		repeat(12) { output.print("x".repeat(1_000_000)) }

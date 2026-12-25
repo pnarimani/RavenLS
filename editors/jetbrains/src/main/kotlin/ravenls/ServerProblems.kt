@@ -17,10 +17,10 @@ class ServerProblems(private val project: Project) {
 	private val reported = mutableSetOf<String>()
 
 	@Synchronized
-	fun missing(setting: String) = reportOnce(
-		"The Odin language server was not found at \"$setting\". Build it with \"make release\" and choose bin/ravenls in the settings.",
-		openSettings(),
-	)
+	fun missing(setting: String) {
+		val missing = if (setting.isBlank()) "was not found: the plugin brings none and there is no \"ravenls\" on the PATH" else "was not found at \"$setting\""
+		reportOnce("The Odin language server $missing. Build it with \"make release\" and choose bin/ravenls in the settings.", openSettings())
+	}
 
 	@Synchronized
 	fun checkVersion(program: Path, version: String?) {
