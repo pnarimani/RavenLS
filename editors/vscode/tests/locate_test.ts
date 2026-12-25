@@ -5,14 +5,14 @@ import { delimiter, join } from 'node:path';
 import { after, test } from 'node:test';
 import { locateServer } from '../src/locate.ts';
 
-const folder = mkdtempSync(join(tmpdir(), 'odinls-locate-'));
+const folder = mkdtempSync(join(tmpdir(), 'ravenls-locate-'));
 const project = join(folder, 'project');
 const home = join(folder, 'home');
 const tools = join(folder, 'tools');
 for (const directory of [project, home, tools]) {
 	mkdirSync(directory);
-	writeFileSync(join(directory, 'odinls'), '');
-	chmodSync(join(directory, 'odinls'), 0o755);
+	writeFileSync(join(directory, 'ravenls'), '');
+	chmodSync(join(directory, 'ravenls'), 0o755);
 }
 writeFileSync(join(folder, 'notes.txt'), '');
 after(() => rmSync(folder, { recursive: true }));
@@ -20,24 +20,24 @@ after(() => rmSync(folder, { recursive: true }));
 const surroundings = { workspace: project, home, searchPath: ['/nowhere', tools].join(delimiter), isWindows: false };
 
 test('a bare name is searched on the PATH', () => {
-	assert.equal(locateServer('odinls', surroundings), join(tools, 'odinls'));
+	assert.equal(locateServer('ravenls', surroundings), join(tools, 'ravenls'));
 });
 
-test('an empty setting means odinls on the PATH', () => {
-	assert.equal(locateServer(' ', surroundings), join(tools, 'odinls'));
+test('an empty setting means ravenls on the PATH', () => {
+	assert.equal(locateServer(' ', surroundings), join(tools, 'ravenls'));
 });
 
 test('an absolute path is used as it is', () => {
-	assert.equal(locateServer(join(home, 'odinls'), surroundings), join(home, 'odinls'));
+	assert.equal(locateServer(join(home, 'ravenls'), surroundings), join(home, 'ravenls'));
 });
 
 test('a tilde stands for the home folder', () => {
-	assert.equal(locateServer('~/odinls', surroundings), join(home, 'odinls'));
+	assert.equal(locateServer('~/ravenls', surroundings), join(home, 'ravenls'));
 });
 
 test('a relative path starts at the workspace', () => {
-	assert.equal(locateServer('./odinls', surroundings), join(project, 'odinls'));
-	assert.equal(locateServer('${workspaceFolder}/odinls', surroundings), join(project, 'odinls'));
+	assert.equal(locateServer('./ravenls', surroundings), join(project, 'ravenls'));
+	assert.equal(locateServer('${workspaceFolder}/ravenls', surroundings), join(project, 'ravenls'));
 });
 
 test('a missing server, a folder and a file that cannot run are not found', () => {

@@ -7,11 +7,11 @@ command -v nvim >/dev/null || {
 	echo "SKIPPED: Neovim is not installed, so its test runner was not tested"
 	exit 0
 }
-scratch=$(mktemp -d "${TMPDIR:-/tmp}/odinls-runner.XXXXXX")
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/ravenls-runner.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 trap 'exit 1' INT TERM
 export TMPDIR="$scratch"
-export ODINLS_LIMIT_SECONDS=20
+export RAVENLS_LIMIT_SECONDS=20
 failures=0
 
 expect_failure() {
@@ -67,16 +67,16 @@ expect_failure "an error while the server attaches" "broken on attach"
 
 break_a_copy
 echo 'while true do end' >"$scratch/broken/tests/smoke.lua"
-ODINLS_LIMIT_SECONDS=3
+RAVENLS_LIMIT_SECONDS=3
 expect_failure "tests that never end" "took longer than 3 seconds"
-ODINLS_LIMIT_SECONDS=20
+RAVENLS_LIMIT_SECONDS=20
 
 break_a_copy
-echo 'local local' >>"$scratch/broken/nvim/lua/odinls/suggested.lua"
+echo 'local local' >>"$scratch/broken/nvim/lua/ravenls/suggested.lua"
 expect_failure "a syntax error in the suggestions" "suggested.lua"
 
 break_a_copy
-sed -i.bak 's#textDocument/definition#textDocument/nonsense#' "$scratch/broken/nvim/lua/odinls/suggested.lua"
+sed -i.bak 's#textDocument/definition#textDocument/nonsense#' "$scratch/broken/nvim/lua/ravenls/suggested.lua"
 expect_failure "a mapping to an unknown method" "gd"
 
 [ "$failures" -eq 0 ]

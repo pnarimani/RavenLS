@@ -14,7 +14,7 @@ export class Server extends LanguageClient {
 		const launch = () => this.launch(command, directory);
 		const handler = () => defaults ??= this.createDefaultErrorHandler();
 		const trace = createTraceChannel(log);
-		super('odinls', 'odinls', launch, {
+		super('ravenls', 'RavenLS', launch, {
 			documentSelector: [{ scheme: 'file', language: 'odin' }],
 			outputChannel: log,
 			traceOutputChannel: trace.channel,
@@ -70,7 +70,7 @@ export class Server extends LanguageClient {
 
 function createTraceChannel(log: vscode.LogOutputChannel): { channel: vscode.LogOutputChannel; dispose: () => void } {
 	const level = () => {
-		const isOff = vscode.workspace.getConfiguration('odinls').get('trace.server') === 'off';
+		const isOff = vscode.workspace.getConfiguration('ravenls').get('trace.server') === 'off';
 		return isOff ? vscode.LogLevel.Off : log.logLevel;
 	};
 	const changed = new vscode.EventEmitter<vscode.LogLevel>();

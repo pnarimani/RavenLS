@@ -3,7 +3,7 @@ set -eu
 
 application=$1
 folder=$2
-identifier=odinls.tests.vscode
+identifier=ravenls.tests.vscode
 
 version=$(plutil -extract CFBundleShortVersionString raw "$application/Contents/Info.plist")
 copy=$folder/vscode-$version.app

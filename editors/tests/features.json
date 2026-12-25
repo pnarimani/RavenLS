@@ -1,5 +1,5 @@
 [
-	{"check": "settings problem", "landed": true, "file": "odinls.json", "at": "{|}", "type": "\"colour\": 1", "expect": "unknown setting \"colour\""},
+	{"check": "settings problem", "landed": true, "file": "ravenls.json", "at": "{|}", "type": "\"colour\": 1", "expect": "unknown setting \"colour\""},
 	{"check": "diagnostics", "landed": true, "file": "main.odin", "at": "game.heal(5|)", "type": "(", "expect": "expected ')'"},
 	{"check": "definition", "landed": true, "file": "main.odin", "at": "game.he|al(5)", "expect": "game/player.odin: heal :: proc(amount: int) {"},
 	{"check": "hover", "landed": true, "file": "main.odin", "at": "game.he|al(5)", "expect": "heal :: proc(amount: int)"},
