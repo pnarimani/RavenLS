@@ -252,7 +252,7 @@ loaded_memory :: proc(sources: ^Sources) -> int {
 uri_in_editor :: proc(sources: ^Sources, path: string, allocator := context.allocator) -> string {
 	sync.guard(&sources.mutex)
 	for alias in sources.aliases {
-		if strings.has_prefix(path, alias.canonical) && (len(path) == len(alias.canonical) || path[len(alias.canonical)] == '/') {
+		if strings.has_prefix(path, alias.canonical) && (len(path) == len(alias.canonical) || is_slash(path[len(alias.canonical)])) {
 			given := strings.concatenate({alias.given, path[len(alias.canonical):]}, context.temp_allocator)
 			return uri_from_path(given, allocator)
 		}

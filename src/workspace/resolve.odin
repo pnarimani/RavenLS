@@ -56,3 +56,12 @@ relative_path :: proc(from, to: string, allocator := context.allocator) -> strin
 is_slash :: proc(character: byte) -> bool {
 	return character == '/' || character == '\\'
 }
+
+last_separator :: proc(path: string) -> int {
+	for i := len(path) - 1; i >= 0; i -= 1 {
+		if is_slash(path[i]) {
+			return i
+		}
+	}
+	return -1
+}

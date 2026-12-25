@@ -552,6 +552,9 @@ a_change_during_a_load_is_noticed_by_the_next_load :: proc(t: ^testing.T) {
 
 @(test)
 linked_directories_are_followed_without_going_in_circles :: proc(t: ^testing.T) {
+	if testkit.symbolic_links_unavailable() {
+		return
+	}
 	context.allocator = context.temp_allocator
 	project, _ := testkit.parse_project("\n=== main.odin\npackage main\n=== game/player.odin\npackage game\n")
 	directory := testkit.create_directory(project)
@@ -612,7 +615,7 @@ package zoo
 			break
 		}
 		if progress == .Found {
-			append(&names, strings.trim_prefix(directory, project.directory))
+			append(&names, testkit.slashed(strings.trim_prefix(directory, project.directory), context.temp_allocator))
 			testkit.write_file(project.directory, "app/late/late.odin", "package late\n")
 		}
 		cancellation.cancel(&stop)
@@ -807,6 +810,9 @@ a_survey_lists_the_files_and_sizes_of_every_package_at_once :: proc(t: ^testing.
 
 @(test)
 many_changed_paths_are_resolved_like_single_ones :: proc(t: ^testing.T) {
+	if testkit.symbolic_links_unavailable() {
+		return
+	}
 	context.allocator = context.temp_allocator
 	directory := testkit.create_directory({})
 	defer testkit.remove_directory(directory)
@@ -821,4 +827,12 @@ many_changed_paths_are_resolved_like_single_ones :: proc(t: ^testing.T) {
 		path := join(directory, name)
 		testing.expect_value(t, workspace.canonical_path_of_change(&directories, path), workspace.canonical_path(path))
 	}
+}
+
+@(test)
+a_path_is_inside_a_folder_whichever_separator_it_uses :: proc(t: ^testing.T) {
+	testing.expect(t, workspace.is_inside(`C:\project\game\main.odin`, `C:\project\game`), "a Windows path inside a Windows folder")
+	testing.expect(t, workspace.is_inside("/project/game/main.odin", "/project/game"), "a POSIX path inside a POSIX folder")
+	testing.expect(t, !workspace.is_inside(`C:\project\game2\main.odin`, `C:\project\game`), "a sibling that starts the same way")
+	testing.expect(t, !workspace.is_inside(`C:\project\gamer`, `C:\project\game`), "a name that only starts the same way")
 }

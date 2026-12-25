@@ -102,7 +102,7 @@ explain_import :: proc(sheet: ^Sheet, subject: ^Subject) {
 	}
 	declared := site.file.text[site.start:site.end]
 	directory := subject.symbol.imported.directory
-	if declared != directory[strings.last_index_byte(directory, '/') + 1:] {
+	if declared != directory[workspace.last_separator(directory) + 1:] {
 		add_fact(sheet, "The folder declares `package %s`", declared)
 	}
 	sheet.text = documentation.comment_of_package(session, subject.symbol.imported)
@@ -197,7 +197,7 @@ convention_as_written :: proc(convention: string) -> string {
 
 @(private = "file")
 is_in_directory :: proc(path, directory: string) -> bool {
-	return workspace.is_inside(path, directory) && strings.last_index_byte(path, '/') == len(directory)
+	return workspace.is_inside(path, directory) && workspace.last_separator(path) == len(directory)
 }
 
 @(private)
@@ -206,7 +206,7 @@ name_of_package :: proc(ctx: ^request.Context, package_: ^sema.Package) -> strin
 		return path
 	}
 	site, is_known := sema.package_site(&ctx.resolver, package_)
-	return site.file.text[site.start:site.end] if is_known else package_.directory[strings.last_index_byte(package_.directory, '/') + 1:]
+	return site.file.text[site.start:site.end] if is_known else package_.directory[workspace.last_separator(package_.directory) + 1:]
 }
 
 @(private = "file")
