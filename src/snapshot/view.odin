@@ -34,6 +34,13 @@ create :: proc(contents: View, allocator := context.allocator) -> ^View {
 	return view
 }
 
+reconfigured :: proc(view: ^View, configuration: int) -> ^View {
+	contents := view^
+	contents.settings = workspace.settings_of_configuration(view.settings, configuration)
+	contents.listings = workspace.listings_for(view.listings, contents.settings.target)
+	return create(contents, view.allocator)
+}
+
 retain :: proc(view: ^View) -> ^View {
 	sync.atomic_add(&view.reference_count, 1)
 	return view

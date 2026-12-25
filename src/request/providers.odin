@@ -79,7 +79,7 @@ collect_providers :: proc(features: []Feature, allocator := context.allocator) -
 		}
 	}
 	if len(providers.completion) > 0 {
-		providers.methods[COMPLETION] = method(COMPLETION, complete)
+		providers.methods[COMPLETION] = method(COMPLETION, complete, follows = .Cursor)
 	}
 	if len(providers.code_actions) > 0 {
 		providers.methods[CODE_ACTION] = method(CODE_ACTION, offer_code_actions)

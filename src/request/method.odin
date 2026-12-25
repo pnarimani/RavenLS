@@ -14,7 +14,14 @@ Speed :: enum {
 	Slow,
 }
 
+Follows :: enum {
+	Nothing,
+	File,
+	Cursor,
+}
+
 Method :: struct {
+	follows:        Follows,
 	name:           string,
 	stale:          Stale_Policy,
 	speed:          Speed,
@@ -44,6 +51,7 @@ method :: proc "contextless" (
 	$handle: proc(ctx: ^Context, params: $P) -> $R,
 	stale := Stale_Policy.Cancel,
 	speed := Speed.Quick,
+	follows := Follows.Nothing,
 ) -> Method {
 	run :: proc(ctx: ^Context, id: lsp.Request_Id, raw_params: string) -> (response: string) {
 		params: P
@@ -57,5 +65,5 @@ method :: proc "contextless" (
 		}
 		return lsp.encode_result(id, result)
 	}
-	return {name, stale, speed, intrinsics.type_has_field(P, "text_document"), run}
+	return {follows, name, stale, speed, intrinsics.type_has_field(P, "text_document"), run}
 }

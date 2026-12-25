@@ -155,6 +155,9 @@ run :: proc(ctx: ^Context, method: Method, id: lsp.Request_Id, params, path: str
 			fail(ctx, .Invalid_Params, "the document is neither open nor readable")
 		} else {
 			ctx.file = syntax.retain(file)
+			if method.follows != .Nothing {
+				follow_file(ctx)
+			}
 		}
 	}
 	if !is_cancelled(ctx) && ctx.failure.code == .None {
