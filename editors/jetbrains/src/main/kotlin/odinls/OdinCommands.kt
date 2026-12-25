@@ -13,6 +13,7 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.LspServer
 import com.intellij.platform.lsp.api.customization.LspCommandsSupport
 import com.intellij.platform.lsp.util.getOffsetInDocument
+import com.intellij.psi.PsiDocumentManager
 import org.eclipse.lsp4j.Command
 import org.eclipse.lsp4j.TextDocumentPositionParams
 
@@ -27,6 +28,7 @@ class OdinCommands : LspCommandsSupport() {
 		invokeLater {
 			if (project.isDisposed) return@invokeLater
 			val document = FileDocumentManager.getInstance().getDocument(file) ?: return@invokeLater
+			PsiDocumentManager.getInstance(project).commitDocument(document)
 			val offset = getOffsetInDocument(document, place.position) ?: return@invokeLater
 			val target = OpenFileDescriptor(project, file, offset)
 			val editor = FileEditorManager.getInstance(project).openTextEditor(target, true) ?: return@invokeLater
