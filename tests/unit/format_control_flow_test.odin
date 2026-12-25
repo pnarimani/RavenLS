@@ -57,7 +57,7 @@ formatting_separates_control_flow_from_the_next_statement :: proc(t: ^testing.T)
 +
  	done()
  }
-=== odinls.json
+=== ravenls.json
  {"format": {"blank_lines_after_control_flow": 1}}
 `)
 }
@@ -90,7 +90,7 @@ other :: proc() -> int {
 
 	return 1 if ready else 2
 }
-=== odinls.json
+=== ravenls.json
 {"format": {"blank_lines_after_control_flow": 1}}
 `)
 }
@@ -118,7 +118,7 @@ the_blank_line_goes_before_a_comment_and_stays_behind_one_on_the_same_line :: pr
 
  	stop()
  }
-=== odinls.json
+=== ravenls.json
  {"format": {"blank_lines_after_control_flow": 1}}
 `)
 }
@@ -140,7 +140,7 @@ blank_lines_after_control_flow_are_a_minimum_under_the_limit :: proc(t: ^testing
 -
  	b()
  }
-=== odinls.json
+=== ravenls.json
  {"format": {"blank_lines_after_control_flow": 2}}
 `)
 	expect_no_formatting(t, `
@@ -150,7 +150,7 @@ main :: proc() {
 	for {}
 	a()
 }
-=== odinls.json
+=== ravenls.json
 {"format": {"blank_lines_after_control_flow": 1, "max_blank_lines": 0}}
 `)
 }
@@ -185,13 +185,13 @@ broken_and_turned_off_code_gets_no_blank_lines :: proc(t: ^testing.T) {
  	a()
  }
 
- // odinls: format off
+ // ravenls: format off
  off :: proc() {
  	for {}
  	a()
  }
- // odinls: format on
-=== odinls.json
+ // ravenls: format on
+=== ravenls.json
  {"format": {"blank_lines_after_control_flow": 1}}
 `)
 }

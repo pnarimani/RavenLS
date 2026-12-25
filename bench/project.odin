@@ -32,7 +32,7 @@ Published :: struct {
 }
 
 open_project :: proc(project: ^Project, code: string, odin_root := "") {
-	created, error := os.make_directory_temp("", "odinls-bench-*", context.allocator)
+	created, error := os.make_directory_temp("", "ravenls-bench-*", context.allocator)
 	fmt.assertf(error == nil, "could not create a directory: %v", error)
 	project.directory = workspace.canonical_path(created, context.allocator)
 	path, _ := os.join_path({project.directory, "main.odin"}, context.allocator)

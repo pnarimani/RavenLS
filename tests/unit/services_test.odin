@@ -71,10 +71,10 @@ service_options :: proc(tested: []service.Service, features: []request.Feature =
 services_hear_about_settings_documents_and_files :: proc(t: ^testing.T) {
 	options := service_options({reporter})
 	options.odin_root = ""
-	client := connect(t, "\n=== odinls.json\n{\"target\": \"linux_amd64\"}\n=== main.odin\npackage game\n", options)
+	client := connect(t, "\n=== ravenls.json\n{\"target\": \"linux_amd64\"}\n=== main.odin\npackage game\n", options)
 	defer testkit.disconnect(client)
 	expect_event(client, "settings linux_amd64")
-	testkit.change_on_disk(client, "odinls.json", `{"target": "windows_amd64"}`)
+	testkit.change_on_disk(client, "ravenls.json", `{"target": "windows_amd64"}`)
 	expect_event(client, "settings windows_amd64")
 
 	testkit.open_document(client, "main.odin", "package game\n")

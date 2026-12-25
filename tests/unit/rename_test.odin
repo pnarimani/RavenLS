@@ -291,7 +291,7 @@ rename_reaches_declarations_and_usages_of_other_targets :: proc(t: ^testing.T) {
 @(test)
 rename_reaches_the_variants_of_a_system :: proc(t: ^testing.T) {
 	expect_rename(t, "launch", `
-=== odinls.json
+=== ravenls.json
  {"target": "darwin_arm64"}
 === game/start_phone.odin
  #+build darwin:ios
@@ -697,7 +697,7 @@ rename_of_a_foreign_library_may_take_the_name_from_another_file :: proc(t: ^test
 
 @(private = "file")
 EXCLUDING :: `
-=== odinls.json
+=== ravenls.json
 {"exclude": ["build"]}`
 
 @(test)
@@ -745,7 +745,7 @@ import "../../shapes"
 @(test)
 rename_ignores_excluded_folders_that_cannot_use_the_name :: proc(t: ^testing.T) {
 	expect_rename(t, "size", `
-=== odinls.json
+=== ravenls.json
  {"exclude": ["build"]}
 === shapes/shapes.odin
  package shapes
@@ -880,7 +880,7 @@ List :: struct { value: int, next: ^Node }
 @(test)
 rename_reaches_declarations_of_other_targets_with_another_visibility :: proc(t: ^testing.T) {
 	expect_rename(t, "stop", `
-=== odinls.json
+=== ravenls.json
  {"target": "darwin_arm64"}
 === game/halt_darwin.odin
  package game
@@ -909,7 +909,7 @@ rename_reaches_declarations_of_other_targets_with_another_visibility :: proc(t: 
  }
 `)
 	expect_rename(t, "stop", `
-=== odinls.json
+=== ravenls.json
  {"target": "darwin_arm64"}
 === game/halt_darwin.odin
  package game
@@ -932,7 +932,7 @@ rename_reaches_declarations_of_other_targets_with_another_visibility :: proc(t: 
  }
 `)
 	expect_rename(t, "stop", `
-=== odinls.json
+=== ravenls.json
  {"target": "darwin_arm64"}
 === halt_darwin.odin
  package main
@@ -952,7 +952,7 @@ rename_reaches_declarations_of_other_targets_with_another_visibility :: proc(t: 
 @(test)
 rename_reaches_members_that_other_targets_declare_in_another_place :: proc(t: ^testing.T) {
 	expect_rename(t, "number", `
-=== odinls.json
+=== ravenls.json
  {"target": "darwin_arm64"}
 === handle_darwin.odin
  package main
@@ -978,7 +978,7 @@ rename_reaches_members_that_other_targets_declare_in_another_place :: proc(t: ^t
 @(test)
 rename_refuses_a_name_that_is_another_one_for_other_targets :: proc(t: ^testing.T) {
 	expect_refused_rename(t, "number", `"val" in main.odin:5 is something else for linux_amd64`, `
-=== odinls.json
+=== ravenls.json
 {"target": "darwin_arm64"}
 === handle_darwin.odin
 package main
@@ -998,7 +998,7 @@ main :: proc() {
 }
 `)
 	expect_refused_rename(t, "number", `"val" in main.odin:5 is this one only for linux_amd64`, `
-=== odinls.json
+=== ravenls.json
 {"target": "darwin_arm64"}
 === handle_darwin.odin
 package main
@@ -1018,7 +1018,7 @@ main :: proc() {
 }
 `)
 	expect_refused_rename(t, "status", `"code" in main.odin:3 is something else for linux_amd64`, `
-=== odinls.json
+=== ravenls.json
 {"target": "darwin_arm64"}
 === halt_darwin.odin
 package main
@@ -1039,7 +1039,7 @@ main :: proc() { halt(code = 1) }
 @(test)
 rename_is_refused_when_a_collection_outside_the_workspace_uses_the_name :: proc(t: ^testing.T) {
 	expect_refused_rename(t, "size", "report/report.odin:5, in a collection outside of the workspace", `
-=== game/odinls.json
+=== game/ravenls.json
 {"collections": {"game": ".", "shared": "../shared"}}
 === game/shapes/shapes.odin
 package shapes
@@ -1305,7 +1305,7 @@ st<|>art :: proc() {}
 @(test)
 rename_changes_files_of_an_excluded_folder_that_are_open :: proc(t: ^testing.T) {
 	expect_rename(t, "size", `
-=== odinls.json
+=== ravenls.json
  {"exclude": ["build"]}
 === shapes/shapes.odin
  package shapes

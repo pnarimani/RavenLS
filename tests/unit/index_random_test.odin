@@ -160,7 +160,7 @@ take_random_step :: proc(client: ^testkit.Client) -> string {
 		}
 	case 15:
 		number := rand.int_max(len(SETTINGS))
-		testkit.change_on_disk(client, "odinls.json", settings_number(number))
+		testkit.change_on_disk(client, "ravenls.json", settings_number(number))
 		return fmt.aprintf("use settings %d", number)
 	}
 	return ""
@@ -224,7 +224,7 @@ random_changes_leave_the_same_index_as_a_fresh_server :: proc(t: ^testing.T) {
 		context.random_generator = rand.default_random_generator(&state)
 		client := connect(t, "package game\n\nstart :: 1\n", options)
 		defer testkit.disconnect(client)
-		testkit.change_on_disk(client, "odinls.json", settings_number(0))
+		testkit.change_on_disk(client, "ravenls.json", settings_number(0))
 		history := make([dynamic]string)
 		append(&history, fmt.aprintf("seed %d", seed))
 		for _ in 0 ..< STEPS {

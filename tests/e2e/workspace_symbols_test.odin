@@ -8,7 +8,7 @@ import "core:testing"
 @(private = "file")
 start_with_libraries :: proc(t: ^testing.T, source: string) -> ^testkit.Client {
 	root := testkit.odin_root_config(testkit.fixture_root(context.temp_allocator))
-	return start_server(t, strings.concatenate({source, "=== odinls.json\n", root, "\n"}, context.temp_allocator))
+	return start_server(t, strings.concatenate({source, "=== ravenls.json\n", root, "\n"}, context.temp_allocator))
 }
 
 @(test)

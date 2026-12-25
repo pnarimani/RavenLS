@@ -87,7 +87,7 @@ windows :: proc() {}
 
 @(test)
 build_flags_and_defines_decide_conditions :: proc(t: ^testing.T) {
-	expect_inactive(t, `=== odinls.json
+	expect_inactive(t, `=== ravenls.json
 {"odin_root": "@ROOT@", "target": "linux_amd64", "defines": {"FAST": true}, "check_flags": ["-debug", "-define:SLOW=true"]}
 === main.odin
 package main
@@ -260,7 +260,7 @@ main :: proc() {
 }
 
 a :: proc() {}
-=== odinls.json
+=== ravenls.json
 `
 	expect_inactive(t, fmt.tprint(source, `{"odin_root": "@ROOT@", "target": "darwin_arm64", "check_flags": ["-subtarget:iphone"]}`, sep = ""))
 	expect_inactive(t, fmt.tprint(source, `{"odin_root": "@ROOT@", "target": "darwin_arm64:iphonesimulator"}`, sep = ""))

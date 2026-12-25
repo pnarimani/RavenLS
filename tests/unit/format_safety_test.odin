@@ -175,7 +175,7 @@ an_attribute_on_its_own_line_leaves_long_lines_breakable :: proc(t: ^testing.T) 
 +	name: string,
 +	health: int,
 +) {}
-=== odinls.json
+=== ravenls.json
  {"format": {"line_width": 30}}
 `)
 }
@@ -246,7 +246,7 @@ a_header_with_a_do_stays_on_its_line :: proc(t: ^testing.T) {
 +		fifth,
 +	)
  }
-=== odinls.json
+=== ravenls.json
  {"format": {"line_width": 30}}
 `)
 }

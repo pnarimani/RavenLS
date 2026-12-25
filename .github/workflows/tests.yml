@@ -66,8 +66,8 @@ jobs:
       - run: .github/run.sh xvfb-run -a make vscode-test vsix
       - uses: actions/upload-artifact@v4
         with:
-          name: odinls.vsix
-          path: bin/odinls.vsix
+          name: ravenls.vsix
+          path: bin/ravenls.vsix
 
   jetbrains:
     runs-on: ubuntu-24.04
@@ -95,5 +95,5 @@ jobs:
       - run: DOWNLOAD=1 .github/run.sh make jetbrains-test jetbrains-zip
       - uses: actions/upload-artifact@v4
         with:
-          name: odinls-jetbrains.zip
-          path: bin/odinls-jetbrains.zip
+          name: ravenls-jetbrains.zip
+          path: bin/ravenls-jetbrains.zip

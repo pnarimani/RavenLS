@@ -66,7 +66,7 @@ code_showing :: proc(shown: [len(PLACES)]bool, config: string) -> string {
 	if config == "" {
 		return code
 	}
-	return strings.concatenate({code, "=== odinls.json\n", config, "\n"}, context.temp_allocator)
+	return strings.concatenate({code, "=== ravenls.json\n", config, "\n"}, context.temp_allocator)
 }
 
 @(private = "file")
@@ -111,7 +111,7 @@ every_hint_place_can_be_switched_off :: proc(t: ^testing.T) {
 
 @(private = "file")
 RETURN_NAMES_ON :: `
-=== odinls.json
+=== ravenls.json
 {"inlay_hints": {"return_names": true, "parameter_names": false, "literal_parameter_names": false}}
 `
 
@@ -211,7 +211,7 @@ unknown :: proc() -> (total: int, found: bool) {
 
 @(private = "file")
 ENUM_VALUES_ON :: `
-=== odinls.json
+=== ravenls.json
 {"inlay_hints": {"enum_values": true}}
 `
 
@@ -266,7 +266,7 @@ Unfinished :: enum {
 
 @(private = "file")
 CONSTANT_VALUES_ON :: `
-=== odinls.json
+=== ravenls.json
 {"inlay_hints": {"constant_values": true}}
 `
 
@@ -378,6 +378,6 @@ step :: proc() {
 
 @(private = "file")
 RETURN_NAMES_AND_PARAMETERS :: `
-=== odinls.json
+=== ravenls.json
 {"inlay_hints": {"return_names": true}}
 `

@@ -266,7 +266,7 @@ initialize :: proc(server: ^Server, message: lsp.Message) {
 	state.phase = .Running
 
 	result := lsp.Initialize_Result {
-		server_info = {"odinls", VERSION},
+		server_info = {"ravenls", VERSION},
 		capabilities = {
 			position_encoding = "utf-8" if state.client.encoding == .Utf8 else "utf-16",
 			workspace = {workspace_folders = {supported = true, change_notifications = true}},
@@ -285,8 +285,8 @@ finish_initialization :: proc(server: ^Server) {
 		return
 	}
 	watchers := []lsp.File_System_Watcher{{glob_pattern = "**/*.odin"}, {glob_pattern = "**/" + workspace.CONFIG_NAME}, {glob_pattern = "**/*", kind = lsp.WATCH_CREATED | lsp.WATCH_DELETED}}
-	registrations := []lsp.Registration{{"odinls/watch", "workspace/didChangeWatchedFiles", {watchers}}}
-	send(server, lsp.encode_request("odinls/watch", "client/registerCapability", lsp.Registration_Params{registrations}, context.temp_allocator))
+	registrations := []lsp.Registration{{"ravenls/watch", "workspace/didChangeWatchedFiles", {watchers}}}
+	send(server, lsp.encode_request("ravenls/watch", "client/registerCapability", lsp.Registration_Params{registrations}, context.temp_allocator))
 }
 
 @(private = "file")

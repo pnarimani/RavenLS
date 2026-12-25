@@ -32,7 +32,7 @@ sorting_imports_is_an_option :: proc(t: ^testing.T) {
 
 -a  := 1
 +a := 1
-=== odinls.json
+=== ravenls.json
  {"format": {"sort_imports": true}}
 `)
 }
@@ -49,10 +49,10 @@ import "core:mem"
 import "core:fmt"
 // for windows
 import "base:runtime"
-// odinls: format off
+// ravenls: format off
 import "core:time"
 import "core:sync"
-=== odinls.json
+=== ravenls.json
 {"format": {"sort_imports": true}}
 `)
 }

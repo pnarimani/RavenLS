@@ -9,7 +9,7 @@ import "core:slice"
 import "core:strings"
 import "core:testing"
 
-RENAME_COMMAND :: "odinls.rename"
+RENAME_COMMAND :: "ravenls.rename"
 
 expect_rename :: proc(target: Target, to: string, diff: string, loc := #caller_location) {
 	context.allocator = context.temp_allocator

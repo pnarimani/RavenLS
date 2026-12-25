@@ -29,10 +29,10 @@ bin:
 	mkdir -p bin
 
 debug: | bin
-	$(ODIN) build src $(VET) -debug -out:bin/odinls-debug
+	$(ODIN) build src $(VET) -debug -out:bin/ravenls-debug
 
 release: | bin
-	$(ODIN) build src $(VET) -o:speed -out:bin/odinls
+	$(ODIN) build src $(VET) -o:speed -out:bin/ravenls
 
 unit: | bin
 	$(call check_test_names,unit)
@@ -63,9 +63,9 @@ asan-integration: asan-probe
 	$(ODIN) test tests/integration $(TESTS) -sanitize:address $(ASAN_LINK) -out:bin/integration-asan
 
 asan-e2e: asan-probe
-	$(ODIN) build src $(VET) -debug -sanitize:address $(ASAN_LINK) -out:bin/odinls-asan
+	$(ODIN) build src $(VET) -debug -sanitize:address $(ASAN_LINK) -out:bin/ravenls-asan
 	$(ODIN) build tests/probes/echo_server $(VET) -debug -sanitize:address $(ASAN_LINK) -out:bin/echo-server-asan
-	ODINLS_BINARY=bin/odinls-asan ECHO_SERVER_BINARY=bin/echo-server-asan $(ODIN) test tests/e2e $(TESTS) -out:bin/e2e-asan
+	RAVENLS_BINARY=bin/ravenls-asan ECHO_SERVER_BINARY=bin/echo-server-asan $(ODIN) test tests/e2e $(TESTS) -out:bin/e2e-asan
 
 tsan: tsan-unit tsan-integration tsan-e2e
 
@@ -78,9 +78,9 @@ tsan-integration: | bin
 	ODIN_ROOT=$$($(ODIN) root) $(ODIN) test tests/integration $(TESTS) -sanitize:thread -out:bin/integration-tsan
 
 tsan-e2e: | bin
-	$(ODIN) build src $(VET) -debug -sanitize:thread -out:bin/odinls-tsan
+	$(ODIN) build src $(VET) -debug -sanitize:thread -out:bin/ravenls-tsan
 	$(ODIN) build tests/probes/echo_server $(VET) -debug -sanitize:thread -out:bin/echo-server-tsan
-	ODINLS_BINARY=bin/odinls-tsan ECHO_SERVER_BINARY=bin/echo-server-tsan $(ODIN) test tests/e2e $(TESTS) -out:bin/e2e-tsan
+	RAVENLS_BINARY=bin/ravenls-tsan ECHO_SERVER_BINARY=bin/echo-server-tsan $(ODIN) test tests/e2e $(TESTS) -out:bin/e2e-tsan
 
 bench: | bin
 	$(ODIN) build bench $(VET) -o:speed -out:bin/bench
@@ -94,7 +94,7 @@ canned-server: | bin
 nvim-test: release canned-server
 	editors/tests/run_test.sh $(CURDIR)/bin/canned-server
 	editors/tests/run.sh nvim bin/canned-server canned
-	editors/tests/run.sh nvim bin/odinls
+	editors/tests/run.sh nvim bin/ravenls
 
 ifneq ($(shell command -v npm),)
 VSCODE := editors/vscode
@@ -109,10 +109,10 @@ vscode-test: release canned-server $(VSCODE_PACKAGES)
 	editors/tests/copy_test.sh
 	editors/tests/run.sh vscode bin/canned-server canned
 	editors/tests/run.sh vscode bin/canned-server untrusted
-	editors/tests/run.sh vscode bin/odinls
+	editors/tests/run.sh vscode bin/ravenls
 
 vsix: $(VSCODE_PACKAGES) | bin
-	cd $(VSCODE) && npm run package -- --out $(CURDIR)/bin/odinls.vsix
+	cd $(VSCODE) && npm run package -- --out $(CURDIR)/bin/ravenls.vsix
 else
 vscode-test vsix:
 	@echo "SKIPPED: npm is not installed, so the VS Code extension was neither built nor tested"

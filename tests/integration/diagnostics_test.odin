@@ -35,7 +35,7 @@ main :: proc() { render.draw() }
 package render
 
 draw :: proc() {}
-=== game/odinls.json
+=== game/ravenls.json
 {"collections": {"engine": "libraries/engine"}}
 `)
 	defer testkit.disconnect(client)
@@ -282,7 +282,7 @@ when VOLUME == 7 && ODIN_OS == .Windows {
 }
 
 main :: proc() { sound.play() }
-=== odinls.json
+=== ravenls.json
 {
 	"target": "windows_amd64",
 	"collections": {"engine": "my engine"},
@@ -311,7 +311,7 @@ main :: proc() { sound.play() }
 `)
 	unused := client.diagnostics["main.odin"].items[0]
 	testing.expect(t, slice.equal(unused.tags, []lsp.Diagnostic_Tag{.Unnecessary}))
-	testkit.change_on_disk(client, "odinls.json", `{"collections": {"engine": "my engine"}}`)
+	testkit.change_on_disk(client, "ravenls.json", `{"collections": {"engine": "my engine"}}`)
 	expect_diagnostics(client, `
 package game
 
@@ -360,7 +360,7 @@ package game
 
 score: int = "one"
 lives := )
-=== odinls.json
+=== ravenls.json
 {"target": "linux_amd64"}
 === sound_windows.odin
 package game
@@ -403,7 +403,7 @@ when ODIN_PLATFORM_SUBTARGET_IOS <hint: not compiled for|{
 	desk :: 1
 }
 `)
-	testkit.change_on_disk(client, "odinls.json", testkit.odin_root_config(ODIN_ROOT, `"check_flags": ["-subtarget:iphone"]`))
+	testkit.change_on_disk(client, "ravenls.json", testkit.odin_root_config(ODIN_ROOT, `"check_flags": ["-subtarget:iphone"]`))
 	expect_diagnostics(client, `package game
 
 when ODIN_PLATFORM_SUBTARGET_IOS {
@@ -716,7 +716,7 @@ package game
 import "core:strings"
 
 shout :: proc(name: string) -> string { return strings.to_upper(name) }
-=== odinls.json
+=== ravenls.json
 {"check_flags": ["-vet", "-strict-style"]}
 `)
 	defer testkit.disconnect(client)

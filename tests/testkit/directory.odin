@@ -9,7 +9,7 @@ import "core:strings"
 LINK_ARROW :: " -> "
 
 create_directory :: proc(files: []Project_File) -> string {
-	created, error := os.make_directory_temp("", "odinls-*", context.allocator)
+	created, error := os.make_directory_temp("", "ravenls-*", context.allocator)
 	fmt.assertf(error == nil, "could not create a temporary directory: %v", error)
 	root, _ := os.get_absolute_path(created, context.allocator)
 	for file in files {

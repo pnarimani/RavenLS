@@ -47,7 +47,7 @@ open :: proc() { ui.draw() }
  import gui "kit:<|>ui"
 
  main :: proc() { gui.draw() }
-=== odinls.json
+=== ravenls.json
 +{
 +	"collections": {"kit": "libs/kit"}
 +}
@@ -85,7 +85,7 @@ the_binary_keeps_the_settings_file_and_solves_an_import_that_is_not_saved :: pro
 	client := start_server(t, `
 === main.odin
 package game
-=== odinls.json
+=== ravenls.json
 {
 	// ours
 	"collections": {
@@ -117,7 +117,7 @@ draw :: proc() {}
  import "kit:<|>ui"
 
  main :: proc() { ui.draw() }
-=== odinls.json
+=== ravenls.json
  {
  	// ours
  	"collections": {

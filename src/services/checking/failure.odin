@@ -23,7 +23,7 @@ failure_message :: proc(failure: Failure, detail := "", allocator := context.tem
 	line, _, _ := strings.partition(strings.trim_space(detail), "\n")
 	switch failure {
 	case .Missing:
-		return "The Odin compiler was not found, so only syntax errors are shown. Put odin on the PATH, or set \"odin_root\" in odinls.json."
+		return "The Odin compiler was not found, so only syntax errors are shown. Put odin on the PATH, or set \"odin_root\" in ravenls.json."
 	case .Too_Old:
 		return "This Odin compiler is too old to report its errors to an editor, so only syntax errors are shown. Please update Odin."
 	case .No_Overlay:
@@ -35,13 +35,13 @@ failure_message :: proc(failure: Failure, detail := "", allocator := context.tem
 	case .Timed_Out:
 		return "The Odin compiler took too long and was stopped, so its errors may be out of date until the next change."
 	case .Flooded:
-		return "The Odin compiler reported too many errors to show. Please lower -max-error-count in odinls.json."
+		return "The Odin compiler reported too many errors to show. Please lower -max-error-count in ravenls.json."
 	case .Unreadable:
 		return fmt.aprintf("The Odin compiler answered something unexpected: %s", line if line != "" else "nothing at all", allocator = allocator)
 	case .Rejected:
 		return fmt.aprintf("The Odin compiler refused to check your code: %s", line, allocator = allocator)
 	case .Ignored_Flags:
-		return fmt.aprintf("These check_flags in odinls.json do not work in an editor and are ignored: %s", line, allocator = allocator)
+		return fmt.aprintf("These check_flags in ravenls.json do not work in an editor and are ignored: %s", line, allocator = allocator)
 	}
 	return ""
 }

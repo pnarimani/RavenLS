@@ -716,7 +716,7 @@ main :: proc() {
 @(test)
 features_of_the_processor_follow_the_target :: proc(t: ^testing.T) {
 	expect_resolution(t, `
-=== odinls.json
+=== ravenls.json
 {"target": "linux_amd64"}
 === main.odin
 package game
@@ -752,7 +752,7 @@ main :: proc() {
 @(test)
 integers_are_as_wide_as_a_pointer_of_the_target :: proc(t: ^testing.T) {
 	expect_resolution(t, `
-=== odinls.json
+=== ravenls.json
 {"target": "js_wasm32"}
 === main.odin
 package game

@@ -625,7 +625,7 @@ delete_parameter_works_through_using_of_a_package_and_with_caller_location :: pr
 @(test)
 delete_parameter_refuses_calls_in_folders_that_the_project_excludes :: proc(t: ^testing.T) {
 	expect_refused_refactoring(t, DELETE_PARAMETER, "a folder that the project excludes", `
-=== odinls.json
+=== ravenls.json
  {"exclude": ["old"]}
 === game/a.odin
  package game

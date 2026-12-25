@@ -351,7 +351,7 @@ a_folder_that_vanished_is_not_checked :: proc(t: ^testing.T) {
 files_for_other_targets_and_ignored_files_are_not_checked :: proc(t: ^testing.T) {
 	trial: Trial_Workspace
 	open_workspace(&trial, t, `
-=== odinls.json
+=== ravenls.json
 {"target": "linux_amd64"}
 === game/sound_windows.odin
 package game

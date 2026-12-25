@@ -10,7 +10,7 @@ import "core:slice"
 import "core:strings"
 
 @(private)
-RENAME_COMMAND :: "odinls.rename"
+RENAME_COMMAND :: "ravenls.rename"
 
 rename_command :: proc(uri: string, position: lsp.Position) -> lsp.Command {
 	document := make(json.Object)

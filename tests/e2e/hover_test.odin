@@ -80,7 +80,7 @@ import "../lib"
 
 main :: proc() {}
 `
-	config := strings.concatenate({"=== odinls.json\n", testkit.odin_root_config(testkit.fixture_root(context.temp_allocator)), "\n"}, context.temp_allocator)
+	config := strings.concatenate({"=== ravenls.json\n", testkit.odin_root_config(testkit.fixture_root(context.temp_allocator)), "\n"}, context.temp_allocator)
 	client := start_server(t, strings.concatenate({source, config}, context.temp_allocator))
 	defer stop_server(client)
 	expect_symbol_search(client, "check_the_specs", {"function specs.check_the_specs"})

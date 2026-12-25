@@ -157,14 +157,14 @@ text_left_behind_by_servers_that_are_gone_is_removed :: proc(t: ^testing.T) {
 	elsewhere := testkit.create_directory(nil)
 	defer testkit.remove_directory(elsewhere)
 	testkit.write_file(elsewhere, "kept.odin", "package kept\n")
-	running := fmt.tprintf("odinls-%d-3", os.get_pid())
-	testkit.write_file(parent, "odinls-2147483600-1/1.odin", "package game\n")
+	running := fmt.tprintf("ravenls-%d-3", os.get_pid())
+	testkit.write_file(parent, "ravenls-2147483600-1/1.odin", "package game\n")
 	testkit.write_file(parent, fmt.tprintf("%s/1.odin", running), "package game\n")
-	testkit.write_file(parent, "odinls-bench-4/1.odin", "package game\n")
-	testkit.write_file(parent, "odinls-2147483600-file", "")
+	testkit.write_file(parent, "ravenls-bench-4/1.odin", "package game\n")
+	testkit.write_file(parent, "ravenls-2147483600-file", "")
 	testkit.write_file(parent, "other-2147483600-1/1.odin", "package game\n")
-	link, _ := os.join_path({parent, "odinls-2147483600-link"}, context.allocator)
-	inner_link, _ := os.join_path({parent, "odinls-2147483600-1", "link"}, context.allocator)
+	link, _ := os.join_path({parent, "ravenls-2147483600-link"}, context.allocator)
+	inner_link, _ := os.join_path({parent, "ravenls-2147483600-1", "link"}, context.allocator)
 	testing.expect(t, os.symlink(elsewhere, link) == nil)
 	testing.expect(t, os.symlink(elsewhere, inner_link) == nil)
 
@@ -176,7 +176,7 @@ text_left_behind_by_servers_that_are_gone_is_removed :: proc(t: ^testing.T) {
 		append(&names, entry.name)
 	}
 	slice.sort(names[:])
-	expected := []string{"odinls-2147483600-file", "odinls-2147483600-link", running, "odinls-bench-4", "other-2147483600-1"}
+	expected := []string{"ravenls-2147483600-file", "ravenls-2147483600-link", running, "ravenls-bench-4", "other-2147483600-1"}
 	slice.sort(expected)
 	testing.expectf(t, slice.equal(names[:], expected), "left are %q", names[:])
 	testing.expect(t, os.exists(strings.concatenate({elsewhere, "/kept.odin"})))

@@ -5,7 +5,7 @@ import "core:strconv"
 import "core:strings"
 
 @(private)
-DIRECTORY_PREFIX :: "odinls-"
+DIRECTORY_PREFIX :: "ravenls-"
 
 remove_leftovers :: proc(parent := "") {
 	directory := parent

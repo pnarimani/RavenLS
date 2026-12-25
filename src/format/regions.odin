@@ -8,8 +8,8 @@ Range :: struct {
 	start, end: int,
 }
 
-TURN_OFF :: "odinls: format off"
-TURN_ON :: "odinls: format on"
+TURN_OFF :: "ravenls: format off"
+TURN_ON :: "ravenls: format on"
 
 @(private)
 lock_regions :: proc(state: ^State, selection: Maybe(Range), error_offsets: []int) {
