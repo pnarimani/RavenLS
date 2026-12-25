@@ -20,9 +20,13 @@ Session :: struct {
 }
 
 start_server :: proc(t: ^testing.T, source: string, which := RAVENLS, loc := #caller_location) -> ^Client {
+	return start_server_with_environment(t, source, nil, which, loc)
+}
+
+start_server_with_environment :: proc(t: ^testing.T, source: string, environment: []string, which := RAVENLS, loc := #caller_location) -> ^Client {
 	context.allocator = context.temp_allocator
 	files := parse_or_report(t, source, loc)
-	client := connect_to_binary(t, files, which)
+	client := connect_to_binary(t, files, which, environment)
 	if initialize(client, default_options(), loc) && len(files) > 0 {
 		main := main_file(files)
 		open_document(client, main.path, main.source.text)

@@ -73,7 +73,4 @@ fixture_root :: proc(allocator := context.allocator) -> string {
 	return workspace.canonical_path(root, allocator)
 }
 
-skipped_on_windows :: proc() -> bool {
-	return ODIN_OS == .Windows
-}
 
