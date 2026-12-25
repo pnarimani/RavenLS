@@ -18,6 +18,9 @@ import "core:os"
 import "core:strings"
 import "core:sync"
 
+@(private = "file")
+MAX_ATTEMPTS :: 3
+
 Answer :: struct {
 	output:    string,
 	messages:  string,
@@ -53,6 +56,7 @@ Job :: struct {
 	workers:      tasks.Pool,
 	running:      sync.Wait_Group,
 	interruption: ^Interruption,
+	step_limit:   int,
 	view:         ^snapshot.View,
 	indexed_view: ^snapshot.View,
 	reach:        coroutines.Reach,
@@ -61,6 +65,8 @@ Job :: struct {
 	found:        [dynamic]Found,
 	notes:        [dynamic]string,
 	compiled:     Compiled,
+	stamps:       map[string]workspace.Stamp,
+	is_outdated:  bool,
 	failure:      string,
 }
 
@@ -72,37 +78,58 @@ Compiled :: struct {
 	file_count: int,
 }
 
-run :: proc(arguments: []string, directory: string, worker_count := 0, interruption: ^Interruption = nil, allocator := context.allocator) -> Answer {
+run :: proc(arguments: []string, directory: string, worker_count := 0, step_limit := sema.MAX_STEPS, interruption: ^Interruption = nil, allocator := context.allocator) -> (answer: Answer) {
 	read, problem := read_arguments(arguments, context.temp_allocator)
 	if read.wants_help {
 		return {output = strings.clone(HELP, allocator)}
 	}
-	job := new(Job)
-	defer free(job)
-	uninterrupted: Interruption
-	job.interruption = interruption if interruption != nil else &uninterrupted
-	job.heap = context.allocator
-	job.allocator = virtual.arena_allocator(&job.arena)
-	defer virtual.arena_destroy(&job.arena)
 	if problem != "" {
-		job.failure = fmt.aprintf("%s. Try: ravenls check --help", problem, allocator = job.allocator)
-	} else {
-		job.selection, job.failure = select(read.paths, directory, job.allocator)
+		return answer_with({failure = fmt.tprintf("%s. Try: ravenls check --help", problem)}, read.writes_json, allocator)
 	}
-
-	report: Report
-	if job.failure == "" {
+	uninterrupted: Interruption
+	interruption := interruption if interruption != nil else &uninterrupted
+	workers := worker_count if worker_count > 0 else clamp(os.get_processor_core_count(), 2, 16)
+	is_outdated := true
+	for attempt := 1; is_outdated && attempt <= MAX_ATTEMPTS; attempt += 1 {
+		job := new(Job)
+		defer free(job)
+		job.interruption = interruption
+		job.heap = context.allocator
+		job.step_limit = step_limit
+		job.allocator = virtual.arena_allocator(&job.arena)
+		defer virtual.arena_destroy(&job.arena)
 		job.found = make([dynamic]Found, job.allocator)
 		job.notes = make([dynamic]string, job.allocator)
-		examine(job, worker_count if worker_count > 0 else clamp(os.get_processor_core_count(), 2, 16))
-		report = {findings_of(job, workspace.canonical_path(directory, context.temp_allocator)), job.compiled.file_count, len(job.compiled.hidden), job.notes[:], ""}
+		job.stamps = make(map[string]workspace.Stamp, job.allocator)
+		job.compiled = {
+			found  = make([dynamic]Found, job.allocator),
+			notes  = make([dynamic]string, job.allocator),
+			hidden = make(map[string]bool, job.allocator),
+		}
+		job.selection, job.failure = select(read.paths, directory, job.allocator)
+		if job.failure == "" {
+			examine(job, workers)
+		}
+		if cancellation.is_cancelled(&interruption.stop) {
+			return {exit_code = 2}
+		}
+		is_outdated = job.is_outdated
+		if is_outdated && attempt < MAX_ATTEMPTS {
+			continue
+		}
+		if is_outdated {
+			job.failure = "The code kept changing while it was checked, so this is incomplete. Check again."
+		}
+		report := Report{findings_of(job), job.compiled.file_count, len(job.compiled.hidden), job.notes[:], job.failure}
+		answer = answer_with(report, read.writes_json, allocator)
 	}
-	if cancellation.is_cancelled(&job.interruption.stop) {
-		return {exit_code = 2}
-	}
-	report.failure = job.failure
+	return
+}
+
+@(private = "file")
+answer_with :: proc(report: Report, writes_json: bool, allocator: runtime.Allocator) -> Answer {
 	exit_code := exit_code_of(report)
-	if read.writes_json {
+	if writes_json {
 		return {write_json(report, allocator), "", exit_code}
 	}
 	output, messages := write_text(report, allocator)
@@ -128,10 +155,15 @@ examine :: proc(job: ^Job, worker_count: int) {
 		job.failure = problem
 		return
 	}
+	for pkg in job.packages {
+		for file in pkg.files {
+			job.stamps[file.path], _ = workspace.stamp_of(file.path)
+		}
+	}
 	if len(job.nested_projects) > 0 {
 		names := make([]string, len(job.nested_projects), context.temp_allocator)
 		for project, i in job.nested_projects {
-			names[i] = workspace.relative_path(job.selection.current, project, context.temp_allocator)
+			names[i] = shown_path(job, project)
 		}
 		add_note(job, &job.notes, fmt.tprintf("These folders have their own %s, so they were left out: %s. Check them on their own.", workspace.CONFIG_NAME, strings.join(names, ", ", context.temp_allocator)))
 	}
@@ -171,6 +203,7 @@ look_for_mistakes :: proc(job: ^Job, listings: ^workspace.Listings, worker_count
 	workspace.init_bulk_reader(&job.reader)
 	defer workspace.destroy_bulk_reader(&job.reader)
 	sema.init_cache(&job.semantics)
+	job.semantics.step_limit = job.step_limit
 	defer sema.destroy_cache(&job.semantics)
 	tasks.start(&job.workers, worker_count)
 	defer tasks.stop(&job.workers)

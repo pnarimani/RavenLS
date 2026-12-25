@@ -11,6 +11,7 @@ import "../syntax"
 import "../workspace"
 import "core:os"
 import "core:slice"
+import "core:strings"
 import "core:sync"
 
 @(private = "file")
@@ -138,34 +139,43 @@ holds_programs :: proc(job: ^Job, directory: string, paths: []string) -> bool {
 
 @(private = "file")
 search_files :: proc(job: ^Job, view: ^snapshot.View, directory: string, paths: []string) {
-	files := snapshot.begin_files(view)
-	defer snapshot.end_files(&files)
-	session := new(sema.Session)
-	session^ = sema.begin(&files, &job.semantics, &job.interruption.stop)
-	defer sema.end(session)
 	projects := index.programs_importing(view.index, directory)
 	names := make([dynamic]string)
 	append(&names, workspace.project_name_of(directory))
 	for importer in projects {
 		append(&names, workspace.project_name_of(importer))
 	}
+	files := snapshot.begin_files(view)
+	defer snapshot.end_files(&files)
+	knowledge: coroutines.Knowledge
 	for path in paths {
 		if path not_in job.selected {
 			continue
 		}
 		file := snapshot.hold_file(&files, path)
-		if file == nil || !workspace.belongs_to_target(os.base(path), syntax.tree(file).tags[:], job.settings.target, names[:]) {
-			continue
+		if file != nil && workspace.belongs_to_target(os.base(path), syntax.tree(file).tags[:], job.settings.target, names[:]) {
+			search_file(job, &files, file, &knowledge)
 		}
-		for finding in coroutines.find(session, file, job.reach) {
-			related := make([dynamic]Found_Place)
-			for cause in finding.causes {
-				if holder := snapshot.hold_file(&files, cause.path); holder != nil {
-					append(&related, Found_Place{location_in(holder, cause.start), cause.message})
-				}
+	}
+}
+
+@(private = "file")
+search_file :: proc(job: ^Job, files: ^snapshot.Request_Files, file: ^syntax.File, knowledge: ^coroutines.Knowledge) {
+	session := new(sema.Session)
+	session^ = sema.begin(files, &job.semantics, &job.interruption.stop)
+	defer sema.end(session)
+	for finding in coroutines.find(session, file, job.reach, knowledge = knowledge) {
+		related := make([dynamic]Found_Place)
+		for cause in finding.causes {
+			if holder := snapshot.hold_file(files, cause.path); holder != nil {
+				append(&related, Found_Place{location_in(holder, cause.start), cause.message})
 			}
-			severity := lsp.Diagnostic_Severity.Hint if finding.is_hint else .Warning
-			add_finding(job, &job.found, {location_in(file, finding.start), location_in(file, finding.end), severity, finding.message, related[:]})
 		}
+		severity := lsp.Diagnostic_Severity.Hint if finding.is_hint else .Warning
+		add_finding(job, &job.found, {location_in(file, finding.start), location_in(file, finding.end), severity, finding.message, related[:]})
+	}
+	if sema.is_cut_off(session) {
+		knowledge^ = {}
+		add_note(job, &job.notes, strings.concatenate({shown_path(job, file.path), " is too complex to find every mistake with coroutines in it."}))
 	}
 }

@@ -12,6 +12,8 @@ import "core:time"
 CHECK_PROJECT :: Benchmark{"ravenls check, 100 packages with 24,000 lines", Latency{time.Second, 20, check_whole_project}}
 CHECK_FILE :: Benchmark{"ravenls check of one file among 100 packages", Latency{500 * time.Millisecond, 20, check_one_file}}
 
+CHECK_LARGE_PACKAGE :: Benchmark{"ravenls check, one package with 20,000 lines", Latency{time.Second, 10, check_large_package}}
+
 @(private = "file")
 PACKAGE_COUNT :: 100
 @(private = "file")
@@ -47,8 +49,31 @@ create_project :: proc() -> (directory: string) {
 }
 
 @(private = "file")
-check_paths :: proc(recorder: ^Recorder, paths: []string, expected: int) {
-	directory := create_project()
+create_large_package :: proc() -> (directory: string) {
+	FILES :: 40
+	PROCEDURES :: 45
+	library, _ := testkit.parse_project(testkit.COROUTINE_LIBRARY)
+	files := slice.to_dynamic(library)
+	for i in 0 ..< FILES {
+		code := strings.builder_make()
+		fmt.sbprintf(&code, "package game\n\nimport \"../co\"\n\nopen_%d :: proc() {{\n\tpath := make([]int, 10)\n\tdefer delete(path)\n\tco.wait(1)\n}}\n", i)
+		for k in 0 ..< PROCEDURES {
+			fmt.sbprintf(&code, "\nstep_%d_%d :: proc(names: []string) -> int {{\n\ttotal := 0\n\tfor name, i in names {{\n\t\ttotal += len(name) * i\n\t\tif total > 100 {{\n\t\t\ttotal -= i\n\t\t}}\n\t}}\n", i, k)
+			if i + 1 < FILES {
+				fmt.sbprintf(&code, "\treturn total + step_%d_%d(names)\n}}\n", i + 1, k)
+			} else {
+				strings.write_string(&code, "\treturn total\n}\n")
+			}
+		}
+		append(&files, testkit.Project_File{path = fmt.aprintf("game/file_%d.odin", i), source = {text = strings.to_string(code)}})
+	}
+	directory = testkit.create_directory(files[:])
+	testkit.configure_odin_root(directory, ODIN_ROOT)
+	return workspace.canonical_path(directory)
+}
+
+@(private = "file")
+check_paths :: proc(recorder: ^Recorder, directory: string, paths: []string, expected: int) {
 	defer os.remove_all(directory)
 	for next_sample(recorder) {
 		begin(recorder)
@@ -60,9 +85,13 @@ check_paths :: proc(recorder: ^Recorder, paths: []string, expected: int) {
 }
 
 check_whole_project :: proc(recorder: ^Recorder) {
-	check_paths(recorder, nil, PACKAGE_COUNT)
+	check_paths(recorder, create_project(), nil, PACKAGE_COUNT)
 }
 
 check_one_file :: proc(recorder: ^Recorder) {
-	check_paths(recorder, {"game_55/game.odin"}, 1)
+	check_paths(recorder, create_project(), {"game_55/game.odin"}, 1)
+}
+
+check_large_package :: proc(recorder: ^Recorder) {
+	check_paths(recorder, create_large_package(), nil, 40)
 }

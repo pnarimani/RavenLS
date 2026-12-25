@@ -49,5 +49,91 @@ exit $status
 	defer testkit.close_checked_project(project)
 	answer := testkit.run_check(project, nil, "game")
 	testing.expect_value(t, answer.exit_code, 2)
-	testing.expect_value(t, answer.messages, "failed: The code kept changing while it was checked, so the errors of the compiler are incomplete. Check again.\n")
+	testing.expect_value(t, answer.messages, "failed: The code kept changing while it was checked, so this is incomplete. Check again.\n")
+}
+
+@(private = "file")
+expect_restart :: proc(t: ^testing.T, change, output: string, loc := #caller_location) {
+	project := testkit.open_checked_project(t, `
+=== game/ravenls.json
+{"odin_root": "../compiler"}
+=== game/game.odin
+package game
+
+x := y
+=== game/more.odin
+package game
+
+y := 1
+`)
+	defer testkit.close_checked_project(project)
+	testkit.create_compiler(project.directory, testkit.join_source(`
+"$odin" "$@"
+status=$?
+if [ "$1" = check ] && [ ! -e saved ]; then
+	touch saved
+	`, change, `
+fi
+exit $status
+`))
+	testkit.expect_check(project, {folder = "game", output = output, exit_code = 1}, loc)
+}
+
+@(test)
+an_error_saved_into_a_correct_file_during_a_check_is_found :: proc(t: ^testing.T) {
+	expect_restart(t, `printf 'package game\n\ny := missing\n' > more.odin`, `
+more.odin:3:6: error: Undeclared name: missing
+1 error in 2 files
+`)
+}
+
+@(test)
+a_file_deleted_during_a_check_is_missed_afterwards :: proc(t: ^testing.T) {
+	expect_restart(t, `rm more.odin`, `
+game.odin:3:6: error: Undeclared name: y
+1 error in 1 file
+`)
+}
+
+@(test)
+a_file_created_during_a_check_is_checked_too :: proc(t: ^testing.T) {
+	expect_restart(t, `printf 'package game\n\nz := missing\n' > new.odin`, `
+new.odin:3:6: error: Undeclared name: missing
+1 error in 3 files
+`)
+}
+
+@(test)
+a_mistake_with_coroutines_saved_during_a_check_is_found :: proc(t: ^testing.T) {
+	project := testkit.open_checked_project(t, testkit.join_source(`
+=== ravenls.json
+{"odin_root": "compiler", "exclude": ["compiler"]}
+=== game/game.odin
+package game
+
+import "../co"
+
+run :: proc() {
+	co.wait(1)
+}
+
+close :: proc() {}
+`, testkit.COROUTINE_LIBRARY))
+	defer testkit.close_checked_project(project)
+	testkit.create_compiler(project.directory, `
+"$odin" "$@"
+status=$?
+if [ "$1" = check ] && [ ! -e saved ]; then
+	touch saved
+	sleep 1
+	sed -i.old 's/	co.wait/	defer close()\
+	co.wait/' game/game.odin
+fi
+exit $status
+`)
+	testkit.expect_check(project, {output = `
+game/game.odin:6:2: warning: This is skipped if the coroutine is stopped while it is paused
+    game/game.odin:7:2: The coroutine can pause here
+1 warning in 3 files
+`, exit_code = 1})
 }

@@ -7,15 +7,17 @@ import "core:slice"
 import "core:strings"
 
 Selected_Path :: struct {
-	given:   string,
-	path:    string,
-	is_file: bool,
+	given:    string,
+	path:     string,
+	is_file:  bool,
+	is_built: bool,
 }
 
 Selection :: struct {
 	project: string,
 	current: string,
 	paths:   []Selected_Path,
+	is_all:  bool,
 }
 
 @(private)
@@ -46,12 +48,13 @@ select :: proc(given: []string, directory: string, allocator := context.allocato
 	selection.current = current
 	if len(given) == 0 {
 		selection.project = project_of(current, current)
+		selection.is_all = true
 		return
 	}
 	selection.paths = make([]Selected_Path, len(given))
 	for path, i in given {
 		canonical := workspace.canonical_path(join(current, path, context.temp_allocator))
-		selected := Selected_Path{path, canonical, !os.is_directory(canonical)}
+		selected := Selected_Path{path, canonical, !os.is_directory(canonical), false}
 		if !os.exists(canonical) {
 			return {}, strings.concatenate({path, " does not exist."})
 		}
@@ -65,6 +68,7 @@ select :: proc(given: []string, directory: string, allocator := context.allocato
 			return {}, strings.concatenate({path, " is not in the same project as ", given[0], ". Check them one after the other."})
 		}
 		selection.paths[i] = selected
+		selection.is_all ||= canonical == project
 	}
 	return
 }
@@ -123,14 +127,29 @@ is_shown :: proc(job: ^Job, path: string, related: []compiler.Related) -> bool {
 	if path in job.selected {
 		return true
 	}
-	is_in_project := workspace.is_inside(path, job.selection.project)
+	is_left_out := is_excluded(job, path)
 	for place in related {
 		if place.path in job.selected {
 			return true
 		}
-		is_in_project ||= workspace.is_inside(place.path, job.selection.project)
+		is_left_out ||= is_excluded(job, place.path)
 	}
-	return len(job.selection.paths) == 0 && !is_in_project
+	return job.selection.is_all && !is_left_out
+}
+
+@(private)
+shown_path :: proc(job: ^Job, path: string) -> string {
+	if !workspace.is_inside(path, job.selection.project) {
+		return path
+	}
+	return workspace.relative_path(job.selection.current, path, job.allocator)
+}
+
+@(private = "file")
+is_excluded :: proc(job: ^Job, path: string) -> bool {
+	project := job.selection.project
+	directory := workspace.directory_of(path)
+	return workspace.is_inside(path, project) && (workspace.is_excluded(job.settings.excluded, project, directory) || project_between(project, directory) != "")
 }
 
 @(private = "file")

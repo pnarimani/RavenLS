@@ -3,7 +3,6 @@ package check
 import "../lsp"
 import "../syntax"
 import "../text"
-import "../workspace"
 import "core:slice"
 import "core:strings"
 import "core:sync"
@@ -66,7 +65,7 @@ add_note :: proc(job: ^Job, list: ^[dynamic]string, note: string) {
 }
 
 @(private)
-findings_of :: proc(job: ^Job, directory: string) -> []Finding {
+findings_of :: proc(job: ^Job) -> []Finding {
 	context.allocator = job.allocator
 	slice.sort_by(job.found[:], proc(a, b: Found) -> bool {
 		switch {
@@ -85,18 +84,14 @@ findings_of :: proc(job: ^Job, directory: string) -> []Finding {
 	for found, i in job.found {
 		related := make([]Related_Place, len(found.related))
 		for place, k in found.related {
-			related[k] = {place_of(job, directory, place.at), place.message}
+			related[k] = {place_of(job, place.at), place.message}
 		}
-		findings[i] = {place_of(job, directory, found.start), found.end.line, found.end.column, found.severity, found.message, related}
+		findings[i] = {place_of(job, found.start), found.end.line, found.end.column, found.severity, found.message, related}
 	}
 	return findings
 }
 
 @(private = "file")
-place_of :: proc(job: ^Job, directory: string, location: Location) -> Place {
-	path := location.path
-	if workspace.is_inside(path, job.selection.project) {
-		path = workspace.relative_path(directory, path)
-	}
-	return {path, location.line, location.column}
+place_of :: proc(job: ^Job, location: Location) -> Place {
+	return {shown_path(job, location.path), location.line, location.column}
 }

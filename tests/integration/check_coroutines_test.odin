@@ -1,6 +1,7 @@
 package integration_tests
 
 import "../testkit"
+import "core:fmt"
 import "core:strings"
 import "core:testing"
 
@@ -101,4 +102,36 @@ scripts/c.odin:10:2: warning: This is skipped if the coroutine is stopped while 
 	testkit.expect_check(project, {arguments = {"scripts/b.odin"}, output = "No problems in 1 file\n"})
 	testkit.expect_check(project, {arguments = {"scripts/c.odin"}, output = WARNING + "1 warning in 1 file\n", exit_code = 1})
 	testkit.expect_check(project, {output = WARNING + "1 warning in 5 files\n", exit_code = 1})
+}
+
+@(private = "file")
+open_large_package :: proc(t: ^testing.T, step_limit: int) -> testkit.Checked_Project {
+	source := strings.builder_make(context.temp_allocator)
+	for i in 0 ..< LARGE_PACKAGE_FILES {
+		fmt.sbprintf(&source, "\n=== game/file_%d.odin\npackage game\n\nimport \"../co\"\n\nrun_%d :: proc() {{\n\tpath := make([]int, 10)\n\tdefer delete(path)\n\tco.wait(1)\n}}", i, i)
+	}
+	strings.write_string(&source, "\n")
+	strings.write_string(&source, testkit.COROUTINE_LIBRARY)
+	project := testkit.open_checked_project(t, strings.to_string(source))
+	project.step_limit = step_limit
+	return project
+}
+
+@(private = "file")
+LARGE_PACKAGE_FILES :: 40
+
+@(test)
+every_file_of_a_large_package_is_searched_for_mistakes :: proc(t: ^testing.T) {
+	project := open_large_package(t, 1000)
+	defer testkit.close_checked_project(project)
+	answer := testkit.run_check(project, nil)
+	testing.expect_value(t, answer.messages, "")
+	testing.expect_value(t, strings.count(answer.output, "warning: "), LARGE_PACKAGE_FILES)
+}
+
+@(test)
+a_search_for_mistakes_that_is_cut_off_says_so :: proc(t: ^testing.T) {
+	project := open_large_package(t, 1)
+	defer testkit.close_checked_project(project)
+	testkit.expect_check(project, {arguments = {"game/file_3.odin"}, output = "No problems in 1 file\n", messages = "note: game/file_3.odin is too complex to find every mistake with coroutines in it.\n"})
 }

@@ -1,13 +1,13 @@
 package check
 
 import "../compiler"
+import "../snapshot"
 import "../syntax"
 import "../workspace"
 import "core:fmt"
+import "core:os"
+import "core:slice"
 import "core:strings"
-
-@(private = "file")
-MAX_ATTEMPTS :: 3
 
 @(private)
 compile :: proc(job: ^Job) {
@@ -16,21 +16,6 @@ compile :: proc(job: ^Job) {
 	tool: compiler.Compiler
 	defer delete(tool.path)
 	failure := compiler.find(&tool, job.settings, slot)
-	for _ in 0 ..< MAX_ATTEMPTS {
-		job.compiled = {
-			found  = make([dynamic]Found, job.allocator),
-			notes  = make([dynamic]string, job.allocator),
-			hidden = make(map[string]bool, job.allocator),
-		}
-		if compile_once(job, tool, failure, slot) != .Outdated {
-			return
-		}
-	}
-	job.failure = "The code kept changing while it was checked, so the errors of the compiler are incomplete. Check again."
-}
-
-@(private = "file")
-compile_once :: proc(job: ^Job, tool: compiler.Compiler, failure: Maybe(compiler.Failure), slot: ^compiler.Process_Slot) -> compiler.Verdict {
 	graph: compiler.Graph
 	compiler.init_graph(&graph)
 	defer compiler.destroy_graph(&graph)
@@ -42,7 +27,7 @@ compile_once :: proc(job: ^Job, tool: compiler.Compiler, failure: Maybe(compiler
 
 	if problem, has_failed := failure.?; has_failed {
 		job.failure = failure_text(job, problem)
-		return .Failed
+		return
 	}
 	if ignored := compiler.ignored_flags(job.settings, context.temp_allocator); len(ignored) > 0 {
 		add_note(job, &job.compiled.notes, fmt.tprintf("These check_flags in %s do not work here and are ignored: %s", workspace.CONFIG_NAME, strings.join(ignored, ", ", context.temp_allocator)))
@@ -54,16 +39,73 @@ compile_once :: proc(job: ^Job, tool: compiler.Compiler, failure: Maybe(compiler
 		slot      = slot,
 	}
 	for {
-		check, has_work := compiler.next_check(&graph, job.view, tool.abilities)
-		if !has_work {
-			return .Checked
-		}
+		check := compiler.next_check(&graph, job.view, tool.abilities) or_break
 		verdict := run_check(job, run, check)
+		job.is_outdated ||= verdict == .Outdated
 		if verdict == .Failed || verdict == .Cancelled || verdict == .Outdated {
-			return verdict
+			return
 		}
 		free_all(context.temp_allocator)
 	}
+	note_programs(job, &graph)
+	job.is_outdated = compiler.changed_since(job.stamps) || has_new_files(job, &graph)
+}
+
+@(private = "file")
+has_new_files :: proc(job: ^Job, graph: ^compiler.Graph) -> bool {
+	for directory, node in graph.nodes {
+		if node.is_loaded && !node.is_library && len(snapshot.package_files(job.view, directory)) != len(node.files) {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+note_programs :: proc(job: ^Job, graph: ^compiler.Graph) {
+	context.allocator = context.temp_allocator
+	for pkg in job.packages {
+		node := compiler.find_node(graph, pkg.directory)
+		if node == nil || !node.is_script {
+			continue
+		}
+		names := make([dynamic]string)
+		entry_points := make([dynamic]string)
+		is_certain, is_wanted := true, false
+		for file in node.files {
+			if !file.is_included {
+				continue
+			}
+			is_wanted ||= file.path in job.selected
+			is_certain &&= file.declares_main
+			if file.declares_main {
+				append(&entry_points, os.base(file.path))
+			}
+			if !slice.contains(names[:], file.package_name) {
+				append(&names, file.package_name)
+			}
+		}
+		if is_certain || !is_wanted {
+			continue
+		}
+		folder := shown_path(job, pkg.directory)
+		if len(names) > 1 {
+			add_note(job, &job.compiled.notes, fmt.tprintf("The files in %s were checked one by one, because they have different package names: %s. If they belong together, use one name.", folder, list_of(names[:])))
+		} else {
+			add_note(job, &job.compiled.notes, fmt.tprintf("The files in %s were checked one by one, because main is declared in %s. If they belong together, keep only one main.", folder, list_of(entry_points[:])))
+		}
+	}
+}
+
+@(private = "file")
+list_of :: proc(names: []string) -> string {
+	MAX_NAMES :: 3
+	slice.sort(names)
+	if len(names) > MAX_NAMES {
+		return fmt.tprintf("%s and %d more", strings.join(names[:MAX_NAMES], ", "), len(names) - MAX_NAMES)
+	}
+	last := len(names) - 1
+	return strings.concatenate({strings.join(names[:last], ", "), " and ", names[last]})
 }
 
 @(private = "file")
@@ -76,17 +118,44 @@ leave_out_unselected_programs :: proc(job: ^Job, graph: ^compiler.Graph) {
 		for &file in node.files {
 			if file.path in job.selected {
 				job.compiled.file_count += int(file.is_included)
+				for &selected in job.selection.paths {
+					is_meant := file.path == selected.path || !selected.is_file && workspace.is_inside(pkg.directory, selected.path)
+					selected.is_built ||= file.is_included && is_meant
+				}
 			} else {
 				file.is_checked = true
 			}
 		}
+	}
+	note_other_targets(job)
+}
+
+@(private = "file")
+note_other_targets :: proc(job: ^Job) {
+	if job.compiled.file_count == 0 {
+		return
+	}
+	skipped := make([dynamic]string, context.temp_allocator)
+	for selected in job.selection.paths {
+		if !selected.is_built {
+			append(&skipped, shown_path(job, selected.path))
+		}
+	}
+	if len(skipped) > 0 {
+		add_note(job, &job.compiled.notes, fmt.tprintf("This is not built for %s, so it was not checked: %s", job.settings.target.name, strings.join(skipped[:], ", ", context.temp_allocator)))
 	}
 }
 
 @(private = "file")
 run_check :: proc(job: ^Job, run: compiler.Run, check: compiler.Check) -> compiler.Verdict {
 	context.allocator = context.temp_allocator
-	performed := compiler.perform(run, compiler.prepare(run, check))
+	prepared := compiler.prepare(run, check)
+	for path, stamp in prepared.stamps {
+		if path not_in job.stamps {
+			job.stamps[strings.clone(path, job.allocator)] = stamp
+		}
+	}
+	performed := compiler.perform(run, prepared)
 	defer compiler.release_problems(performed.collected)
 	if performed.verdict == .Failed {
 		job.failure = failure_text(job, performed.failure, performed.detail)

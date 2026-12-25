@@ -1,6 +1,7 @@
 package testkit
 
 import "../../src/check"
+import "../../src/sema"
 import "base:runtime"
 import "core:fmt"
 import "core:mem"
@@ -17,9 +18,10 @@ Check_Run :: struct {
 }
 
 Checked_Project :: struct {
-	t:         ^testing.T,
-	directory: string,
-	binary:    string,
+	t:          ^testing.T,
+	directory:  string,
+	binary:     string,
+	step_limit: int,
 }
 
 open_checked_project :: proc(t: ^testing.T, source: string, uses_binary := false, loc := #caller_location) -> (project: Checked_Project) {
@@ -66,7 +68,7 @@ run_check_in_process :: proc(project: Checked_Project, arguments: []string, dire
 	mem.tracking_allocator_init(&tracking, runtime.heap_allocator(), runtime.heap_allocator())
 	defer mem.tracking_allocator_destroy(&tracking)
 	context.allocator = mem.tracking_allocator(&tracking)
-	answer := check.run(arguments, directory, allocator = allocator)
+	answer := check.run(arguments, directory, step_limit = project.step_limit if project.step_limit > 0 else sema.MAX_STEPS, allocator = allocator)
 	for _, leak in tracking.allocation_map {
 		testing.expectf(project.t, false, "%v leaked %d bytes", leak.location, leak.size)
 	}

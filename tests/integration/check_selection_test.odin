@@ -177,3 +177,70 @@ x := missing
 		}
 	}
 }
+
+@(test)
+problems_in_an_imported_hidden_folder_are_shown :: proc(t: ^testing.T) {
+	testkit.expect_one_check(t, `
+=== game/game.odin
+package game
+
+import gen "../.gen"
+
+x := gen.X
+=== .gen/gen.odin
+package gen
+
+X := missing
+`, {output = `
+.gen/gen.odin:3:6: error: Undeclared name: missing
+1 error in 1 file
+`, exit_code = 1})
+}
+
+@(test)
+naming_the_folder_of_the_project_checks_all_of_it :: proc(t: ^testing.T) {
+	project := testkit.open_checked_project(t, `
+=== game/ravenls.json
+{}
+=== game/app/app.odin
+package app
+
+import "../../lib"
+
+x := lib.X
+=== lib/lib.odin
+package lib
+
+X := missing
+`)
+	defer testkit.close_checked_project(project)
+	for arguments in ([][]string{nil, {"."}, {"app", "../game"}}) {
+		answer := testkit.run_check(project, arguments, "game")
+		testing.expect_value(t, answer.exit_code, 1)
+		testing.expect_value(t, answer.messages, "")
+		testing.expect(t, strings.contains(answer.output, "lib/lib.odin:3:6: error: Undeclared name: missing\n"))
+	}
+}
+
+@(test)
+a_check_mentions_named_code_for_other_targets :: proc(t: ^testing.T) {
+	project := testkit.open_checked_project(t, `
+=== ravenls.json
+{"target": "linux_amd64"}
+=== game/game.odin
+package game
+=== game/game_windows.odin
+package game
+
+x := missing
+=== tagged/tagged.odin
+#+build darwin
+package tagged
+`)
+	defer testkit.close_checked_project(project)
+	testkit.expect_check(project, {
+		arguments = {"game/game.odin", "game/game_windows.odin", "tagged"},
+		output    = "No problems in 1 file\n",
+		messages  = "note: This is not built for linux_amd64, so it was not checked: game/game_windows.odin, tagged\n",
+	})
+}

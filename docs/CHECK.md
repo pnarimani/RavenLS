@@ -20,9 +20,9 @@ It finds the errors and warnings of `odin check`, and [mistakes with coroutines]
 | `ravenls check --json` | Writes the result as JSON |
 | `ravenls check --help` | Explains the command |
 
-The project is the closest folder above with a `ravenls.json`, or else with a `.git`, or else the current folder. The [settings](CONFIG.md) in `ravenls.json` apply, such as `check_flags`, `target`, `exclude` and `warn_about_coroutines`. A folder in `exclude` is only checked if you name it. If other code imports it, its syntax errors are shown and its other problems are only counted in a note.
+The project is the closest folder above with a `ravenls.json`, or else with a `.git`, or else the current folder. The [settings](CONFIG.md) in `ravenls.json` apply, such as `check_flags`, `target`, `exclude` and `warn_about_coroutines`. A folder in `exclude` is only checked if you name it. If other code imports it, its syntax errors are shown and its other problems are only counted in a note. The same goes for projects inside of the project.
 
-Folders with their own `ravenls.json` are projects of their own. They are left out with a note, so check them one by one.
+Folders with their own `ravenls.json` are such projects. They are left out with a note, so check them one by one.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -68,13 +68,14 @@ means that the check itself failed: fix the reason that it prints, or report it.
 - Lines and columns start at 1, and columns count characters.
 - Paths start at the current folder. Files outside of the project have their whole path.
 - `severity` is `error`, `warning` or `hint`.
-- `hidden` counts problems that are not shown, because they are outside of the files and folders that you named, or in a folder in `exclude`.
+- `hidden` counts problems that are not shown, because they are outside of the files and folders that you named, in a folder in `exclude` or in a project inside of the project.
 - `failure` is empty unless the exit code is 2.
 
 ## Limits
 
 - Files with a syntax error, and code that imports them, are only partly checked until it is fixed. A note says so. Syntax errors are always shown, also outside of the paths that you named.
 - A wrong use of a generic procedure is an error inside that procedure. It is shown if you named the file that uses it.
-- If files are saved during the check, it starts again. After three times it fails with exit code 2.
-- Only code for one target is checked: your computer's, or the `target` in `ravenls.json`.
-- If the files of a folder are separate programs, each is checked on its own, as with `odin check <file> -file`. If you name one, syntax errors in the others are not shown.
+- If code is saved, created or deleted during the check, it starts again. After three attempts it fails with exit code 2.
+- Only code for one target is checked: your computer's, or the `target` in `ravenls.json`. A note lists the files and folders that you named and that are not built for it.
+- If the files of a folder are separate programs, each is checked on its own, as with `odin check <file> -file`. If you name one, syntax errors in the others are not shown. Files count as separate programs if several of them declare `main`. A note says so if other files in the folder have no `main`, because they could also be one package.
+- Code that is too complex is not searched completely for mistakes with coroutines. A note names the file.
