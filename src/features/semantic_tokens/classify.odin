@@ -4,6 +4,7 @@ import "../../request"
 import "../../sema"
 import "../../workspace"
 import "core:odin/ast"
+import "core:os"
 import "core:strings"
 
 @(private)
@@ -16,7 +17,9 @@ Classifier :: struct {
 classifier_for :: proc(ctx: ^request.Context) -> (classifier: Classifier) {
 	classifier.ctx = ctx
 	root := strings.trim_right(ctx.view.settings.odin_root, `/\`)
-	classifier.libraries = {strings.concatenate({root, "/base"}), strings.concatenate({root, "/core"})}
+	base, _ := os.join_path({root, "base"}, context.allocator)
+	core, _ := os.join_path({root, "core"}, context.allocator)
+	classifier.libraries = {base, core}
 	return
 }
 

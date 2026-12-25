@@ -7,6 +7,7 @@ import "../../service"
 import "../../syntax"
 import "../../workspace"
 import "core:mem/virtual"
+import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:sync"
@@ -155,7 +156,8 @@ link_to :: proc(settings: ^workspace.Settings, root: string, pkg: workspace.Surv
 			return ""
 		}
 	}
-	return strings.concatenate({root, "/", pkg.name}, allocator)
+	joined, _ := os.join_path({root, pkg.name}, allocator)
+	return joined
 }
 
 @(private = "file")
