@@ -18,6 +18,9 @@ HIGHLIGHT_AFTER_EDIT :: Benchmark{"edit to highlights of a variable", Latency{AN
 HIGHLIGHT_EVERYWHERE :: Benchmark{"edit to highlights of a field used 300 times", Latency{ANSWER_LIMIT, 500, highlight_everywhere}}
 HIGHLIGHT_IN_A_LONG_PROCEDURE :: Benchmark{"edit to highlights of a variable used 3,000 times", Latency{ANSWER_LIMIT, 200, highlight_in_a_long_procedure}}
 USING_ACTIONS_AFTER_EDIT :: Benchmark{"edit to the actions of a using", Latency{ANSWER_LIMIT, 500, using_actions_after_edit}}
+CONTEXT_ACTIONS_AFTER_EDIT :: Benchmark{"edit to the actions of a call in a proc \"c\"", Latency{ANSWER_LIMIT, 500, context_actions_after_edit}}
+FILLED_FIELDS_AFTER_EDIT :: Benchmark{"edit to filled struct fields", Latency{ANSWER_LIMIT, 500, filled_fields_after_edit}}
+FILLED_PROCEDURES_AFTER_EDIT :: Benchmark{"edit to filled struct fields of procedures", Latency{ANSWER_LIMIT, 500, filled_procedures_after_edit}}
 
 MORE_IMPORTS :: "import \"core:math/linalg/hlsl\"\nimport vk \"vendor:vulkan\"\n"
 
@@ -27,6 +30,11 @@ ask_for_answers :: proc(camera: rl.Camera3D, table: vk.Device_VTable) {
 	rl.DrawCubeV(camera.position, target, rl.RED)
 	bits := hlsl.asint(camera.position)
 	other := table
+}
+answered :: proc() {}
+called_from_c :: proc "c" () {
+	rl.DrawFPS(0, 0)
+	answered()
 }
 `
 
@@ -101,6 +109,60 @@ using_actions_after_edit :: proc(recorder: ^Recorder) {
 	edit_to_answer_at(recorder, "textDocument/codeAction", "using camera", "explicit names")
 }
 
+context_actions_after_edit :: proc(recorder: ^Recorder) {
+	edit_to_answer_at(recorder, "textDocument/codeAction", "answered()\n", "default_context")
+}
+
+filled_fields_after_edit :: proc(recorder: ^Recorder) {
+	fill_and_resolve(recorder, "vk.PhysicalDeviceLimits{", "maxImageDimension1D = 0")
+}
+
+filled_procedures_after_edit :: proc(recorder: ^Recorder) {
+	fill_and_resolve(recorder, "vk.Device_VTable{", "CmdDraw = nil")
+}
+
+@(private = "file")
+fill_and_resolve :: proc(recorder: ^Recorder, $LITERAL: string, wanted: string) {
+	code := strings.concatenate({MORE_CODE, "fill_the_limits :: proc() {\n\tlimits := " + LITERAL + "}\n}\n"})
+	conversation: Conversation
+	recorder.is_failed ||= !begin_conversation(&conversation, features.ALL, MORE_IMPORTS, code)
+	defer end_conversation(&conversation)
+	conversation.answers.keeps = true
+	code = conversation.project.code
+	cursor := position_of(code, strings.last_index(code, LITERAL) + len(LITERAL))
+	edited := position_of(code, strings.last_index(code, "\tother := table"))
+	for version := 1; next_sample(recorder); version += 1 {
+		context.allocator = context.temp_allocator
+		is_insertion := version % 2 == 1
+		change := lsp.Content_Change {
+			range = lsp.Range{edited, {edited.line, 0 if is_insertion else 1}},
+			text  = "\t" if is_insertion else "",
+		}
+		edit := lsp.encode_notification("textDocument/didChange", lsp.Did_Change_Params{{conversation.uri, version}, {change}}, context.temp_allocator)
+		found := conversation.answers.count
+		conversation.answers.wanted = "Fill missing struct fields"
+		begin(recorder)
+		server.post(conversation.running, edit)
+		ask(&conversation, version, "textDocument/codeAction", cursor)
+		recorder.is_failed ||= !wait_for_answer(&conversation)
+		offered: struct {
+			result: []lsp.Code_Action,
+		}
+		recorder.is_failed ||= conversation.answers.count == found || !lsp.decode(conversation.answers.body, &offered)
+		conversation.answers.wanted = wanted
+		found = conversation.answers.count
+		for action in offered.result {
+			if action.title == "Fill missing struct fields" {
+				server.post(conversation.running, lsp.encode_request(i64(version), "codeAction/resolve", action, context.temp_allocator))
+				recorder.is_failed ||= !wait_for_answer(&conversation)
+			}
+		}
+		end(recorder)
+		recorder.is_failed ||= conversation.answers.count == found
+		free_all(context.temp_allocator)
+	}
+}
+
 @(private = "file")
 edit_to_answer_at :: proc(recorder: ^Recorder, method, place, wanted: string) {
 	conversation: Conversation
@@ -111,7 +173,6 @@ edit_to_answer_at :: proc(recorder: ^Recorder, method, place, wanted: string) {
 	edit_and_ask(recorder, &conversation, method, start + strings.index(code[start:], place) + 1, wanted)
 }
 
-@(private = "file")
 edit_and_ask :: proc(recorder: ^Recorder, conversation: ^Conversation, method: string, offset: int, wanted: string) {
 	conversation.answers.wanted = wanted
 	code := conversation.project.code
@@ -135,7 +196,6 @@ edit_and_ask :: proc(recorder: ^Recorder, conversation: ^Conversation, method: s
 	}
 }
 
-@(private = "file")
 ask :: proc(conversation: ^Conversation, id: int, method: string, position: lsp.Position) {
 	request: string
 	if method == "textDocument/codeAction" {

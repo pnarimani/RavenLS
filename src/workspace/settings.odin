@@ -37,8 +37,7 @@ Settings :: struct {
 	check_flags:     []string,
 	style:           format.Style,
 	excluded:        []string,
-	hints_types:     bool,
-	hints_parameters: bool,
+	hints:           Inlay_Hints,
 	greys_inactive:  bool,
 	problems:        []string,
 	is_readable:     bool,
@@ -49,23 +48,20 @@ Settings :: struct {
 
 @(private)
 Config_File :: struct {
-	odin_root:   string,
-	collections: map[string]string,
-	target:      string,
-	defines:     map[string]json.Value,
-	check_flags: []string,
-	format:      Format_Config,
-	exclude:     []string,
-	inlay_hint_types:      bool,
-	inlay_hint_parameters: bool,
-	grey_inactive_code:    bool,
+	odin_root:          string,
+	collections:        map[string]string,
+	target:             string,
+	defines:            map[string]json.Value,
+	check_flags:        []string,
+	format:             Format_Config,
+	exclude:            []string,
+	inlay_hints:        Inlay_Hints_Config,
+	grey_inactive_code: bool,
 }
 
 @(private = "file")
 DEFAULT_CONFIG :: Config_File {
-	inlay_hint_types      = true,
-	inlay_hint_parameters = true,
-	grey_inactive_code    = true,
+	grey_inactive_code = true,
 }
 
 load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
@@ -111,8 +107,7 @@ load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
 	settings.target.subtarget = subtarget_of(settings)
 	settings.style = read_style(config.format, &problems)
 	settings.excluded = list_excluded(config_directory, config.exclude)
-	settings.hints_types = config.inlay_hint_types
-	settings.hints_parameters = config.inlay_hint_parameters
+	settings.hints = read_hints(config.inlay_hints)
 	settings.greys_inactive = config.grey_inactive_code
 	settings.problems = problems[:]
 	return settings

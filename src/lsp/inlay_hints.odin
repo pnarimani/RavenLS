@@ -15,9 +15,10 @@ Inlay_Hint_Kind :: enum {
 Inlay_Hint :: struct {
 	position:      Position,
 	label:         []Inlay_Hint_Label_Part,
-	kind:          Inlay_Hint_Kind,
+	kind:          Maybe(Inlay_Hint_Kind) `json:"kind,omitempty"`,
 	text_edits:    []text.Edit `json:"textEdits,omitempty"`,
 	tooltip:       string `json:"tooltip,omitempty"`,
+	padding_left:  Maybe(bool) `json:"paddingLeft,omitempty"`,
 	padding_right: Maybe(bool) `json:"paddingRight,omitempty"`,
 }
 

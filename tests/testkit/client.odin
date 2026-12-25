@@ -49,28 +49,29 @@ Document :: struct {
 }
 
 Options :: struct {
-	features:           []request.Feature,
-	services:           []service.Service,
-	odin_root:          string,
-	settings:           string,
-	folder:             string,
-	worker_count:       int,
-	position_encodings: []string,
-	watches_files:      bool,
-	versions_edits:     bool,
-	markup:             []string,
-	wants_flat_symbols: bool,
-	folds_characters:   bool,
-	completion_items:   lsp.Completion_Item_Support,
-	editor:             string,
-	eager_code_actions: bool,
-	token_types:        []string,
-	token_modifiers:    []string,
-	wants_refreshes:    bool,
-	more_folders:       []string,
-	lacks_commands:     bool,
-	lacks_literals:     bool,
-	allocator:          runtime.Allocator,
+	features:               []request.Feature,
+	services:               []service.Service,
+	odin_root:              string,
+	settings:               string,
+	folder:                 string,
+	worker_count:           int,
+	position_encodings:     []string,
+	watches_files:          bool,
+	versions_edits:         bool,
+	markup:                 []string,
+	wants_flat_symbols:     bool,
+	folds_characters:       bool,
+	completion_items:       lsp.Completion_Item_Support,
+	editor:                 string,
+	eager_code_actions:     bool,
+	token_types:            []string,
+	token_modifiers:        []string,
+	wants_refreshes:        bool,
+	more_folders:           []string,
+	lacks_commands:         bool,
+	lacks_literals:         bool,
+	lacks_disabled_actions: bool,
+	allocator:              runtime.Allocator,
 }
 
 @(rodata)
@@ -245,7 +246,7 @@ initialize :: proc(client: ^Client, options: Options, loc := #caller_location) -
 	params.capabilities.text_document.hover.content_format = options.markup
 	params.capabilities.text_document.signature_help.signature_information.documentation_format = options.markup
 	params.capabilities.text_document.signature_help.signature_information.active_parameter_support = true
-	params.capabilities.text_document.code_action.disabled_support = true
+	params.capabilities.text_document.code_action.disabled_support = !options.lacks_disabled_actions
 	if !options.eager_code_actions {
 		params.capabilities.text_document.code_action.data_support = true
 		params.capabilities.text_document.code_action.resolve_support.properties = RESOLVED_LATER
