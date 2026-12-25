@@ -196,6 +196,35 @@ node_problem :: proc(session: ^sema.Session, file: ^syntax.File, node: ^ast.Node
 				return "a constant index would be out of range"
 			}
 		}
+	case ^ast.Slice_Expr:
+		return slice_problem(session, file, value)
+	}
+	return ""
+}
+
+@(private = "file")
+slice_problem :: proc(session: ^sema.Session, file: ^syntax.File, sliced: ^ast.Slice_Expr) -> string {
+	OUT_OF_RANGE :: "a constant slice bound would be out of range"
+	type := sema.base_type(sema.type_of_expression(session, file, sliced.expr))
+	takes_negative := false
+	if type != nil {
+		_, takes_negative = type.variant.(sema.Multi_Pointer)
+	}
+	count, is_sequence := sequence_length(session, file, sliced.expr)
+	lowest: i128
+	has_lowest: bool
+	for bound, i in ([]^ast.Expr{sliced.low, sliced.high}) {
+		if bound == nil {
+			continue
+		}
+		result := constant_of(session, file, bound) or_continue
+		number := result.(i128) or_continue
+		if number < 0 && !takes_negative || is_sequence && count >= 0 && number > count || has_lowest && lowest > number {
+			return OUT_OF_RANGE
+		}
+		if i == 0 {
+			lowest, has_lowest = number, true
+		}
 	}
 	return ""
 }
@@ -241,6 +270,11 @@ is_held_by :: proc(session: ^sema.Session, file: ^syntax.File, node: ^ast.Expr, 
 @(private = "file")
 sequence_length :: proc(session: ^sema.Session, file: ^syntax.File, indexed: ^ast.Expr) -> (count: i128, ok: bool) {
 	type := sema.base_type(sema.type_of_expression(session, file, indexed))
+	if type != nil {
+		if pointer, is_pointer := type.variant.(sema.Pointer); is_pointer {
+			type = sema.base_type(pointer.element)
+		}
+	}
 	if type != nil {
 		#partial switch variant in type.variant {
 		case sema.Array:

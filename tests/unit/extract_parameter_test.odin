@@ -1,6 +1,7 @@
 package unit_tests
 
 import "../testkit"
+import "core:strings"
 import "core:testing"
 
 EXTRACT_PARAMETER :: "Extract parameter"
@@ -947,6 +948,42 @@ f :: proc(i: int) -> int {
 run :: proc() {
 	_ = f(5)
 }
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_refuses_constant_slice_bounds_out_of_range :: proc(t: ^testing.T) {
+	CASES := [][2]string {
+		{"f :: proc(s: string, n: int) -> int {\n\treturn <sel|len(s[n:])|>\n}", "f(\"ab\", 10)"},
+		{"f :: proc(s: []int, n: int) -> int {\n\treturn <sel|len(s[n:])|>\n}", "f(values[:], -1)"},
+		{"f :: proc(s: []int, a, b: int) -> int {\n\treturn <sel|len(s[a:b])|>\n}", "f(values[:], 3, 1)"},
+		{"f :: proc(n: int) -> int {\n\treturn <sel|len(values[:n])|>\n}", "f(4)"},
+		{"f :: proc(a: ^[3]int, n: int) -> int {\n\treturn <sel|len(a[n:])|>\n}", "f(&values, 5)"},
+		{"f :: proc(a: ^[3]int, n: int) -> int {\n\treturn <sel|a[n]|>\n}", "f(&values, 5)"},
+	}
+	for entry in CASES {
+		source := strings.concatenate({"package game\n\nvalues: [3]int\n\n", entry[0], "\n\nrun :: proc() {\n\t_ = ", entry[1], "\n}\n"}, context.temp_allocator)
+		expect_refused_refactoring(t, EXTRACT_PARAMETER, "would not compile", source, is_indexed = true)
+	}
+}
+
+@(test)
+extract_parameter_writes_slice_bounds_that_compile :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "count", diff = `
+ package game
+
+-f :: proc(s: []int, p: [^]int, t: string, a, b: int) -> int {
+-	return <sel|len(s[a:]) + len(p[b:2]) + len(t[a:])|>
++f :: proc(s: []int, p: [^]int, t: string, a, b: int, count: int) -> int {
++	return count
+ }
+
+ run :: proc(s: []int, p: [^]int, t: string) {
+-	_ = f(s, p, t, 10, -1)
+-	_ = f(s, p, "ab", 2, -1)
++	_ = f(s, p, t, 10, -1, len(s[10:]) + len(p[-1:2]) + len(t[10:]))
++	_ = f(s, p, "ab", 2, -1, len(s[2:]) + len(p[-1:2]) + len("ab"[2:]))
+ }
 `, is_indexed = true)
 }
 
