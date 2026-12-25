@@ -11,6 +11,7 @@ import "core:time"
 PARAMETER_ACTIONS :: Benchmark{"parameter actions in a file of 5,000 lines", Latency{10 * time.Millisecond, 300, offer_parameter_actions}}
 PARAMETER_ACTIONS_NEAR_CALLS :: Benchmark{"parameter actions with 500 calls in the file", Latency{10 * time.Millisecond, 100, offer_actions_near_calls}}
 PARAMETER_ACTIONS_NEAR_LONG_CALLS :: Benchmark{"parameter actions with 500 calls over several lines", Latency{10 * time.Millisecond, 100, offer_actions_near_long_calls}}
+PARAMETER_ACTIONS_NEAR_OTHER_CALLS :: Benchmark{"parameter actions below 500 calls of another procedure", Latency{10 * time.Millisecond, 100, offer_actions_near_other_calls}}
 PARAMETER_CHANGE :: Benchmark{"change a parameter across 6,000 calls", Latency{1 * time.Second, 5, change_a_parameter}}
 PARAMETER_MEMORY :: Benchmark{"memory of parameter changes over 300 files", Memory{300 << 20, change_parameters_in_many_files}}
 
@@ -78,6 +79,10 @@ offer_actions_near_long_calls :: proc(recorder: ^Recorder) {
 	offer_actions_below(recorder, "scale(\n\t\ta,\n\t\t%d,\n\t)")
 }
 
+offer_actions_near_other_calls :: proc(recorder: ^Recorder) {
+	offer_actions_below(recorder, "other(\n\t\ta,\n\t\t%d,\n\t)")
+}
+
 @(private = "file")
 offer_actions_below :: proc(recorder: ^Recorder, call: string) {
 	directory := testkit.create_directory(nil)
@@ -91,6 +96,7 @@ offer_actions_below :: proc(recorder: ^Recorder, call: string) {
 		fmt.sbprintf(&builder, call, i)
 		strings.write_string(&builder, "\n}\n")
 	}
+	strings.write_string(&builder, "\nother :: proc(a, b: int) -> int {\n\treturn a + b\n}\n")
 	strings.write_string(&builder, "\nscale :: proc(value, factor: int) -> int {\n\treturn value * factor + 10\n}\n")
 	code := strings.to_string(builder)
 	testkit.write_file(directory, "game.odin", code)

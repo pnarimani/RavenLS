@@ -1533,6 +1533,72 @@ extract_parameter_renames_the_new_name_below_calls_on_several_lines :: proc(t: ^
 }
 
 @(test)
+extract_parameter_renames_the_new_name_below_calls_through_a_group_of_another_file :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "step", diff = `
+=== game/use.odin
+ package game
+
+ run :: proc() {
+ 	_ = other(
+ 		1,
++		10,
+ 	)
+ 	_ = other(
+ 		2,
++		10,
+ 	)
+ }
+
+-f :: proc(a: int) -> int {
++f :: proc(a: int, step: int) -> int {
+ 	total := a
+-	total += <sel|10|>
++	total += step
+ 	return total
+ }
+=== game/names.odin
+ package game
+
+ g :: proc(s: string) -> int {
+ 	return 0
+ }
+
+ other :: proc{f, g}
+`, is_indexed = true)
+}
+
+@(test)
+extract_parameter_renames_the_new_name_below_calls_through_an_alias_of_another_file :: proc(t: ^testing.T) {
+	expect_refactoring(t, EXTRACT_PARAMETER, name = "step", diff = `
+=== game/use.odin
+ package game
+
+ run :: proc() {
+ 	_ = other(
+ 		1,
++		10,
+ 	)
+ 	_ = other(
+ 		2,
++		10,
+ 	)
+ }
+
+-f :: proc(a: int) -> int {
++f :: proc(a: int, step: int) -> int {
+ 	total := a
+-	total += <sel|10|>
++	total += step
+ 	return total
+ }
+=== game/names.odin
+ package game
+
+ other :: f
+`, is_indexed = true)
+}
+
+@(test)
 extract_parameter_renames_the_new_name_below_copies_of_a_default_on_several_lines :: proc(t: ^testing.T) {
 	expect_refactoring(t, EXTRACT_PARAMETER, name = "step", diff = `
  package game

@@ -302,6 +302,7 @@ Found_Call :: struct {
 	path:        []^ast.Node,
 	at:          int,
 	call:        ^ast.Call_Expr,
+	is_known:    bool,
 }
 
 @(private)
@@ -316,6 +317,7 @@ File_Work :: struct {
 	file:         ^syntax.File,
 	session:      ^sema.Session,
 	calls:        []Found_Call,
+	other_calls:  []Found_Call,
 	declarations: []Found_Declaration,
 }
 
@@ -357,6 +359,8 @@ find_in_file :: proc(r: ^Refactoring, file: ^syntax.File) -> (work: File_Work, o
 		declared:     map[int]bool,
 		stack:        [dynamic]^ast.Node,
 		calls:        [dynamic]Found_Call,
+		other_calls:  [dynamic]Found_Call,
+		takes_others: bool,
 		declarations: [dynamic]Found_Declaration,
 	}
 	search := Search {
@@ -364,6 +368,8 @@ find_in_file :: proc(r: ^Refactoring, file: ^syntax.File) -> (work: File_Work, o
 		declared     = make(map[int]bool),
 		stack        = make([dynamic]^ast.Node),
 		calls        = make([dynamic]Found_Call),
+		other_calls  = make([dynamic]Found_Call),
+		takes_others = r.only != nil,
 		declarations = make([dynamic]Found_Declaration),
 	}
 	wanted_declarations := 0
@@ -387,6 +393,10 @@ find_in_file :: proc(r: ^Refactoring, file: ^syntax.File) -> (work: File_Work, o
 				return nil
 			}
 			append(&search.stack, node)
+			if call, is_call := node.derived.(^ast.Call_Expr); is_call && search.takes_others {
+				at := len(search.stack) - 1
+				append(&search.other_calls, Found_Call{path = slice.clone(search.stack[:]), at = at, call = call})
+			}
 			ident, is_ident := node.derived.(^ast.Ident)
 			if !is_ident {
 				return visitor
@@ -394,7 +404,7 @@ find_in_file :: proc(r: ^Refactoring, file: ^syntax.File) -> (work: File_Work, o
 			if site, is_wanted := search.wanted[ident.pos.offset]; is_wanted {
 				if at, is_call := call_of(search.stack[:]); is_call {
 					call := search.stack[at].derived.(^ast.Call_Expr)
-					append(&search.calls, Found_Call{site, slice.clone(search.stack[:at + 1]), at, call})
+					append(&search.calls, Found_Call{site, slice.clone(search.stack[:at + 1]), at, call, false})
 				}
 			}
 			if ident.pos.offset in search.declared && len(search.stack) > 1 {
@@ -416,7 +426,7 @@ find_in_file :: proc(r: ^Refactoring, file: ^syntax.File) -> (work: File_Work, o
 	for declaration in syntax.tree(file).decls {
 		syntax.walk_with_bodies(&visitor, file, declaration, syntax.PARSE_AGAIN)
 	}
-	work = {file, usages.session_for(r.search, file), search.calls[:], search.declarations[:]}
+	work = {file, usages.session_for(r.search, file), search.calls[:], search.other_calls[:], search.declarations[:]}
 	if len(search.declarations) != wanted_declarations {
 		refactor.refusef(r, "another variant of '%s' is not written out as a procedure, in %s", r.subject.name, refactor.place_of(r.search, file, unwritten_variant(r, file, search.declarations[:])))
 		return work, false

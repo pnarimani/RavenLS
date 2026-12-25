@@ -338,7 +338,11 @@ type_as_written :: proc(file: ^syntax.File, field: ^ast.Field) -> string {
 @(private = "file")
 extract_in_file :: proc(r: ^Refactoring, work: ^File_Work, addition: ^Addition) {
 	scans := make(map[^ast.Node]^refactor.Scan)
-	for call in work.calls {
+	calls := work.calls
+	if r.only != nil && addition.variant != .Default {
+		calls = with_calls_by_other_names(r, work, addition)
+	}
+	for call in calls {
 		if r.only != nil && !can_move_the_column(r, call.call, addition) {
 			r.has_skipped = true
 			if call.call.pos.offset < addition.start && addition.variant != .Default {
@@ -353,6 +357,7 @@ extract_in_file :: proc(r: ^Refactoring, work: ^File_Work, addition: ^Addition) 
 		if !is_read {
 			return
 		}
+		is_ours ||= call.is_known
 		if is_ours && work.file.path == r.search.ctx.file.path && addition.start <= call.call.pos.offset && call.call.end.offset <= addition.start + len(addition.value) {
 			refuse_declaration(r, work, call.call.pos.offset, "the expression calls the procedure itself")
 			return
@@ -367,6 +372,65 @@ extract_in_file :: proc(r: ^Refactoring, work: ^File_Work, addition: ^Addition) 
 }
 
 @(private = "file")
+MAX_ALIASES :: 16
+
+@(private = "file")
+with_calls_by_other_names :: proc(r: ^Refactoring, work: ^File_Work, addition: ^Addition) -> []Found_Call {
+	calls := make([dynamic]Found_Call)
+	append(&calls, ..work.calls)
+	copies_lines := strings.contains_rune(addition.value, '\n')
+	for use in addition.uses {
+		if value := r.signature[use.index].field.default_value; value != nil {
+			copies_lines ||= strings.contains_rune(syntax.source_of(r.search.ctx.file, value), '\n')
+		}
+	}
+	code := work.file.text
+	next: for other in work.other_calls {
+		call := other.call
+		if call.pos.offset >= addition.start + len(addition.value) {
+			continue
+		}
+		is_above := call.end.offset < addition.start && strings.contains_rune(code[call.end.offset:addition.start], '\n')
+		if is_above && !copies_lines && !strings.contains_rune(code[call.pos.offset:call.end.offset], '\n') {
+			continue
+		}
+		for known in work.calls {
+			if known.call == call {
+				continue next
+			}
+		}
+		if calls_a_variant(r, work, call) {
+			found := other
+			found.is_known = true
+			append(&calls, found)
+		}
+	}
+	return calls[:]
+}
+
+@(private = "file")
+calls_a_variant :: proc(r: ^Refactoring, work: ^File_Work, call: ^ast.Call_Expr) -> bool {
+	resolved := sema.call_at(work.session, work.file, call.open.offset + 1)
+	if len(resolved.candidates) == 0 || resolved.group != nil && resolved.outcome != .Selected {
+		return false
+	}
+	symbol := resolved.candidates[0].symbol
+	for _ in 0 ..< MAX_ALIASES {
+		if symbol == nil || symbol.alias == nil {
+			break
+		}
+		symbol = symbol.alias
+	}
+	target := sema.target_of(work.session, symbol) or_return
+	for variant in r.variants {
+		if variant.path == target.path && variant.offset == target.offset {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
 can_move_the_column :: proc(r: ^Refactoring, call: ^ast.Call_Expr, addition: ^Addition) -> bool {
 	if call.pos.offset >= addition.start + len(addition.value) {
 		return false
@@ -376,7 +440,7 @@ can_move_the_column :: proc(r: ^Refactoring, call: ^ast.Call_Expr, addition: ^Ad
 
 @(private = "file")
 lines_added_by :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call, addition: ^Addition) -> int {
-	if len(r.carriers) > 0 {
+	if !call.is_known && len(r.carriers) > 0 {
 		if is_ours, _ := read_call(r, work, call); !is_ours {
 			return 0
 		}
