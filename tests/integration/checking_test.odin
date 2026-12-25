@@ -639,3 +639,32 @@ an_error_in_generic_code_outlives_checks_of_packages_that_do_not_call_it :: proc
 	testkit.change_document(client, "use/use.odin", "package use\n\nimport \"../lib\"\n\ng :: proc() {}\n")
 	expect_no_diagnostics(client, "\n=== lib/lib.odin\npackage lib\n\nf :: proc(a: $T) {\n\tmissing = 1\n}\n\n")
 }
+
+@(test)
+checks_of_many_importers_run_side_by_side :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	source := strings.builder_make()
+	strings.write_string(&source, "\n=== main.odin\npackage game\n=== lib/lib.odin\npackage lib\n")
+	for i in 0 ..< 2 * checking.MAX_PACKAGES_PER_CHECK {
+		fmt.sbprintf(&source, "=== a_%d/a.odin\npackage a_%d\n\nimport \"../lib\"\n", i, i)
+	}
+	client := open_with_compiler(t, "exit 0", strings.to_string(source))
+	defer testkit.disconnect(client)
+	expect_no_diagnostics(client, "package game\n")
+	runs := len(testkit.compiler_runs(client))
+	testkit.replace_fake_compiler(client, "mkdir at.$$\nsleep 0.5\nls -d at.* | wc -l >> together\nsleep 0.5\nrmdir at.$$")
+	testkit.open_document(client, "lib/lib.odin", "package lib\n")
+	testkit.change_document(client, "lib/lib.odin", "package lib\n\nx := 1\n")
+	testkit.wait_for_compiler_runs(client, runs + 3)
+	most := 0
+	started := time.tick_now()
+	for most < 2 && time.tick_since(started) < testkit.ANSWER_TIMEOUT {
+		rest := strings.trim_space(testkit.read_file(client.directory, "odin/together"))
+		for line in strings.split_lines_iterator(&rest) {
+			count, _ := strconv.parse_int(strings.trim_space(line))
+			most = max(most, count)
+		}
+		time.sleep(10 * time.Millisecond)
+	}
+	testing.expect_value(t, most, 2)
+}

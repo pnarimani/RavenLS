@@ -27,6 +27,7 @@ SERVICE := service.Service {
 
 TYPING_PAUSE :: 150 * time.Millisecond
 OPENING_PAUSE :: 20 * time.Millisecond
+PARALLEL_CHECKS :: 4
 
 @(private)
 Checking :: struct {
@@ -44,7 +45,7 @@ Checking :: struct {
 	stop:              cancellation.Token,
 	interrupt:         cancellation.Token,
 	has_news:          cancellation.Token,
-	slot:              Process_Slot,
+	slots:             [PARALLEL_CHECKS]Process_Slot,
 	help_slot:         Process_Slot,
 
 	results:           arenas.Pool,
@@ -277,7 +278,9 @@ schedule :: proc(checking: ^Checking, view: ^snapshot.View, pause: time.Duration
 @(private = "file")
 interrupt :: proc(checking: ^Checking) {
 	cancellation.cancel(&checking.interrupt)
-	cancel_process(&checking.slot)
+	for &slot in checking.slots {
+		cancel_process(&slot)
+	}
 }
 
 @(private)

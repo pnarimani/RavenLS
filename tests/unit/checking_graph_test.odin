@@ -9,6 +9,7 @@ import "../../src/workspace"
 import "../testkit"
 import "core:fmt"
 import "core:os"
+import "core:slice"
 import "core:strings"
 import "core:testing"
 
@@ -508,4 +509,31 @@ direct_importers_are_checked_before_packages_further_away :: proc(t: ^testing.T)
 	second, _ := checking.next_check(&trial.graph, trial.view, {.Several_Packages})
 	testing.expect_value(t, len(second.packages), checking.MAX_PACKAGES_PER_CHECK)
 	testing.expect_value(t, inside(&trial, second.packages[0]), "z_direct")
+}
+
+@(test)
+many_importers_are_split_into_checks_that_can_run_side_by_side :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	source := strings.builder_make()
+	strings.write_string(&source, "\n=== lib/lib.odin\npackage lib\n")
+	for i in 0 ..< checking.MAX_PACKAGES_PER_CHECK + 1 {
+		fmt.sbprintf(&source, "=== a_%d/a.odin\npackage a_%d\nimport \"../lib\"\n", i, i)
+	}
+	trial: Trial_Workspace
+	open_workspace(&trial, t, strings.to_string(source))
+	defer close_workspace(&trial)
+	type(&trial, "lib/lib.odin", "package lib\nx := 1\n")
+	checking.complete_graph(&trial.graph, trial.view)
+
+	first := checking.next_checks(&trial.graph, trial.view, {.Several_Packages}, 4)
+	if testing.expect_value(t, len(first), 1) {
+		testing.expect_value(t, len(first[0].packages), 1)
+		checking.finish_check(&trial.graph, first[0], nil)
+	}
+	rest := checking.next_checks(&trial.graph, trial.view, {.Several_Packages}, 4)
+	if testing.expect_value(t, len(rest), 2) {
+		testing.expect_value(t, len(rest[0].packages), checking.MAX_PACKAGES_PER_CHECK)
+		testing.expect_value(t, len(rest[1].packages), 1)
+		testing.expect(t, !slice.contains(rest[0].packages, rest[1].packages[0]))
+	}
 }
