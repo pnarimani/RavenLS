@@ -456,7 +456,7 @@ a_file_for_another_target_keeps_its_syntax_errors :: proc(t: ^testing.T) {
 a_list_that_was_cut_does_not_clear_other_files :: proc(t: ^testing.T) {
 	client := open_with_compiler(t, "exit 0", "\n=== main.odin\npackage game\n=== other.odin\npackage game\n\nx := y\n")
 	defer testkit.disconnect(client)
-	testkit.change_on_disk(client, "ravenls.json", `{"odin_root": "odin", "check_flags": ["-max-error-count:1"]}`)
+	testkit.change_on_disk(client, "ravenls.json", `{"odin_root": "odin", "check_flags": ["-max-error-count:2"]}`)
 	expect_no_diagnostics(client, "package game\n")
 	testkit.replace_fake_compiler(client, testkit.compiler_error(client, "other.odin", UNDECLARED, "Undeclared name: y"))
 	testkit.change_document(client, "main.odin", "package game\n\nz := )\n")

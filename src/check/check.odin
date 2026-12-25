@@ -15,6 +15,7 @@ import "base:runtime"
 import "core:fmt"
 import "core:mem/virtual"
 import "core:os"
+import "core:slice"
 import "core:strings"
 import "core:sync"
 
@@ -72,10 +73,11 @@ Job :: struct {
 
 @(private)
 Compiled :: struct {
-	found:      [dynamic]Found,
-	notes:      [dynamic]string,
-	hidden:     map[string]bool,
-	file_count: int,
+	found:        [dynamic]Found,
+	notes:        [dynamic]string,
+	hidden:       map[string]bool,
+	file_count:   int,
+	is_cut_short: bool,
 }
 
 run :: proc(arguments: []string, directory: string, worker_count := 0, step_limit := sema.MAX_STEPS, interruption: ^Interruption = nil, allocator := context.allocator) -> (answer: Answer) {
@@ -138,6 +140,8 @@ answer_with :: proc(report: Report, writes_json: bool, allocator: runtime.Alloca
 
 @(private = "file")
 examine :: proc(job: ^Job, worker_count: int) {
+	config := join(job.selection.project, workspace.CONFIG_NAME, job.allocator)
+	job.stamps[config], _ = workspace.stamp_of(config)
 	arenas.init(&job.configs, workspace.SETTINGS_ARENA_LIMITS)
 	defer arenas.destroy(&job.configs)
 	job.settings = workspace.load_settings(&job.configs, {job.selection.project})
@@ -185,6 +189,7 @@ examine :: proc(job: ^Job, worker_count: int) {
 	}
 	threads.join(compiling)
 	threads.destroy(compiling)
+	job.is_outdated ||= has_changed(job)
 	for found in job.compiled.found {
 		add_finding(job, &job.found, found)
 	}
@@ -194,6 +199,18 @@ examine :: proc(job: ^Job, worker_count: int) {
 	if job.compiled.file_count == 0 {
 		job.failure = fmt.aprintf("Nothing was checked, because none of this code is built for %s.", job.settings.target.name, allocator = job.allocator)
 	}
+}
+
+@(private = "file")
+has_changed :: proc(job: ^Job) -> bool {
+	if cancellation.is_cancelled(&job.interruption.stop) {
+		return false
+	}
+	if compiler.changed_since(job.stamps) {
+		return true
+	}
+	now, _ := find_contents(job.selection, job.settings, context.temp_allocator)
+	return !slice.equal(paths_in(now), paths_in(job.contents))
 }
 
 @(private = "file")

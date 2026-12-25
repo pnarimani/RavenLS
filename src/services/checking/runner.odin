@@ -303,7 +303,7 @@ conclude_check :: proc(runner: ^Runner, view: ^snapshot.View, started: ^Started)
 	if result.is_syntax_only {
 		result.covered = settled_directories(check, allocator_of(result))
 	}
-	if performed.error_count < compiler.max_errors(settings) {
+	if !compiler.may_be_cut_short(settings, performed.error_count) {
 		result.accepted = accepted_texts(runner, view, result, performed.broken, allocator_of(result))
 	}
 	post_event(checking, {kind = .Checked, result = result})

@@ -11,6 +11,11 @@ Run :: struct {
 	slot:          ^Process_Slot,
 }
 
+may_be_cut_short :: proc(settings: ^workspace.Settings, error_count: int) -> bool {
+	MOST_COUNTS_PER_ERROR :: 2
+	return error_count * MOST_COUNTS_PER_ERROR >= max_errors(settings)
+}
+
 changed_since :: proc(stamps: map[string]workspace.Stamp) -> bool {
 	for path, stamp in stamps {
 		if now, _ := workspace.stamp_of(path); now != stamp {
@@ -87,7 +92,7 @@ conclude :: proc(run: Run, prepared: Prepared, outcome: Outcome, allocator := co
 	switch {
 	case len(performed.outdated) > 0:
 		performed.verdict = .Outdated
-	case separate_broken_programs(run.graph, run.view, check, broken):
+	case separate_programs(run.graph, run.view, check, broken):
 		release_problems(performed.collected)
 		return {verdict = .Separated}
 	case:

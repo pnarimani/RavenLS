@@ -123,6 +123,17 @@ find_contents :: proc(selection: Selection, settings: ^workspace.Settings, alloc
 }
 
 @(private)
+paths_in :: proc(contents: Contents) -> []string {
+	paths := make([dynamic]string, context.temp_allocator)
+	for pkg in contents.packages {
+		for file in pkg.files {
+			append(&paths, file.path)
+		}
+	}
+	return paths[:]
+}
+
+@(private)
 is_shown :: proc(job: ^Job, path: string, related: []compiler.Related) -> bool {
 	if path in job.selected {
 		return true

@@ -154,18 +154,7 @@ concerns_every_package :: proc(view: ^snapshot.View, broken_paths: []string) -> 
 	return false
 }
 
-separate_programs :: proc(graph: ^Graph, view: ^snapshot.View, check: Check, conflicts: []string) -> (any_separated: bool) {
-	return separate(graph, view, check, conflicts, holds_programs)
-}
-
-separate_broken_programs :: proc(graph: ^Graph, view: ^snapshot.View, check: Check, broken_paths: []string) -> (any_separated: bool) {
-	return separate(graph, view, check, broken_paths, proc(seen: Programs) -> bool {
-		return seen.entry_points > 1
-	})
-}
-
-@(private = "file")
-separate :: proc(graph: ^Graph, view: ^snapshot.View, check: Check, paths: []string, are_separate: proc(seen: Programs) -> bool) -> (any_separated: bool) {
+separate_programs :: proc(graph: ^Graph, view: ^snapshot.View, check: Check, paths: []string) -> (any_separated: bool) {
 	if check.single_file != "" {
 		return
 	}
@@ -174,7 +163,7 @@ separate :: proc(graph: ^Graph, view: ^snapshot.View, check: Check, paths: []str
 		if node == nil || node.is_package || node.is_script || !slice.contains(check.nodes, node) {
 			continue
 		}
-		if are_separate(saved_programs(graph, view, node)) {
+		if holds_programs(saved_programs(graph, view, node)) {
 			node.is_script = true
 			any_separated = true
 		}

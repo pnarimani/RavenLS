@@ -137,3 +137,52 @@ game/game.odin:6:2: warning: This is skipped if the coroutine is stopped while i
 1 warning in 3 files
 `, exit_code = 1})
 }
+
+@(test)
+a_folder_created_during_a_check_is_checked_too :: proc(t: ^testing.T) {
+	expect_restart(t, `mkdir other && printf 'package other\n\nz := missing\n' > other/other.odin`, `
+other/other.odin:3:6: error: Undeclared name: missing
+1 error in 3 files
+`)
+}
+
+@(private = "file")
+expect_change :: proc(t: ^testing.T, command, change, output: string, exit_code: int, loc := #caller_location) {
+	project := testkit.open_checked_project(t, testkit.join_source(`
+=== ravenls.json
+{"odin_root": "compiler", "exclude": ["compiler"]}
+=== game/game.odin
+package game
+=== other/other.odin
+package other
+`, testkit.COROUTINE_LIBRARY))
+	defer testkit.close_checked_project(project)
+	testkit.create_compiler(project.directory, testkit.join_source(`
+cd "$(dirname "$0")/.."
+if [ "$1" = `, command, ` ] && [ ! -e saved ]; then
+	touch saved
+	`, change, `
+fi
+exec "$odin" "$@"
+`))
+	testkit.expect_check(project, {output = output, exit_code = exit_code}, loc)
+}
+
+@(test)
+a_folder_deleted_during_a_check_does_not_make_it_fail :: proc(t: ^testing.T) {
+	expect_change(t, "check", "rm -r other", "No problems in 3 files\n", 0)
+}
+
+@(test)
+a_file_created_before_the_compiler_starts_is_searched_for_mistakes :: proc(t: ^testing.T) {
+	expect_change(t, "help", `printf 'package game\n\nimport "../co"\n\nrun :: proc() {\n\tdefer close()\n\tco.wait(1)\n}\n\nclose :: proc() {}\n' > game/new.odin`, `
+game/new.odin:6:2: warning: This is skipped if the coroutine is stopped while it is paused
+    game/new.odin:7:2: The coroutine can pause here
+1 warning in 5 files
+`, 1)
+}
+
+@(test)
+settings_that_change_during_a_check_apply_to_it :: proc(t: ^testing.T) {
+	expect_change(t, "check", `echo '{"odin_root": "compiler", "exclude": ["compiler", "other"]}' > ravenls.json`, "No problems in 3 files\n", 0)
+}

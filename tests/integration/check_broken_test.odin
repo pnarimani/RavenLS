@@ -1,6 +1,8 @@
 package integration_tests
 
 import "../testkit"
+import "core:fmt"
+import "core:os"
 import "core:strings"
 import "core:testing"
 
@@ -157,4 +159,83 @@ main :: proc() {
 	start()
 }
 `, {output = "No problems in 3 files\n"})
+}
+
+@(test)
+a_mistyped_name_of_the_file_with_main_is_shown :: proc(t: ^testing.T) {
+	project := testkit.open_checked_project(t, PACKAGE_WITH_HELPER + `
+=== game/main.odin
+package gaem
+
+main :: proc() {
+	start()
+}
+`)
+	defer testkit.close_checked_project(project)
+	answer := testkit.run_check(project, nil)
+	testing.expect_value(t, answer.exit_code, 1)
+	testing.expect_value(t, answer.messages, "note: Files with syntax errors, and code that imports them, were only partly checked. Fix those errors and check again.\n")
+	testing.expect(t, strings.contains(answer.output, "Different package name"))
+	testing.expect(t, !strings.contains(answer.output, "Undeclared name"))
+}
+
+@(private = "file")
+open_project_with_constants :: proc(t: ^testing.T, limit: int) -> testkit.Checked_Project {
+	return testkit.open_checked_project(t, fmt.tprintf(`
+=== ravenls.json
+{{"check_flags": ["-max-error-count:%d"]}}
+=== game/a.odin
+package game
+
+A :: missing_a
+B :: missing_b
+C :: missing_c
+D :: missing_d
+E :: missing_e
+F :: missing_f
+=== game/z.odin
+package game
+`, limit))
+}
+
+@(test)
+a_list_that_the_compiler_may_have_cut_is_noted :: proc(t: ^testing.T) {
+	project := open_project_with_constants(t, 6)
+	defer testkit.close_checked_project(project)
+	answer := testkit.run_check(project, nil)
+	testing.expect_value(t, answer.exit_code, 1)
+	testing.expect_value(t, answer.messages, "note: The compiler stops after 6 errors, so there may be more.\n")
+}
+
+@(test)
+a_file_is_not_called_correct_if_the_compiler_may_have_stopped_before_it :: proc(t: ^testing.T) {
+	project := open_project_with_constants(t, 6)
+	defer testkit.close_checked_project(project)
+	answer := testkit.run_check(project, {"game/z.odin"})
+	testing.expect_value(t, answer.exit_code, 2)
+	testing.expect_value(t, answer.messages, "note: 3 problems in other files are not shown.\nfailed: The compiler stopped after too many errors in other files, so this is incomplete. Fix them first or raise -max-error-count in ravenls.json.\n")
+}
+
+@(test)
+a_complete_list_of_errors_is_not_called_incomplete :: proc(t: ^testing.T) {
+	project := open_project_with_constants(t, 100)
+	defer testkit.close_checked_project(project)
+	answer := testkit.run_check(project, {"game/z.odin"})
+	testing.expect_value(t, answer.exit_code, 0)
+	testing.expect_value(t, answer.output, "No problems in 1 file\n")
+	testing.expect(t, !strings.contains(answer.messages, "may be more"))
+}
+
+@(test)
+a_file_that_cannot_be_read_is_named :: proc(t: ^testing.T) {
+	when ODIN_OS != .Windows {
+		project := testkit.open_checked_project(t, PACKAGE_WITH_HELPER)
+		defer testkit.close_checked_project(project)
+		path := testkit.path_in(project.directory, "game/player.odin", context.temp_allocator)
+		testing.expect_value(t, os.chmod(path, {}), nil)
+		defer os.chmod(path, os.perm(0o644))
+		answer := testkit.run_check(project, nil)
+		testing.expect_value(t, answer.exit_code, 2)
+		testing.expect(t, strings.contains(answer.messages, "failed: These files could not be read, so this is incomplete: game/player.odin\n"))
+	}
 }

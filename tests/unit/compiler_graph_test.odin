@@ -145,7 +145,7 @@ check_everything :: proc(trial: ^Trial_Workspace, broken: []string = nil) -> str
 		for name in broken {
 			append(&broken_paths, name if os.is_absolute_path(name) else path_of(trial, name))
 		}
-		if compiler.separate_broken_programs(&trial.graph, trial.view, check, broken_paths[:]) {
+		if compiler.separate_programs(&trial.graph, trial.view, check, broken_paths[:]) {
 			continue
 		}
 		compiler.finish_check(&trial.graph, trial.view, check, broken_paths[:])
@@ -340,13 +340,31 @@ a_package_with_a_half_typed_name_stays_one_package :: proc(t: ^testing.T) {
 @(test)
 a_syntax_error_does_not_prove_that_a_folder_is_one_package :: proc(t: ^testing.T) {
 	trial: Trial_Workspace
-	open_workspace(&trial, t, SCRIPTS)
+	open_workspace(&trial, t, "\n=== tools/one.odin\npackage main\nmain :: proc() {}\n=== tools/two.odin\npackage main\nx :=\n")
 	defer close_workspace(&trial)
-	open_saved(&trial, "mixed/one.odin")
-	testing.expect_value(t, check_everything(&trial, broken = {"mixed/one.odin"}), "mixed")
-	trial.conflicts = {"mixed/one.odin"}
-	compiler.want_directory(&trial.graph, trial.view, path_of(&trial, "mixed"))
-	testing.expect_value(t, check_everything(&trial), "mixed, mixed/one.odin")
+	want_packages(&trial, "tools")
+	open_saved(&trial, "tools/one.odin")
+	testing.expect_value(t, check_everything(&trial, broken = {"tools/two.odin"}), "tools")
+	testkit.write_file(trial.directory, "tools/two.odin", "package main\nmain :: proc() {}\n")
+	type(&trial, "tools/two.odin", "package main\nmain :: proc() {}\n")
+	trial.conflicts = {"tools/two.odin"}
+	testing.expect_value(t, check_everything(&trial), "tools, tools/one.odin, tools/two.odin")
+}
+
+@(test)
+a_mistyped_package_name_does_not_split_a_folder_with_one_program :: proc(t: ^testing.T) {
+	for source in ([]string {
+		"\n=== game/main.odin\npackage gaem\nmain :: proc() {}\n=== game/help.odin\npackage game\n",
+		"\n=== game/main.odin\npackage game\nmain :: proc() {}\n=== game/help.odin\npackage gaem\n=== game/player.odin\npackage game\n",
+	}) {
+		trial: Trial_Workspace
+		open_workspace(&trial, t, source)
+		defer close_workspace(&trial)
+		trial.graph.checks_closed_programs = true
+		trial.conflicts = {"game/help.odin"}
+		want_packages(&trial, "game")
+		testing.expect_value(t, check_everything(&trial), "game")
+	}
 }
 
 @(test)
@@ -398,6 +416,7 @@ package main
 main :: proc() {}
 === mixed/one.odin
 package one
+main :: proc() {}
 === mixed/two.odin
 package two
 main :: proc() {}

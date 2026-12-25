@@ -1,7 +1,6 @@
 package check
 
 import "../compiler"
-import "../snapshot"
 import "../syntax"
 import "../workspace"
 import "core:fmt"
@@ -24,6 +23,7 @@ compile :: proc(job: ^Job) {
 		compiler.want_directory(&graph, job.view, pkg.directory)
 	}
 	leave_out_unselected_programs(job, &graph)
+	defer note_unreadable(job, &graph)
 
 	if problem, has_failed := failure.?; has_failed {
 		job.failure = failure_text(job, problem)
@@ -48,17 +48,19 @@ compile :: proc(job: ^Job) {
 		free_all(context.temp_allocator)
 	}
 	note_programs(job, &graph)
-	job.is_outdated = compiler.changed_since(job.stamps) || has_new_files(job, &graph)
+	note_limit(job)
 }
 
 @(private = "file")
-has_new_files :: proc(job: ^Job, graph: ^compiler.Graph) -> bool {
-	for directory, node in graph.nodes {
-		if node.is_loaded && !node.is_library && len(snapshot.package_files(job.view, directory)) != len(node.files) {
-			return true
-		}
+note_limit :: proc(job: ^Job) {
+	if !job.compiled.is_cut_short {
+		return
 	}
-	return false
+	if len(job.compiled.found) == 0 {
+		job.failure = strings.concatenate({"The compiler stopped after too many errors in other files, so this is incomplete. Fix them first or raise -max-error-count in ", workspace.CONFIG_NAME, "."}, job.allocator)
+		return
+	}
+	add_note(job, &job.compiled.notes, fmt.tprintf("The compiler stops after %d errors, so there may be more.", compiler.max_errors(job.settings)))
 }
 
 @(private = "file")
@@ -69,7 +71,6 @@ note_programs :: proc(job: ^Job, graph: ^compiler.Graph) {
 		if node == nil || !node.is_script {
 			continue
 		}
-		names := make([dynamic]string)
 		entry_points := make([dynamic]string)
 		is_certain, is_wanted := true, false
 		for file in node.files {
@@ -81,19 +82,11 @@ note_programs :: proc(job: ^Job, graph: ^compiler.Graph) {
 			if file.declares_main {
 				append(&entry_points, os.base(file.path))
 			}
-			if !slice.contains(names[:], file.package_name) {
-				append(&names, file.package_name)
-			}
 		}
 		if is_certain || !is_wanted {
 			continue
 		}
-		folder := shown_path(job, pkg.directory)
-		if len(names) > 1 {
-			add_note(job, &job.compiled.notes, fmt.tprintf("The files in %s were checked one by one, because they have different package names: %s. If they belong together, use one name.", folder, list_of(names[:])))
-		} else {
-			add_note(job, &job.compiled.notes, fmt.tprintf("The files in %s were checked one by one, because main is declared in %s. If they belong together, keep only one main.", folder, list_of(entry_points[:])))
-		}
+		add_note(job, &job.compiled.notes, fmt.tprintf("The files in %s were checked one by one, because main is declared in %s. If they belong together, keep only one main.", shown_path(job, pkg.directory), list_of(entry_points[:])))
 	}
 }
 
@@ -128,6 +121,26 @@ leave_out_unselected_programs :: proc(job: ^Job, graph: ^compiler.Graph) {
 		}
 	}
 	note_other_targets(job)
+}
+
+@(private = "file")
+note_unreadable :: proc(job: ^Job, graph: ^compiler.Graph) {
+	if job.failure != "" {
+		return
+	}
+	unreadable := make([dynamic]string, context.temp_allocator)
+	for pkg in job.packages {
+		node := compiler.find_node(graph, pkg.directory)
+		for file in pkg.files {
+			is_wanted := file.path in job.selected && workspace.is_package_file(os.base(file.path), job.settings.target)
+			if is_wanted && (node == nil || compiler.find_file(node, file.path) == nil) {
+				append(&unreadable, shown_path(job, file.path))
+			}
+		}
+	}
+	if len(unreadable) > 0 {
+		job.failure = strings.concatenate({"These files could not be read, so this is incomplete: ", strings.join(unreadable[:], ", ", context.temp_allocator)}, job.allocator)
+	}
 }
 
 @(private = "file")
@@ -171,9 +184,7 @@ run_check :: proc(job: ^Job, run: compiler.Run, check: compiler.Check) -> compil
 	if performed.is_syntax_only {
 		add_note(job, &job.compiled.notes, "Files with syntax errors, and code that imports them, were only partly checked. Fix those errors and check again.")
 	}
-	if limit := compiler.max_errors(job.settings); performed.error_count >= limit {
-		add_note(job, &job.compiled.notes, fmt.tprintf("The compiler stopped after %d errors, so there may be more.", limit))
-	}
+	job.compiled.is_cut_short ||= compiler.may_be_cut_short(job.settings, performed.error_count)
 	return .Checked
 }
 
