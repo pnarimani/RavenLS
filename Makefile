@@ -84,7 +84,7 @@ tsan-e2e: | bin
 
 bench: | bin
 	$(ODIN) build bench $(VET) -o:speed -out:bin/bench
-	bin/bench $(ONLY)
+	bin/bench '$(ONLY)'
 
 editors: nvim-test vscode-test vsix jetbrains-test jetbrains-zip
 

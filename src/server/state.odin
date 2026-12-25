@@ -35,6 +35,8 @@ State :: struct {
 	listings:  ^workspace.Listings,
 	index:     ^index.Snapshot,
 	view:      ^snapshot.View,
+	opened:     [dynamic]string,
+	is_loading: bool,
 }
 
 @(private)
@@ -42,6 +44,7 @@ init_state :: proc(server: ^Server) {
 	server.state.exit_code = 1
 	server.state.documents = make(map[string]^Document)
 	server.state.folders = make([dynamic]workspace.Root_Alias)
+	server.state.opened = make([dynamic]string)
 }
 
 @(private)
@@ -65,6 +68,7 @@ own_state :: proc(server: ^Server) {
 		}
 		if server.state.phase != .Exited && is_empty(&server.inbox) {
 			parse_ahead(server)
+			load_ahead(server)
 		}
 		free_all(context.temp_allocator)
 	}
@@ -74,6 +78,7 @@ own_state :: proc(server: ^Server) {
 	discard_waiting(server)
 	stop_services(server)
 	discard_waiting(server)
+	stop_watching(server)
 	destroy_state(server)
 }
 
@@ -101,6 +106,8 @@ discard :: proc(server: ^Server, incoming: Incoming) {
 destroy_state :: proc(server: ^Server) {
 	state := &server.state
 	drop_view(state)
+	forget_opened(state)
+	delete(state.opened)
 	for _, document in state.documents {
 		destroy_document(document)
 	}
@@ -399,6 +406,9 @@ reload_settings :: proc(server: ^Server) {
 	state.settings = settings
 	drop_listings(state)
 	drop_view(state)
+	for path in state.documents {
+		load_later(state, path)
+	}
 	tell_settings_changed(server)
 }
 

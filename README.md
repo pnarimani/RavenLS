@@ -20,7 +20,7 @@ A fast language server for [Odin](https://odin-lang.org).
 - Warnings about [mistakes with coroutines](docs/COROUTINES.md), such as a `defer` that is skipped if the coroutine is stopped, with quick fixes
 - [`ravenls check`](docs/CHECK.md) finds the same problems in a whole project from the command line, for coding agents and CI
 
-It stays fast in large projects: most answers take [under 10ms](docs/PERFORMANCE.md).
+It stays fast in large projects: most answers take [under 5 ms](docs/PERFORMANCE.md).
 
 ## Getting started
 

@@ -3,10 +3,7 @@ package server
 import "../cancellation"
 import "../request"
 import "../tasks"
-import "../workspace"
 import "core:sync"
-
-SOURCES_DURING_A_SEARCH :: 512 << 20
 
 @(private)
 Line :: struct {
@@ -27,7 +24,7 @@ take_turn :: proc(data: rawptr, turn: request.Turn) -> bool {
 		return false
 	}
 	if turn == .Large_Search {
-		workspace.limit_sources(&server.sources, SOURCES_DURING_A_SEARCH)
+		note_search(server, true)
 	}
 	return true
 }
@@ -56,12 +53,12 @@ pass_turn_on :: proc(server: ^Server, turn: request.Turn) -> ^Job {
 	if len(line.waiting) == 0 {
 		line.is_running = false
 		if turn == .Large_Search {
-			workspace.limit_sources(&server.sources, workspace.DEFAULT_SOURCE_BUDGET)
+			note_search(server, false)
 		}
 		return nil
 	}
 	if turn == .Large_Search {
-		workspace.limit_sources(&server.sources, SOURCES_DURING_A_SEARCH)
+		note_search(server, true)
 	}
 	next := pop_front(&line.waiting)
 	next.ctx.has_turn = true

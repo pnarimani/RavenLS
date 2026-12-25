@@ -3,6 +3,7 @@ package server
 import "../arenas"
 import "../index"
 import "../lsp"
+import "../machine"
 import "../request"
 import "../sema"
 import "../service"
@@ -34,6 +35,7 @@ Options :: struct {
 	services:     []service.Service,
 	worker_count: int,
 	output:       Output,
+	reader:       machine.Reader,
 }
 
 Server :: struct {
@@ -46,6 +48,8 @@ Server :: struct {
 	indexes:      arenas.Pool,
 	sources:      workspace.Sources,
 	semantics:    sema.Cache,
+	machine:      machine.State,
+	watch:        Watch,
 	host:         service.Host,
 	services:     []Running_Service,
 	workers:      tasks.Pool,
@@ -74,6 +78,7 @@ start :: proc(options: Options, allocator := context.allocator) -> ^Server {
 	arenas.init(&server.indexes, index.ARENA_LIMITS)
 	workspace.init_sources(&server.sources, &server.files)
 	sema.init_cache(&server.semantics)
+	start_watching(server)
 	tasks.start(&server.workers, options.worker_count)
 	init_inbox(&server.inbox)
 	server.running.jobs = make([dynamic]^Job)

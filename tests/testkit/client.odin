@@ -2,6 +2,7 @@ package testkit
 
 import "../../src/features"
 import "../../src/lsp"
+import "../../src/machine"
 import "../../src/request"
 import "../../src/server"
 import "../../src/service"
@@ -71,6 +72,7 @@ Options :: struct {
 	lacks_commands:         bool,
 	lacks_literals:         bool,
 	lacks_disabled_actions: bool,
+	reader:                 machine.Reader,
 	allocator:              runtime.Allocator,
 }
 
@@ -129,6 +131,7 @@ connect_in_process :: proc(t: ^testing.T, files: []Project_File, options: Option
 		services     = slice.clone(options.services, client.allocator),
 		worker_count = options.worker_count,
 		output       = {client, receive_body},
+		reader       = options.reader,
 	}
 	client.transport = {
 		data = server.start(server_options, options.allocator),

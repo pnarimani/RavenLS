@@ -2,6 +2,8 @@ package unit_tests
 
 import "../../src/arenas"
 import "../../src/cancellation"
+import "../../src/machine"
+import "../../src/services/checking"
 import "../../src/snapshot"
 import "../../src/syntax"
 import "../../src/workspace"
@@ -151,6 +153,13 @@ mistakes_in_the_configuration_are_explained :: proc(t: ^testing.T) {
 		{`{"format": {"line_width": 5}}`, `format setting "line_width" must be between 20 and 1000`},
 		{`{"format": {"tab_width": "4"}}`, `format setting "tab_width" must be between 1 and 16`},
 		{`{"format": {"alignment": ""}}`, `format setting "alignment" must be one of ["keep", "always", "never"]`},
+		{`{"check_delay": -1}`, `setting "check_delay" must be between 0 and 5000`},
+		{`{"check_delay": 5001}`, `setting "check_delay" must be between 0 and 5000`},
+		{`{"check_delay": 0.5}`, `setting "check_delay" must be between 0 and 5000`},
+		{`{"check_delay": "50"}`, `setting "check_delay" must be between 0 and 5000`},
+		{`{"check_delay": {"battery": 5001}}`, `setting "check_delay.battery" must be between 0 and 5000`},
+		{`{"check_delay": {"plugged_in": "fast"}}`, `setting "check_delay.plugged_in" must be between 0 and 5000`},
+		{`{"check_delay": {"mains": 5}}`, `unknown setting "check_delay.mains"`},
 		{`{"inlay_hint_types": true}`, `unknown setting "inlay_hint_types"`},
 		{`{"inlay_hints": {"loops": true}}`, `unknown setting "loops"`},
 		{`{"inlay_hints": {"loop_types": 1}}`, `has the wrong type`},
@@ -161,6 +170,42 @@ mistakes_in_the_configuration_are_explained :: proc(t: ^testing.T) {
 		defer close_project(&project)
 		found := len(project.settings.problems) == 1 && strings.contains(project.settings.problems[0], c.problem)
 		testing.expectf(t, found, "%s: expected a problem about %q, got %q", c.config, c.problem, project.settings.problems)
+	}
+}
+
+@(test)
+the_pause_before_a_check_follows_the_power_unless_it_is_configured :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	Case :: struct {
+		config:   string,
+		power:    machine.Power,
+		expected: int,
+	}
+	for c in ([]Case {
+			{`{}`, .Unknown, 150},
+			{`{}`, .Battery, 150},
+			{`{}`, .Plugged_In, 50},
+			{`{"check_delay": null}`, .Plugged_In, 50},
+			{`{"check_delay": 0}`, .Battery, 0},
+			{`{"check_delay": 700}`, .Plugged_In, 700},
+			{`{"check_delay": 700}`, .Battery, 700},
+			{`{"check_delay": 9000}`, .Plugged_In, 50},
+			{`{"check_delay": {"plugged_in": 30, "battery": 300}}`, .Plugged_In, 30},
+			{`{"check_delay": {"plugged_in": 30, "battery": 300}}`, .Battery, 300},
+			{`{"check_delay": {"plugged_in": 30, "battery": 300}}`, .Unknown, 300},
+			{`{"check_delay": {"plugged_in": 0}}`, .Plugged_In, 0},
+			{`{"check_delay": {"plugged_in": 30}}`, .Battery, 150},
+			{`{"check_delay": {"battery": 300}}`, .Plugged_In, 50},
+			{`{"check_delay": {"battery": null}}`, .Battery, 150},
+			{`{"check_delay": {}}`, .Plugged_In, 50},
+			{`{"check_delay": {"plugged_in": 30, "battery": 9000}}`, .Plugged_In, 30},
+			{`{"check_delay": {"plugged_in": 30, "battery": 9000}}`, .Battery, 150},
+		}) {
+		project: Project
+		open_project(t, &project, strings.concatenate({"\n=== ravenls.json\n", c.config, "\n"}))
+		defer close_project(&project)
+		pause := checking.typing_pause(project.settings, c.power)
+		testing.expectf(t, pause == time.Duration(c.expected) * time.Millisecond, "%s with %v: %v", c.config, c.power, pause)
 	}
 }
 
@@ -398,6 +443,44 @@ the_cache_does_not_search_for_room_while_everything_is_in_use :: proc(t: ^testin
 		workspace.return_source(&disk.sources, file)
 	}
 	testing.expect(t, workspace.loaded_memory(&disk.sources) <= 2 * disk.sources.budget)
+}
+
+@(test)
+a_lower_budget_gives_files_back_without_a_request :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	FILE_COUNT :: 60
+	disk: Disk
+	open_disk(t, &disk, "package game\n")
+	defer close_disk(t, &disk)
+	path_of :: proc(disk: ^Disk, i: int) -> string {
+		return join(disk.directory, fmt.tprintf("file_%d.odin", i))
+	}
+	used: ^syntax.File
+	for i in 0 ..< FILE_COUNT {
+		testkit.write_file(disk.directory, fmt.tprintf("file_%d.odin", i), "package game\n")
+		file := workspace.load_source(&disk.sources, path_of(&disk, i))
+		if i == 0 {
+			used = file
+		} else {
+			workspace.return_source(&disk.sources, file)
+		}
+	}
+	one_file := workspace.loaded_memory(&disk.sources) / FILE_COUNT
+	workspace.limit_sources(&disk.sources, 3 * one_file)
+	newest := workspace.load_source(&disk.sources, path_of(&disk, FILE_COUNT - 1))
+	workspace.return_source(&disk.sources, newest)
+	testing.expect(t, workspace.loaded_memory(&disk.sources) > 40 * one_file, "one file waited until all others were released")
+	workspace.trim_sources(&disk.sources)
+	testing.expect_value(t, workspace.loaded_memory(&disk.sources), 3 * one_file)
+	testing.expect(t, workspace.is_source_loaded(&disk.sources, path_of(&disk, 0)), "a file in use was forgotten")
+	testing.expect(t, workspace.is_source_loaded(&disk.sources, path_of(&disk, FILE_COUNT - 1)), "the newest file was forgotten")
+
+	workspace.limit_sources(&disk.sources, 0)
+	workspace.trim_sources(&disk.sources)
+	testing.expect_value(t, workspace.loaded_memory(&disk.sources), one_file)
+	workspace.return_source(&disk.sources, used)
+	workspace.trim_sources(&disk.sources)
+	testing.expect_value(t, workspace.loaded_memory(&disk.sources), 0)
 }
 
 @(test)

@@ -17,7 +17,7 @@ FORMAT_BLANK_LINES :: Benchmark{"format 5,000 lines that need blank lines after 
 FORMAT_LINE_BREAK :: Benchmark{"format after typing a line break", Latency{5 * time.Millisecond, 1_000, format_after_line_break}}
 FORMAT_BRACE :: Benchmark{"format after typing a closing brace", Latency{5 * time.Millisecond, 1_000, format_after_brace}}
 FORMAT_WIDE_TABLE :: Benchmark{"format a table of 300 rows with 600 columns", Latency{600 * time.Millisecond, 20, format_wide_table}}
-FORMAT_MEMORY :: Benchmark{"memory of a server that formats", Memory{300 << 20, format_long_files}}
+FORMAT_MEMORY :: Benchmark{"memory of a server that formats", Memory{LOW_MEMORY, format_long_files}}
 
 @(private = "file")
 URI :: "file:///bench.odin"
@@ -40,7 +40,7 @@ open_editor :: proc(editor: ^Editor, code: string, folder := "") -> bool {
 		editor.length = len(body)
 		sync.post(&editor.answered)
 	}
-	editor.running = server.start({FEATURES, nil, 8, {editor, note_answer}})
+	editor.running = server.start({FEATURES, nil, 8, {editor, note_answer}, simulated_machine()})
 	params: lsp.Initialize_Params
 	if folder != "" {
 		params.workspace_folders = []lsp.Workspace_Folder{{workspace.uri_from_path(folder, context.temp_allocator), "bench"}}

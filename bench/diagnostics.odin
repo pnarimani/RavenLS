@@ -11,8 +11,8 @@ import "core:strings"
 import "core:time"
 
 EDIT_TO_SYNTAX_ERRORS :: Benchmark{"edit to published syntax errors", Latency{5 * time.Millisecond, 2_000, edit_to_syntax_errors}}
-EDIT_TO_CHECK :: Benchmark{"edit to the call that starts the check", Latency{checking.TYPING_PAUSE + 5 * time.Millisecond, 120, edit_to_check}}
-EDIT_TO_COMPILER_ERRORS :: Benchmark{"edit to compiler errors, small package", Latency{300 * time.Millisecond, 120, edit_to_compiler_errors}}
+EDIT_TO_CHECK :: Benchmark{"edit to the call that starts the check", Latency{checking.PLUGGED_IN_PAUSE + 5 * time.Millisecond, 120, edit_to_check}}
+EDIT_TO_COMPILER_ERRORS :: Benchmark{"edit to compiler errors, small package", Latency{200 * time.Millisecond, 120, edit_to_compiler_errors}}
 
 DIAGNOSTICS_MEMORY :: Benchmark{"memory for 5,000 edits with errors", Memory{150 << 20, edit_with_errors}}
 

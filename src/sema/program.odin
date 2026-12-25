@@ -313,9 +313,9 @@ make_room :: proc(c: ^Program) {
 }
 
 @(private)
-forget_surplus_programs :: proc(cache: ^Cache, running: ^Program = nil, running_memory := 0, budget := 0) {
+forget_surplus_programs :: proc(cache: ^Cache, running: ^Program = nil, running_memory := 0, budget: int) {
 	for {
-		surplus := take_surplus_program(cache, running, running_memory, budget if budget > 0 else cache.budget)
+		surplus := take_surplus_program(cache, running, running_memory, budget)
 		if surplus == nil {
 			return
 		}
@@ -334,7 +334,7 @@ take_surplus_program :: proc(cache: ^Cache, running: ^Program, running_memory, b
 	for idle in cache.idle {
 		total += idle.idle_memory
 	}
-	is_full := len(cache.idle) > MAX_IDLE_PROGRAMS || total > budget && memory_of_programs(cache, running) > budget
+	is_full := len(cache.idle) > cache.max_idle || total > budget && memory_of_programs(cache, running) > budget
 	return pop_front(&cache.idle) if is_full else nil
 }
 

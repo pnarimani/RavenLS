@@ -32,6 +32,7 @@ open_document :: proc(server: ^Server, item: lsp.Text_Document_Item) {
 		document.tabs = make([dynamic]Tab)
 		server.state.documents[document.path] = document
 		drop_listings(&server.state)
+		load_later(&server.state, path)
 	}
 	if index, is_known := find_tab(document, item.uri); is_known {
 		bring_to_front(document, index)

@@ -25,9 +25,6 @@ TYPED_TO_LOOK_FAR :: 2
 LOAD_BUDGET :: 384 << 10
 
 @(private = "file")
-KEPT_AFTER_METHODS :: 80 << 20
-
-@(private = "file")
 AFTER_ALL_MEMBERS :: -4 * index.CLASS
 
 @(private = "file")
@@ -88,7 +85,6 @@ offer_methods :: proc(c: ^Completer, expression: ^ast.Expr) {
 	if c.slot != .Member || !can_hold_a_call(c, expression) || c.ctx.client.keeps_text && is_followed_by(c, "(") || !is_index_ready(c) {
 		return
 	}
-	sema.keep_at_most(c.session, KEPT_AFTER_METHODS)
 	receiver: Receiver
 	receiver.start, receiver.end = expression.pos.offset, expression.end.offset
 	receiver.analysis = sema.receiver_between(c.session, c.ctx.file, receiver.start, receiver.end) or_else {}

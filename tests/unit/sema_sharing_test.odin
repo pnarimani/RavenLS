@@ -4,6 +4,7 @@ import "../../src/arenas"
 import "../../src/cancellation"
 import "../../src/sema"
 import "../../src/snapshot"
+import "../../src/syntax"
 import "../testkit"
 import "base:runtime"
 import "core:mem"
@@ -242,6 +243,37 @@ a_full_cache_keeps_what_the_last_request_builds_on :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_lower_limit_gives_packages_back_without_a_request :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	shared := open_shared()
+	defer close_shared(shared)
+	cache := &shared.resolver.cache
+	second: Second_Request
+	begin_second_request(shared, &second)
+	read_library(&second.session, "vendor/raylib")
+	visit_packages(shared)
+	end_second_request(&second)
+	testkit.end_resolving(shared.resolver)
+	testing.expect_value(t, len(cache.idle), 2)
+	roomy := sema.idle_memory(cache)
+
+	sema.limit_cache(cache, 6 << 20, 64 << 10, 1)
+	testing.expect_value(t, sema.idle_memory(cache), roomy)
+	sema.trim_cache(cache)
+	testing.expect_value(t, len(cache.idle), 1)
+	testing.expect(t, sema.idle_memory(cache) > 0)
+	testing.expect(t, sema.idle_memory(cache) <= 6 << 20)
+	testing.expect(t, sema.remembered_declarations(cache) <= 64 << 10)
+
+	sema.limit_cache(cache, 0, 0, 1)
+	sema.trim_cache(cache)
+	testing.expect_value(t, sema.idle_memory(cache), 0)
+	testing.expect_value(t, sema.remembered_declarations(cache), 0)
+	testkit.begin_resolving(shared.resolver)
+	testing.expect(t, symbol_named(shared, &shared.resolver.session, "", "main") != nil)
+}
+
+@(test)
 one_huge_request_does_not_fill_the_cache :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	shared := open_shared()
@@ -432,4 +464,37 @@ a_growing_request_replaces_idle_programs :: proc(t: ^testing.T) {
 	read_library(&shared.resolver.session, "core/net")
 	read_library(&shared.resolver.session, "core/strings")
 	testing.expect_value(t, len(shared.resolver.cache.idle), 0)
+}
+
+@(test)
+only_the_declarations_used_last_are_kept_for_a_file :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	shared := open_shared()
+	defer close_shared(shared)
+	resolver := shared.resolver
+	cache := &resolver.cache
+	names_with :: proc(shared: Shared, file: ^syntax.File) -> int {
+		view := shared.resolver.view^
+		view.open_files = {file}
+		files := snapshot.begin_files(&view)
+		defer snapshot.end_files(&files)
+		session := new(sema.Session)
+		session^ = sema.begin(&files, &shared.resolver.cache, &shared.resolver.token)
+		defer sema.end(session)
+		return len(sema.names_in(session, file))
+	}
+	path := testkit.path_in(resolver.directory, "main.odin")
+	old := syntax.create(&resolver.documents, path, 1, "package game\n\nfirst :: 1\n")
+	new := syntax.create(&resolver.documents, path, 2, "package game\n\nfirst :: 1\nsecond :: 2\n")
+	defer syntax.release(old)
+	defer syntax.release(new)
+	testing.expect_value(t, names_with(shared, old), 1)
+	testing.expect(t, old.id in cache.known)
+	testing.expect_value(t, names_with(shared, new), 2)
+	testing.expect(t, new.id in cache.known && old.id not_in cache.known)
+	testing.expect_value(t, names_with(shared, old), 1)
+	testing.expect(t, old.id in cache.known && new.id not_in cache.known)
+	testing.expect_value(t, names_with(shared, new), 2)
+	testing.expect(t, new.id in cache.known && old.id not_in cache.known)
+	testing.expect_value(t, len(cache.newest), len(cache.known))
 }

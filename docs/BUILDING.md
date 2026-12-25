@@ -47,6 +47,7 @@ The Neovim configuration needs no build.
 | `make unit ONLY=unit_tests.some_test` | One test. `integration` and `e2e` work the same way |
 | `make asan`, `make tsan` | The tests with the address or thread sanitizer |
 | `make bench` | The [benchmarks](../bench), which fail when a limit is missed |
+| `make bench ONLY='edit to hover\|edit to members'` | Only the benchmarks whose name contains one of these |
 | `make all` | A debug build and all of the above |
 | `make libraries` | Formats all of `base`, `core` and `vendor` and checks the result |
 | `make semantics` | Compares what names mean to RavenLS and to the compiler |

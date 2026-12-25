@@ -9,6 +9,7 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:sync"
+import "core:time"
 
 CONFIG_NAME :: "ravenls.json"
 
@@ -28,6 +29,11 @@ Define :: struct {
 	value: string,
 }
 
+Check_Delay :: struct {
+	plugged_in: Maybe(time.Duration),
+	battery:    Maybe(time.Duration),
+}
+
 Settings :: struct {
 	roots:                  []string,
 	odin_root:              string,
@@ -40,6 +46,7 @@ Settings :: struct {
 	hints:                  Inlay_Hints,
 	greys_inactive:         bool,
 	warns_about_coroutines: bool,
+	check_delay:            Check_Delay,
 	problems:               []string,
 	is_readable:            bool,
 	arena:                  ^virtual.Arena,
@@ -59,7 +66,11 @@ Config_File :: struct {
 	inlay_hints:           Inlay_Hints_Config,
 	grey_inactive_code:    bool,
 	warn_about_coroutines: bool,
+	check_delay:           json.Value,
 }
+
+@(private = "file")
+LONGEST_CHECK_DELAY :: 5_000
 
 @(private = "file")
 DEFAULT_CONFIG :: Config_File {
@@ -113,8 +124,39 @@ load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
 	settings.hints = read_hints(config.inlay_hints)
 	settings.greys_inactive = config.grey_inactive_code
 	settings.warns_about_coroutines = config.warn_about_coroutines
+	settings.check_delay = read_check_delay(config.check_delay, &problems)
 	settings.problems = problems[:]
 	return settings
+}
+
+@(private = "file")
+read_check_delay :: proc(value: json.Value, problems: ^[dynamic]string) -> (delay: Check_Delay) {
+	places, has_places := value.(json.Object)
+	if !has_places {
+		both := read_delay("check_delay", value, problems)
+		return {both, both}
+	}
+	for name in places {
+		if name != "plugged_in" && name != "battery" {
+			append(problems, fmt.aprintf("%s: unknown setting \"check_delay.%s\"", CONFIG_NAME, name))
+		}
+	}
+	delay.plugged_in = read_delay("check_delay.plugged_in", places["plugged_in"], problems)
+	delay.battery = read_delay("check_delay.battery", places["battery"], problems)
+	return
+}
+
+@(private = "file")
+read_delay :: proc(name: string, value: json.Value, problems: ^[dynamic]string) -> Maybe(time.Duration) {
+	if is_unset(value) {
+		return nil
+	}
+	number, is_number := whole_number(value)
+	if !is_number || number < 0 || number > LONGEST_CHECK_DELAY {
+		append(problems, fmt.aprintf("%s: setting %q must be between 0 and %d", CONFIG_NAME, name, LONGEST_CHECK_DELAY))
+		return nil
+	}
+	return time.Duration(number) * time.Millisecond
 }
 
 retain_settings :: proc(settings: ^Settings) -> ^Settings {
