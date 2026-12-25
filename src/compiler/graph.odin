@@ -50,6 +50,7 @@ Code_File :: struct {
 	is_buildable:  bool,
 	is_open:       bool,
 	is_broken:     bool,
+	is_rejected:   bool,
 	is_checked:    bool,
 }
 
@@ -298,7 +299,7 @@ refresh_tainted :: proc(graph: ^Graph) {
 
 @(private = "file")
 breaks_the_check :: proc(file: Code_File) -> bool {
-	return file.is_broken && file.is_buildable
+	return file.is_broken && file.is_buildable || file.is_rejected
 }
 
 @(private = "file")
@@ -544,6 +545,31 @@ mark_imported :: proc(graph: ^Graph, mark: int) {
 					append(&waiting, imported)
 				}
 			}
+		}
+	}
+}
+
+@(private)
+forget_broken :: proc(graph: ^Graph, check: Check) {
+	mark := next_mark(graph)
+	for node in check.nodes {
+		if check.single_file == "" {
+			node.mark = mark
+			continue
+		}
+		if file := find_file(node, check.single_file); file != nil {
+			file.is_broken = false
+			file.is_rejected = false
+			for imported in file.imports {
+				imported.mark = mark
+			}
+		}
+	}
+	mark_imported(graph, mark)
+	for node in marked_nodes(graph, mark) {
+		for &file in node.files {
+			file.is_broken = false
+			file.is_rejected = false
 		}
 	}
 }

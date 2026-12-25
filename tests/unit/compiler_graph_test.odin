@@ -348,6 +348,45 @@ a_syntax_error_does_not_prove_that_a_folder_is_one_package :: proc(t: ^testing.T
 	testing.expect_value(t, check_everything(&trial), "mixed, mixed/one.odin")
 }
 
+@(test)
+a_fixed_library_no_longer_holds_back_its_importers :: proc(t: ^testing.T) {
+	trial: Trial_Workspace
+	open_workspace(&trial, t, "\n=== app/app.odin\npackage app\nimport \"core:fmt\"\n=== game/game.odin\npackage game\n")
+	defer close_workspace(&trial)
+	want_packages(&trial, "app", "game")
+	strconv := testkit.path_in(trial.view.settings.odin_root, "core/strconv/strconv.odin", context.temp_allocator)
+	check, _ := compiler.next_check(&trial.graph, trial.view, {.Several_Packages})
+	compiler.finish_check(&trial.graph, trial.view, check, {strconv})
+	testing.expect_value(t, check_everything(&trial), "game")
+	want_packages(&trial, "app", "game")
+	testing.expect_value(t, check_everything(&trial), "game, app")
+	want_packages(&trial, "app", "game")
+	testing.expect_value(t, check_everything(&trial), "app game")
+}
+
+@(test)
+a_broken_file_for_no_target_only_holds_back_its_importers :: proc(t: ^testing.T) {
+	trial: Trial_Workspace
+	open_workspace(&trial, t, "\n=== bad/bad.odin\n#+build linux nonsense\npackage bad\n=== one/one.odin\npackage one\nimport \"../bad\"\n=== two/two.odin\npackage two\nimport \"../bad\"\n=== tools/tools.odin\npackage tools\n")
+	defer close_workspace(&trial)
+	want_packages(&trial, "one", "two", "tools")
+	check, _ := compiler.next_check(&trial.graph, trial.view, {.Several_Packages})
+	testing.expect_value(t, len(check.packages), 3)
+	compiler.finish_check(&trial.graph, trial.view, check, {path_of(&trial, "bad/bad.odin")})
+	testing.expect_value(t, check_everything(&trial), "tools")
+}
+
+@(test)
+a_mistyped_package_name_does_not_split_a_package :: proc(t: ^testing.T) {
+	trial: Trial_Workspace
+	open_workspace(&trial, t, "\n=== game/a.odin\npackage gmae\n=== game/game.odin\npackage game\nmain :: proc() {}\n=== game/player.odin\npackage game\n")
+	defer close_workspace(&trial)
+	want_packages(&trial, "game")
+	trial.graph.checks_closed_programs = true
+	trial.conflicts = {"game/game.odin"}
+	testing.expect_value(t, check_everything(&trial), "game")
+}
+
 @(private = "file")
 SCRIPTS :: `
 === scripts/build.odin
@@ -360,6 +399,7 @@ main :: proc() {}
 package one
 === mixed/two.odin
 package two
+main :: proc() {}
 === game/game.odin
 package game
 main :: proc() {}

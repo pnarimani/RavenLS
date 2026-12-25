@@ -11,6 +11,15 @@ Run :: struct {
 	slot:          ^Process_Slot,
 }
 
+changed_since :: proc(stamps: map[string]workspace.Stamp) -> bool {
+	for path, stamp in stamps {
+		if now, _ := workspace.stamp_of(path); now != stamp {
+			return true
+		}
+	}
+	return false
+}
+
 Prepared :: struct {
 	check:   Check,
 	covered: []string,

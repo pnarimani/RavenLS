@@ -60,6 +60,9 @@ next_check :: proc(graph: ^Graph, view: ^snapshot.View, abilities: Abilities, al
 }
 
 finish_check :: proc(graph: ^Graph, view: ^snapshot.View, check: Check, broken_paths: []string) {
+	if len(broken_paths) == 0 {
+		forget_broken(graph, check)
+	}
 	if check.single_file != "" {
 		if file := find_file(check.nodes[0], check.single_file); file != nil {
 			file.is_checked = true
@@ -113,6 +116,7 @@ mark_broken_file :: proc(graph: ^Graph, path: string) -> (is_known: bool) {
 	for _, node in graph.nodes {
 		if file := find_file(node, path); file != nil {
 			file.is_broken = true
+			file.is_rejected = !file.is_buildable
 			is_known = true
 		}
 	}
