@@ -371,6 +371,25 @@ extract_parameter_refuses_arguments_that_cannot_be_evaluated_twice :: proc(t: ^t
 }
 
 @(test)
+extract_parameter_refuses_to_replace_a_later_value_of_a_call_with_the_default :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, EXTRACT_PARAMETER, "the argument of 'c' is one of several values", `
+ package game
+
+ pair :: proc() -> (int, int) {
+ 	return 3, 4
+ }
+
+ f :: proc(a: int, b: int = 1, c: int = 2) -> int {
+ 	return a + b + <sel|c * 10|>
+ }
+
+ run :: proc() {
+ 	_ = f(0, pair())
+ }
+`, is_indexed = true)
+}
+
+@(test)
 extract_parameter_refuses_values_that_need_a_constant :: proc(t: ^testing.T) {
 	expect_refused_refactoring(t, EXTRACT_PARAMETER, "a constant can only be indexed with a constant", `
  package game

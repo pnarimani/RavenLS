@@ -426,14 +426,13 @@ write_value :: proc(r: ^Refactoring, written: ^refactor.Text, work: ^File_Work, 
 		replacement: ^ast.Expr
 		from_file := work.file
 		for argument in arguments {
-			if parameter_of(r.signature, argument) != use.index {
-				continue
-			}
-			if argument.name == "" && argument.count > 1 {
+			if argument.name == "" && argument.count > 1 && argument.slot <= use.index && use.index < argument.slot + argument.count {
 				refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("the argument of '%s' is one of several values", parameter.name))
 				return
 			}
-			replacement = argument.value
+			if parameter_of(r.signature, argument) == use.index {
+				replacement = argument.value
+			}
 		}
 		is_default := replacement == nil
 		if is_default {
