@@ -1,4 +1,4 @@
-package odinls
+package ravenls
 
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser

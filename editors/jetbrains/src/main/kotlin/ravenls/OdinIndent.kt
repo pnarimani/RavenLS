@@ -1,4 +1,4 @@
-package odinls
+package ravenls
 
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.project.Project

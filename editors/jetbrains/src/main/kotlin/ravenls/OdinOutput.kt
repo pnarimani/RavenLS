@@ -1,4 +1,4 @@
-package odinls
+package ravenls
 
 import com.intellij.execution.filters.TextConsoleBuilderFactory
 import com.intellij.execution.process.ProcessEvent
@@ -105,7 +105,7 @@ class OdinOutput(private val project: Project) : Disposable {
 }
 
 fun showOdinOutput(project: Project) {
-	val window = ToolWindowManager.getInstance(project).getToolWindow("odinls") ?: return
+	val window = ToolWindowManager.getInstance(project).getToolWindow("RavenLS") ?: return
 	window.isAvailable = true
 	window.activate(null)
 }

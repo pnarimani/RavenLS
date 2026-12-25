@@ -1,4 +1,4 @@
-package odinls
+package ravenls
 
 import com.intellij.openapi.extensions.PluginAware
 import com.intellij.openapi.extensions.PluginDescriptor

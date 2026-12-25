@@ -1,4 +1,4 @@
-package odinls
+package ravenls
 
 import com.intellij.ide.trustedProjects.TrustedProjectsListener
 import com.intellij.openapi.actionSystem.ActionUpdateThread

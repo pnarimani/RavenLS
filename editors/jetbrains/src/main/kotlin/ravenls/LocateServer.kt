@@ -1,4 +1,4 @@
-package odinls
+package ravenls
 
 import java.io.File
 import java.nio.file.Files
@@ -9,7 +9,7 @@ class Surroundings(val project: Path?, val home: Path, val searchPath: String, v
 
 fun locateServer(setting: String, surroundings: Surroundings): Path? {
 	val project = surroundings.project
-	val wanted = setting.trim().ifEmpty { "odinls" }
+	val wanted = setting.trim().ifEmpty { "ravenls" }
 		.replace("\${workspaceFolder}", project?.toString() ?: ".")
 	val isBareName = wanted.none { it == '/' || it == '\\' }
 	val candidates = when {

@@ -1,4 +1,4 @@
-package odinls
+package ravenls
 
 import com.intellij.openapi.components.service
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
@@ -24,16 +24,16 @@ class OdinConfigurable : Configurable {
 			row("Language server:") {
 				cell(path)
 					.align(AlignX.FILL)
-					.comment("The odinls program. A bare name is searched on the PATH, a relative path starts at the project folder, and ~ is your home folder.")
+					.comment("The RavenLS program. A bare name is searched on the PATH, a relative path starts at the project folder, and ~ is your home folder.")
 			}
 			row("Arguments:") {
 				cell(arguments)
 					.align(AlignX.FILL)
-					.comment("Passed to the program. odinls needs none.")
+					.comment("Passed to the program. RavenLS needs none.")
 			}
 			row("Trace:") {
 				cell(trace)
-					.comment("messages or verbose writes what the IDE and the server tell each other to the odinls output.")
+					.comment("messages or verbose writes what the IDE and the server tell each other to the RavenLS output.")
 			}
 		}
 	}

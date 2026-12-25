@@ -1,4 +1,4 @@
-package odinls
+package ravenls
 
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.LocalFileSystem
@@ -8,7 +8,7 @@ fun rootOf(project: Project, file: VirtualFile): VirtualFile? =
 	file.takeUnless(::isBelowOdinRoot)?.let(::markedRoot) ?: project.basePath?.let(LocalFileSystem.getInstance()::findFileByPath)
 
 private fun markedRoot(file: VirtualFile): VirtualFile? =
-	foldersAbove(file).find { it.findChild("odinls.json") != null } ?: foldersAbove(file).find { it.findChild(".git") != null }
+	foldersAbove(file).find { it.findChild("ravenls.json") != null } ?: foldersAbove(file).find { it.findChild(".git") != null }
 
 private fun isBelowOdinRoot(file: VirtualFile): Boolean =
 	foldersAbove(file).any { it.findFileByRelativePath("base/runtime")?.isDirectory == true && it.findChild("core")?.isDirectory == true }

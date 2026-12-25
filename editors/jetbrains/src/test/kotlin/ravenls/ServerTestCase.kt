@@ -1,4 +1,4 @@
-package odinls
+package ravenls
 
 import com.intellij.openapi.components.service
 import com.intellij.openapi.fileEditor.FileDocumentManager
@@ -28,7 +28,7 @@ abstract class ServerTestCase : UsefulTestCase() {
 
 	override fun setUp() {
 		super.setUp()
-		folder = Files.createTempDirectory("odinls").toRealPath()
+		folder = Files.createTempDirectory("ravenls").toRealPath()
 		FileUtil.copyDir(EDITORS.resolve("tests/project").toFile(), folder.resolve("project").toFile())
 		val factory = IdeaTestFixtureFactory.getFixtureFactory()
 		val builder = factory.createFixtureBuilder("project", folder, true)
@@ -95,8 +95,8 @@ abstract class ServerTestCase : UsefulTestCase() {
 	}
 
 	protected companion object {
-		val EDITORS: Path = Path.of(System.getProperty("odinls.editors"))
-		val CANNED: String = System.getProperty("odinls.canned")
-		val REAL: String = System.getProperty("odinls.real")
+		val EDITORS: Path = Path.of(System.getProperty("ravenls.editors"))
+		val CANNED: String = System.getProperty("ravenls.canned")
+		val REAL: String = System.getProperty("ravenls.real")
 	}
 }

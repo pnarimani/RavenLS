@@ -1,4 +1,4 @@
-package odinls
+package ravenls
 
 import com.intellij.openapi.fileTypes.FileType
 import com.intellij.openapi.util.IconLoader
@@ -22,4 +22,4 @@ object OdinFileType : FileType, TextMateBackedFileType {
 
 val VirtualFile.isOdin get() = extension == "odin"
 
-val VirtualFile.isOdinSettings get() = name == "odinls.json"
+val VirtualFile.isOdinSettings get() = name == "ravenls.json"

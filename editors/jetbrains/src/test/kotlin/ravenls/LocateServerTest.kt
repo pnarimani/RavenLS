@@ -1,4 +1,4 @@
-package odinls
+package ravenls
 
 import com.intellij.util.io.delete
 import junit.framework.TestCase
@@ -10,7 +10,7 @@ class LocateServerTest : TestCase() {
 	private lateinit var home: Path
 
 	override fun setUp() {
-		home = Files.createTempDirectory("odinls")
+		home = Files.createTempDirectory("ravenls")
 	}
 
 	override fun tearDown() {
@@ -29,10 +29,10 @@ class LocateServerTest : TestCase() {
 		locateServer(setting, Surroundings(project, home, searchPath.joinToString(File.pathSeparator), isWindows = false))
 
 	fun `test a bare name is searched on the path`() {
-		val expected = program("second/odinls")
-		assertEquals(expected, locate("odinls", "$home/first", "$home/second"))
+		val expected = program("second/ravenls")
+		assertEquals(expected, locate("ravenls", "$home/first", "$home/second"))
 		assertEquals(expected, locate("  ", "$home/first", "$home/second"))
-		assertNull(locate("odinls", "$home/first"))
+		assertNull(locate("ravenls", "$home/first"))
 	}
 
 	fun `test relative folders on the path are ignored`() {
@@ -40,28 +40,28 @@ class LocateServerTest : TestCase() {
 	}
 
 	fun `test the home folder and full paths are understood`() {
-		val expected = program("tools/odinls")
-		assertEquals(expected, locate("~/tools/odinls"))
+		val expected = program("tools/ravenls")
+		assertEquals(expected, locate("~/tools/ravenls"))
 		assertEquals(expected, locate(expected.toString()))
 	}
 
 	fun `test a relative path starts at the project folder`() {
-		val expected = program("work/tools/odinls")
-		assertEquals(expected, locate("tools/odinls", project = home.resolve("work")))
-		assertEquals(expected, locate("./tools/../tools/odinls", project = home.resolve("work")))
-		assertEquals(expected, locate("\${workspaceFolder}/tools/odinls", project = home.resolve("work")))
-		assertNull(locate("tools/odinls", "$home/work", project = home.resolve("elsewhere")))
+		val expected = program("work/tools/ravenls")
+		assertEquals(expected, locate("tools/ravenls", project = home.resolve("work")))
+		assertEquals(expected, locate("./tools/../tools/ravenls", project = home.resolve("work")))
+		assertEquals(expected, locate("\${workspaceFolder}/tools/ravenls", project = home.resolve("work")))
+		assertNull(locate("tools/ravenls", "$home/work", project = home.resolve("elsewhere")))
 	}
 
 	fun `test a relative path without a project starts at the home folder`() {
-		val expected = program("tools/odinls")
-		assertEquals(expected, locate("tools/odinls"))
+		val expected = program("tools/ravenls")
+		assertEquals(expected, locate("tools/ravenls"))
 	}
 
 	fun `test a bare name is never taken from the project folder`() {
-		program("odinls")
-		assertNull(locate("odinls", project = home))
-		assertNull(locate("odinls", ".", "", project = home))
+		program("ravenls")
+		assertNull(locate("ravenls", project = home))
+		assertNull(locate("ravenls", ".", "", project = home))
 	}
 
 	fun `test folders and files that cannot run are refused`() {
@@ -71,7 +71,7 @@ class LocateServerTest : TestCase() {
 	}
 
 	fun `test windows may leave out the ending`() {
-		val expected = program("odinls.exe")
-		assertEquals(expected, locateServer("~/odinls", Surroundings(null, home, "", isWindows = true)))
+		val expected = program("ravenls.exe")
+		assertEquals(expected, locateServer("~/ravenls", Surroundings(null, home, "", isWindows = true)))
 	}
 }

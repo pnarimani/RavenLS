@@ -1,4 +1,4 @@
-package odinls
+package ravenls
 
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
@@ -11,10 +11,10 @@ class OdinSettingsSchema : JsonSchemaProviderFactory, DumbAware {
 	override fun getProviders(project: Project) = listOf(object : JsonSchemaFileProvider {
 		override fun isAvailable(file: VirtualFile) = file.isOdinSettings
 
-		override fun getName() = "odinls"
+		override fun getName() = "RavenLS"
 
 		override fun getSchemaFile() =
-			JsonSchemaProviderFactory.getResourceFile(OdinSettingsSchema::class.java, "/schemas/odinls.schema.json")
+			JsonSchemaProviderFactory.getResourceFile(OdinSettingsSchema::class.java, "/schemas/ravenls.schema.json")
 
 		override fun getSchemaType() = SchemaType.embeddedSchema
 	})

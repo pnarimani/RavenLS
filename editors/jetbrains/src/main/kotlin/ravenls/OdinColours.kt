@@ -1,4 +1,4 @@
-package odinls
+package ravenls
 
 import com.intellij.openapi.editor.DefaultLanguageHighlighterColors
 import com.intellij.openapi.editor.colors.TextAttributesKey

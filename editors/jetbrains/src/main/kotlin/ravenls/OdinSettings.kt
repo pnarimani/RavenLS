@@ -1,4 +1,4 @@
-package odinls
+package ravenls
 
 import com.intellij.openapi.components.BaseState
 import com.intellij.openapi.components.RoamingType
@@ -14,16 +14,16 @@ enum class Trace {
 	override fun toString() = name.lowercase()
 }
 
-@State(name = "odinls", storages = [Storage("odinls.xml", roamingType = RoamingType.DISABLED)])
+@State(name = "ravenls", storages = [Storage("ravenls.xml", roamingType = RoamingType.DISABLED)])
 class OdinSettings : SimplePersistentStateComponent<OdinSettings.Values>(Values()) {
 	class Values : BaseState() {
-		var serverPath by string("odinls")
+		var serverPath by string("ravenls")
 		var serverArguments by string("")
 		var trace by enum(Trace.OFF)
 	}
 
 	var serverPath: String
-		get() = state.serverPath ?: "odinls"
+		get() = state.serverPath ?: "ravenls"
 		set(value) {
 			state.serverPath = value
 		}

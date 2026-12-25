@@ -1,4 +1,4 @@
-package odinls
+package ravenls
 
 import com.google.gson.Gson
 import com.intellij.ide.trustedProjects.TrustedProjects
@@ -25,7 +25,7 @@ class ServerTest : ServerTestCase() {
 		val main = open(folder.resolve("project/game/player.odin"))
 		assertEquals(folder.resolve("project"), rootOf(serverFor(main)))
 
-		write("project/tools/odinls.json", "{}")
+		write("project/tools/ravenls.json", "{}")
 		val tool = open(write("project/tools/source/tool.odin"))
 		assertEquals(folder.resolve("project/tools"), rootOf(serverFor(tool)))
 		assertSize(2, servers())
@@ -52,7 +52,7 @@ class ServerTest : ServerTestCase() {
 	}
 
 	fun `test a file without a marker belongs to the project folder`() {
-		val outside = Files.createTempDirectory(Path.of(System.getenv("TMPDIR") ?: "/tmp"), "odinls").toRealPath()
+		val outside = Files.createTempDirectory(Path.of(System.getenv("TMPDIR") ?: "/tmp"), "ravenls").toRealPath()
 		try {
 			VfsRootAccess.allowRootAccess(testRootDisposable, outside.toString())
 			PsiTestUtil.addContentRoot(fixture.module, file(outside))
@@ -67,7 +67,7 @@ class ServerTest : ServerTestCase() {
 	}
 
 	fun `test a restart keeps a server for each root`() {
-		write("project/tools/odinls.json", "{}")
+		write("project/tools/ravenls.json", "{}")
 		serverFor(open(write("project/tools/x.odin")))
 		serverFor(open(folder.resolve("project/main.odin")))
 		val before = servers()
@@ -81,9 +81,9 @@ class ServerTest : ServerTestCase() {
 
 	fun `test a restart does not look for the server while the UI thread waits`() {
 		val output = fixture.project.service<OdinOutput>()
-		service<OdinSettings>().serverPath = "/no/such/odinls"
+		service<OdinSettings>().serverPath = "/no/such/ravenls"
 		open(folder.resolve("project/main.odin"))
-		eventually("the first report") { "/no/such/odinls" in output.text }
+		eventually("the first report") { "/no/such/ravenls" in output.text }
 		service<OdinSettings>().serverPath = "/no/such/other"
 		WriteAction.run<RuntimeException> {
 			restartServers(fixture.project)
@@ -117,11 +117,11 @@ class ServerTest : ServerTestCase() {
 		runCatching {
 			ProgressManager.getInstance().runProcess({
 				indicator.cancel()
-				problems.missing("/no/such/odinls")
+				problems.missing("/no/such/ravenls")
 			}, indicator)
 		}
-		problems.missing("/no/such/odinls")
-		assertTrue(fixture.project.service<OdinOutput>().text, "/no/such/odinls" in fixture.project.service<OdinOutput>().text)
+		problems.missing("/no/such/ravenls")
+		assertTrue(fixture.project.service<OdinOutput>().text, "/no/such/ravenls" in fixture.project.service<OdinOutput>().text)
 	}
 
 	fun `test a missing program is reported once with a way out`() {
@@ -131,13 +131,13 @@ class ServerTest : ServerTestCase() {
 				messages += notification
 			}
 		})
-		service<OdinSettings>().serverPath = "/no/such/odinls"
+		service<OdinSettings>().serverPath = "/no/such/ravenls"
 		val main = open(folder.resolve("project/main.odin"))
 		eventually("a message") { messages.isNotEmpty() }
 		open(folder.resolve("project/game/player.odin"))
 		giveTime(1000)
 		assertSize(1, messages)
-		assertTrue(messages[0].content, "/no/such/odinls" in messages[0].content && "make release" in messages[0].content)
+		assertTrue(messages[0].content, "/no/such/ravenls" in messages[0].content && "make release" in messages[0].content)
 		assertEquals(listOf("Open Settings"), messages[0].actions.map { it.templateText })
 		assertEmpty(servers())
 
@@ -155,7 +155,7 @@ class ServerTest : ServerTestCase() {
 
 	fun `test the settings file alone starts the server and hears about mistakes`() {
 		service<OdinSettings>().serverPath = REAL
-		val settings = write("project/odinls.json", "{\"colour\": 1}")
+		val settings = write("project/ravenls.json", "{\"colour\": 1}")
 		open(settings)
 		eventually("the mistake in the output") { "unknown setting \"colour\"" in fixture.project.service<OdinOutput>().text }
 		val server = servers().single()
@@ -167,7 +167,7 @@ class ServerTest : ServerTestCase() {
 	fun `test a restart replaces the server`() {
 		val main = open(folder.resolve("project/main.odin"))
 		val before = serverFor(main)
-		fixture.performEditorAction("odinls.restart")
+		fixture.performEditorAction("ravenls.restart")
 		eventually("another server") {
 			servers().any { it !== before && it.state == LspServerState.Running }
 		}
@@ -178,7 +178,7 @@ class ServerTest : ServerTestCase() {
 		serverFor(open(folder.resolve("project/main.odin")))
 		val output = fixture.project.service<OdinOutput>()
 		eventually("the start in the output") { "$CANNED in ${folder.resolve("project")}" in output.text }
-		assertTrue(fixture.testAction(com.intellij.openapi.actionSystem.ActionManager.getInstance().getAction("odinls.output")).isEnabledAndVisible)
+		assertTrue(fixture.testAction(com.intellij.openapi.actionSystem.ActionManager.getInstance().getAction("ravenls.output")).isEnabledAndVisible)
 	}
 
 	fun `test the rename command goes to the character, not to the column`() {
@@ -188,7 +188,7 @@ class ServerTest : ServerTestCase() {
 		val line = code.lines().indexOfFirst { "value" in it }
 		val position = Position(line, code.lines()[line].indexOf("value"))
 		val place = TextDocumentPositionParams(TextDocumentIdentifier(server.descriptor.getFileUri(file)), position)
-		OdinCommands().executeCommand(server, file, Command("Rename", "odinls.rename", listOf(Gson().toJsonTree(place))))
+		OdinCommands().executeCommand(server, file, Command("Rename", "ravenls.rename", listOf(Gson().toJsonTree(place))))
 		val name = code.indexOf("value").let { it..it + "value".length }
 		eventually("the caret at the name", 10) { fixture.editor.caretModel.offset in name }
 	}

@@ -1,4 +1,4 @@
-package odinls
+package ravenls
 
 import com.intellij.markdown.utils.doc.DocMarkdownToHtmlConverter
 import com.intellij.model.Pointer

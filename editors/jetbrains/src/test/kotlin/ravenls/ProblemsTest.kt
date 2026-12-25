@@ -1,4 +1,4 @@
-package odinls
+package ravenls
 
 import com.intellij.notification.Notification
 import com.intellij.notification.Notifications
@@ -34,7 +34,7 @@ class ProblemsTest : ServerTestCase() {
 	}
 
 	fun `test a server that is too old is reported`() {
-		val answer = """{"jsonrpc":"2.0","id":"1","result":{"capabilities":{},"serverInfo":{"name":"odinls","version":"0.0.9"}}}"""
+		val answer = """{"jsonrpc":"2.0","id":"1","result":{"capabilities":{},"serverInfo":{"name":"ravenls","version":"0.0.9"}}}"""
 		service<OdinSettings>().serverPath = script(
 			"head -c 1 >/dev/null",
 			"printf 'Content-Length: ${answer.length}\\r\\n\\r\\n%s' '$answer'",

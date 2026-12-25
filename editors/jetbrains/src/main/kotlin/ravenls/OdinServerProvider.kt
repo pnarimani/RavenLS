@@ -1,4 +1,4 @@
-package odinls
+package ravenls
 
 import com.intellij.execution.ExecutionException
 import com.intellij.execution.configurations.GeneralCommandLine
@@ -58,7 +58,7 @@ class OdinServerProvider : LspServerSupportProvider {
 }
 
 private class OdinServer(project: Project, private val root: VirtualFile, private val program: Path) :
-	LspServerDescriptor(project, "odinls", root) {
+	LspServerDescriptor(project, "RavenLS", root) {
 	@Volatile
 	private var isInitialized = false
 	private val isEndReported = AtomicBoolean()

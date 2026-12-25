@@ -1,4 +1,4 @@
-package odinls
+package ravenls
 
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
@@ -148,7 +148,7 @@ class FeaturesTest : ServerTestCase() {
 	}
 
 	private fun checkCollection(row: Row) {
-		val config = folder.resolve("project/odinls.json")
+		val config = folder.resolve("project/ravenls.json")
 		val before = Files.readString(config)
 		fun isReported() = fixture.doHighlighting().any { "library collection" in it.description.orEmpty() }
 		eventually("the error about the collection") { isReported() }

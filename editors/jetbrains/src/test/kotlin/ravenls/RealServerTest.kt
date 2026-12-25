@@ -1,4 +1,4 @@
-package odinls
+package ravenls
 
 import com.intellij.codeInsight.folding.CodeFoldingManager
 import com.intellij.codeInsight.hint.ShowParameterInfoHandler

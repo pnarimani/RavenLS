@@ -68,6 +68,6 @@ if [ "$status" != 0 ]; then
 	exit "$status"
 fi
 if [ "$wanted" = zip ]; then
-	cp "$repository/bin/jetbrains/build/distributions/odinls-0.1.0.zip" "$repository/bin/odinls-jetbrains.zip"
-	echo "bin/odinls-jetbrains.zip"
+	cp "$repository/bin/jetbrains/build/distributions/ravenls-0.1.0.zip" "$repository/bin/ravenls-jetbrains.zip"
+	echo "bin/ravenls-jetbrains.zip"
 fi

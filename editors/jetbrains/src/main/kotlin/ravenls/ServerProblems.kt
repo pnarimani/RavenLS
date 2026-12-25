@@ -1,4 +1,4 @@
-package odinls
+package ravenls
 
 import com.intellij.notification.Notification
 import com.intellij.notification.NotificationAction
@@ -18,7 +18,7 @@ class ServerProblems(private val project: Project) {
 
 	@Synchronized
 	fun missing(setting: String) = reportOnce(
-		"The Odin language server was not found at \"$setting\". Build it with \"make release\" and choose bin/odinls in the settings.",
+		"The Odin language server was not found at \"$setting\". Build it with \"make release\" and choose bin/ravenls in the settings.",
 		openSettings(),
 	)
 
@@ -56,7 +56,7 @@ class ServerProblems(private val project: Project) {
 
 	private fun report(text: String, vararg actions: NotificationAction) {
 		project.service<OdinOutput>().print(text)
-		val notification = Notification("odinls", text, NotificationType.ERROR)
+		val notification = Notification("RavenLS", text, NotificationType.ERROR)
 		actions.forEach(notification::addAction)
 		notification.notify(project)
 	}

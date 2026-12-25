@@ -1,4 +1,4 @@
-package odinls
+package ravenls
 
 import com.google.gson.Gson
 import com.google.gson.JsonElement
@@ -19,7 +19,7 @@ import org.eclipse.lsp4j.TextDocumentPositionParams
 
 class OdinCommands : LspCommandsSupport() {
 	override fun executeCommand(server: LspServer, contextFile: VirtualFile, command: Command) {
-		if (command.command != "odinls.rename") {
+		if (command.command != "ravenls.rename") {
 			return super.executeCommand(server, contextFile, command)
 		}
 		val place = Gson().fromJson(command.arguments.single() as JsonElement, TextDocumentPositionParams::class.java)
