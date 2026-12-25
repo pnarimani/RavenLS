@@ -145,7 +145,7 @@ complete_field_tags :: proc(recorder: ^Recorder) {
 	cases := []Annotation_Case {
 		annotation_case("package game\n\nEntity :: struct {\n\tname: string `js<|>`\n}\n", `"label":"json"`),
 		annotation_case("package game\n\nEntity :: struct {\n\tname: string `json:\"name\" fm<|>`\n}\n", `"label":"fmt"`),
-		annotation_case("package game\n\nEntity :: struct {\n\tname: string `json:\"<|>\"`\n}\n", `"label":"omitempty"`),
+		annotation_case("package game\n\nEntity :: struct {\n\tname: string `json:\"name,<|>\"`\n}\n", `"label":"omitempty"`),
 	}
 	time_annotations(recorder, cases, false)
 }

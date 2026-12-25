@@ -178,7 +178,7 @@ offer_field_tag :: proc(c: ^Completer) {
 		return
 	}
 	if position.in_value {
-		if position.key == "json" {
+		if position.key == "json" && takes_omitempty(c, position) {
 			offer(c, {label = "omitempty", kind = .Value})
 		}
 		return
@@ -204,6 +204,22 @@ offer_field_tag :: proc(c: ^Completer) {
 			end     = position.key_end + int(position.has_colon),
 		})
 	}
+}
+
+@(private = "file")
+takes_omitempty :: proc(c: ^Completer, position: Tag_Position) -> bool {
+	before := c.text[position.key_start:c.start]
+	if !strings.contains_rune(before, ',') {
+		return false
+	}
+	options := strings.concatenate({before, c.text[c.end:max(c.end, position.key_end)]}, context.temp_allocator)
+	_, _ = strings.split_iterator(&options, ",")
+	for option in strings.split_iterator(&options, ",") {
+		if option == "omitempty" {
+			return false
+		}
+	}
+	return true
 }
 
 @(private = "file")

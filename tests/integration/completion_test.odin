@@ -228,3 +228,9 @@ completion_of_a_field_tag_key_keeps_the_value_in_half_typed_code :: proc(t: ^tes
 	defer testkit.stop_server(editor)
 	testkit.expect_completion_edit(editor, "json", "\n package game\n\n Entity :: struct {\n-\tname: string `js<|>:\"name\"\n+\tname: string `json:\"name\"\n\n main :: proc() {\n")
 }
+
+@(test)
+completion_offers_json_options_only_after_the_name_in_half_typed_code :: proc(t: ^testing.T) {
+	expect_no_completions(t, "package game\n\nEntity :: struct {\n\tname: string `json:\"<|>\n\nmain :: proc() {\n")
+	expect_completions(t, "package game\n\nEntity :: struct {\n\tname: string `json:\"name,<|>\n\nmain :: proc() {\n", {"omitempty"})
+}

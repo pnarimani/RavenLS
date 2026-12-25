@@ -8,7 +8,7 @@ field_tags_are_completed :: proc(t: ^testing.T) {
 	expect_completions(t, "package game\n\nEntity :: struct {\n\tname: string `<|>`\n}\n", {"json", "fmt", "cbor", "jsoncomment", "usage"}, {"health", "parse"})
 	expect_completions(t, "package game\n\nEntity :: struct {\n\tname: string `js<|>`\n}\n", {"json"}, {"fmt", "cbor"})
 	expect_completions(t, "package game\n\nEntity :: struct {\n\tname: string `json:\"name\" fm<|>`\n}\n", {"fmt"}, {"json", "cbor"})
-	expect_completions(t, "package game\n\nEntity :: struct {\n\tname: string `json:\"<|>\"`\n}\n", {"omitempty"}, {"json", "fmt"})
+	expect_completions(t, "package game\n\nEntity :: struct {\n\tname: string `json:\"name,<|>\"`\n}\n", {"omitempty"}, {"json", "fmt"})
 }
 
 @(test)
@@ -96,4 +96,20 @@ field_tag_keys_that_have_a_value_keep_it :: proc(t: ^testing.T) {
 field_tag_keys_written_after_the_cursor_are_not_offered_again :: proc(t: ^testing.T) {
 	expect_completions(t, "package game\n\nEntity :: struct {\n\tname: string `<|> json:\"name\"`\n}\n", {"fmt", "cbor"}, {"json"})
 	expect_completions(t, "package game\n\nEntity :: struct {\n\tname: string `js<|>:\"a\" json:\"name\"`\n}\n", {"jsoncomment"}, {"json"})
+}
+
+@(test)
+json_options_are_offered_only_after_the_name_of_the_key :: proc(t: ^testing.T) {
+	expect_no_completions(t, "package game\n\nEntity :: struct {\n\tname: string `json:\"<|>\"`\n}\n")
+	expect_no_completions(t, "package game\n\nEntity :: struct {\n\tname: string `json:\"na<|>\"`\n}\n")
+	expect_no_completions(t, "package game\n\nEntity :: struct {\n\tname: string `json:\"om<|>\"`\n}\n")
+	expect_no_completions(t, "package game\n\nEntity :: struct {\n\tname: string `json:\"na<|>me,\"`\n}\n")
+	expect_no_completions(t, "package game\n\nEntity :: struct {\n\tname: string `json:\"name,omitempty,<|>\"`\n}\n")
+	expect_no_completions(t, "package game\n\nEntity :: struct {\n\tname: string `json:\"<|>,omitempty\"`\n}\n")
+	expect_no_completions(t, "package game\n\nEntity :: struct {\n\tname: string \"json:\\\"<|>\\\"\"\n}\n")
+	expect_no_completions(t, "package game\n\nEntity :: struct {\n\tname: string `fmt:\"v,<|>\"`\n}\n")
+	expect_completions(t, "package game\n\nEntity :: struct {\n\tname: string `json:\",<|>\"`\n}\n", {"omitempty"})
+	expect_completions(t, "package game\n\nEntity :: struct {\n\tname: string `json:\"name,om<|>\"`\n}\n", {"omitempty"})
+	expect_completions(t, "package game\n\nEntity :: struct {\n\tname: string `json:\"name,omit<|>empty\"`\n}\n", {"omitempty"})
+	expect_completions(t, "package game\n\nEntity :: struct {\n\tname: string \"json:\\\"name,<|>\\\"\"\n}\n", {"omitempty"})
 }
