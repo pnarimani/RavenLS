@@ -98,6 +98,9 @@ read_output :: proc(output: ^os.File, started: time.Tick, limits: Process_Limits
 			continue
 		}
 		count, _ := os.read(output, buffer[:min(len(buffer), limits.output_bytes - len(collected))])
+		if count <= 0 {
+			return string(collected[:]), .Finished
+		}
 		append(&collected, ..buffer[:count])
 	}
 }
