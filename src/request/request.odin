@@ -36,6 +36,7 @@ Context :: struct {
 	has_turn:     bool,
 	needs_turn:   bool,
 	drafts:       map[string]index.Draft,
+	follows:      Follows,
 }
 
 Turn :: enum {
@@ -158,6 +159,7 @@ run :: proc(ctx: ^Context, method: Method, id: lsp.Request_Id, params, path: str
 			fail(ctx, .Invalid_Params, "the document is neither open nor readable")
 		} else {
 			ctx.file = syntax.retain(file)
+			ctx.follows = method.follows
 			if method.follows != .Nothing {
 				follow_file(ctx)
 			}

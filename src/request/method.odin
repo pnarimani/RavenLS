@@ -59,6 +59,9 @@ method :: proc "contextless" (
 			fail(ctx, .Invalid_Params, "the parameters do not fit this method")
 			return ""
 		}
+		when intrinsics.type_has_field(P, "position") {
+			follow_cursor(ctx, params.position)
+		}
 		result := handle(ctx, params)
 		if is_cancelled(ctx) || ctx.failure.code != .None {
 			return ""
