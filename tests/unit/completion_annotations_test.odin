@@ -231,3 +231,13 @@ attributes_of_procedures_are_offered_above_an_unfinished_signature :: proc(t: ^t
 	expect_at_top(t, "@(<|>)\nheal :: proc() -> int", {"require_results", "cold", "test"}, {"objc_class"})
 	expect_at_top(t, "@(<|>)\nheal :: proc()", {"disabled", "cold"}, {"objc_class"})
 }
+
+@(test)
+diverging_procedures_count_as_having_no_results :: proc(t: ^testing.T) {
+	expect_at_top(t, "@(<|>)\ndie :: proc() -> ! { for {} }", {"disabled", "cold"}, {"require_results"})
+	expect_at_top(t, "@<|>\ndie :: proc(code: int) -> ! { for {} }", {"disabled"}, {"require_results"})
+	expect_at_top(t, "@(<|>)\ndie :: proc() -> !", {"disabled"}, {"require_results"})
+	expect_at_top(t, "@(<|>)\ndie :: proc \"contextless\" () -> ! { for {} }", {"disabled", "init", "fini"}, {"require_results"})
+	expect_completions(t, "package game\n\nforeign {\n\t@(<|>)\n\tdie :: proc() -> ! ---\n}\n", {"cold"}, {"require_results"})
+	expect_inside(t, "@(<|>)\n\tdie :: proc() -> ! { for {} }", {"cold"}, {"require_results"})
+}

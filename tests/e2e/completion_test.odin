@@ -193,3 +193,11 @@ the_binary_offers_procedure_attributes_above_an_unfinished_signature :: proc(t: 
 	defer stop_server(client)
 	expect_completions(client, source, {"require_results", "cold"}, {"objc_class"})
 }
+
+@(test)
+the_binary_offers_diverging_procedures_no_require_results :: proc(t: ^testing.T) {
+	source := "\npackage game\n\n@(<|>)\ndie :: proc() -> ! { for {} }\n"
+	client := start_server(t, source)
+	defer stop_server(client)
+	expect_completions(client, source, {"disabled"}, {"require_results"})
+}

@@ -245,3 +245,8 @@ completion_treats_typed_constants_as_constants_while_half_typed :: proc(t: ^test
 completion_offers_procedure_attributes_above_an_unfinished_signature :: proc(t: ^testing.T) {
 	expect_completions(t, "package game\n\n@(<|>)\nheal :: proc() -> int\n", {"require_results", "cold"}, {"objc_class"})
 }
+
+@(test)
+completion_gives_diverging_procedures_no_results_while_half_typed :: proc(t: ^testing.T) {
+	expect_completions(t, "package game\n\n@(<|>)\ndie :: proc() -> ! {\n\tfor {\n", {"disabled", "cold"}, {"require_results"})
+}

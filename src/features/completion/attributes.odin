@@ -551,7 +551,7 @@ procedure_declaration :: proc(c: ^Completer, r: ^Reader, base: int) -> Declarati
 		advance(r)
 		if r.token.kind == .Open_Paren {
 			declaration.has_results = skip_parentheses_content(r)
-		} else if r.token.kind != .EOF && r.token.kind != .Semicolon && r.token.kind != .Open_Brace {
+		} else if r.token.kind != .EOF && r.token.kind != .Semicolon && r.token.kind != .Open_Brace && r.token.kind != .Not {
 			declaration.has_results = true
 		}
 	}
