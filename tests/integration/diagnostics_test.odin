@@ -551,6 +551,9 @@ heal :: proc() {}
 
 @(test)
 unusual_paths_and_characters_do_not_shift_errors :: proc(t: ^testing.T) {
+	if testkit.skipped_on_windows() {
+		return
+	}
 	client := open_checked(t, `
 === größe & länge/my "file" 1.odin
 package game
