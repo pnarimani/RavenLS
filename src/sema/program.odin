@@ -2,13 +2,16 @@ package sema
 
 import "../arenas"
 import "../cancellation"
+import "../index"
 import "../snapshot"
 import "../syntax"
 import "../workspace"
 import "base:runtime"
+import "core:hash/xxhash"
 import "core:mem/virtual"
 import "core:odin/ast"
 import "core:os"
+import "core:slice"
 import "core:sync"
 import "core:time"
 
@@ -109,6 +112,8 @@ Package :: struct {
 	checked_at:   time.Tick,
 	changes:      int,
 	has_open:     bool,
+	projects:     u64,
+	is_tagged:    bool,
 	is_library:   bool,
 	is_loaded:    bool,
 	is_stale:     bool,
@@ -153,7 +158,7 @@ begin_program :: proc(c: ^Program, session: ^Session) {
 	c.clock += 1
 	now := time.tick_now()
 	for _, package_ in c.packages {
-		package_.is_stale = package_.is_loaded && !is_current(c, package_, now)
+		package_.is_stale = package_.is_loaded && (!is_current(c, package_, now) || has_other_projects(c, package_))
 	}
 	unload_stale_packages(c)
 	trust_libraries(c)
@@ -539,8 +544,56 @@ load_package :: proc(c: ^Program, package_: ^Package) {
 		file.table = take_table(c.session.cache, file.file)
 		file.symbols = make([]^Symbol, len(file.table.all))
 		file.conditions = make([]Activity, len(file.table.conditions))
-		file.is_built = workspace.belongs_to_target(os.base(file.file.path), syntax.tree(file.file).tags[:], c.settings.target)
+		package_.is_tagged ||= workspace.has_project_tag(syntax.tree(file.file).tags[:])
 	}
+	projects: []string
+	if package_.is_tagged {
+		projects = projects_of(c, package_)
+		package_.projects = hash_of_projects(projects)
+	}
+	for &file in package_.files {
+		file.is_built = workspace.belongs_to_target(os.base(file.file.path), syntax.tree(file.file).tags[:], c.settings.target, projects)
+	}
+}
+
+@(private = "file")
+projects_of :: proc(c: ^Program, package_: ^Package) -> []string {
+	projects := make([dynamic]string, context.temp_allocator)
+	if view := c.session.files.view; view.index != nil {
+		for directory in index.programs_importing(view.index, package_.directory, context.temp_allocator) {
+			append(&projects, workspace.project_name_of(directory))
+		}
+	}
+	if declares_main(package_) {
+		append(&projects, workspace.project_name_of(package_.directory))
+	}
+	slice.sort(projects[:])
+	return slice.unique(projects[:])
+}
+
+@(private = "file")
+declares_main :: proc(package_: ^Package) -> bool {
+	for file in package_.files {
+		for declaration in file.table.all {
+			if declaration.name == "main" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+@(private = "file")
+hash_of_projects :: proc(projects: []string) -> (hash: u64) {
+	for project in projects {
+		hash = xxhash.XXH3_64(transmute([]byte)project, hash)
+	}
+	return
+}
+
+@(private = "file")
+has_other_projects :: proc(c: ^Program, package_: ^Package) -> bool {
+	return package_.is_tagged && package_.projects != hash_of_projects(projects_of(c, package_))
 }
 
 @(private)

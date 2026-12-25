@@ -74,6 +74,15 @@ PARAMETERS := []Directive{{"any_int", ""}, {"by_ptr", ""}, {"no_alias", ""}, {"n
 FIELDS := []Directive{{"subtype", ""}, {"soa_split", ""}}
 
 @(private = "file", rodata)
+ASM_DIRECTIVES := []Directive {
+	{"align_stack", ""},
+	{"clobber", "clobber $1"},
+	{"preserve", "preserve $1"},
+	{"pure", ""},
+	{"volatile", ""},
+}
+
+@(private = "file", rodata)
 RESULTS := []Directive {
 	{"optional_ok", ""},
 	{"optional_allocator_error", ""},
@@ -90,6 +99,10 @@ offer_directives :: proc(c: ^Completer) {
 		for tag, i in documentation.words_of(.File_Tag) {
 			offer(c, {label = strings.concatenate({"+", tag.name}), kind = .Keyword, order = i32(i)})
 		}
+		return
+	}
+	if is_in_asm_header(c) {
+		add_directives(c, ASM_DIRECTIVES, asm_directives_given(c))
 		return
 	}
 	given := make([dynamic]string, context.temp_allocator)
@@ -140,6 +153,44 @@ offer_directives :: proc(c: ^Completer) {
 @(private)
 is_above_package :: proc(c: ^Completer) -> bool {
 	return strings.has_prefix(strings.trim_left_space(c.text[c.end:]), "package ") && len(c.levels) == 1
+}
+
+@(private = "file")
+is_in_asm_header :: proc(c: ^Completer) -> bool {
+	level := innermost(c)
+	if level.bracket != .Index || level.opening < 0 {
+		return false
+	}
+	i := level.opening - 1
+	for i >= 0 {
+		lexeme := c.lexemes[i]
+		#partial switch lexeme.kind {
+		case .Asm:
+			return true
+		case .Close_Paren:
+			if lexeme.partner <= 0 {
+				return false
+			}
+			i = lexeme.partner - 1
+			continue
+		case .Semicolon, .Eq, .Colon, .Open_Brace, .Close_Brace:
+			return false
+		}
+		i -= 1
+	}
+	return false
+}
+
+@(private = "file")
+asm_directives_given :: proc(c: ^Completer) -> []string {
+	names := make([dynamic]string, context.temp_allocator)
+	opening := innermost(c).opening
+	for i := max(opening, 0) + 1; i < len(c.lexemes) - 1; i += 1 {
+		if c.lexemes[i].kind == .Hash && kind_at(c, i + 1) == .Ident {
+			append(&names, text_of(c, c.lexemes[i + 1]))
+		}
+	}
+	return names[:]
 }
 
 @(private = "file")

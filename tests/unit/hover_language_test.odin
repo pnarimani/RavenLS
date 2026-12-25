@@ -160,6 +160,19 @@ package game
 @(pri<|>vate="file")
 heal :: proc() {}
 `, "Hides the name from other packages")
+	expect_hover(t, `
+package game
+
+@(al<|>ign=8)
+speed: int
+`, "```odin\n@(align)\n```\n\nSets the alignment of the variable in bytes.")
+}
+
+@(test)
+hover_explains_the_tags_of_struct_fields :: proc(t: ^testing.T) {
+	expect_hover(t, "\npackage game\n\nEntity :: struct {\n\tname: string `"+`js<|>on:"name"`+"`\n}\n", "```odin\njson:\"name\"\n```\n\nThe key in JSON")
+	expect_hover(t, "\npackage game\n\nEntity :: struct {\n\tname: string `"+`json:"na<|>me"`+"`\n}\n", "The key in JSON")
+	expect_hover(t, "\npackage game\n\nEntity :: struct {\n\tname: string `"+`fm<|>t:"v"`+"`\n}\n", "How `fmt` prints or reads this field")
 }
 
 @(test)

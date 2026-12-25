@@ -35,6 +35,54 @@ importers_of :: proc(snapshot: ^Snapshot, directory: string, allocator := contex
 	return importers
 }
 
+programs_importing :: proc(snapshot: ^Snapshot, directory: string, allocator := context.allocator) -> []string {
+	importers := importers_of(snapshot, directory, context.temp_allocator)
+	imported := make(map[u64]bool, context.temp_allocator)
+	for key in importers {
+		imported[key] = is_imported_in_workspace(snapshot, key)
+	}
+	programs := make([dynamic]string, allocator)
+	for part in snapshot.parts {
+		segment := part.segment
+		for file, i in segment.files {
+			row := segment.packages[file.pkg]
+			key := segment.package_keys[file.pkg]
+			if !row.is_in_workspace || is_hidden(part, File_Id(i)) || key not_in importers {
+				continue
+			}
+			if !imported[key] || declares_main(segment, file) {
+				append(&programs, text_of(segment, row.directory))
+			}
+		}
+	}
+	return programs[:]
+}
+
+@(private = "file")
+is_imported_in_workspace :: proc(snapshot: ^Snapshot, key: u64) -> bool {
+	for part in snapshot.parts {
+		segment := part.segment
+		for row in rows_with_key(segment.imports, segment.import_filter, key) {
+			pkg := segment.files[row.file].pkg
+			if !is_hidden(part, row.file) && segment.packages[pkg].is_in_workspace && segment.package_keys[pkg] != key {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+@(private = "file")
+declares_main :: proc(segment: ^Segment, file: File) -> bool {
+	for entry in segment.entries[file.first_entry:][:file.entry_count] {
+		symbol := segment.symbols[entry]
+		if symbol.kind == .Procedure && text_of(segment, segment.names[symbol.name]) == "main" {
+			return true
+		}
+	}
+	return false
+}
+
 is_importer :: proc(importers: Importers, directory: string) -> bool {
 	return hash_text(directory) in importers
 }

@@ -161,3 +161,55 @@ score: int = <error: Cannot convert|"one"|>
 	message, arrived := testkit.wait_for_call(client, .Notification, "window/showMessage")
 	testing.expect(t, arrived && strings.contains(message.params, "temporary directory"))
 }
+
+@(test)
+errors_follow_imports_of_library_files_tagged_for_the_program :: proc(t: ^testing.T) {
+	client := start_server(t, `
+=== util/util.odin
+package util
+
+ID :: 1
+=== lib/a.odin
+#+build-project-name game
+package lib
+
+import "../util"
+
+WHO :: util.ID
+=== game/main.odin
+package game
+
+import "../lib"
+
+main :: proc() {
+	x: int = lib.WHO
+	_ = x
+}
+`)
+	defer stop_server(client)
+	expect_no_diagnostics(client, `
+=== util/util.odin
+package util
+
+ID :: 1
+`)
+	type_in_editor(client, `
+=== util/util.odin
+ package util
+
+-ID :: 1
++ID :: "one"
+`)
+	testkit.save_document(client, "util/util.odin")
+	expect_diagnostics(client, `
+=== game/main.odin
+package game
+
+import "../lib"
+
+main :: proc() {
+	x: int = <error: Cannot convert|lib.WHO|>
+	_ = x
+}
+`)
+}

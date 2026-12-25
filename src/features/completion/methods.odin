@@ -774,7 +774,7 @@ bonus_of :: proc(c: ^Completer, name: string, score: i32) -> i32 {
 	return AFTER_ALL_MEMBERS + score
 }
 
-@(private = "file")
+@(private)
 snippet_text :: proc(text: string) -> string {
 	b := strings.builder_make()
 	for character in text {

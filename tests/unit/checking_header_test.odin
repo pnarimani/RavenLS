@@ -7,9 +7,9 @@ import "core:strings"
 import "core:testing"
 
 @(private = "file")
-header_of :: proc(code: string, target := "linux_amd64") -> checking.Header {
+header_of :: proc(code: string, target := "linux_amd64", project := "") -> checking.Header {
 	parsed, _ := workspace.parse_target(target)
-	return checking.read_header(code, parsed, context.temp_allocator)
+	return checking.read_header(code, parsed, context.temp_allocator, project)
 }
 
 @(test)
@@ -67,6 +67,28 @@ build_tags_decide_whether_a_file_takes_part :: proc(t: ^testing.T) {
 	for c in cases {
 		testing.expectf(t, header_of(c.code).is_included == c.is_included, "%q", c.code)
 	}
+}
+
+@(test)
+build_tags_for_a_project_decide_whether_a_file_takes_part :: proc(t: ^testing.T) {
+	cases := []struct {code: string, is_included: bool}{
+		{"#+build-project-name game\npackage game\n", true},
+		{"#+build-project-name other\npackage game\n", false},
+		{"#+build-project-name other, game\npackage game\n", true},
+		{"#+build-project-name game other\npackage game\n", false},
+		{"#+build-project-name !other\npackage game\n", true},
+		{"#+build-project-name !game\npackage game\n", false},
+		{"#+build-project-name game\n#+build-project-name other\npackage game\n", false},
+		{"#+build-project-name game // chosen\npackage game\n", true},
+		{"#+build-project-name Game\npackage game\n", false},
+		{"#+build-project-name game, \npackage game\n", true},
+		{"#+build-project-name \npackage game\n", true},
+	}
+	for c in cases {
+		testing.expectf(t, header_of(c.code, "linux_amd64", "game").is_included == c.is_included, "%q", c.code)
+	}
+	testing.expect(t, header_of("#+build-project-name !game\npackage game\n", "linux_amd64", "").is_included)
+	testing.expect(t, !header_of("#+build-project-name game\npackage game\n", "linux_amd64", "").is_included)
 }
 
 @(test)

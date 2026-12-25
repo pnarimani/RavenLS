@@ -4,6 +4,11 @@ import "core:strings"
 import "core:testing"
 
 @(private = "file")
+TYPES_ON :: `=== odinls.json
+{"inlay_hints": {"declaration_types": true, "multiple_result_types": true}}
+`
+
+@(private = "file")
 SOURCE :: `
 package main
 
@@ -100,6 +105,66 @@ main :: proc() {
 	}
 	side := Side.Left
 	_ = strings.repeat(line, «count:»2)
+}
+`)
+}
+
+@(test)
+inlay_hints_show_the_results_of_expansion_and_compression :: proc(t: ^testing.T) {
+	source := `
+package main
+
+Position :: struct { x: int, y: f32 }
+
+main :: proc(position: Position) {
+	x, y := **position
+	mixed := compress_values(1, "a")
+	_, _, _ = x, y, mixed
+}
+`
+	client := start_server(t, strings.concatenate({source, TYPES_ON}, context.temp_allocator))
+	defer stop_server(client)
+	expect_hints(client, `
+package main
+
+Position :: struct { x: int, y: f32 }
+
+main :: proc(position: Position) {
+	x«: int», y«: f32» := **position
+	mixed«: struct {v0: int, v1: string}» := compress_values(1, "a")
+	_, _, _ = x, y, mixed
+}
+`)
+}
+
+@(test)
+inlay_hints_show_every_value_that_compression_takes :: proc(t: ^testing.T) {
+	source := `
+package game
+
+Position :: struct { x: int, y: f32 }
+
+two :: proc() -> (int, string) { return 1, "a" }
+
+main :: proc(position: Position) {
+	a := compress_values(two())
+	b := compress_values(**position)
+	c := compress_values(missing(), 2)
+}
+`
+	client := start_server(t, strings.concatenate({source, TYPES_ON}, context.temp_allocator))
+	defer stop_server(client)
+	expect_hints(client, `
+package game
+
+Position :: struct { x: int, y: f32 }
+
+two :: proc() -> (int, string) { return 1, "a" }
+
+main :: proc(position: Position) {
+	a«: struct {v0: int, v1: string}» := compress_values(two())
+	b«: struct {v0: int, v1: f32}» := compress_values(**position)
+	c := compress_values(missing(), 2)
 }
 `)
 }

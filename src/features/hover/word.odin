@@ -9,6 +9,9 @@ import "core:strings"
 @(private)
 explain_word :: proc(sheet: ^Sheet, subject: ^Subject) -> bool {
 	file := subject.ctx.file
+	if explain_field_tag(sheet, subject) {
+		return true
+	}
 	if explain_file_tag(sheet, subject) {
 		return true
 	}
@@ -47,6 +50,108 @@ explain_as :: proc(sheet: ^Sheet, kind: documentation.Word_Kind, word, before, a
 	append(&sheet.code, strings.concatenate({before, word, after}))
 	add_fact(sheet, "%s", text)
 	return true
+}
+
+@(private = "file")
+explain_field_tag :: proc(sheet: ^Sheet, subject: ^Subject) -> bool {
+	tag_text, tag_start, ok := field_tag_around(subject.path, subject.offset)
+	if !ok {
+		return false
+	}
+	key, entry := tag_entry_at(tag_text, tag_start, subject.offset)
+	if key == "" {
+		return false
+	}
+	append(&sheet.code, entry)
+	if text := documentation.explanation_of(.Struct_Tag, key); text != "" {
+		add_fact(sheet, "%s", text)
+	} else {
+		add_fact(sheet, "A struct field tag read by libraries such as `core:encoding/json` and `core:fmt`.")
+	}
+	return true
+}
+
+@(private = "file")
+field_tag_around :: proc(path: []^ast.Node, offset: int) -> (text: string, start: int, ok: bool) {
+	#reverse for node in path {
+		#partial switch value in node.derived {
+		case ^ast.Struct_Type:
+			if value.fields != nil {
+				for field in value.fields.list {
+					if field_tag_holds(field.tag.text, field.tag.pos.offset, offset) {
+						return field.tag.text, field.tag.pos.offset, true
+					}
+				}
+			}
+		case ^ast.Bit_Field_Type:
+			for field in value.fields {
+				if field_tag_holds(field.tag.text, field.tag.pos.offset, offset) {
+					return field.tag.text, field.tag.pos.offset, true
+				}
+			}
+		}
+	}
+	return
+}
+
+@(private = "file")
+field_tag_holds :: proc(text: string, start, offset: int) -> bool {
+	return text != "" && offset >= start && offset <= start + len(text)
+}
+
+@(private = "file")
+tag_entry_at :: proc(text: string, start, offset: int) -> (key, entry: string) {
+	if len(text) < 2 || text[0] != '`' && text[0] != '"' {
+		return
+	}
+	quote := text[0]
+	content := text[1:]
+	if content[len(content) - 1] == quote {
+		content = content[:len(content) - 1]
+	}
+	relative := offset - start - 1
+	at := 0
+	for at < len(content) {
+		for at < len(content) && content[at] == ' ' {
+			at += 1
+		}
+		if at >= len(content) {
+			break
+		}
+		key_start := at
+		for at < len(content) {
+			ch := content[at]
+			if ch == ':' || ch == '"' || ch < ' ' || ch == 0x7f {
+				break
+			}
+			at += 1
+		}
+		candidate := content[key_start:at]
+		if at + 1 < len(content) && content[at] == ':' && content[at + 1] == '"' {
+			end := at + 2
+			for end < len(content) {
+				if content[end] == '\\' {
+					end += 2
+					continue
+				}
+				if content[end] == '"' {
+					break
+				}
+				end += 1
+			}
+			entry_end := min(end + 1, len(content))
+			if relative >= key_start && relative <= entry_end {
+				return candidate, content[key_start:entry_end]
+			}
+			at = entry_end
+			continue
+		}
+		if relative >= key_start && relative <= at {
+			return candidate, candidate
+		}
+		break
+	}
+	return
 }
 
 @(private = "file")

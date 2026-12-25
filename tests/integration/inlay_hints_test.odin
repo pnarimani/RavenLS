@@ -48,3 +48,40 @@ Key :: enum {
 {"inlay_hints": {"enum_values": true, "constant_values": true}}
 `)
 }
+
+@(test)
+hints_follow_value_expansion_and_compression :: proc(t: ^testing.T) {
+	expect_hints(t, `
+package game
+
+Position :: struct { x: int, y: f32 }
+
+main :: proc(position: Position) {
+	x«: int», y«: f32» := **position
+	mixed«: struct {v0: int, v1: string}» := compress_values(1, "a")
+	numbers«: [2]int» := compress_values(1, 2)
+	_ = x; _ = y; _ = mixed; _ = numbers
+}
+=== odinls.json
+{"inlay_hints": {"declaration_types": true, "multiple_result_types": true}}
+`)
+}
+
+@(test)
+hints_of_compressed_values_take_every_value_in_half_typed_code :: proc(t: ^testing.T) {
+	expect_hints(t, `
+package game
+
+Position :: struct { x: int, y: f32 }
+
+two :: proc() -> (int, string) { return 1, "a" }
+
+main :: proc(position: Position) {
+	a«: struct {v0: int, v1: string}» := compress_values(two())
+	b«: struct {v0: int, v1: f32}» := compress_values(**position)
+	c := compress_values(missing(), 2)
+	d := compress_values(
+=== odinls.json
+{"inlay_hints": {"declaration_types": true, "multiple_result_types": true}}
+`)
+}

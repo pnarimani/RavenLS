@@ -60,7 +60,7 @@ complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> lsp.Co
 	case .Directive:
 		offer_directives(&c)
 	case .Text:
-		offer_texts(&c)
+		offer_texts(&c, params.ctx.trigger_kind == .Trigger_Character)
 	}
 	#partial switch c.slot {
 	case .Statement, .Expression, .Definition, .Type, .Literal, .Argument, .Case, .Procedure_Name:

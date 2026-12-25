@@ -1,6 +1,7 @@
 package unit_tests
 
 import "core:strings"
+import "../testkit"
 import "core:testing"
 
 @(test)
@@ -207,6 +208,100 @@ package game
 
 open :: proc() {}
 `)
+}
+
+@(test)
+files_for_another_project_are_ignored :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+=== odinls.json
+{"target": "linux_amd64"}
+=== game/mine.odin
+#+build-project-name game, shared
+package game
+
+<def|chosen|> :: proc() -> int { return 1 }
+=== game/theirs.odin
+#+build-project-name other
+package game
+
+chosen :: proc() -> string { return "" }
+hidden :: 1
+=== game/negated.odin
+#+build-project-name !other
+package game
+
+<def|extra|> :: 5
+=== game/not_mine.odin
+#+build-project-name !game
+package game
+
+extra :: 6
+=== game/main.odin
+package game
+
+main :: proc() {
+	<ref|chosen|>()
+	_ = <ref|extra|>
+	_ = <nothing|hidden|>
+	_ = <nothing|not_mine|>
+}
+`)
+}
+
+@(test)
+a_library_is_compiled_for_the_program_that_imports_it :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+=== odinls.json
+{"target": "linux_amd64"}
+=== game/main.odin
+package game
+
+import "../lib"
+
+main :: proc() {
+	_ = lib.<ref|WHO|>
+}
+=== lib/a.odin
+#+build-project-name game
+package lib
+
+<def|WHO|> :: 1
+`)
+}
+
+@(test)
+the_index_tells_which_program_a_library_is_compiled_for :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	source := `
+=== lib/use.odin
+package lib
+
+total :: proc() -> int {
+	return WH<|>O
+}
+=== lib/aaa.odin
+#+build-project-name !game
+package lib
+
+WHO :: 0
+=== lib/mine.odin
+#+build-project-name game
+package lib
+
+<def|WHO|> :: 1
+=== game/main.odin
+package game
+
+import "../lib"
+
+main :: proc() {
+	_ = lib.total()
+}
+`
+	files, _ := testkit.parse_project(source)
+	client := testkit.start_indexed_project(t, files)
+	defer testkit.disconnect(client)
+	expect_definition(client, source)
 }
 
 @(test)

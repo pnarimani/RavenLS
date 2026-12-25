@@ -482,3 +482,18 @@ private_types_and_shadowed_packages_are_not_inserted :: proc(t: ^testing.T) {
  }
 ` + TYPES_ON_IN_A_DIFF)
 }
+
+@(test)
+compressed_values_of_unknown_code_get_no_type :: proc(t: ^testing.T) {
+	expect_hints(t, `
+package game
+
+main :: proc() {
+	a := compress_values(missing, 2)
+	b := compress_values(missing(), 2)
+	c := compress_values(**missing, 2)
+	d := compress_values(2, missing)
+	known«: [2]int» := compress_values(1, 2)
+}
+` + TYPES_ON)
+}

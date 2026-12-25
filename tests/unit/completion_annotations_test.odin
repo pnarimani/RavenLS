@@ -2,6 +2,7 @@ package unit_tests
 
 import "../../src/lsp"
 import "../testkit"
+import "core:strings"
 import "core:testing"
 
 @(private = "file")
@@ -16,27 +17,29 @@ expect_inside :: proc(t: ^testing.T, code: string, includes: []string, excludes:
 
 @(test)
 attributes_fit_the_declaration_below :: proc(t: ^testing.T) {
-	expect_at_top(t, "@(<|>)\nheal :: proc() {}", {"private", "deprecated", "require_results", "deferred_none", "test", "link_name"}, {"static", "objc_class", "builtin", "count"})
+	expect_at_top(t, "@(<|>)\nheal :: proc() {}", {"private", "deprecated", "deferred_none", "test", "link_name", "cold", "disabled"}, {"static", "objc_class", "builtin", "count", "require_results", "init", "fini"})
 	expect_at_top(t, "@<|>\nheal :: proc() {}", {"private", "test"}, {"static"})
 	expect_at_top(t, "@(\n\t<|>\n)\nheal :: proc() {}", {"private", "test"}, {"static"})
 	expect_at_top(t, "@(<|>\nheal :: proc() {}", {"private", "test"}, {"static"})
-	expect_at_top(t, "@(<|>)\n// Heals.\n@(require_results)\nheal :: #force_inline proc() {}", {"private", "test"}, {"static"})
-	expect_at_top(t, "@(<|>)\nspeed: f32", {"private", "thread_local", "rodata", "export"}, {"test", "deprecated"})
-	expect_at_top(t, "@(<|>)\nspeed := 1", {"thread_local"}, {"test", "static"})
-	expect_at_top(t, "@(<|>)\nEntity :: struct {}", {"private", "objc_class"}, {"test", "static"})
+	expect_at_top(t, "@(<|>)\n// Heals.\n@(require_results)\nheal :: #force_inline proc() {}", {"private", "test"}, {"static", "require_results"})
+	expect_at_top(t, "@(<|>)\nspeed: f32", {"private", "thread_local", "rodata", "export", "align"}, {"test", "deprecated"})
+	expect_at_top(t, "@(<|>)\nspeed := 1", {"align", "rodata"}, {"test", "static", "thread_local"})
+	expect_at_top(t, "@(<|>)\nEntity :: struct {}", {"private", "objc_class"}, {"test", "static", "objc_implement"})
+	expect_at_top(t, "@(objc_class=\"X\", <|>)\nEntity :: struct {}", {"objc_implement"}, {"objc_class"})
 	expect_at_top(t, "@(<|>)\nLIMIT :: 3", {"private"}, {"test", "static", "link_name"})
-	expect_at_top(t, "@(<|>)\nboth :: proc{stop}", {"private", "require_results"}, {"test", "link_name"})
+	expect_at_top(t, "@(<|>)\nboth :: proc{stop}", {"private"}, {"test", "link_name", "require_results"})
+	expect_at_top(t, "answer :: proc() -> int { return 1 }\n@(<|>)\nboth :: proc{stop, answer}", {"private", "require_results"}, {"test", "link_name"})
 	expect_at_top(t, "@(<|>)\nforeign lib {}", {"link_prefix", "default_calling_convention"}, {"test", "static"})
 	expect_at_top(t, "@(<|>)\nforeign import lib \"system:c\"", {"extra_linker_flags", "require"}, {"test", "link_prefix"})
-	expect_at_top(t, "@(<|>)", {"private", "test", "static", "objc_class"})
+	expect_at_top(t, "@(<|>)", {"private", "test", "static", "objc_class", "align"})
 	expect_at_top(t, "@(pri<|>", {"private"}, {"test"})
-	expect_inside(t, "@(<|>)\n\tcount := 1", {"static", "thread_local"}, {"private", "export"})
+	expect_inside(t, "@(<|>)\n\tcount := 1", {"static", "thread_local", "align"}, {"private", "export", "rodata"})
 }
 
 @(test)
 attributes_are_offered_once :: proc(t: ^testing.T) {
-	expect_at_top(t, "@(test, <|>)\nheal :: proc() {}", {"private"}, {"test"})
-	expect_at_top(t, "@(private=\"file\", <|>)\nheal :: proc() {}", {"test"}, {"private"})
+	expect_at_top(t, "@(test, <|>)\nheal :: proc() {}", {"cold", "deprecated"}, {"test", "private"})
+	expect_at_top(t, "@(private=\"file\", <|>)\nheal :: proc() {}", {"cold"}, {"test", "private"})
 }
 
 @(test)
@@ -89,6 +92,13 @@ directives_are_offered_where_they_can_stand :: proc(t: ^testing.T) {
 	expect_at_top(t, "heal := #<|>", {"force_inline"}, {"bounds_check", "no_bounds_check"})
 	expect_at_top(t, "heal :: proc() -> int #<|> {}", {"no_bounds_check"}, {"load"})
 	expect_at_top(t, "Entity :: struct {\n\t#<|>\n}", {"subtype"}, {"load"})
+}
+
+@(test)
+assembly_directives_are_offered_in_the_template_header :: proc(t: ^testing.T) {
+	expect_at_top(t, "sum :: asm(a: u64) -> (b: u64) [ #<|> ] { mov b, a }", {"align_stack", "clobber", "preserve", "pure", "volatile"}, {"partial", "load", "packed"})
+	expect_at_top(t, "sum :: asm(a: u64) [ #volatile, #<|> ] { mov b, a }", {"align_stack", "clobber", "preserve", "pure"}, {"volatile", "partial"})
+	expect_at_top(t, "sum :: asm(a: u64) [\n\t#<|>\n] { mov b, a }", {"align_stack", "clobber", "preserve", "pure", "volatile"}, {"partial", "load"})
 }
 
 @(test)
@@ -149,6 +159,85 @@ attributes_with_a_value_ask_for_it :: proc(t: ^testing.T) {
 
 @(test)
 attributes_fit_local_declarations :: proc(t: ^testing.T) {
-	expect_inside(t, "@(<|>)\n\tlocal :: proc() {}", {"require_results", "deferred_none", "cold"}, {"static", "thread_local", "private", "test", "init"})
+	expect_inside(t, "@(<|>)\n\tlocal :: proc() {}", {"deferred_none", "cold"}, {"require_results", "static", "thread_local", "private", "test", "init"})
 	expect_inside(t, "@(<|>)\n\tforeign lib {}", {"default_calling_convention", "link_prefix"}, {"static"})
+	expect_inside(t, "@(<|>)\n\tT :: struct {}", {"tag", "deprecated", "objc_class", "objc_superclass", "raddbg_type_view"}, {"private", "static", "thread_local", "test", "align"})
+	expect_inside(t, "@(<|>)\n\tC :: 1", {"tag"}, {"private", "deprecated", "static", "thread_local", "align", "rodata"})
+	expect_inside(t, "@(<|>)\n\tx := 1", {"static", "thread_local", "align"}, {"rodata", "private", "export"})
+	expect_inside(t, "@(static, <|>)\n\tx := 1", {"rodata", "align"}, {"static", "thread_local"})
+	expect_inside(t, "@(thread_local, <|>)\n\tx := 1", {"align"}, {"static", "rodata"})
+}
+
+@(test)
+attributes_follow_unfinished_and_aliased_declarations :: proc(t: ^testing.T) {
+	expect_at_top(t, "@(<|>)\nf ::", {"private", "deprecated", "require_results", "objc_class", "export", "link_name", "align", "thread_local"}, {"static"})
+	expect_completions(t, "package game\n\nBase :: struct {}\n\n@(<|>)\nT :: Base\n", {"deprecated", "objc_class", "objc_superclass", "objc_ivar", "raddbg_type_view", "private", "tag"}, {"thread_local", "rodata", "export", "link_name", "static", "test"})
+	expect_completions(t, "package game\n\n@(<|>)\nT :: int\n", {"deprecated", "objc_class", "private", "tag"}, {"thread_local", "rodata", "export", "link_name"})
+}
+
+@(test)
+attributes_exclude_declarations_they_cannot_apply_to :: proc(t: ^testing.T) {
+	expect_at_top(t, "@(<|>)\nc: int : 1", {"private", "tag"}, {"thread_local", "rodata", "export", "require", "link_name", "align", "deprecated", "static"})
+	expect_at_top(t, "@(<|>)\nheal :: proc() -> int { return 1 }", {"require_results", "export"}, {"disabled", "init", "fini"})
+	expect_at_top(t, "@(<|>)\nheal :: proc \"contextless\" () {}", {"init", "fini", "disabled"}, {"require_results"})
+	expect_completions(t, "package game\n\nforeign {\n\t@(<|>)\n\tf :: proc() ---\n}\n", {"private", "deprecated", "cold", "link_name", "no_sanitize_address", "require", "test", "disabled"}, {"export", "no_instrumentation", "default_calling_convention", "static", "align", "require_results"})
+	expect_completions(t, "package game\n\nforeign {\n\t@(<|>)\n\tf :: proc() -> int ---\n}\n", {"require_results", "cold"}, {"export", "no_instrumentation"})
+}
+
+@(test)
+alignment_asks_for_its_value :: proc(t: ^testing.T) {
+	editor := testkit.start_editor(t, {snippets = true})
+	defer testkit.stop_server(editor)
+	expect_completion_edit(editor, "align", `
+ package game
+ 
+-@(al<|>)
++@(align=$1)
+ x: int
+`)
+}
+
+@(private = "file")
+TYPES_AND_VALUES :: `package game
+
+Color :: struct { r, g: u8 }
+Pool :: struct($T: typeid) { values: []T }
+red: Color
+`
+
+@(test)
+typed_constants_take_only_the_attributes_of_constants :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	constants := []string{"RED :: Color{1, 0}", "LIMIT :: i64(5)", "SIZES :: [2]int{1, 2}", "PAIR :: struct{x: int}{1}", "NONE :: Unknown{}", "SIZE :: size_of(Color)"}
+	for constant in constants {
+		expect_completions(t, strings.concatenate({TYPES_AND_VALUES, "@(<|>)\n", constant, "\n"}), {"private", "tag"}, {"deprecated", "objc_class", "raddbg_type_view"})
+		expect_no_completions(t, strings.concatenate({TYPES_AND_VALUES, "@(dep<|>\n", constant, "\n"}))
+		expect_completions(t, strings.concatenate({TYPES_AND_VALUES, "@<|>\n", constant, "\n"}), {"private"}, {"deprecated"})
+		expect_completions(t, strings.concatenate({TYPES_AND_VALUES, "main :: proc() {\n\t@(<|>)\n\t", constant, "\n}\n"}), {"tag"}, {"deprecated", "objc_class"})
+	}
+}
+
+@(test)
+names_for_types_keep_the_attributes_of_types :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	types := []string{"T :: Color", "T :: Pool(int)", "T :: type_of(red)", "T :: [2]int", "T :: struct{x: int}", "T :: Unknown(int)"}
+	for type in types {
+		expect_completions(t, strings.concatenate({TYPES_AND_VALUES, "@(<|>)\n", type, "\n"}), {"deprecated", "objc_class"})
+	}
+}
+
+@(test)
+attributes_of_procedures_are_offered_above_an_unfinished_signature :: proc(t: ^testing.T) {
+	expect_at_top(t, "@(<|>)\nheal :: proc() -> int", {"require_results", "cold", "test"}, {"objc_class"})
+	expect_at_top(t, "@(<|>)\nheal :: proc()", {"disabled", "cold"}, {"objc_class"})
+}
+
+@(test)
+diverging_procedures_count_as_having_no_results :: proc(t: ^testing.T) {
+	expect_at_top(t, "@(<|>)\ndie :: proc() -> ! { for {} }", {"disabled", "cold"}, {"require_results"})
+	expect_at_top(t, "@<|>\ndie :: proc(code: int) -> ! { for {} }", {"disabled"}, {"require_results"})
+	expect_at_top(t, "@(<|>)\ndie :: proc() -> !", {"disabled"}, {"require_results"})
+	expect_at_top(t, "@(<|>)\ndie :: proc \"contextless\" () -> ! { for {} }", {"disabled", "init", "fini"}, {"require_results"})
+	expect_completions(t, "package game\n\nforeign {\n\t@(<|>)\n\tdie :: proc() -> ! ---\n}\n", {"cold"}, {"require_results"})
+	expect_inside(t, "@(<|>)\n\tdie :: proc() -> ! { for {} }", {"cold"}, {"require_results"})
 }

@@ -15,6 +15,7 @@ Place :: struct {
 @(private = "file", rodata)
 PLACES := []Place {
 	{.Attribute, "package game\n\n@(<|>)\n"},
+	{.Attribute, "package game\n\n@(objc_class=\"X\", <|>)\nEntity :: struct {}\n"},
 	{.Directive, "package game\n\n#<|>\n"},
 	{.Directive, "package game\n\nmain :: proc() {\n\t#<|>\n}\n"},
 	{.Directive, "package game\n\nvalue := #<|>\n"},
@@ -24,6 +25,8 @@ PLACES := []Place {
 	{.Directive, "package game\n\nEither :: union #<|> {}\n"},
 	{.Directive, "package game\n\nmain :: proc(#<|>x: int) {}\n"},
 	{.Directive, "package game\n\nmain :: proc() -> int #<|> {}\n"},
+	{.Directive, "package game\n\nsum :: asm(a: u64) [ #<|> ] { mov a, a }\n"},
+	{.Struct_Tag, "package game\n\nEntity :: struct {\n\tname: string `<|>`\n}\n"},
 	{.File_Tag, "#+<|>\npackage game\n"},
 	{.Feature, "#+feature <|>\npackage game\n"},
 	{.Vet_Flag, "#+vet <|>\npackage game\n"},
@@ -31,7 +34,7 @@ PLACES := []Place {
 }
 
 @(private = "file", rodata)
-NOT_OFFERED := []string{"builtin", "clobber", "preserve", "volatile", "align_stack", "pure"}
+NOT_OFFERED := []string{"builtin"}
 
 @(test)
 completion_and_hover_know_the_same_words_of_the_language :: proc(t: ^testing.T) {
@@ -45,7 +48,7 @@ completion_and_hover_know_the_same_words_of_the_language :: proc(t: ^testing.T) 
 			append(&offered[place.kind], strings.clone(label))
 		}
 	}
-	for kind in ([]documentation.Word_Kind{.Attribute, .Directive, .File_Tag, .Feature, .Vet_Flag, .Analysis}) {
+	for kind in ([]documentation.Word_Kind{.Attribute, .Directive, .Struct_Tag, .File_Tag, .Feature, .Vet_Flag, .Analysis}) {
 		for word in documentation.words_of(kind) {
 			testing.expectf(t, slice.contains(offered[kind][:], word.name) || slice.contains(NOT_OFFERED, word.name), "%v %q is explained but never offered", kind, word.name)
 		}

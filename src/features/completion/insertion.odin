@@ -170,7 +170,7 @@ read_parameters :: proc(signature: string) -> (names: []string, has_parameters: 
 	return found[:] if untyped == 0 else nil, has_parameters, end
 }
 
-@(private = "file")
+@(private)
 is_escaped :: proc(text: string, at: int) -> bool {
 	backslashes := 0
 	for backslashes < at && text[at - backslashes - 1] == '\\' {

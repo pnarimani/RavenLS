@@ -120,3 +120,84 @@ launch_later :: proc() {}
 	expect_completions(client, source, {"free.launch"}, {"far.launch"})
 	testkit.expect_first_completions(client, source, {"launch_all", "free.launch", "free.launch_later"})
 }
+
+@(test)
+the_binary_completes_declarations_assembly_directives_and_field_tags :: proc(t: ^testing.T) {
+	cases := []struct {source: string, includes, excludes: []string}{
+		{"\npackage game\n\nBase :: struct {}\n\n@(<|>)\nT :: Base\n", {"deprecated", "objc_class", "tag"}, {"thread_local", "export"}},
+		{"\npackage game\n\n@(<|>)\nspeed: int", {"align", "rodata"}, {"deprecated", "test"}},
+		{"\npackage game\n\nforeign {\n\t@(<|>)\n\tf :: proc() ---\n}\n", {"cold", "link_name"}, {"export", "no_instrumentation"}},
+		{"\npackage game\n\nsum :: asm(a: u64) [ #<|> ] { mov a, a }\n", {"align_stack", "clobber", "preserve", "pure", "volatile"}, {"load", "partial"}},
+		{"\npackage game\n\nEntity :: struct {\n\tname: string `<|>`\n}\n", {"json", "fmt", "cbor"}, {"parse", "health"}},
+	}
+	for c in cases {
+		client := start_server(t, c.source)
+		expect_completions(client, c.source, c.includes, c.excludes)
+		stop_server(client)
+	}
+}
+
+@(test)
+the_binary_escapes_the_value_of_a_double_quoted_field_tag :: proc(t: ^testing.T) {
+	source := "\npackage game\n\nEntity :: struct {\n\tname: string \"js<|>\"\n}\n"
+	client := start_server(t, source)
+	defer stop_server(client)
+	expect_no_completions(client, source, typed = "\"")
+	expect_completion_edit(client, "json", `
+ package game
+
+ Entity :: struct {
+-	name: string "js<|>"
++	name: string "json:\"\""
+ }
+`)
+}
+
+@(test)
+the_binary_completes_a_field_tag_key_that_has_a_value :: proc(t: ^testing.T) {
+	source := "\npackage game\n\nEntity :: struct {\n\tname: string `js<|>:\"name\"`\n}\n"
+	client := start_server(t, source)
+	defer stop_server(client)
+	expect_completion_edit(client, "json", "\n package game\n\n Entity :: struct {\n-\tname: string `js<|>:\"name\"`\n+\tname: string `json:\"name\"`\n }\n")
+}
+
+@(test)
+the_binary_offers_omitempty_only_after_the_name_of_a_json_key :: proc(t: ^testing.T) {
+	cases := []struct {source: string, is_offered: bool}{
+		{"\npackage game\n\nEntity :: struct {\n\tname: string `json:\"<|>\"`\n}\n", false},
+		{"\npackage game\n\nEntity :: struct {\n\tname: string `json:\"name,<|>\"`\n}\n", true},
+	}
+	for c in cases {
+		client := start_server(t, c.source)
+		if c.is_offered {
+			expect_completions(client, c.source, {"omitempty"})
+		} else {
+			expect_no_completions(client, c.source)
+		}
+		stop_server(client)
+	}
+}
+
+@(test)
+the_binary_offers_typed_constants_no_attribute_of_types :: proc(t: ^testing.T) {
+	source := "\npackage game\n\nColor :: struct { r: u8 }\n\n@(<|>)\nRED :: Color{1}\n"
+	client := start_server(t, source)
+	defer stop_server(client)
+	expect_completions(client, source, {"private", "tag"}, {"deprecated", "objc_class", "raddbg_type_view"})
+}
+
+@(test)
+the_binary_offers_procedure_attributes_above_an_unfinished_signature :: proc(t: ^testing.T) {
+	source := "\npackage game\n\n@(<|>)\nheal :: proc() -> int\n"
+	client := start_server(t, source)
+	defer stop_server(client)
+	expect_completions(client, source, {"require_results", "cold"}, {"objc_class"})
+}
+
+@(test)
+the_binary_offers_diverging_procedures_no_require_results :: proc(t: ^testing.T) {
+	source := "\npackage game\n\n@(<|>)\ndie :: proc() -> ! { for {} }\n"
+	client := start_server(t, source)
+	defer stop_server(client)
+	expect_completions(client, source, {"disabled"}, {"require_results"})
+}

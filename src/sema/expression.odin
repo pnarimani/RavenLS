@@ -370,6 +370,8 @@ check_unary :: proc(c: ^Program, scope: ^Scope, node: ^ast.Unary_Expr, hint: ^Ty
 	}
 	operand := check_value(c, scope, node.expr, hint)
 	#partial switch node.op.kind {
+	case .Mul_Mul:
+		return expand_values_of(c, operand.type)
 	case .Not:
 		if value, is_constant := operand.value.(bool); is_constant {
 			return {mode = .Constant, type = operand.type, value = !value}

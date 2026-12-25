@@ -42,11 +42,17 @@ subtarget_of :: proc(settings: ^Settings) -> runtime.Odin_Platform_Subtarget_Typ
 	return .Default
 }
 
-belongs_to_target :: proc(name: string, tags: []tokenizer.Token, target: Target) -> bool {
-	return is_package_file(name, target) && matches_build_tags(tags, target)
+belongs_to_target :: proc(name: string, tags: []tokenizer.Token, target: Target, projects: []string = nil) -> bool {
+	return is_package_file(name, target) && matches_build_tags(tags, target, projects)
 }
 
-matches_build_tags :: proc(tags: []tokenizer.Token, target: Target) -> bool {
+project_name_of :: proc(directory: string) -> string {
+	trimmed := strings.trim_right(directory, `/\`)
+	slash := strings.last_index_any(trimmed, `/\`)
+	return trimmed[slash + 1:]
+}
+
+matches_build_tags :: proc(tags: []tokenizer.Token, target: Target, projects: []string = nil) -> bool {
 	for tag in tags {
 		line, _, _ := strings.partition(tag.text, "//")
 		line = strings.trim_space(line)
@@ -58,7 +64,63 @@ matches_build_tags :: proc(tags: []tokenizer.Token, target: Target) -> bool {
 			return false
 		}
 	}
+	if len(projects) == 0 {
+		return true
+	}
+	for project in projects {
+		if matches_project_tags(tags, project) {
+			return true
+		}
+	}
+	return false
+}
+
+has_project_tag :: proc(tags: []tokenizer.Token) -> bool {
+	for tag in tags {
+		if _, found := project_alternatives(tag); found {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+project_alternatives :: proc(tag: tokenizer.Token) -> (alternatives: string, ok: bool) {
+	line, _, _ := strings.partition(tag.text, "//")
+	line = strings.trim_space(line)
+	rest := strings.trim_prefix(line, "#+build-project-name")
+	return rest, len(rest) < len(line) && rest != "" && (rest[0] == ' ' || rest[0] == '\t')
+}
+
+@(private = "file")
+matches_project_tags :: proc(tags: []tokenizer.Token, project: string) -> bool {
+	for tag in tags {
+		if alternatives, found := project_alternatives(tag); found && !matches_any_project(alternatives, project) {
+			return false
+		}
+	}
 	return true
+}
+
+@(private = "file")
+matches_any_project :: proc(alternatives, project: string) -> bool {
+	rest := alternatives
+	for alternative in strings.split_iterator(&rest, ",") {
+		terms := alternative
+		is_matching := false
+		for term in strings.fields_iterator(&terms) {
+			value := strings.trim_prefix(term, "!")
+			is_negated := len(value) < len(term)
+			is_matching = (value != "" && value == project) != is_negated
+			if !is_matching {
+				break
+			}
+		}
+		if is_matching {
+			return true
+		}
+	}
+	return false
 }
 
 @(private = "file")
