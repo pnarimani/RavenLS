@@ -1,5 +1,6 @@
 package bench
 
+import "../src/compiler"
 import "../src/server"
 import "../src/services/checking"
 import "core:fmt"
@@ -81,8 +82,8 @@ edit_to_check :: proc(recorder: ^Recorder) {
 	started_file, _ := os.join_path({root, STARTED_FILE}, context.allocator)
 	defer delete(started_file)
 	own_path, _ := os.get_absolute_path(os.args[0], context.temp_allocator)
-	compiler, _ := os.join_path({root, PRETENDED_COMPILER}, context.temp_allocator)
-	_ = os.symlink(own_path, compiler)
+	pretended, _ := os.join_path({root, PRETENDED_COMPILER}, context.temp_allocator)
+	_ = os.symlink(own_path, pretended)
 
 	project: Project
 	open_project(&project, SMALL_PROGRAM, root)
@@ -98,9 +99,9 @@ edit_to_check :: proc(recorder: ^Recorder) {
 		server.post(project.running, edit)
 		running, has_failed := wait_for_start(started_file)
 		append(&until_running, time.tick_diff(edited, running))
-		recorder.started = time.tick_add(time.tick_now(), -time.tick_diff(edited, checking.last_start_time()))
+		recorder.started = time.tick_add(time.tick_now(), -time.tick_diff(edited, compiler.last_start_time()))
 		end(recorder)
-		recorder.is_failed ||= has_failed || time.tick_diff(edited, checking.last_start_time()) <= 0 || !wait_for_diagnostics(&project, false)
+		recorder.is_failed ||= has_failed || time.tick_diff(edited, compiler.last_start_time()) <= 0 || !wait_for_diagnostics(&project, false)
 		free_all(context.temp_allocator)
 	}
 	print_unlimited("  until the compiler process runs", until_running[:])

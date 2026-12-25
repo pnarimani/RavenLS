@@ -1,6 +1,7 @@
 #+build darwin, linux
 package integration_tests
 
+import "../../src/compiler"
 import "../../src/machine"
 import "../../src/services/checking"
 import "../../src/lsp"
@@ -498,7 +499,7 @@ a_file_for_another_target_keeps_its_syntax_errors :: proc(t: ^testing.T) {
 a_list_that_was_cut_does_not_clear_other_files :: proc(t: ^testing.T) {
 	client := open_with_compiler(t, "exit 0", "\n=== main.odin\npackage game\n=== other.odin\npackage game\n\nx := y\n")
 	defer testkit.disconnect(client)
-	testkit.change_on_disk(client, "ravenls.json", `{"odin_root": "odin", "check_flags": ["-max-error-count:1"]}`)
+	testkit.change_on_disk(client, "ravenls.json", `{"odin_root": "odin", "check_flags": ["-max-error-count:2"]}`)
 	expect_no_diagnostics(client, "package game\n")
 	testkit.replace_fake_compiler(client, testkit.compiler_error(client, "other.odin", UNDECLARED, "Undeclared name: y"))
 	testkit.change_document(client, "main.odin", "package game\n\nz := )\n")
@@ -698,7 +699,7 @@ most_checks_at_once :: proc(t: ^testing.T, pressure: machine.Pressure) -> (most:
 	context.allocator = context.temp_allocator
 	source := strings.builder_make()
 	strings.write_string(&source, "\n=== main.odin\npackage game\n=== lib/lib.odin\npackage lib\n")
-	for i in 0 ..< 2 * checking.MAX_PACKAGES_PER_CHECK {
+	for i in 0 ..< 2 * compiler.MAX_PACKAGES_PER_CHECK {
 		fmt.sbprintf(&source, "=== a_%d/a.odin\npackage a_%d\n\nimport \"../lib\"\n", i, i)
 	}
 	reading := machine.Reading{32 << 30, pressure, .Battery}

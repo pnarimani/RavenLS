@@ -1,15 +1,15 @@
 package unit_tests
 
-import "../../src/services/checking"
+import "../../src/compiler"
 import "../../src/workspace"
 import "core:slice"
 import "core:strings"
 import "core:testing"
 
 @(private = "file")
-header_of :: proc(code: string, target := "linux_amd64", project := "") -> checking.Header {
+header_of :: proc(code: string, target := "linux_amd64", project := "") -> compiler.Header {
 	parsed, _ := workspace.parse_target(target)
-	return checking.read_header(code, parsed, context.temp_allocator, project)
+	return compiler.read_header(code, parsed, context.temp_allocator, project)
 }
 
 @(test)
