@@ -73,10 +73,7 @@ fixture_root :: proc(allocator := context.allocator) -> string {
 	return root
 }
 
-symbolic_links_unavailable :: proc() -> bool {
+skipped_on_windows :: proc() -> bool {
 	return ODIN_OS == .Windows
 }
 
-posix_permissions_unavailable :: proc() -> bool {
-	return ODIN_OS == .Windows
-}

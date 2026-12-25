@@ -788,7 +788,7 @@ answers_are_written_one_at_a_time :: proc(t: ^testing.T) {
 
 @(test)
 a_linked_workspace_keeps_the_name_the_editor_gave_it :: proc(t: ^testing.T) {
-	if testkit.symbolic_links_unavailable() {
+	if testkit.skipped_on_windows() {
 		return
 	}
 	context.allocator = context.temp_allocator
@@ -816,7 +816,7 @@ a_linked_workspace_keeps_the_name_the_editor_gave_it :: proc(t: ^testing.T) {
 
 @(test)
 files_are_named_after_the_folders_that_are_open_now :: proc(t: ^testing.T) {
-	if testkit.symbolic_links_unavailable() {
+	if testkit.skipped_on_windows() {
 		return
 	}
 	context.allocator = context.temp_allocator
@@ -848,7 +848,7 @@ expect_package_uris :: proc(client: ^testkit.Client, expected: []string, loc := 
 
 @(test)
 one_file_open_under_two_names_keeps_the_text_of_both :: proc(t: ^testing.T) {
-	if testkit.symbolic_links_unavailable() {
+	if testkit.skipped_on_windows() {
 		return
 	}
 	context.allocator = context.temp_allocator

@@ -139,7 +139,7 @@ an_overlay_without_a_temporary_directory_fails :: proc(t: ^testing.T) {
 
 @(test)
 only_the_user_may_read_unsaved_text :: proc(t: ^testing.T) {
-	if testkit.posix_permissions_unavailable() {
+	if testkit.skipped_on_windows() {
 		return
 	}
 	trial: Overlay_Trial
@@ -154,7 +154,7 @@ only_the_user_may_read_unsaved_text :: proc(t: ^testing.T) {
 
 @(test)
 text_left_behind_by_servers_that_are_gone_is_removed :: proc(t: ^testing.T) {
-	if testkit.symbolic_links_unavailable() {
+	if testkit.skipped_on_windows() {
 		return
 	}
 	context.allocator = context.temp_allocator

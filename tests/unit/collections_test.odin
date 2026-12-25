@@ -292,7 +292,7 @@ names_and_folders_may_have_spaces_and_other_letters :: proc(t: ^testing.T) {
 
 @(test)
 a_linked_folder_is_offered_by_its_name_in_the_workspace :: proc(t: ^testing.T) {
-	if testkit.symbolic_links_unavailable() {
+	if testkit.skipped_on_windows() {
 		return
 	}
 	context.allocator = context.temp_allocator
@@ -458,7 +458,7 @@ the_command_leaves_a_collection_that_is_there_already :: proc(t: ^testing.T) {
 
 @(test)
 a_linked_settings_file_stays_a_link_and_keeps_its_permissions :: proc(t: ^testing.T) {
-	if testkit.symbolic_links_unavailable() {
+	if testkit.skipped_on_windows() {
 		return
 	}
 	when ODIN_OS != .Windows {
@@ -585,7 +585,7 @@ package ui
 
 @(test)
 a_package_reached_through_a_link_is_not_offered_to_itself :: proc(t: ^testing.T) {
-	if testkit.symbolic_links_unavailable() {
+	if testkit.skipped_on_windows() {
 		return
 	}
 	context.allocator = context.temp_allocator

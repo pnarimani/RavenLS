@@ -610,7 +610,7 @@ events_for_a_folder_and_what_is_inside_index_every_file_once :: proc(t: ^testing
 
 @(test)
 a_linked_file_belongs_to_one_package :: proc(t: ^testing.T) {
-	if testkit.symbolic_links_unavailable() {
+	if testkit.skipped_on_windows() {
 		return
 	}
 	context.allocator = context.temp_allocator

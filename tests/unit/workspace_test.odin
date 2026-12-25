@@ -552,7 +552,7 @@ a_change_during_a_load_is_noticed_by_the_next_load :: proc(t: ^testing.T) {
 
 @(test)
 linked_directories_are_followed_without_going_in_circles :: proc(t: ^testing.T) {
-	if testkit.symbolic_links_unavailable() {
+	if testkit.skipped_on_windows() {
 		return
 	}
 	context.allocator = context.temp_allocator
@@ -810,7 +810,7 @@ a_survey_lists_the_files_and_sizes_of_every_package_at_once :: proc(t: ^testing.
 
 @(test)
 many_changed_paths_are_resolved_like_single_ones :: proc(t: ^testing.T) {
-	if testkit.symbolic_links_unavailable() {
+	if testkit.skipped_on_windows() {
 		return
 	}
 	context.allocator = context.temp_allocator
