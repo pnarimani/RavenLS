@@ -1,8 +1,11 @@
 package unit_tests
 
 import "../../src/arenas"
+import "../../src/syntax"
 import "base:sanitizer"
+import "core:fmt"
 import "core:mem/virtual"
+import "core:strings"
 import "core:testing"
 
 @(test)
@@ -73,4 +76,26 @@ growing_arenas_hold_more_than_their_first_block_and_are_reused_when_small :: pro
 	bytes[len(bytes) - 1] = 1
 	arenas.release(&pool, small)
 	testing.expect_value(t, len(pool.free), 0 when arenas.IS_QUARANTINING else 1)
+}
+
+@(test)
+the_tree_of_a_large_file_stays_mapped_for_its_next_version :: proc(t: ^testing.T) {
+	source := strings.builder_make(context.temp_allocator)
+	strings.write_string(&source, "package large\n")
+	for i in 0 ..< 10_000 {
+		fmt.sbprintf(&source, "value_%d :: proc(a, b: int) -> int {{ return a * b + %d }}\n", i, i)
+	}
+	pool: arenas.Pool
+	arenas.init(&pool, syntax.ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+
+	file := syntax.create(&pool, "large.odin", 1, strings.to_string(source))
+	syntax.tree(file)
+	used := uint(syntax.memory_of(file))
+	syntax.release(file)
+
+	next := arenas.acquire(&pool)
+	defer arenas.release(&pool, next)
+	testing.expect(t, used > 8 << 20)
+	testing.expect(t, arenas.IS_QUARANTINING || next.curr_block != nil && next.curr_block.committed >= used)
 }

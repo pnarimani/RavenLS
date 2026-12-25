@@ -6,6 +6,7 @@ import "../../syntax"
 import "../../text"
 import "../../threads"
 import "../../workspace"
+import "base:runtime"
 import format "core:odin/tool-format"
 import "core:os"
 import "core:slice"
@@ -94,7 +95,9 @@ take_request :: proc(checking: ^Checking) -> (request: Request, ok: bool) {
 	}
 	checking.interrupt = {}
 	checking.has_news = {}
-	allow_process(&checking.slot)
+	for &slot in checking.slots {
+		allow_process(&slot)
+	}
 	return request, true
 }
 
@@ -130,8 +133,8 @@ run_request :: proc(runner: ^Runner, request: Request) -> Progress {
 	keep_interesting(runner, view)
 
 	for {
-		check, has_work := next_check(&runner.graph, view, runner.compiler.abilities)
-		if !has_work {
+		checks := next_checks(&runner.graph, view, runner.compiler.abilities, PARALLEL_CHECKS)
+		if len(checks) == 0 {
 			post_event(checking, {kind = .Settled, newest_seen = newest_open_file(request.view)})
 			if runner.graph.is_complete {
 				return .Done
@@ -148,7 +151,7 @@ run_request :: proc(runner: ^Runner, request: Request) -> Progress {
 			post_event(checking, {kind = .Forgotten})
 			return .Failed
 		}
-		if progress := run_check(runner, view, check, request.due); progress != .Done {
+		if progress := run_checks(runner, view, checks, request.due); progress != .Done {
 			return progress
 		}
 	}
@@ -259,34 +262,81 @@ keep_interesting :: proc(runner: ^Runner, view: ^snapshot.View) {
 }
 
 @(private = "file")
-run_check :: proc(runner: ^Runner, view: ^snapshot.View, check: Check, due: time.Tick) -> Progress {
-	check := check
-	checking := runner.checking
+Run :: struct {
+	check:   Check,
+	result:  Result,
+	stamps:  map[string]workspace.Stamp,
+	program: Program,
+	slot:    ^Process_Slot,
+	outcome: Outcome,
+	thread:  ^threads.Thread,
+}
+
+@(private = "file")
+run_checks :: proc(runner: ^Runner, view: ^snapshot.View, checks: []Check, due: time.Tick) -> (progress: Progress) {
 	context.allocator = context.temp_allocator
+	runs := make([]Run, len(checks))
+	for check, i in checks {
+		runs[i] = prepare_run(runner, view, check, &runner.checking.slots[i])
+	}
+	wait_until(runner.checking, due)
+	for &run in runs[1:] {
+		run.thread = threads.start(&run, execute_run, runtime.heap_allocator())
+	}
+	execute_run(&runs[0])
+	for &run in runs {
+		if run.thread != nil {
+			threads.destroy(run.thread)
+		}
+		if concluded := conclude_run(runner, view, &run); progress == .Done {
+			progress = concluded
+		}
+	}
+	return
+}
+
+@(private = "file")
+prepare_run :: proc(runner: ^Runner, view: ^snapshot.View, check: Check, slot: ^Process_Slot) -> (run: Run) {
+	run.check = check
+	run.slot = slot
 	if runner.uses_overlay {
-		check.overlay = active_overlay(&runner.overlay)
+		run.check.overlay = active_overlay(&runner.overlay)
 	}
-	result := begin_result(checking)
-	is_posted := false
-	defer if !is_posted {
-		destroy_event(checking, {result = result})
-	}
-	result.covered = covered_directories(&runner.graph, check, allocator_of(result))
-	result.single_file = strings.clone(check.single_file, allocator_of(result))
-	stamps := stamps_of(runner, view, result)
+	run.result = begin_result(runner.checking)
+	run.result.covered = covered_directories(&runner.graph, run.check, allocator_of(run.result))
+	run.result.single_file = strings.clone(check.single_file, allocator_of(run.result))
+	run.stamps = stamps_of(runner, view, run.result)
 
 	settings := view.settings
-	program := Program {
-		command   = command_for(runner.compiler.path, settings, runner.compiler.abilities, check),
+	run.program = Program {
+		command   = command_for(runner.compiler.path, settings, runner.compiler.abilities, run.check),
 		directory = settings.roots[0] if len(settings.roots) > 0 else "",
 		odin_root = settings.odin_root,
 	}
-	wait_until(checking, due)
-	outcome := run_program(&checking.slot, program, LIMITS)
-	if outcome.ending == .Cancelled {
+	return
+}
+
+@(private = "file")
+execute_run :: proc(run: ^Run) {
+	run.outcome = run_program(run.slot, run.program, LIMITS, runtime.heap_allocator())
+}
+
+@(private = "file")
+conclude_run :: proc(runner: ^Runner, view: ^snapshot.View, run: ^Run) -> Progress {
+	check := run.check
+	checking := runner.checking
+	result := run.result
+	is_posted := false
+	defer {
+		delete(run.outcome.output, runtime.heap_allocator())
+		if !is_posted {
+			destroy_event(checking, {result = result})
+		}
+	}
+	if run.outcome.ending == .Cancelled {
 		return .Interrupted
 	}
-	report, failure, detail := judge(outcome)
+	report, failure, detail := judge(run.outcome)
 	if problem, has_failed := failure.?; has_failed {
 		show_failure(runner, problem, detail)
 		if problem == .Missing || problem == .Rejected {
@@ -300,7 +350,7 @@ run_check :: proc(runner: ^Runner, view: ^snapshot.View, check: Check, due: time
 	}
 
 	broken := make([dynamic]string)
-	outdated := collect_problems(runner, view, &result, report, stamps, &broken)
+	outdated := collect_problems(runner, view, &result, report, run.stamps, &broken)
 	if len(outdated) > 0 {
 		for path in outdated {
 			update_file(&runner.graph, view, path, runner.uses_overlay)

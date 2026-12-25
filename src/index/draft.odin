@@ -20,6 +20,7 @@ Draft :: struct {
 	place:        Place,
 	package_name: string,
 	is_active:    bool,
+	is_generic:   bool,
 	pauses:       bool,
 	length:       u32,
 	filter:       []u64,
@@ -77,6 +78,7 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 	}
 	collector.path = strings.clone(file.path)
 	collector.place = place
+	collector.is_generic = strings.index_byte(file.text, '$') >= 0
 	collector.length = u32(len(file.text))
 	collector.package_name = strings.clone(collector.tree.pkg_name)
 	collector.declarations = make([dynamic]Draft_Declaration, 0, len(collector.tree.decls))
@@ -87,11 +89,14 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 	}
 	tags := tags_of_file(file)
 	collector.is_active = is_file_for(file, settings.target) || place.import_path == "base:intrinsics"
+	collect_imports(&collector)
+	if len(syntax.errors(file)) > 0 {
+		add_written_imports(&collector)
+	}
+	collector.draft.imports = keys_of_imports(&collector)
 	if !collector.is_active {
 		return collector.draft
 	}
-	collect_imports(&collector)
-	collector.draft.imports = keys_of_imports(&collector)
 	visibility := flags_of_file(tags)
 	if place.import_path == "base:builtin" {
 		visibility += {.Builtin}

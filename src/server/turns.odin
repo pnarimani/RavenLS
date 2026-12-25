@@ -6,7 +6,7 @@ import "../tasks"
 import "../workspace"
 import "core:sync"
 
-SOURCES_DURING_A_SEARCH :: 24 << 20
+SOURCES_DURING_A_SEARCH :: 512 << 20
 
 @(private)
 Line :: struct {

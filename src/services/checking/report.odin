@@ -147,7 +147,7 @@ ends_with_word :: proc(code: string) -> bool {
 
 @(private = "file")
 related_place :: proc(line: string, files: Code_Lookup) -> (related: Related, ok: bool) {
-	location, description := split_place(line) or_return
+	location, description, is_call_site := split_place(line) or_return
 	bracket := strings.last_index_byte(location, '(')
 	if bracket < 0 || !strings.has_suffix(location, ")") {
 		return
@@ -161,21 +161,22 @@ related_place :: proc(line: string, files: Code_Lookup) -> (related: Related, ok
 	related.path = location[:bracket]
 	code := files.find(files.data, related.path) or_return
 	related.message = description
+	related.is_call_site = is_call_site
 	related.start, related.end = range_at(code, offset_of(code, line_number, column))
 	return related, true
 }
 
 @(private = "file")
-split_place :: proc(line: string) -> (location, description: string, ok: bool) {
+split_place :: proc(line: string) -> (location, description: string, is_call_site, ok: bool) {
 	if at := strings.index(line, ") instantiated as "); at >= 0 {
-		return strings.trim_space(line[:at + 1]), strings.trim_space(line[at + 1:]), true
+		return strings.trim_space(line[:at + 1]), strings.trim_space(line[at + 1:]), true, true
 	}
 	trimmed := strings.trim_right_space(line)
 	at := strings.index(trimmed, "at /") if ODIN_OS != .Windows else strings.index(trimmed, "at ")
 	if at < 0 || at > 0 && !is_space(trimmed[at - 1]) {
 		return
 	}
-	return trimmed[at + len("at "):], trimmed[:at], true
+	return trimmed[at + len("at "):], trimmed[:at], false, true
 }
 
 @(private = "file")

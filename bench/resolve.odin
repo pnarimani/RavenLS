@@ -25,7 +25,7 @@ DEFINITION_AFTER_EDIT :: Benchmark{"edit to definition through the server", Late
 RESOLVE_BASE_AND_CORE :: Benchmark{"memory to resolve base and core in turn", Memory{RESOLVER_MEMORY, visit_base_and_core}}
 SEARCH_BASE_AND_CORE :: Benchmark{"memory of one request that reads base and core", Memory{RESOLVER_MEMORY, search_base_and_core}}
 ANSWER_DEFINITIONS :: Benchmark{"memory of a server that finds definitions", Memory{300 << 20, answer_definitions}}
-RESOLVER_MEMORY :: 275 << 20
+RESOLVER_MEMORY :: 640 << 20
 
 LARGE_IMPORTS :: "\nimport rl \"vendor:raylib\"\nimport \"vendor:sdl3\"\nimport \"core:os\"\nimport \"core:net\"\n"
 

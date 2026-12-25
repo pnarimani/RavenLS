@@ -793,3 +793,47 @@ main :: proc() { zoo.open() }
 		testing.expect_value(t, testkit.document_path(client, locations[0].uri), "zoo/visit.odin")
 	}
 }
+
+@(test)
+references_follow_a_group_into_packages_that_never_import_its_members :: proc(t: ^testing.T) {
+	expect_references(t, `
+=== engine/engine.odin
+package engine
+
+<ref|st<|>art|> :: proc() {}
+=== facade/facade.odin
+package facade
+
+import "../engine"
+
+begin :: proc{engine.<ref|start|>}
+=== app/app.odin
+package app
+
+import "../facade"
+
+main :: proc() { facade.<ref|begin|>() }
+`)
+}
+
+@(test)
+references_to_a_field_reach_packages_that_get_its_type_from_elsewhere :: proc(t: ^testing.T) {
+	expect_references(t, `
+=== shapes/shapes.odin
+package shapes
+
+Shape :: struct { <ref|si<|>ze|>: int }
+=== store/store.odin
+package store
+
+import "../shapes"
+
+current :: proc() -> shapes.Shape { return {} }
+=== app/app.odin
+package app
+
+import "../store"
+
+main :: proc() { _ = store.current().<ref|size|> }
+`)
+}

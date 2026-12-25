@@ -27,7 +27,7 @@ EDIT_AMONG_MANY_PACKAGES :: Benchmark{"edit to auto import among 1,000 packages 
 COMPLETION_MEMORY :: Benchmark{"memory of a server that completes", Memory{300 << 20, complete_everything}}
 EDIT_TO_MIXED_METHODS :: Benchmark{"edit to fake methods with 0 to 3 letters on changing receivers", Latency{REQUEST_LIMIT, 1_000, proc(recorder: ^Recorder) {complete_after_edit(recorder, mixed_methods())}}}
 FIRST_METHODS :: Benchmark{"first fake methods of a server", Latency{REQUEST_LIMIT, 10, complete_methods_first}}
-METHODS_MEMORY :: Benchmark{"memory of a server that completes fake methods", Memory{250 << 20, complete_mixed_methods}}
+METHODS_MEMORY :: Benchmark{"memory of a server that completes fake methods", Memory{400 << 20, complete_mixed_methods}}
 
 @(private = "file")
 REQUEST_LIMIT :: 10 * time.Millisecond

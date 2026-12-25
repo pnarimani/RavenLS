@@ -173,7 +173,7 @@ warn_about_coroutines :: proc(board: ^Board, path: string, found: service.Corout
 		related := make([dynamic]Related, context.temp_allocator)
 		for cause in problem.causes {
 			if cause.path != "" {
-				append(&related, Related{cause.path, cause.start, cause.end, cause.message, cause.location, cause.version})
+				append(&related, Related{cause.path, cause.start, cause.end, cause.message, cause.location, cause.version, false})
 			}
 		}
 		severity := lsp.Diagnostic_Severity.Hint if problem.is_hint else .Warning
@@ -222,13 +222,16 @@ remove_file :: proc(board: ^Board, path: string) {
 		clear(&entry.found.items)
 		publish_entry(board, entry)
 	}
+	forget_calls(board, path, proc(call, removed: string) -> bool {
+		return call == removed
+	})
 }
 
 apply_result :: proc(board: ^Board, result: Result) {
 	affected := make([dynamic]^Entry, context.temp_allocator)
 	for _, entry in board.entries {
 		if is_covered(entry, result) {
-			remove_outdated(board, entry, result.is_syntax_only)
+			remove_outdated(board, entry, result)
 			append(&affected, entry)
 		}
 	}
@@ -236,7 +239,7 @@ apply_result :: proc(board: ^Board, result: Result) {
 		entry := entry_for(board, reported.file)
 		entry.is_library = reported.is_library
 		if !slice.contains(affected[:], entry) {
-			remove_outdated(board, entry, result.is_syntax_only)
+			remove_outdated(board, entry, result)
 			append(&affected, entry)
 		}
 		problems := slice.clone_to_dynamic(reported.problems, context.temp_allocator)
@@ -247,7 +250,7 @@ apply_result :: proc(board: ^Board, result: Result) {
 			replace_file(entry, reported.file)
 		}
 		for problem in problems {
-			add_problem(&entry.found, problem)
+			add_finding(&entry.found, problem)
 		}
 	}
 	for entry in affected {
@@ -282,6 +285,9 @@ keep_only :: proc(board: ^Board, directories: []string, keeps_library: bool) {
 		clear(&entry.found.items)
 		publish_entry(board, entry)
 	}
+	forget_calls(board, directories, proc(call: string, kept: []string) -> bool {
+		return !slice.contains(kept, os.dir(call))
+	})
 }
 
 forget_findings :: proc(board: ^Board) {
@@ -297,14 +303,96 @@ is_covered :: proc(entry: ^Entry, result: Result) -> bool {
 }
 
 @(private = "file")
-remove_outdated :: proc(board: ^Board, entry: ^Entry, only_syntax: bool) {
+remove_outdated :: proc(board: ^Board, entry: ^Entry, result: Result) {
 	kept := begin_list(board)
 	for problem in entry.found.items {
-		if only_syntax && !problem.is_syntax {
-			add_problem(&kept, problem)
+		survivor := problem
+		if !result.is_syntax_only || problem.is_syntax {
+			survivor.unchecked = without(problem.unchecked, result, is_checked_call)
+			if len(survivor.unchecked) == 0 {
+				continue
+			}
 		}
+		add_problem(&kept, survivor)
 	}
 	replace_list(board, &entry.found, kept)
+}
+
+@(private = "file")
+is_checked_call :: proc(call: string, result: Result) -> bool {
+	return call == result.single_file || slice.contains(result.covered, os.dir(call))
+}
+
+@(private = "file")
+without :: proc(calls: []string, data: $T, is_gone: proc(call: string, data: T) -> bool) -> []string {
+	left := make([dynamic]string, context.temp_allocator)
+	for call in calls {
+		if !is_gone(call, data) {
+			append(&left, call)
+		}
+	}
+	return left[:]
+}
+
+@(private = "file")
+forget_calls :: proc(board: ^Board, data: $T, is_gone: proc(call: string, data: T) -> bool) {
+	affected := make([dynamic]^Entry, context.temp_allocator)
+	for _, entry in board.entries {
+		kept := 0
+		for problem in entry.found.items {
+			survivor := problem
+			if len(problem.unchecked) > 0 {
+				left := without(problem.unchecked, data, is_gone)
+				copy(problem.unchecked, left)
+				survivor.unchecked = problem.unchecked[:len(left)]
+				if len(survivor.unchecked) == 0 {
+					continue
+				}
+			}
+			entry.found.items[kept] = survivor
+			kept += 1
+		}
+		if kept < len(entry.found.items) {
+			resize(&entry.found.items, kept)
+			append(&affected, entry)
+		}
+	}
+	for entry in affected {
+		publish_entry(board, entry)
+	}
+}
+
+@(private = "file")
+add_finding :: proc(list: ^Problem_List, problem: Problem) {
+	calls := make([dynamic]string, context.temp_allocator)
+	for related in problem.related {
+		if related.is_call_site && !slice.contains(calls[:], related.path) {
+			append(&calls, related.path)
+		}
+	}
+	if len(calls) > 0 {
+		#reverse for known, i in list.items {
+			if len(known.unchecked) == 0 || !is_same_finding(known, problem) {
+				continue
+			}
+			for call in known.unchecked {
+				if !slice.contains(calls[:], call) {
+					append(&calls, call)
+				}
+			}
+			ordered_remove(&list.items, i)
+		}
+	}
+	found := problem
+	found.unchecked = calls[:]
+	add_problem(list, found)
+}
+
+@(private = "file")
+is_same_finding :: proc(a, b: Problem) -> bool {
+	first_a, _, _ := strings.partition(a.message, "\n")
+	first_b, _, _ := strings.partition(b.message, "\n")
+	return a.start == b.start && a.end == b.end && first_a == first_b
 }
 
 @(private = "file")
@@ -361,6 +449,10 @@ add_problem :: proc(list: ^Problem_List, problem: Problem) {
 	copied := problem
 	copied.message = strings.clone(problem.message, allocator)
 	copied.tags = slice.clone(problem.tags, allocator)
+	copied.unchecked = slice.clone(problem.unchecked, allocator)
+	for &call in copied.unchecked {
+		call = strings.clone(call, allocator)
+	}
 	copied.related = slice.clone(problem.related, allocator)
 	for &related in copied.related {
 		related.path = strings.clone(related.path, allocator)

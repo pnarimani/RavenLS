@@ -16,10 +16,19 @@ Urgency :: enum {
 }
 
 next_check :: proc(graph: ^Graph, view: ^snapshot.View, abilities: Abilities, allocator := context.temp_allocator) -> (check: Check, ok: bool) {
+	checks := next_checks(graph, view, abilities, 1, allocator)
+	if len(checks) == 0 {
+		return
+	}
+	return checks[0], true
+}
+
+next_checks :: proc(graph: ^Graph, view: ^snapshot.View, abilities: Abilities, parallel: int, allocator := context.temp_allocator) -> []Check {
 	context.allocator = allocator
 	load_imported(graph, view)
 	refresh_open_files(graph, view)
 	refresh_tainted(graph)
+	measure_distances(graph)
 	groups: [Urgency][dynamic]^Node
 	for _, node in graph.nodes {
 		if node.state != .Wanted {
@@ -36,26 +45,37 @@ next_check :: proc(graph: ^Graph, view: ^snapshot.View, abilities: Abilities, al
 			continue
 		}
 		slice.sort_by(nodes[:], proc(a, b: ^Node) -> bool {
-			return a.is_alone if a.is_alone != b.is_alone else a.directory < b.directory
+			switch {
+			case a.is_alone != b.is_alone:
+				return a.is_alone
+			case a.distance != b.distance:
+				return a.distance < b.distance
+			}
+			return a.directory < b.directory
 		})
 		if drop_vanished(nodes[:min(MAX_PACKAGES_PER_CHECK, len(nodes))]) {
-			return next_check(graph, view, abilities, allocator)
+			return next_checks(graph, view, abilities, parallel, allocator)
 		}
+		checks := make([dynamic]Check)
 		if urgency == .Script {
-			check.nodes = nodes[:1]
-			check.single_file = unchecked_script(nodes[0]).path
-			return check, true
+			append(&checks, Check{nodes = nodes[:1], single_file = unchecked_script(nodes[0]).path})
+			return checks[:]
 		}
 		limit := MAX_PACKAGES_PER_CHECK if .Several_Packages in abilities && !nodes[0].is_alone else 1
-		check.nodes = nodes[:min(limit, len(nodes))]
-		packages := make([]string, len(check.nodes))
-		for node, i in check.nodes {
-			packages[i] = node.directory
+		for start := 0; start < len(nodes) && len(checks) < parallel; start += limit {
+			taken := nodes[start:min(start + limit, len(nodes))]
+			if start > 0 && (limit == 1 || drop_vanished(taken)) {
+				break
+			}
+			packages := make([]string, len(taken))
+			for node, i in taken {
+				packages[i] = node.directory
+			}
+			append(&checks, Check{nodes = taken, packages = packages})
 		}
-		check.packages = packages
-		return check, true
+		return checks[:]
 	}
-	return
+	return nil
 }
 
 finish_check :: proc(graph: ^Graph, check: Check, broken_paths: []string) {

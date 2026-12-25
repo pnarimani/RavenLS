@@ -27,6 +27,8 @@ Search :: struct {
 	unresolved:  [dynamic]Unresolved,
 	worlds:      [dynamic]^World,
 	load:        Load,
+	scopes:      [dynamic]^Scope,
+	seeks_doubts: bool,
 }
 
 Usage :: struct {
@@ -49,6 +51,7 @@ begin :: proc(search: ^Search, ctx: ^request.Context) {
 		near        = strings.clone(ctx.file.path) if ctx.file != nil else "",
 		worlds      = make([dynamic]^World),
 		unresolved  = make([dynamic]Unresolved),
+		scopes      = make([dynamic]^Scope),
 	}
 }
 
@@ -107,6 +110,16 @@ visit :: proc(search: ^Search, subject: ^Subject, data: ^$T, each: proc(usage: ^
 }
 
 @(private)
+Word :: struct {
+	name, home: string,
+}
+
+@(private = "file")
+Visit :: struct {
+	name, path: string,
+}
+
+@(private)
 Visitor :: struct {
 	data: rawptr,
 	each: proc(usage: ^Usage, data: rawptr),
@@ -119,8 +132,8 @@ usage_of :: proc(session: ^sema.Session, file: ^syntax.File, occurrence: sema.Oc
 }
 
 visit_in_file :: proc(search: ^Search, subject: ^Subject, file: ^syntax.File, data: ^$T, each: proc(usage: ^Usage, data: ^T)) {
-	words := make([dynamic]string)
-	append(&words, subject.name)
+	words := make([dynamic]Word)
+	append(&words, Word{subject.name, subject.directory})
 	visit_file(search, subject, subject.name, file.path, &words, {data, (proc(usage: ^Usage, data: rawptr))(rawptr(each))})
 }
 
@@ -129,15 +142,23 @@ visit_usages :: proc(search: ^Search, subject: ^Subject, visitor: Visitor) -> (c
 	if subject.is_package {
 		return visit_package(search, subject, visitor)
 	}
-	words := make([dynamic]string)
-	append(&words, subject.name)
-	append(&words, ..subject.other_names)
+	words := make([dynamic]Word)
+	append(&words, Word{subject.name, subject.directory})
+	for name in subject.other_names {
+		append(&words, Word{name, subject.directory})
+	}
+	visited := make(map[Visit]bool)
 	for i := 0; i < len(words); i += 1 {
-		for path in candidates(search, subject, words[i]) {
+		word := words[i]
+		for path in candidates(search, subject, word.name, word.home) {
 			if request.is_cancelled(search.ctx) {
 				return false
 			}
-			visit_file(search, subject, words[i], path, &words, visitor)
+			if (Visit{word.name, path}) in visited {
+				continue
+			}
+			visited[{word.name, path}] = true
+			visit_file(search, subject, word.name, path, &words, visitor)
 			trim(search, file_at(search, path))
 		}
 	}
@@ -145,7 +166,7 @@ visit_usages :: proc(search: ^Search, subject: ^Subject, visitor: Visitor) -> (c
 }
 
 @(private)
-visit_file :: proc(search: ^Search, subject: ^Subject, word, path: string, words: ^[dynamic]string, visitor: Visitor) {
+visit_file :: proc(search: ^Search, subject: ^Subject, word, path: string, words: ^[dynamic]Word, visitor: Visitor) {
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 	file := file_at(search, path)
 	if file == nil {
@@ -172,8 +193,10 @@ visit_file :: proc(search: ^Search, subject: ^Subject, word, path: string, words
 		if !can_be_grouped(subject.kind) || !can_carry(occurrence.symbol, is_ours) {
 			continue
 		}
-		if carrier := carrier_of(&occurrence); carrier != "" && !slice.contains(words[:], carrier) {
-			append(words, strings.clone(carrier))
+		if carrier := carrier_of(&occurrence); carrier != "" {
+			if !slice.contains(words[:], Word{carrier, os.dir(path)}) {
+				append(words, Word{strings.clone(carrier), strings.clone(os.dir(path))})
+			}
 		}
 	}
 }
@@ -269,7 +292,7 @@ syntax_errors :: proc(search: ^Search, file: ^syntax.File) -> []syntax.Error {
 	return copied
 }
 
-candidates :: proc(search: ^Search, subject: ^Subject, word: string) -> []string {
+candidates :: proc(search: ^Search, subject: ^Subject, word: string, home := "") -> []string {
 	paths := make([dynamic]string)
 	if subject.reach == .File {
 		append(&paths, subject.path)
@@ -278,16 +301,17 @@ candidates :: proc(search: ^Search, subject: ^Subject, word: string) -> []string
 	found, is_complete := snapshot.files_mentioning(search.view, word, context.temp_allocator)
 	search.is_complete &&= is_complete
 	first := search.near if search.near != "" else subject.path
-	append_matching(&paths, found, subject, first, true)
-	append_matching(&paths, found, subject, first, false)
+	scope := scope_of(search, subject, home if home != "" else subject.directory)
+	append_matching(&paths, found, subject, scope, first, true)
+	append_matching(&paths, found, subject, scope, first, false)
 	return paths[:]
 }
 
 @(private = "file")
-append_matching :: proc(paths: ^[dynamic]string, found: []index.Indexed_File, subject: ^Subject, first: string, is_near: bool) {
+append_matching :: proc(paths: ^[dynamic]string, found: []index.Indexed_File, subject: ^Subject, scope: ^Scope, first: string, is_near: bool) {
 	for file in found {
 		is_in_package := os.dir(file.path) == subject.directory
-		if subject.reach == .Package && !is_in_package {
+		if subject.reach == .Package && !is_in_package || !can_see(scope, file) {
 			continue
 		}
 		if is_near == (is_in_package || file.path == first) {

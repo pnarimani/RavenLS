@@ -213,3 +213,80 @@ main :: proc() {
 }
 `)
 }
+
+@(test)
+an_error_in_generic_code_stays_until_the_call_is_gone :: proc(t: ^testing.T) {
+	client := start_server(t, `
+=== app/main.odin
+package app
+
+import "../shared"
+
+main :: proc() { shared.use(1) }
+=== shared/shared.odin
+package shared
+
+use :: proc(value: $T) {}
+=== other/other.odin
+package other
+
+import "../shared"
+`)
+	defer stop_server(client)
+	expect_no_diagnostics(client, `
+=== shared/shared.odin
+package shared
+
+use :: proc(value: $T) {}
+`)
+	type_in_editor(client, `
+=== shared/shared.odin
+ package shared
+
+-use :: proc(value: $T) {}
++use :: proc(value: $T) { missing = 1 }
+`)
+	expect_diagnostics(client, `
+=== shared/shared.odin
+package shared
+
+use :: proc(value: $T) { <error: Undeclared name: missing|missing|> = 1 }
+`)
+
+	type_in_editor(client, `
+=== other/other.odin
+ package other
+
+ import "../shared"
++
++score: int = "one"
+`)
+	expect_diagnostics(client, `
+=== other/other.odin
+package other
+
+import "../shared"
+
+score: int = <error: Cannot convert|"one"|>
+=== shared/shared.odin
+package shared
+
+use :: proc(value: $T) { <error: Undeclared name: missing|missing|> = 1 }
+`)
+
+	type_in_editor(client, `
+=== app/main.odin
+ package app
+
+ import "../shared"
+
+-main :: proc() { shared.use(1) }
++main :: proc() {}
+`)
+	expect_no_diagnostics(client, `
+=== shared/shared.odin
+package shared
+
+use :: proc(value: $T) { missing = 1 }
+`)
+}

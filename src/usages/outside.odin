@@ -79,8 +79,8 @@ visit_outside_file :: proc(outside: ^Outside_Search, path, word: string, visitor
 		visit_importing_file(outside.search, outside.subject, path, visitor)
 		return
 	}
-	words := make([dynamic]string)
-	append(&words, word)
+	words := make([dynamic]Word)
+	append(&words, Word{word, outside.subject.directory})
 	visit_file(outside.search, outside.subject, word, path, &words, visitor)
 }
 
