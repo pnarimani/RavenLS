@@ -170,6 +170,37 @@ delete_parameter_ignores_values_passed_to_itself :: proc(t: ^testing.T) {
 }
 
 @(test)
+delete_parameter_is_disabled_when_a_value_passed_to_itself_has_to_stay :: proc(t: ^testing.T) {
+	expect_refused_refactoring(t, DELETE_PARAMETER, "'acc' is still used", `
+ package game
+
+ count: int
+
+ g :: proc(x: int) -> int {
+ 	count += 1
+ 	return x
+ }
+
+ f :: proc(n, <|>acc: int) {
+ 	if n > 0 do f(n - 1, g(acc))
+ }
+`, is_indexed = true, at_once = true)
+}
+
+@(test)
+delete_parameter_drops_computed_values_passed_to_itself :: proc(t: ^testing.T) {
+	expect_refactoring(t, DELETE_PARAMETER, `
+ package game
+
+-f :: proc(n, <|>acc: int) {
+-	if n > 0 do f(n - 1, min(acc, 10) + 1)
++f :: proc(n: int) {
++	if n > 0 do f(n - 1)
+ }
+`, is_indexed = true)
+}
+
+@(test)
 delete_parameter_keeps_calls_passed_as_arguments :: proc(t: ^testing.T) {
 	expect_refactoring(t, DELETE_PARAMETER, `
  package game

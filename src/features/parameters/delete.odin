@@ -155,11 +155,14 @@ is_passed_to_itself :: proc(found: ^refactor.Scan, file: ^syntax.File, procedure
 			if argument != path[i] {
 				continue
 			}
+			value := argument
+			is_deleted := index == at || procedure.parameters[at].is_variadic && index > at
 			if pair, is_pair := argument.derived.(^ast.Field_Value); is_pair {
 				field := identifier_of(pair.field)
-				return field != nil && field.name == procedure.parameters[at].name
+				value = pair.value
+				is_deleted = field != nil && field.name == procedure.parameters[at].name
 			}
-			return index == at || procedure.parameters[at].is_variadic && index > at
+			return is_deleted && (is_unevaluated(found, path[:i - 1]) || !must_keep(found, value))
 		}
 	}
 	return false
@@ -288,8 +291,8 @@ is_in_literal :: proc(call: Found_Call, from: int) -> bool {
 }
 
 @(private = "file")
-is_unevaluated :: proc(found: ^refactor.Scan, call: Found_Call) -> bool {
-	for node in call.path[:call.at] {
+is_unevaluated :: proc(found: ^refactor.Scan, ancestors: []^ast.Node) -> bool {
+	for node in ancestors {
 		outer := node.derived.(^ast.Call_Expr) or_continue
 		callee := outer.expr.derived.(^ast.Ident) or_continue
 		switch callee.name {
@@ -386,7 +389,7 @@ delete_from_call :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call, de
 			refuse_declaration(r, work, call.call.pos.offset, "the code around a call could not be read")
 			return
 		}
-		is_kept := !is_unevaluated(found, call) && must_keep(found, argument.value)
+		is_kept := !is_unevaluated(found, call.path[:call.at]) && must_keep(found, argument.value)
 		if is_kept {
 			if reason := keeping_problem(found, call, argument.value); reason != "" {
 				value := syntax.source_of(work.file, argument.value)
