@@ -1,6 +1,6 @@
 # Configuration
 
-odinls reads `odinls.json` from the folder that you open in the editor. The file and every setting in it are optional, comments and trailing commas are allowed, and changes apply at once. Relative paths start at the folder of the file. If you open several folders, the first one with an `odinls.json` decides for all.
+RavenLS reads `ravenls.json` from the folder that you open in the editor. The file and every setting in it are optional, comments and trailing commas are allowed, and changes apply at once. Relative paths start at the folder of the file. If you open several folders, the first one with a `ravenls.json` decides for all.
 
 ## Sample
 

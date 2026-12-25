@@ -34,12 +34,12 @@ finish()
 Put it between two comments. Without the second one, the rest of the file is left alone.
 
 ```odin
-// odinls: format off
+// ravenls: format off
 IDENTITY :: matrix[2, 2]f32{
 	1,0,
 	0,1,
 }
-// odinls: format on
+// ravenls: format on
 ```
 
 ## Safety

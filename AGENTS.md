@@ -1,6 +1,6 @@
 # AGENTS.md
 
-odinls is a language server for Odin, written in Odin. [docs/BUILDING.md](docs/BUILDING.md) has the build and test commands.
+RavenLS is a language server for Odin, written in Odin. [docs/BUILDING.md](docs/BUILDING.md) has the build and test commands.
 
 ## Performance targets
 
