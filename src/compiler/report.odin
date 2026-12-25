@@ -1,6 +1,6 @@
-package checking
+package compiler
 
-import "../../lsp"
+import "../lsp"
 import "core:encoding/json"
 import format "core:odin/tool-format"
 import "core:slice"
@@ -232,7 +232,6 @@ word_length :: proc(line: string) -> int {
 	return len(line)
 }
 
-@(private)
 is_space :: proc(character: byte) -> bool {
 	return character == ' ' || character == '\t' || character == '\n' || character == '\r'
 }

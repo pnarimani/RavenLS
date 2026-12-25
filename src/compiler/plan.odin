@@ -1,6 +1,6 @@
-package checking
+package compiler
 
-import "../../snapshot"
+import "../snapshot"
 import "core:os"
 import "core:slice"
 
@@ -123,7 +123,6 @@ drop_vanished :: proc(nodes: []^Node) -> (any_vanished: bool) {
 	return
 }
 
-@(private)
 has_broken_file :: proc(node: ^Node, broken_paths: []string) -> bool {
 	for path in broken_paths {
 		if os.dir(path) == node.directory {

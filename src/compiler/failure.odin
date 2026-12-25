@@ -1,8 +1,5 @@
-package checking
+package compiler
 
-import "../../cancellation"
-import "../../lsp"
-import "../../service"
 import "core:fmt"
 import "core:strings"
 
@@ -44,13 +41,4 @@ failure_message :: proc(failure: Failure, detail := "", allocator := context.tem
 		return fmt.aprintf("These check_flags in ravenls.json do not work in an editor and are ignored: %s", line, allocator = allocator)
 	}
 	return ""
-}
-
-@(private)
-show_failure :: proc(runner: ^Runner, failure: Failure, detail := "") {
-	if failure not_in runner.shown_failures && !cancellation.is_cancelled(&runner.checking.stop) {
-		runner.shown_failures += {failure}
-		type := lsp.Message_Type.Warning
-		service.notify(runner.checking.host, "window/showMessage", lsp.Show_Message_Params{type, failure_message(failure, detail)})
-	}
 }

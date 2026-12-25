@@ -1,4 +1,4 @@
-package checking
+package compiler
 
 import "base:intrinsics"
 import "core:sync"

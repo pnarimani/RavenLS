@@ -1,5 +1,6 @@
 package checking
 
+import "../../compiler"
 import "../../arenas"
 import "../../cancellation"
 import "../../lsp"
@@ -45,8 +46,8 @@ Checking :: struct {
 	stop:              cancellation.Token,
 	interrupt:         cancellation.Token,
 	has_news:          cancellation.Token,
-	slot:              Process_Slot,
-	help_slot:         Process_Slot,
+	slot:              compiler.Process_Slot,
+	help_slot:         compiler.Process_Slot,
 
 	results:           arenas.Pool,
 	publisher:         ^threads.Thread,
@@ -91,7 +92,7 @@ stop :: proc(data: rawptr) {
 	checking := (^Checking)(data)
 	context.allocator = checking.host.allocator
 	cancellation.cancel(&checking.stop)
-	cancel_process(&checking.help_slot)
+	compiler.cancel_process(&checking.help_slot)
 
 	{
 		sync.guard(&checking.mutex)
@@ -283,7 +284,7 @@ schedule :: proc(checking: ^Checking, view: ^snapshot.View, pause: time.Duration
 @(private = "file")
 interrupt :: proc(checking: ^Checking) {
 	cancellation.cancel(&checking.interrupt)
-	cancel_process(&checking.slot)
+	compiler.cancel_process(&checking.slot)
 }
 
 @(private)

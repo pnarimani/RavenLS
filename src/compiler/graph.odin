@@ -1,9 +1,9 @@
-package checking
+package compiler
 
-import "../../cancellation"
-import "../../snapshot"
-import "../../syntax"
-import "../../workspace"
+import "../cancellation"
+import "../snapshot"
+import "../syntax"
+import "../workspace"
 import "base:runtime"
 import "core:hash/xxhash"
 import "core:os"
@@ -220,7 +220,6 @@ fingerprint_of :: proc(code: string) -> u64 {
 	return xxhash.XXH3_64(transmute([]byte)code) if code != "" else FINGERPRINT_OF_NOTHING
 }
 
-@(private)
 is_saved :: proc(view: ^snapshot.View, file: ^syntax.File) -> bool {
 	saved := workspace.load_source(view.sources, file.path)
 	if saved == nil {

@@ -1,6 +1,6 @@
 #+build !darwin
 #+build !linux
-package checking
+package compiler
 
 import "base:intrinsics"
 import "core:os"

@@ -2,7 +2,7 @@ package unit_tests
 
 import "../../src/arenas"
 import "../../src/cancellation"
-import "../../src/services/checking"
+import "../../src/compiler"
 import "../../src/snapshot"
 import "../../src/syntax"
 import "../../src/workspace"
@@ -21,7 +21,7 @@ Trial_Workspace :: struct {
 	view:                      ^snapshot.View,
 	open:                      [dynamic]^syntax.File,
 	conflicts:                 []string,
-	graph:                     checking.Graph,
+	graph:                     compiler.Graph,
 }
 
 @(private = "file")
@@ -36,7 +36,7 @@ open_workspace :: proc(trial: ^Trial_Workspace, t: ^testing.T, source: string) {
 	arenas.init(&trial.settings, workspace.SETTINGS_ARENA_LIMITS)
 	arenas.init(&trial.listings, workspace.LISTINGS_ARENA_LIMITS)
 	workspace.init_sources(&trial.sources, &trial.files)
-	checking.init_graph(&trial.graph)
+	compiler.init_graph(&trial.graph)
 	show_workspace(trial)
 }
 
@@ -58,7 +58,7 @@ show_workspace :: proc(trial: ^Trial_Workspace) {
 
 @(private = "file")
 close_workspace :: proc(trial: ^Trial_Workspace) {
-	checking.destroy_graph(&trial.graph)
+	compiler.destroy_graph(&trial.graph)
 	snapshot.release(trial.view)
 	for file in trial.open {
 		syntax.release(file)
@@ -88,15 +88,15 @@ close_file :: proc(trial: ^Trial_Workspace, path: string) {
 }
 
 @(private = "file")
-type :: proc(trial: ^Trial_Workspace, path, code: string) -> checking.Change {
+type :: proc(trial: ^Trial_Workspace, path, code: string) -> compiler.Change {
 	close_file(trial, path)
 	append(&trial.open, syntax.create(&trial.files, path_of(trial, path), 1, code))
 	show_workspace(trial)
-	return checking.update_file(&trial.graph, trial.view, path_of(trial, path), true)
+	return compiler.update_file(&trial.graph, trial.view, path_of(trial, path), true)
 }
 
 @(private = "file")
-open_saved :: proc(trial: ^Trial_Workspace, path: string) -> checking.Change {
+open_saved :: proc(trial: ^Trial_Workspace, path: string) -> compiler.Change {
 	context.allocator = context.temp_allocator
 	return type(trial, path, testkit.read_file(trial.directory, path))
 }
@@ -107,12 +107,12 @@ check_everything :: proc(trial: ^Trial_Workspace, broken: []string = nil) -> str
 	checks := make([dynamic]string)
 	is_complete := false
 	for {
-		check, has_work := checking.next_check(&trial.graph, trial.view, {.Several_Packages})
+		check, has_work := compiler.next_check(&trial.graph, trial.view, {.Several_Packages})
 		if !has_work {
 			if is_complete {
 				break
 			}
-			is_complete = checking.complete_graph(&trial.graph, trial.view)
+			is_complete = compiler.complete_graph(&trial.graph, trial.view)
 			continue
 		}
 		if len(checks) > 100 {
@@ -130,14 +130,14 @@ check_everything :: proc(trial: ^Trial_Workspace, broken: []string = nil) -> str
 		for name in trial.conflicts {
 			append(&conflicts, path_of(trial, name))
 		}
-		if checking.separate_programs(&trial.graph, trial.view, check, conflicts[:]) {
+		if compiler.separate_programs(&trial.graph, trial.view, check, conflicts[:]) {
 			continue
 		}
 		broken_paths := make([dynamic]string)
 		for name in broken {
 			append(&broken_paths, path_of(trial, name))
 		}
-		checking.finish_check(&trial.graph, check, broken_paths[:])
+		compiler.finish_check(&trial.graph, check, broken_paths[:])
 	}
 	return strings.join(checks[:], ", ")
 }
@@ -167,7 +167,7 @@ opening_a_saved_file_checks_only_its_package_once :: proc(t: ^testing.T) {
 	trial: Trial_Workspace
 	open_workspace(&trial, t, LAYERS)
 	defer close_workspace(&trial)
-	testing.expect_value(t, open_saved(&trial, "engine/engine.odin"), checking.Change.None)
+	testing.expect_value(t, open_saved(&trial, "engine/engine.odin"), compiler.Change.None)
 	testing.expect_value(t, check_everything(&trial), "engine")
 	open_saved(&trial, "engine/engine.odin")
 	testing.expect_value(t, check_everything(&trial), "")
@@ -178,9 +178,9 @@ an_edit_also_checks_everything_that_imports_the_package :: proc(t: ^testing.T) {
 	trial: Trial_Workspace
 	open_workspace(&trial, t, LAYERS)
 	defer close_workspace(&trial)
-	testing.expect_value(t, type(&trial, "engine/engine.odin", "package engine\nx := 1\n"), checking.Change.Changed)
+	testing.expect_value(t, type(&trial, "engine/engine.odin", "package engine\nx := 1\n"), compiler.Change.Changed)
 	testing.expect_value(t, check_everything(&trial), "engine, app game")
-	testing.expect_value(t, type(&trial, "engine/engine.odin", "package engine\nx := 1\n"), checking.Change.None)
+	testing.expect_value(t, type(&trial, "engine/engine.odin", "package engine\nx := 1\n"), compiler.Change.None)
 	testing.expect_value(t, check_everything(&trial), "")
 	type(&trial, "game/game.odin", "package game\n")
 	testing.expect_value(t, check_everything(&trial), "game, app")
@@ -196,12 +196,12 @@ the_edited_package_is_checked_before_the_workspace_is_known :: proc(t: ^testing.
 	stop: cancellation.Token
 	cancellation.cancel(&stop)
 	type(&trial, "engine/engine.odin", "package engine\nx := 1\n")
-	testing.expect(t, !checking.complete_graph(&trial.graph, trial.view, &stop))
-	testing.expect(t, checking.find_node(&trial.graph, path_of(&trial, "app")) == nil)
-	check, has_work := checking.next_check(&trial.graph, trial.view, {.Several_Packages})
+	testing.expect(t, !compiler.complete_graph(&trial.graph, trial.view, &stop))
+	testing.expect(t, compiler.find_node(&trial.graph, path_of(&trial, "app")) == nil)
+	check, has_work := compiler.next_check(&trial.graph, trial.view, {.Several_Packages})
 	testing.expect(t, has_work)
 	testing.expect_value(t, len(check.packages), 1)
-	checking.finish_check(&trial.graph, check, nil)
+	compiler.finish_check(&trial.graph, check, nil)
 	type(&trial, "engine/engine.odin", "package engine\nx := 2\n")
 	testing.expect_value(t, check_everything(&trial), "engine, app game")
 	testing.expect_value(t, check_everything(&trial), "")
@@ -216,9 +216,9 @@ a_change_on_disk_checks_the_package_and_its_importers :: proc(t: ^testing.T) {
 	testing.expect_value(t, check_everything(&trial), "app")
 	testkit.write_file(trial.directory, "game/game.odin", "package game\nx := 1\n")
 	show_workspace(&trial)
-	testing.expect_value(t, checking.update_file(&trial.graph, trial.view, path_of(&trial, "game/game.odin"), true), checking.Change.Changed)
+	testing.expect_value(t, compiler.update_file(&trial.graph, trial.view, path_of(&trial, "game/game.odin"), true), compiler.Change.Changed)
 	testing.expect_value(t, check_everything(&trial), "app, game")
-	testing.expect_value(t, checking.update_file(&trial.graph, trial.view, path_of(&trial, "game/game.odin"), true), checking.Change.None)
+	testing.expect_value(t, compiler.update_file(&trial.graph, trial.view, path_of(&trial, "game/game.odin"), true), compiler.Change.None)
 }
 
 @(test)
@@ -230,7 +230,7 @@ a_deleted_file_is_gone_and_its_importers_are_checked :: proc(t: ^testing.T) {
 	check_everything(&trial)
 	_ = os.remove(path_of(&trial, "engine/engine.odin"))
 	show_workspace(&trial)
-	testing.expect_value(t, checking.update_file(&trial.graph, trial.view, path_of(&trial, "engine/engine.odin"), true), checking.Change.Removed)
+	testing.expect_value(t, compiler.update_file(&trial.graph, trial.view, path_of(&trial, "engine/engine.odin"), true), compiler.Change.Removed)
 	testing.expect_value(t, check_everything(&trial), "game, app")
 }
 
@@ -415,9 +415,9 @@ package util
 	type(&trial, "util/util.odin", "package util\nx := 1\n")
 	testing.expect_value(t, check_everything(&trial), "util, game")
 	type(&trial, "lib/a.odin", "#+build-project-name game\npackage lib\nimport \"../util\"\ny := 2\n")
-	check, has_work := checking.next_check(&trial.graph, trial.view, {.Several_Packages})
+	check, has_work := compiler.next_check(&trial.graph, trial.view, {.Several_Packages})
 	testing.expect(t, has_work)
-	covered := checking.covered_directories(&trial.graph, check, context.temp_allocator)
+	covered := compiler.covered_directories(&trial.graph, check, context.temp_allocator)
 	names := make([dynamic]string, context.temp_allocator)
 	for directory in covered {
 		append(&names, inside(&trial, directory))
@@ -437,12 +437,12 @@ libraries_are_not_checked_but_their_users_are :: proc(t: ^testing.T) {
 	check_everything(&trial)
 	append(&trial.open, syntax.create(&trial.files, path, 1, string(code)))
 	show_workspace(&trial)
-	checking.update_file(&trial.graph, trial.view, path, true)
+	compiler.update_file(&trial.graph, trial.view, path, true)
 	testing.expect_value(t, check_everything(&trial), "")
 	syntax.release(pop(&trial.open))
 	append(&trial.open, syntax.create(&trial.files, path, 2, "package strings\n"))
 	show_workspace(&trial)
-	checking.update_file(&trial.graph, trial.view, path, true)
+	compiler.update_file(&trial.graph, trial.view, path, true)
 	testing.expect_value(t, check_everything(&trial), "app")
 }
 
@@ -451,7 +451,7 @@ one_check_never_names_too_many_packages :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	source := strings.builder_make()
 	strings.write_string(&source, "\n=== engine/engine.odin\npackage engine\n")
-	for i in 0 ..< checking.MAX_PACKAGES_PER_CHECK + 1 {
+	for i in 0 ..< compiler.MAX_PACKAGES_PER_CHECK + 1 {
 		fmt.sbprintf(&source, "=== user%d/user.odin\npackage user\nimport \"../engine\"\n", i)
 	}
 	trial: Trial_Workspace
@@ -469,14 +469,14 @@ only_packages_connected_to_an_open_file_stay_interesting :: proc(t: ^testing.T) 
 	defer close_workspace(&trial)
 	expect_interesting :: proc(trial: ^Trial_Workspace, expected: string, loc := #caller_location) {
 		names := make([dynamic]string)
-		for directory in checking.forget_uninteresting(&trial.graph, trial.view) {
+		for directory in compiler.forget_uninteresting(&trial.graph, trial.view) {
 			append(&names, inside(trial, directory))
 		}
 		testing.expect_value(trial.t, strings.join(names[:], " "), expected, loc = loc)
 	}
 	type(&trial, "game/game.odin", "package game\nimport \"../engine\"\nx := 1\n")
 	expect_interesting(&trial, "engine game")
-	testing.expect(t, checking.complete_graph(&trial.graph, trial.view))
+	testing.expect(t, compiler.complete_graph(&trial.graph, trial.view))
 	expect_interesting(&trial, "app engine game")
 	close_file(&trial, "game/game.odin")
 	open_saved(&trial, "tools/tools.odin")

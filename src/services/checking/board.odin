@@ -1,5 +1,6 @@
 package checking
 
+import "../../compiler"
 import "../../arenas"
 import "../../lsp"
 import "../../service"
@@ -26,19 +27,13 @@ PROBLEM_ARENA_LIMITS :: arenas.Limits {
 }
 
 Result :: struct {
-	files:            []File_Result,
+	files:            []compiler.File_Problems,
 	accepted:         []u64,
 	covered:          []string,
 	single_file:      string,
 	is_syntax_only:   bool,
 	replaces_library: bool,
 	arena:            ^virtual.Arena,
-}
-
-File_Result :: struct {
-	file:       ^syntax.File,
-	is_library: bool,
-	problems:   []Problem,
 }
 
 Publish :: proc(data: rawptr, params: lsp.Publish_Diagnostics_Params)
@@ -72,7 +67,7 @@ Entry :: struct {
 @(private)
 Problem_List :: struct {
 	arena: ^virtual.Arena,
-	items: [dynamic]Problem,
+	items: [dynamic]compiler.Problem,
 }
 
 init_board :: proc(board: ^Board, client: ^lsp.Client, data: rawptr, publish: Publish, allocator := context.allocator) {
@@ -153,7 +148,7 @@ grey_out :: proc(board: ^Board, path: string, inactive: service.Inactive_Code, m
 			add_problem(&greyed, {start = span.start, end = span.end, severity = .Hint, message = message, tags = {.Unnecessary}})
 		}
 	}
-	slice.sort_by(greyed.items[:], proc(a, b: Problem) -> bool {
+	slice.sort_by(greyed.items[:], proc(a, b: compiler.Problem) -> bool {
 		return a.start < b.start
 	})
 	is_unchanged := same_problems(greyed.items[:], entry.greyed.items[:])
@@ -170,10 +165,10 @@ warn_about_coroutines :: proc(board: ^Board, path: string, found: service.Corout
 	}
 	warned := begin_list(board)
 	for problem in found.problems {
-		related := make([dynamic]Related, context.temp_allocator)
+		related := make([dynamic]compiler.Related, context.temp_allocator)
 		for cause in problem.causes {
 			if cause.path != "" {
-				append(&related, Related{cause.path, cause.start, cause.end, cause.message, cause.location, cause.version})
+				append(&related, compiler.Related{cause.path, cause.start, cause.end, cause.message, cause.location, cause.version})
 			}
 		}
 		severity := lsp.Diagnostic_Severity.Hint if problem.is_hint else .Warning
@@ -187,7 +182,7 @@ warn_about_coroutines :: proc(board: ^Board, path: string, found: service.Corout
 }
 
 @(private = "file")
-same_causes :: proc(a, b: []Problem) -> bool {
+same_causes :: proc(a, b: []compiler.Problem) -> bool {
 	for problem, i in a {
 		if len(problem.related) != len(b[i].related) {
 			return false
@@ -203,7 +198,7 @@ same_causes :: proc(a, b: []Problem) -> bool {
 }
 
 @(private = "file")
-is_within :: proc(problem: Problem, spans: []service.Span) -> bool {
+is_within :: proc(problem: compiler.Problem, spans: []service.Span) -> bool {
 	for span in spans {
 		if span.start <= problem.start && problem.end <= span.end {
 			return true
@@ -315,7 +310,7 @@ entry_for :: proc(board: ^Board, file: ^syntax.File) -> ^Entry {
 	entry := new(Entry, board.allocator)
 	entry.path = strings.clone(file.path, board.allocator)
 	entry.file = syntax.retain(file)
-	entry.fingerprint = fingerprint_of(file.text)
+	entry.fingerprint = compiler.fingerprint_of(file.text)
 	entry.parsed = begin_list(board)
 	entry.found = begin_list(board)
 	entry.greyed = begin_list(board)
@@ -340,13 +335,13 @@ replace_file :: proc(entry: ^Entry, file: ^syntax.File) {
 	syntax.retain(file)
 	syntax.release(entry.file)
 	entry.file = file
-	entry.fingerprint = fingerprint_of(file.text)
+	entry.fingerprint = compiler.fingerprint_of(file.text)
 }
 
 @(private = "file")
 begin_list :: proc(board: ^Board) -> Problem_List {
 	arena := arenas.acquire(&board.pool)
-	return {arena, make([dynamic]Problem, virtual.arena_allocator(arena))}
+	return {arena, make([dynamic]compiler.Problem, virtual.arena_allocator(arena))}
 }
 
 @(private = "file")
@@ -356,7 +351,7 @@ replace_list :: proc(board: ^Board, list: ^Problem_List, replacement: Problem_Li
 }
 
 @(private = "file")
-add_problem :: proc(list: ^Problem_List, problem: Problem) {
+add_problem :: proc(list: ^Problem_List, problem: compiler.Problem) {
 	allocator := list.items.allocator
 	copied := problem
 	copied.message = strings.clone(problem.message, allocator)
@@ -385,7 +380,7 @@ add_parse_errors :: proc(list: ^Problem_List, file: ^syntax.File) {
 		if len(list.items) == MAX_PARSE_ERRORS {
 			return
 		}
-		start, end := range_at(file.text, error.offset)
+		start, end := compiler.range_at(file.text, error.offset)
 		add_problem(list, {start = start, end = end, severity = .Error, is_syntax = true, message = error.message})
 	}
 }
@@ -403,7 +398,7 @@ drop_repeated_syntax :: proc(entry: ^Entry) {
 }
 
 @(private = "file")
-is_repeated :: proc(entry: ^Entry, problem: Problem) -> bool {
+is_repeated :: proc(entry: ^Entry, problem: compiler.Problem) -> bool {
 	if !problem.is_syntax {
 		return false
 	}
@@ -417,7 +412,7 @@ is_repeated :: proc(entry: ^Entry, problem: Problem) -> bool {
 }
 
 @(private = "file")
-same_problems :: proc(a, b: []Problem) -> bool {
+same_problems :: proc(a, b: []compiler.Problem) -> bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -433,7 +428,7 @@ same_problems :: proc(a, b: []Problem) -> bool {
 move_related :: proc(board: ^Board, old, new: ^syntax.File) {
 	edits := edits_between(old.text, new.text)
 	for _, entry in board.entries {
-		for problems in ([][]Problem{entry.found.items[:], entry.coroutines.items[:]}) {
+		for problems in ([][]compiler.Problem{entry.found.items[:], entry.coroutines.items[:]}) {
 			for &problem in problems {
 				move_places(&problem, edits, old, new)
 			}
@@ -442,7 +437,7 @@ move_related :: proc(board: ^Board, old, new: ^syntax.File) {
 }
 
 @(private = "file")
-move_places :: proc(problem: ^Problem, edits: []Edit_Span, old, new: ^syntax.File) {
+move_places :: proc(problem: ^compiler.Problem, edits: []Edit_Span, old, new: ^syntax.File) {
 	kept := 0
 	for &related in problem.related {
 		if related.version == old.id {
@@ -485,8 +480,8 @@ publish_entry :: proc(board: ^Board, entry: ^Entry) {
 }
 
 @(private = "file")
-visible_problems :: proc(entry: ^Entry) -> []Problem {
-	shown := make([dynamic]Problem)
+visible_problems :: proc(entry: ^Entry) -> []compiler.Problem {
+	shown := make([dynamic]compiler.Problem)
 	if entry.accepted != entry.fingerprint {
 		append(&shown, ..entry.parsed.items[:])
 	}
@@ -497,14 +492,14 @@ visible_problems :: proc(entry: ^Entry) -> []Problem {
 	}
 	append(&shown, ..entry.coroutines.items[:])
 	append(&shown, ..entry.greyed.items[:])
-	slice.stable_sort_by(shown[:], proc(a, b: Problem) -> bool {
+	slice.stable_sort_by(shown[:], proc(a, b: compiler.Problem) -> bool {
 		return a.start < b.start
 	})
 	return shown[:]
 }
 
 @(private = "file")
-diagnostic_from :: proc(board: ^Board, entry: ^Entry, problem: Problem) -> lsp.Diagnostic {
+diagnostic_from :: proc(board: ^Board, entry: ^Entry, problem: compiler.Problem) -> lsp.Diagnostic {
 	understood := board.client.capabilities.text_document.publish_diagnostics
 	diagnostic := lsp.Diagnostic {
 		range    = text.range_at(entry.file.text, entry.file.lines, problem.start, problem.end, board.client.encoding),

@@ -1,20 +1,20 @@
 package unit_tests
 
-import "../../src/services/checking"
+import "../../src/compiler"
 import "../../src/workspace"
 import "core:strings"
 import "core:testing"
 
 @(private = "file")
-EVERYTHING :: checking.Abilities{.Json_Errors, .Overlay, .Several_Packages, .Quiet_Defines}
+EVERYTHING :: compiler.Abilities{.Json_Errors, .Overlay, .Several_Packages, .Quiet_Defines}
 
 @(private = "file")
-expect_command :: proc(t: ^testing.T, settings: workspace.Settings, check: checking.Check, expected: string, abilities := EVERYTHING, loc := #caller_location) {
+expect_command :: proc(t: ^testing.T, settings: workspace.Settings, check: compiler.Check, expected: string, abilities := EVERYTHING, loc := #caller_location) {
 	settings := settings
 	if settings.target.name == "" {
 		settings.target = workspace.host_target()
 	}
-	command := checking.command_for("/odin/odin", &settings, abilities, check, context.temp_allocator)
+	command := compiler.command_for("/odin/odin", &settings, abilities, check, context.temp_allocator)
 	testing.expect_value(t, strings.join(command, " ", context.temp_allocator), expected, loc = loc)
 }
 
@@ -52,13 +52,13 @@ flags_that_would_break_the_report_are_left_out :: proc(t: ^testing.T) {
 		check_flags = {"-help", "-json-errors", "-overlay:mine.json", "-no-entry-point", "-file", "-workspace", "-target:linux_amd64", "-error-pos-style:unix", "-show-timings", "-export-timings:json", "-collection:core=/mine", "-vet", "-vet", "-max-error-count:5"},
 	}
 	expect_command(t, settings, {packages = {"/game"}}, "/odin/odin check /game -json-errors -no-entry-point -vet -max-error-count:5", {.Json_Errors})
-	ignored := strings.join(checking.ignored_flags(&settings, context.temp_allocator), " ", context.temp_allocator)
+	ignored := strings.join(compiler.ignored_flags(&settings, context.temp_allocator), " ", context.temp_allocator)
 	testing.expect_value(t, ignored, "-help -json-errors -overlay:mine.json -no-entry-point -file -workspace -target:linux_amd64 -error-pos-style:unix -show-timings -export-timings:json -collection:core=/mine")
 }
 
 @(test)
 abilities_are_read_from_the_help :: proc(t: ^testing.T) {
-	testing.expect_value(t, checking.abilities_in("\t-json-errors\n\t-overlay:<filename>\n\t-workspace\n\t-ignore-unused-defineables\n"), EVERYTHING)
-	testing.expect_value(t, checking.abilities_in("\t-json-errors\n\t\tprints, unlike -overlay or -workspaces\n\t-vet\n"), checking.Abilities{.Json_Errors})
-	testing.expect_value(t, checking.abilities_in(""), checking.Abilities{})
+	testing.expect_value(t, compiler.abilities_in("\t-json-errors\n\t-overlay:<filename>\n\t-workspace\n\t-ignore-unused-defineables\n"), EVERYTHING)
+	testing.expect_value(t, compiler.abilities_in("\t-json-errors\n\t\tprints, unlike -overlay or -workspaces\n\t-vet\n"), compiler.Abilities{.Json_Errors})
+	testing.expect_value(t, compiler.abilities_in(""), compiler.Abilities{})
 }
