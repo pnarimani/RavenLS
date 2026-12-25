@@ -23,8 +23,16 @@ This contains every setting. Copy only what you need: `odin_root`, `collections`
 	"exclude": ["build", "vendored/old"],
 
 	// Editor
-	"inlay_hint_types": true,
-	"inlay_hint_parameters": true,
+	"inlay_hints": {
+		"parameter_names": true,
+		"literal_parameter_names": true,
+		"declaration_types": false,
+		"multiple_result_types": false,
+		"loop_types": false,
+		"return_names": false,
+		"enum_values": false,
+		"constant_values": false
+	},
 	"grey_inactive_code": true,
 
 	// Formatter
@@ -61,9 +69,25 @@ Flags that would change what is checked or how it is reported are ignored with a
 
 | Setting | Meaning | Default |
 | --- | --- | --- |
-| `inlay_hint_types` | Show the types of variables declared without one, such as `x := f()` | `true` |
-| `inlay_hint_parameters` | Show the names of parameters before arguments that do not say it themselves | `true` |
 | `grey_inactive_code` | Grey out `when` branches that are not taken and files that the target leaves out | `true` |
+
+## Inlay hints
+
+These belong inside of `inlay_hints`. Every place has its own switch, and only the names of parameters show unless you switch on more.
+
+| Setting | What it shows | Default |
+| --- | --- | --- |
+| `inlay_hints` | An object with the settings below | |
+| `parameter_names` | Names of parameters before arguments that are not literals: `draw(«color:» tint)` | `true` |
+| `literal_parameter_names` | Names of parameters before numbers, strings, runes, `true`, `false` and `nil`: `move(«distance:» 10, «instantly:» true)` | `true` |
+| `declaration_types` | Types of variables declared without one: `x«: int» := f()` | `false` |
+| `multiple_result_types` | Types of variables that share one value: `a«: int», b«: int» := f()` | `false` |
+| `loop_types` | Types of the variables of `for` loops: `for item«: string» in list` | `false` |
+| `return_names` | Names of the results in procedures that name them: `return «total =» 3, «found =» true` | `false` |
+| `enum_values` | Numbers of enum members without a written value: `Red«= 0»` | `false` |
+| `constant_values` | Results of computed constants: `SIZE :: WIDTH * 4«= 256»` | `false` |
+
+Hints that add nothing are left out even where the place is on, such as the name of a parameter before an argument with the same name, or the type of `x := 1`.
 
 ## Formatter
 

@@ -2,6 +2,17 @@ package unit_tests
 
 import "core:testing"
 
+@(private = "file")
+TYPES_ON :: `
+=== odinls.json
+{"inlay_hints": {"declaration_types": true, "multiple_result_types": true, "loop_types": true}}
+`
+
+@(private = "file")
+TYPES_ON_IN_A_DIFF :: `=== odinls.json
+ {"inlay_hints": {"declaration_types": true, "multiple_result_types": true, "loop_types": true}}
+`
+
 @(test)
 variables_without_a_written_type_show_it :: proc(t: ^testing.T) {
 	expect_hints(t, `
@@ -31,7 +42,7 @@ step :: proc(table: map[string]int) {
 	count«: int», ok := table["y"]
 	_, _, _ = count, ok, score
 }
-`)
+` + TYPES_ON)
 }
 
 @(test)
@@ -64,7 +75,7 @@ step :: proc(data: []u8, any_value: any) {
 	x: int = 3
 	CONSTANT :: 4
 }
-`)
+` + TYPES_ON)
 }
 
 @(test)
@@ -115,7 +126,7 @@ step :: proc() {
 	a«: int» := area(«side:»2, «scale:»3)
 	b«: f32» := area(«width:»2.5, «height:»3.5)
 }
-`)
+` + TYPES_ON)
 }
 
 @(test)
@@ -193,7 +204,7 @@ accepting_a_type_hint_writes_the_type :: proc(t: ^testing.T) {
  find_count :: proc() -> int {
  	return 0
  }
-`)
+` + TYPES_ON_IN_A_DIFF)
 }
 
 @(test)
@@ -213,7 +224,7 @@ types_that_cannot_be_written_are_shown_but_not_inserted :: proc(t: ^testing.T) {
  here :: proc(location := #caller_location) -> type_of(location) {
  	return location
  }
-`)
+` + TYPES_ON_IN_A_DIFF)
 }
 
 @(test)
@@ -230,7 +241,7 @@ make_table :: proc() -> map[string][dynamic]Very_Long_Name_Of_A_Component {
 step :: proc() {
 	table := make_table()
 }
-`, ": map[string][dynamic]Very_Long_N…", "map[string][dynamic]Very_Long_Name_Of_A_Component")
+` + TYPES_ON, ": map[string][dynamic]Very_Long_N…", "map[string][dynamic]Very_Long_Name_Of_A_Component")
 }
 
 @(test)
@@ -247,7 +258,7 @@ find :: proc() -> ^Player {
 step :: proc() {
 	player := find()
 }
-`, "Player")
+` + TYPES_ON, "Player")
 }
 
 @(test)
@@ -264,38 +275,8 @@ step :: proc() {
 }
 
 @(test)
-hints_can_be_switched_off_in_the_settings :: proc(t: ^testing.T) {
-	expect_hints(t, `=== main.odin
-package main
-
-move :: proc(distance: int, other: int) -> int {
-	return distance
-}
-
-step :: proc() {
-	a := move(«distance:»1, «other:»2)
-}
-=== odinls.json
-{"inlay_hint_types": false}
-`)
-	expect_hints(t, `=== main.odin
-package main
-
-move :: proc(distance: int, other: int) -> int {
-	return distance
-}
-
-step :: proc() {
-	a«: int» := move(1, 2)
-}
-=== odinls.json
-{"inlay_hint_parameters": false}
-`)
-}
-
-@(test)
 hints_count_utf16_columns_with_crlf_lines :: proc(t: ^testing.T) {
-	expect_hints(t, "\ufeffpackage main\r\n\r\nget :: proc(amount: int, other: int) -> int {\r\n\treturn 0\r\n}\r\n\r\nstep :: proc() {\r\n\t/* 😀 häh */ wert«: int» := get(«amount:»1, «other:»2)\r\n}\r\n")
+	expect_hints(t, "\ufeffpackage main\r\n\r\nget :: proc(amount: int, other: int) -> int {\r\n\treturn 0\r\n}\r\n\r\nstep :: proc() {\r\n\t/* 😀 häh */ wert«: int» := get(«amount:»1, «other:»2)\r\n}\r\n" + TYPES_ON)
 }
 
 @(test)
@@ -344,7 +325,7 @@ step :: proc(shape: Shape, longs: []Long, ints: []int) {
 	corners«: [3]Vec» := shape.corners
 	pointer«: ^Vec» := &at
 }
-`)
+` + TYPES_ON)
 }
 
 @(test)
@@ -370,7 +351,7 @@ open :: proc() -> ^syntax.File { return nil }
 package syntax
 
 File :: struct {}
-`)
+` + TYPES_ON)
 }
 
 @(test)
@@ -392,7 +373,7 @@ step :: proc(table: map[string]int, list: []string, value: any, letters: string,
 	}
 	_, _, _, _ = count, seen, number, fits
 }
-`)
+` + TYPES_ON)
 }
 
 @(test)
@@ -438,7 +419,7 @@ step :: proc() {
 		_ = side
 	}
 }
-`)
+` + TYPES_ON)
 }
 
 @(test)
@@ -461,10 +442,10 @@ a_setting_that_nobody_knows_leaves_hints_on :: proc(t: ^testing.T) {
 	expect_hints(t, `=== main.odin
 package main
 
-get :: proc() -> int { return 1 }
+get :: proc(amount, other: int) -> int { return amount }
 
 step :: proc() {
-	value«: int» := get()
+	value := get(«amount:»1, «other:»2)
 	_ = value
 }
 === odinls.json
@@ -499,5 +480,5 @@ private_types_and_shadowed_packages_are_not_inserted :: proc(t: ^testing.T) {
  make_private :: proc() -> Private {
  	return {}
  }
-`)
+` + TYPES_ON_IN_A_DIFF)
 }

@@ -42,7 +42,7 @@ FEATURES := []request.Feature {
 			request.method("textDocument/rangeFormatting", format_range),
 			request.method("workspace/symbol", find_symbol),
 			request.method("textDocument/semanticTokens/full", colour_heal),
-			request.method("textDocument/inlayHint", hint_total),
+			request.method("textDocument/inlayHint", hint_argument),
 		},
 		completion = {complete = complete, trigger_characters = {"."}},
 		code_actions = {offer = offer_actions, kinds = {lsp.QUICK_FIX, lsp.REFACTOR_EXTRACT, lsp.REFACTOR_REWRITE}},
@@ -134,16 +134,16 @@ colour_heal :: proc(ctx: ^request.Context, _: lsp.Text_Document_Params) -> (toke
 	return
 }
 
-hint_total :: proc(ctx: ^request.Context, _: Range_Params) -> []lsp.Inlay_Hint {
-	places := places_of(ctx.file.text, "total")
+hint_argument :: proc(ctx: ^request.Context, _: Range_Params) -> []lsp.Inlay_Hint {
+	places := places_of(ctx.file.text, "spread")
 	if len(places) == 0 {
 		return {}
 	}
 	hints := make([]lsp.Inlay_Hint, 1)
 	label := make([]lsp.Inlay_Hint_Label_Part, 1)
-	label[0] = {value = ": int"}
-	end := places[0] + len("total")
-	hints[0] = {position = request.range_of(ctx, ctx.file, end, end).start, label = label, kind = .Type}
+	label[0] = {value = "low:"}
+	end := places[len(places) - 1] + len("spread(")
+	hints[0] = {position = request.range_of(ctx, ctx.file, end, end).start, label = label, kind = .Parameter}
 	return hints
 }
 

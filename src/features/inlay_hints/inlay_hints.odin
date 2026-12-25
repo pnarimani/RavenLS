@@ -24,12 +24,13 @@ Hinting :: struct {
 	reading:    sema.Reading,
 	start, end: int,
 	hints:      [dynamic]lsp.Inlay_Hint,
+	procedures: [dynamic]^ast.Proc_Lit,
 }
 
 @(private = "file")
 hints_of_range :: proc(ctx: ^request.Context, params: lsp.Inlay_Hint_Params) -> []lsp.Inlay_Hint {
 	settings := ctx.view.settings
-	if !settings.hints_types && !settings.hints_parameters {
+	if settings.hints == {} {
 		return {}
 	}
 	if !request.take_turn(ctx, .Decoration) {
@@ -41,7 +42,7 @@ hints_of_range :: proc(ctx: ^request.Context, params: lsp.Inlay_Hint_Params) -> 
 	if !ok {
 		return {}
 	}
-	hinting := Hinting{ctx, reading, start, end, make([dynamic]lsp.Inlay_Hint)}
+	hinting := Hinting{ctx, reading, start, end, make([dynamic]lsp.Inlay_Hint), make([dynamic]^ast.Proc_Lit)}
 	visitor := ast.Visitor {
 		data  = &hinting,
 		visit = visit_node,
@@ -62,23 +63,37 @@ visit_node :: proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
 	if request.is_cancelled(hinting.ctx) {
 		return nil
 	}
-	settings := hinting.ctx.view.settings
+	hints := hinting.ctx.view.settings.hints
 	#partial switch value in node.derived {
 	case ^ast.Value_Decl:
-		if settings.hints_types {
+		if value.is_mutable {
 			hint_declaration(hinting, value)
+		} else if .Constant_Values in hints {
+			hint_constants(hinting, value)
 		}
 	case ^ast.Range_Stmt:
-		if settings.hints_types {
+		if .Loop_Types in hints {
 			hint_loop(hinting, value.vals, value.expr)
 		}
 	case ^ast.Unroll_Range_Stmt:
-		if settings.hints_types {
+		if .Loop_Types in hints {
 			hint_loop(hinting, {value.val0, value.val1}, value.expr)
 		}
 	case ^ast.Call_Expr:
-		if settings.hints_parameters {
+		if hints & {.Parameter_Names, .Literal_Parameter_Names} != {} {
 			hint_arguments(hinting, value)
+		}
+	case ^ast.Proc_Lit:
+		if .Return_Names in hints {
+			append(&hinting.procedures, value)
+		}
+	case ^ast.Return_Stmt:
+		if .Return_Names in hints {
+			hint_return(hinting, value)
+		}
+	case ^ast.Enum_Type:
+		if .Enum_Values in hints {
+			hint_enum(hinting, value)
 		}
 	}
 	return visitor

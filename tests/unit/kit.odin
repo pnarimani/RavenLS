@@ -15,6 +15,7 @@ expect_formatting_after_typing :: testkit.expect_formatting_after_typing
 expect_highlights :: testkit.expect_highlights
 expect_hint_detail :: testkit.expect_hint_detail
 expect_hint_target :: testkit.expect_hint_target
+expect_hint_style :: testkit.expect_hint_style
 expect_hints :: testkit.expect_hints
 expect_inactive :: testkit.expect_inactive
 expect_hover :: testkit.expect_hover

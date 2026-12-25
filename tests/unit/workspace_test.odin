@@ -113,6 +113,30 @@ imports_without_a_collection_are_relative_to_their_file :: proc(t: ^testing.T) {
 }
 
 @(test)
+inlay_hint_places_left_out_or_null_keep_their_default :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	usual := workspace.Inlay_Hints{.Parameter_Names, .Literal_Parameter_Names}
+	cases := []struct {
+		config: string,
+		places: workspace.Inlay_Hints,
+	} {
+		{`{}`, usual},
+		{`{"inlay_hints": {}}`, usual},
+		{`{"inlay_hints": null}`, usual},
+		{`{"inlay_hints": {"parameter_names": null, "loop_types": null}}`, usual},
+		{`{"inlay_hints": {"loop_types": true}}`, usual + {.Loop_Types}},
+		{`{"inlay_hints": {"parameter_names": false}}`, {.Literal_Parameter_Names}},
+	}
+	for c in cases {
+		project: Project
+		open_project(t, &project, strings.concatenate({"\n=== odinls.json\n", c.config, "\n"}))
+		defer close_project(&project)
+		testing.expectf(t, project.settings.hints == c.places, "%s: expected %v, got %v", c.config, c.places, project.settings.hints)
+		testing.expectf(t, len(project.settings.problems) == 0, "%s: %q", c.config, project.settings.problems)
+	}
+}
+
+@(test)
 mistakes_in_the_configuration_are_explained :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	cases := []struct {config, problem: string}{
@@ -127,6 +151,9 @@ mistakes_in_the_configuration_are_explained :: proc(t: ^testing.T) {
 		{`{"format": {"line_width": 5}}`, `format setting "line_width" must be between 20 and 1000`},
 		{`{"format": {"tab_width": "4"}}`, `format setting "tab_width" must be between 1 and 16`},
 		{`{"format": {"alignment": ""}}`, `format setting "alignment" must be one of ["keep", "always", "never"]`},
+		{`{"inlay_hint_types": true}`, `unknown setting "inlay_hint_types"`},
+		{`{"inlay_hints": {"loops": true}}`, `unknown setting "loops"`},
+		{`{"inlay_hints": {"loop_types": 1}}`, `has the wrong type`},
 	}
 	for c in cases {
 		project: Project
