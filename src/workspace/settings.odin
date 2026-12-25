@@ -43,6 +43,7 @@ Settings :: struct {
 	project_count:          int,
 	variants:               []^Settings,
 	owner:                  ^Settings,
+	configuration_index:    int,
 	style:                  format.Style,
 	excluded:               []string,
 	hints:                  Inlay_Hints,

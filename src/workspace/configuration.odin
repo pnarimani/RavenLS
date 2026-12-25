@@ -133,6 +133,7 @@ create_variants :: proc(settings: ^Settings) {
 		variant^ = settings^
 		variant.configuration = settings.configurations[i + 1]
 		variant.owner = settings
+		variant.configuration_index = i + 1
 	}
 }
 

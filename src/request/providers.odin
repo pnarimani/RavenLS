@@ -179,6 +179,7 @@ complete :: proc(ctx: ^Context, params: lsp.Completion_Params) -> (merged: lsp.C
 			if is_resolvable {
 				for &item in items[first:] {
 					item.provider = i
+					item.configuration = ctx.view.settings.configuration_index
 				}
 			}
 			merged.is_incomplete ||= list.is_incomplete
@@ -205,7 +206,7 @@ offer_code_actions :: proc(ctx: ^Context, params: lsp.Code_Action_Params) -> []l
 		}
 		for &action in actions {
 			if is_resolvable {
-				action.data = tag(action.data, i)
+				action.data = tag(action.data, i, ctx.view.settings.configuration_index)
 			}
 			if is_code_action_wanted(action.kind, params.ctx.only) {
 				append(&merged, action)

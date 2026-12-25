@@ -113,3 +113,8 @@ PORT :: #config(PORT, 1)
 listen :: proc() -> int { return PO<|>RT }
 `, "8080")
 }
+
+@(test)
+a_completion_item_of_an_excluded_file_still_finds_its_documentation :: proc(t: ^testing.T) {
+	expect_completion_item(t, on_a_mac("=== input_windows.odin\npackage game\n\nread :: proc() {\n\tCapt<|>\n}\n"), "Caption", {kind = .Struct, detail = "struct", documentation = "The title bar."})
+}
