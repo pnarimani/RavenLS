@@ -2,6 +2,7 @@ package e2e_tests
 
 import "../testkit"
 import "core:fmt"
+import "core:slice"
 import "core:strings"
 import "core:testing"
 
@@ -107,18 +108,18 @@ main :: proc() { game.heal("five") }
 @(private = "file")
 missing_compiler_path :: proc() -> []string {
 	when ODIN_OS == .Windows {
-		return {`PATH=C:\nowhere`}
+		return slice.clone([]string{`PATH=C:\nowhere`}, context.temp_allocator)
 	} else {
-		return {"PATH=/nowhere"}
+		return slice.clone([]string{"PATH=/nowhere"}, context.temp_allocator)
 	}
 }
 
 @(private = "file")
 missing_temporary_directory :: proc() -> []string {
 	when ODIN_OS == .Windows {
-		return {`TEMP=C:\nowhere`, `TMP=C:\nowhere`}
+		return slice.clone([]string{`TEMP=C:\nowhere`, `TMP=C:\nowhere`}, context.temp_allocator)
 	} else {
-		return {"TMPDIR=/nowhere"}
+		return slice.clone([]string{"TMPDIR=/nowhere"}, context.temp_allocator)
 	}
 }
 
