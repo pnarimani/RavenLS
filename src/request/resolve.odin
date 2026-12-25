@@ -31,7 +31,7 @@ resolve_code_action :: proc(ctx: ^Context, action: lsp.Code_Action) -> lsp.Code_
 	resolve := ctx.providers.code_actions[origin.provider].resolve
 	resolved := resolve(ctx, action)
 	for configuration in origin.also {
-		if ctx.failure.code != .None || configuration < 0 || configuration >= len(ctx.view.settings.configurations) {
+		if ctx.needs_turn || ctx.failure.code != .None || configuration < 0 || configuration >= len(ctx.view.settings.configurations) {
 			continue
 		}
 		reader := reader_for(ctx, configuration)
