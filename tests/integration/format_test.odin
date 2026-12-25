@@ -79,3 +79,20 @@ the_editor_learns_when_to_ask_for_formatting :: proc(t: ^testing.T) {
 	testing.expect_value(t, typing.first_trigger_character, "\n")
 	testing.expect_value(t, len(typing.more_trigger_character), 2)
 }
+
+@(test)
+formatting_a_selection_separates_the_control_flow_inside_of_it :: proc(t: ^testing.T) {
+	client := start_with_config(t, `{"format": {"blank_lines_after_control_flow": 1}}`)
+	defer testkit.disconnect(client)
+	expect_formatting(client, `
+ package game
+
+ main :: proc() {
+ <sel|	for {}
++
+ 	a()|>
+ 	for {}
+ 	b()
+ }
+`)
+}

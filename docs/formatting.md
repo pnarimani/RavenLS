@@ -6,9 +6,28 @@ The formatter lays out a whole file, a selection or what you just typed. It chan
 
 - line breaks in lists, calls and expressions, unless `line_width` is set
 - `a+b` or `a + b`, and `Point{1, 2}` or `Point {1, 2}`
-- blank lines between statements, up to the limit
+- blank lines between statements, up to the limit, unless `blank_lines_after_control_flow` asks for more
 - columns that you aligned, unless `alignment` says otherwise
 - everything inside of comments, strings and assembly
+
+## Blank lines after control flow
+
+With `blank_lines_after_control_flow`, blank lines separate `if`, `for`, `switch`, `when` and `defer` from the statement after them.
+
+```odin
+defer close(file)
+defer delete(buffer)
+
+for line in lines {
+	use(line)
+}
+
+finish()
+```
+
+- `else` belongs to its `if`, and `defer` statements in a row stay together.
+- A comment on a line of its own goes below the blank line.
+- Nothing is added before `}` or `case`, between statements on one line, or while typing.
 
 ## Leaving code alone
 

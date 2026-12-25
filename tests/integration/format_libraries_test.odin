@@ -39,6 +39,9 @@ STYLES := [?]format.Style {
 	{tab_width = 4, max_blank_lines = 2, keeps_last_commas = true},
 	{indents_with_spaces = true, tab_width = 2, max_blank_lines = 1, alignment = .Always, line_width = 100, sorts_imports = true},
 	{tab_width = 8, max_blank_lines = 0, alignment = .Never, line_width = 40, keeps_braces = true, keeps_semicolons = true, keeps_last_commas = true},
+	{tab_width = 4, max_blank_lines = 2, blank_lines_after_control_flow = 1},
+	{tab_width = 4, max_blank_lines = 2, blank_lines_after_control_flow = 2, keeps_braces = true, keeps_semicolons = true},
+	{tab_width = 4, max_blank_lines = 2, blank_lines_after_control_flow = 1, alignment = .Always, line_width = 40, sorts_imports = true},
 }
 
 @(private = "file")

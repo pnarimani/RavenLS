@@ -6,15 +6,16 @@ import "core:fmt"
 
 @(private)
 Format_Config :: struct {
-	indentation:     json.Value,
-	tab_width:       json.Value,
-	max_blank_lines: json.Value,
-	line_width:      json.Value,
-	sort_imports:    bool,
-	alignment:       json.Value,
-	braces:          json.Value,
-	semicolons:      json.Value,
-	trailing_commas: json.Value,
+	indentation:                    json.Value,
+	tab_width:                      json.Value,
+	max_blank_lines:                json.Value,
+	blank_lines_after_control_flow: json.Value,
+	line_width:                     json.Value,
+	sort_imports:                   bool,
+	alignment:                      json.Value,
+	braces:                         json.Value,
+	semicolons:                     json.Value,
+	trailing_commas:                json.Value,
 }
 
 @(private)
@@ -23,6 +24,7 @@ read_style :: proc(config: Format_Config, problems: ^[dynamic]string) -> format.
 	read_choice(&style.indents_with_spaces, "indentation", config.indentation, {"tabs", "spaces"}, problems)
 	read_number(&style.tab_width, "tab_width", config.tab_width, 1, 16, problems)
 	read_number(&style.max_blank_lines, "max_blank_lines", config.max_blank_lines, 0, 100, problems)
+	read_number(&style.blank_lines_after_control_flow, "blank_lines_after_control_flow", config.blank_lines_after_control_flow, 0, 100, problems)
 	if number, is_number := whole_number(config.line_width); !is_number || number != 0 {
 		read_number(&style.line_width, "line_width", config.line_width, 20, 1000, problems)
 	}

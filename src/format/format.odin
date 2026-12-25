@@ -97,6 +97,7 @@ spaces_only :: proc(style: Style) -> Style {
 	style.keeps_braces = true
 	style.keeps_semicolons = true
 	style.keeps_last_commas = true
+	style.blank_lines_after_control_flow = 0
 	return style
 }
 
@@ -295,7 +296,11 @@ line_breaks_before :: proc(state: ^State, index: int) -> int {
 	} else if token.kind == .Open_Brace || token.kind == .Else || token.kind == .Where {
 		limit = max(limit, 2)
 	}
-	return min(limit, int(token.line_breaks))
+	breaks := int(token.line_breaks)
+	if token.needs_blank_line {
+		breaks = max(breaks, min(state.style.blank_lines_after_control_flow, state.style.max_blank_lines) + 1)
+	}
+	return min(limit, breaks)
 }
 
 @(private)

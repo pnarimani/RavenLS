@@ -57,3 +57,25 @@ main :: proc() {
 }
 `)
 }
+
+@(test)
+the_binary_separates_control_flow_if_the_project_asks_for_it :: proc(t: ^testing.T) {
+	client := testkit.start_server(t, `
+=== game.odin
+package game
+=== odinls.json
+{"format": {"blank_lines_after_control_flow": 1}}
+`)
+	defer testkit.stop_server(client)
+	expect_formatting(client, `
+=== separated.odin
+ package game
+
+ main :: proc() {
+ 	defer a()
+ 	defer b()
++
+ 	c()
+ }
+`)
+}
