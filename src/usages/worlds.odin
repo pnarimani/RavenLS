@@ -8,6 +8,7 @@ import "../snapshot"
 import "../syntax"
 import "../workspace"
 import "base:runtime"
+import "core:odin/ast"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -94,6 +95,9 @@ resolve_in_other_worlds :: proc(search: ^Search, file: ^syntax.File, occurrence:
 		if i == settings.configuration_index || !is_profile && !is_other_system || !index.is_active(file, candidate.target) {
 			continue
 		}
+		if workspace.repeats_a_build(settings, i) || !may_compile(settings, i, file, occurrence.path) {
+			continue
+		}
 		session := &world_for(search, i).session
 		found := sema.occurrence_at(session, file, occurrence.start, context.temp_allocator) or_continue
 		if found.symbol != nil {
@@ -102,6 +106,12 @@ resolve_in_other_worlds :: proc(search: ^Search, file: ^syntax.File, occurrence:
 		}
 	}
 	return nil
+}
+
+@(private = "file")
+may_compile :: proc(settings: ^workspace.Settings, configuration: int, file: ^syntax.File, path: []^ast.Node) -> bool {
+	truth, _ := index.truth_along(file, path, workspace.settings_of_configuration(settings, configuration))
+	return truth != .False
 }
 
 @(private)

@@ -18,7 +18,7 @@ configurations_with_variants :: proc(search: ^Search, subject: ^Subject) -> []in
 	settings := search.view.settings
 	chosen := make([dynamic]int)
 	for i in 0 ..< settings.project_count {
-		if i != settings.configuration_index {
+		if i != settings.configuration_index && !workspace.repeats_a_build(settings, i) {
 			append(&chosen, i)
 		}
 	}
@@ -35,7 +35,7 @@ configurations_with_variants :: proc(search: ^Search, subject: ^Subject) -> []in
 		target := settings.configurations[i].target
 		choice := choice_for(variants, target)
 		is_usual := depends_on_system && target.os != settings.target.os && slice.contains(workspace.USUAL_TARGETS, target.name)
-		if i != settings.configuration_index && (is_usual || brings_another_file(choice, known[:])) {
+		if i != settings.configuration_index && !workspace.repeats_a_build(settings, i) && (is_usual || brings_another_file(choice, known[:])) {
 			append(&chosen, i)
 			append(&known, choice)
 		}

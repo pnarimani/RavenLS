@@ -137,6 +137,26 @@ create_variants :: proc(settings: ^Settings) {
 	}
 }
 
+is_same_build :: proc(a, b: Configuration) -> bool {
+	return a.target == b.target && slice.equal(a.defines, b.defines) && slice.equal(a.check_flags, b.check_flags)
+}
+
+repeats_a_build :: proc(settings: ^Settings, index: int) -> bool {
+	if index == settings.configuration_index {
+		return false
+	}
+	candidate := settings.configurations[index]
+	if is_same_build(candidate, settings.configurations[settings.configuration_index]) {
+		return true
+	}
+	for earlier in settings.configurations[:index] {
+		if is_same_build(candidate, earlier) {
+			return true
+		}
+	}
+	return false
+}
+
 settings_of_configuration :: proc(settings: ^Settings, index: int) -> ^Settings {
 	owner := settings.owner if settings.owner != nil else settings
 	return owner.variants[index]

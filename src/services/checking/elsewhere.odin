@@ -36,7 +36,7 @@ check_elsewhere :: proc(runner: ^Runner, view: ^snapshot.View) -> Progress {
 		destroy_event(runner.checking, {result = combined})
 	}
 	for i in 0 ..< settings.project_count {
-		if i == settings.configuration_index || is_same_build(settings, &settings.configurations[i]) {
+		if i == settings.configuration_index || workspace.is_same_build(settings.configuration, settings.configurations[i]) {
 			continue
 		}
 		other := snapshot.reconfigured(view, i)
@@ -53,11 +53,6 @@ check_elsewhere :: proc(runner: ^Runner, view: ^snapshot.View) -> Progress {
 	post_event(runner.checking, {kind = .Checked_Elsewhere, result = combined})
 	is_posted = true
 	return .Done
-}
-
-@(private = "file")
-is_same_build :: proc(active: ^workspace.Settings, other: ^workspace.Configuration) -> bool {
-	return other.target.name == active.target.name && slice.equal(other.defines, active.defines) && slice.equal(other.check_flags, active.check_flags)
 }
 
 @(private = "file")

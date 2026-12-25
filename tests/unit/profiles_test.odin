@@ -160,3 +160,22 @@ a_configuration_has_settings_that_live_as_long_as_the_project_ones :: proc(t: ^t
 	workspace.retain_settings(settings)
 	workspace.release_settings(kept)
 }
+
+@(test)
+a_build_that_an_earlier_one_already_covers_is_a_repeat :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project: Project
+	open_project(&project, `{"target": "darwin_arm64", "profiles": {"a": {}, "b": {"defines": {"B": true}}, "c": {"defines": {"B": true}}, "d": {"target": "windows_amd64"}}, "default_profile": "a"}`)
+	defer close_project(t, &project)
+
+	repeats := make([dynamic]string)
+	for i in 0 ..< project.settings.project_count {
+		if workspace.repeats_a_build(project.settings, i) {
+			append(&repeats, project.settings.configurations[i].profile)
+		}
+	}
+	testing.expectf(t, slice.equal(repeats[:], []string{"c"}), "got %v", repeats[:])
+	of_b := workspace.settings_of_configuration(project.settings, 2)
+	testing.expect(t, !workspace.repeats_a_build(of_b, of_b.configuration_index), "the build being read is no repeat")
+	testing.expect(t, workspace.repeats_a_build(of_b, 1), "b is what is being read")
+}
