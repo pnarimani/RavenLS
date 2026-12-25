@@ -21,9 +21,9 @@ RECORDED := []Recorded_Usages {
 	{"core:mem/virtual", 1, 248 when ODIN_OS == .Linux else 246, 0, 0},
 	{"core:encoding/json", 1, 12, 0, 0},
 	{"core:hash/xxhash", 1, 98, 30, 0},
-	{"core:crypto/sha2", 1, 139 when ODIN_OS == .Linux else 121, 0, 50},
+	{"core:crypto/sha2", 1, 139 when ODIN_OS == .Linux || ODIN_OS == .Windows else 121, 0, 50},
 	{"core:math/linalg", 20, 54, 0, 0},
-	{"core:os", 100, 20 when ODIN_OS == .Linux else 7, 0, 0},
+	{"core:os", 100, 20 when ODIN_OS == .Linux || ODIN_OS == .Windows else 7, 0, 0},
 	{"vendor:box3d", 1, 17 when ODIN_OS == .Linux else 15, 32, 0},
 	{"vendor:OpenEXRCore", 1, 2 when ODIN_OS == .Linux else 1, 20, 0},
 }
