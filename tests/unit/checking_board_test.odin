@@ -702,3 +702,55 @@ errors_of_another_profile_outlast_a_round_that_read_older_text :: proc(t: ^testi
 	report_elsewhere(&trial, "package game\nx := <error|y|>\n", "Undeclared name: y")
 	expect_published(&trial)
 }
+
+@(test)
+a_fixed_error_does_not_come_back_as_one_of_another_profile :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+
+	compile(&trial, "package game\nx := <error: Undeclared name: y|y|>\n")
+	report_elsewhere(&trial, "package game\nx := <error|y|>\n", "Undeclared name: y")
+	expect_published(&trial, "/game/main.odin: package game\nx := <error: Undeclared name: y|y|>\n")
+	compile(&trial, "package game\nx := y\n")
+	expect_published(&trial, "/game/main.odin: package game\nx := y\n")
+}
+
+@(test)
+an_error_that_only_another_profile_has_stays_after_the_active_check :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+
+	hold(&trial, "/game/main.odin", "package game\nx := y\n")
+	report_elsewhere(&trial, "package game\nx := <error|y|>\n", "Undeclared name: y")
+	clear(&trial.published)
+	compile(&trial, "package game\nx := y\n")
+	expect_published(&trial)
+}
+
+@(test)
+removing_a_file_removes_the_errors_of_other_profiles_too :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+
+	hold(&trial, "/game/main.odin", "package game\nx := y\n")
+	report_elsewhere(&trial, "package game\nx := <error|y|>\n", "Undeclared name: y")
+	clear(&trial.published)
+	checking.remove_file(&trial.board, "/game/main.odin")
+	expect_published(&trial, "/game/main.odin: package game\nx := y\n")
+}
+
+@(test)
+errors_of_a_closed_file_move_with_the_text_another_profile_read :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+
+	compile(&trial, "package game\nx := <error: Undeclared name: y|y|>\n")
+	clear(&trial.published)
+	hold(&trial, "/game/main.odin", "package game\n\n\nx := y\nz := w\n")
+	report_elsewhere(&trial, "package game\n\n\nx := y\nz := <error|w|>\n", "Undeclared name: w")
+	expect_published(&trial, "/game/main.odin: package game\n\n\nx := <error: Undeclared name: y|y|>\nz := <error: [windows] Undeclared name: w|w|>\n")
+}

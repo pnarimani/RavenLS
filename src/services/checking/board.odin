@@ -222,6 +222,7 @@ is_blank :: proc(code: string, start, end: int) -> bool {
 remove_file :: proc(board: ^Board, path: string) {
 	if entry := board.entries[path]; entry != nil && !entry.is_open {
 		clear(&entry.found.items)
+		clear(&entry.elsewhere.items)
 		publish_entry(board, entry)
 	}
 	forget_calls(board, path, proc(call, removed: string) -> bool {
@@ -248,14 +249,14 @@ apply_result :: proc(board: ^Board, result: Result) {
 		if entry.is_open {
 			carry_over(&problems, reported.file.text, entry.file.text)
 		} else {
-			carry_over(&entry.found.items, entry.file.text, reported.file.text)
-			replace_file(entry, reported.file)
+			move_to(entry, reported.file)
 		}
 		for problem in problems {
 			add_finding(&entry.found, problem)
 		}
 	}
 	for entry in affected {
+		drop_spoken_for(entry)
 		if slice.contains(result.accepted, entry.fingerprint) {
 			entry.accepted = entry.fingerprint
 		}
@@ -268,7 +269,7 @@ apply_elsewhere :: proc(board: ^Board, result: Result) {
 	for file_result in result.files {
 		entry := entry_for(board, file_result.file)
 		if !entry.is_open {
-			replace_file(entry, file_result.file)
+			move_to(entry, file_result.file)
 		} else if entry.file.text != file_result.file.text {
 			reported[entry] = entry.elsewhere.items[:]
 			continue
@@ -285,7 +286,9 @@ apply_elsewhere :: proc(board: ^Board, result: Result) {
 	for entry in affected {
 		replacement := begin_list(board)
 		for problem in reported[entry] or_else nil {
-			add_problem(&replacement, problem)
+			if !holds_finding(entry.found.items[:], problem) {
+				add_problem(&replacement, problem)
+			}
 		}
 		is_unchanged := same_problems(replacement.items[:], entry.elsewhere.items[:])
 		replace_list(board, &entry.elsewhere, replacement)
@@ -466,6 +469,26 @@ replace_file :: proc(entry: ^Entry, file: ^syntax.File) {
 	syntax.release(entry.file)
 	entry.file = file
 	entry.fingerprint = fingerprint_of(file.text)
+}
+
+@(private = "file")
+move_to :: proc(entry: ^Entry, file: ^syntax.File) {
+	carry_over(&entry.found.items, entry.file.text, file.text)
+	carry_over(&entry.elsewhere.items, entry.file.text, file.text)
+	carry_over(&entry.coroutines.items, entry.file.text, file.text)
+	replace_file(entry, file)
+}
+
+@(private = "file")
+drop_spoken_for :: proc(entry: ^Entry) {
+	kept := 0
+	for problem in entry.elsewhere.items {
+		if !holds_finding(entry.found.items[:], problem) {
+			entry.elsewhere.items[kept] = problem
+			kept += 1
+		}
+	}
+	resize(&entry.elsewhere.items, kept)
 }
 
 @(private = "file")
