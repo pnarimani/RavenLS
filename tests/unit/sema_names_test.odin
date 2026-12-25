@@ -1,6 +1,7 @@
 package unit_tests
 
 import "core:strings"
+import "../testkit"
 import "core:testing"
 
 @(test)
@@ -266,6 +267,41 @@ package lib
 
 <def|WHO|> :: 1
 `)
+}
+
+@(test)
+the_index_tells_which_program_a_library_is_compiled_for :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	source := `
+=== lib/use.odin
+package lib
+
+total :: proc() -> int {
+	return WH<|>O
+}
+=== lib/aaa.odin
+#+build-project-name !game
+package lib
+
+WHO :: 0
+=== lib/mine.odin
+#+build-project-name game
+package lib
+
+<def|WHO|> :: 1
+=== game/main.odin
+package game
+
+import "../lib"
+
+main :: proc() {
+	_ = lib.total()
+}
+`
+	files, _ := testkit.parse_project(source)
+	client := testkit.start_indexed_project(t, files)
+	defer testkit.disconnect(client)
+	expect_definition(client, source)
 }
 
 @(test)
