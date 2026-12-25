@@ -788,6 +788,9 @@ answers_are_written_one_at_a_time :: proc(t: ^testing.T) {
 
 @(test)
 a_linked_workspace_keeps_the_name_the_editor_gave_it :: proc(t: ^testing.T) {
+	if testkit.symbolic_links_unavailable() {
+		return
+	}
 	context.allocator = context.temp_allocator
 	files, _ := testkit.parse_project("\n=== main.odin\npackage game\n=== player.odin\npackage on_disk\n")
 	client := testkit.connect_in_process(t, files, test_options())
@@ -813,6 +816,9 @@ a_linked_workspace_keeps_the_name_the_editor_gave_it :: proc(t: ^testing.T) {
 
 @(test)
 files_are_named_after_the_folders_that_are_open_now :: proc(t: ^testing.T) {
+	if testkit.symbolic_links_unavailable() {
+		return
+	}
 	context.allocator = context.temp_allocator
 	client := connect(t, "\n=== real/main.odin\npackage game\n=== real/player.odin\npackage game\n", test_options())
 	defer testkit.disconnect(client)
@@ -842,6 +848,9 @@ expect_package_uris :: proc(client: ^testkit.Client, expected: []string, loc := 
 
 @(test)
 one_file_open_under_two_names_keeps_the_text_of_both :: proc(t: ^testing.T) {
+	if testkit.symbolic_links_unavailable() {
+		return
+	}
 	context.allocator = context.temp_allocator
 	client := connect(t, "\n=== game/main.odin\npackage on_disk\n", test_options())
 	defer testkit.disconnect(client)

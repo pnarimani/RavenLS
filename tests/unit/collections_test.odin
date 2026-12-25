@@ -16,6 +16,9 @@ import "core:time"
 ADD :: "Add collection"
 
 @(private = "file")
+SETTINGS_MESSAGE_WAIT :: 10 * time.Second
+
+@(private = "file")
 KIT_UI :: `
 === main.odin
 package game
@@ -289,6 +292,9 @@ names_and_folders_may_have_spaces_and_other_letters :: proc(t: ^testing.T) {
 
 @(test)
 a_linked_folder_is_offered_by_its_name_in_the_workspace :: proc(t: ^testing.T) {
+	if testkit.symbolic_links_unavailable() {
+		return
+	}
 	context.allocator = context.temp_allocator
 	outside, problem := testkit.parse_project("\n=== ui/ui.odin\npackage ui\n")
 	testing.expect_value(t, problem, "")
@@ -452,6 +458,9 @@ the_command_leaves_a_collection_that_is_there_already :: proc(t: ^testing.T) {
 
 @(test)
 a_linked_settings_file_stays_a_link_and_keeps_its_permissions :: proc(t: ^testing.T) {
+	if testkit.symbolic_links_unavailable() {
+		return
+	}
 	when ODIN_OS != .Windows {
 		context.allocator = context.temp_allocator
 		root := testkit.odin_root_config(testkit.fixture_root())
@@ -487,7 +496,7 @@ a_settings_file_that_cannot_be_written_is_reported :: proc(t: ^testing.T) {
 		testing.expect_value(t, os.chmod(config, {.Read_User}), nil)
 		answer, _ := testkit.wait_for_answer(client, run_add(client, "kit", folder_in(client, "libs/kit")))
 		testing.expect_value(t, answer.error, "")
-		message, shown := testkit.wait_for_call(client, .Notification, "window/showMessage", 10 * time.Second)
+		message, shown := testkit.wait_for_call(client, .Notification, "window/showMessage", SETTINGS_MESSAGE_WAIT)
 		testing.expectf(t, shown && strings.contains(message.params, "ravenls.json"), "got %q", message.params)
 		testing.expect_value(t, settings_of(client), before)
 		testing.expect_value(t, os.chmod(config, {.Read_User, .Write_User}), nil)
@@ -576,6 +585,9 @@ package ui
 
 @(test)
 a_package_reached_through_a_link_is_not_offered_to_itself :: proc(t: ^testing.T) {
+	if testkit.symbolic_links_unavailable() {
+		return
+	}
 	context.allocator = context.temp_allocator
 	outside, problem := testkit.parse_project("\n=== ui/ui.odin\npackage ui\n\nimport \"kit:ui\"\n")
 	testing.expect_value(t, problem, "")
@@ -660,8 +672,8 @@ a_settings_link_that_leads_nowhere_is_left_alone :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	directory := testkit.create_directory(nil)
 	defer testkit.remove_directory(directory)
-	root := workspace.canonical_path(directory)
 	when ODIN_OS != .Windows {
+		root := workspace.canonical_path(directory)
 		testing.expect_value(t, os.symlink("missing.json", testkit.path_in(root, workspace.CONFIG_NAME)), nil)
 		_, is_found := workspace.locate_config({root}, testkit.path_in(root, "main.odin"))
 		testing.expect(t, !is_found, "the link would be replaced")

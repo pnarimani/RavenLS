@@ -151,6 +151,9 @@ only_the_user_may_read_unsaved_text :: proc(t: ^testing.T) {
 
 @(test)
 text_left_behind_by_servers_that_are_gone_is_removed :: proc(t: ^testing.T) {
+	if testkit.symbolic_links_unavailable() {
+		return
+	}
 	context.allocator = context.temp_allocator
 	parent := testkit.create_directory(nil)
 	defer testkit.remove_directory(parent)

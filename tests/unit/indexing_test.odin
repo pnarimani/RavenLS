@@ -610,6 +610,9 @@ events_for_a_folder_and_what_is_inside_index_every_file_once :: proc(t: ^testing
 
 @(test)
 a_linked_file_belongs_to_one_package :: proc(t: ^testing.T) {
+	if testkit.symbolic_links_unavailable() {
+		return
+	}
 	context.allocator = context.temp_allocator
 	outside := create_project("\n=== shared.odin\npackage shared\n\nshared :: 1\n=== late.odin\npackage late\n\nlate :: 1\n")
 	defer testkit.remove_directory(outside)

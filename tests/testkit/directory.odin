@@ -39,6 +39,16 @@ read_file :: proc(root, path: string) -> string {
 	return "" if error != nil else string(code)
 }
 
+read_absolute :: proc(path: string) -> string {
+	code, error := os.read_entire_file(path, context.allocator)
+	return "" if error != nil else string(code)
+}
+
+slashed :: proc(path: string, allocator := context.allocator) -> string {
+	result, _ := strings.replace_all(path, `\`, "/", allocator)
+	return result
+}
+
 remove_directory :: proc(root: string) {
 	_ = os.remove_all(root)
 }
@@ -61,4 +71,8 @@ odin_root_config :: proc(root: string, settings := "") -> string {
 fixture_root :: proc(allocator := context.allocator) -> string {
 	root, _ := os.join_path({#directory, "..", "fixtures", "odin"}, allocator)
 	return root
+}
+
+symbolic_links_unavailable :: proc() -> bool {
+	return ODIN_OS == .Windows
 }
