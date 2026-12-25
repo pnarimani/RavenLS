@@ -50,6 +50,7 @@ Checking :: struct {
 	has_news:          cancellation.Token,
 	slots:             [PARALLEL_CHECKS]Process_Slot,
 	help_slot:         Process_Slot,
+	elsewhere_slot:    Process_Slot,
 
 	results:           arenas.Pool,
 	publisher:         ^threads.Thread,
@@ -95,6 +96,7 @@ stop :: proc(data: rawptr) {
 	context.allocator = checking.host.allocator
 	cancellation.cancel(&checking.stop)
 	cancel_process(&checking.help_slot)
+	cancel_process(&checking.elsewhere_slot)
 
 	{
 		sync.guard(&checking.mutex)
@@ -287,6 +289,7 @@ schedule :: proc(checking: ^Checking, view: ^snapshot.View, pause: time.Duration
 	request.view = view
 	request.due = due
 	cancellation.cancel(&checking.has_news)
+	cancel_process(&checking.elsewhere_slot)
 	sync.signal(&checking.request_arrived)
 }
 
@@ -309,6 +312,7 @@ Event_Kind :: enum {
 	Closed,
 	Removed,
 	Checked,
+	Checked_Elsewhere,
 	Kept,
 	Forgotten,
 	Settled,
@@ -408,6 +412,8 @@ handle_event :: proc(board: ^Board, event: Event) {
 		remove_file(board, event.path)
 	case .Checked:
 		apply_result(board, event.result)
+	case .Checked_Elsewhere:
+		apply_elsewhere(board, event.result)
 	case .Kept:
 		keep_only(board, event.result.covered, event.keeps_library)
 	case .Forgotten:

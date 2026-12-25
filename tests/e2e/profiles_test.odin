@@ -1,5 +1,6 @@
 package e2e_tests
 
+import "../testkit"
 import "core:testing"
 
 @(test)
@@ -33,5 +34,61 @@ when ODIN_OS == .FreeBSD <hint: no profile compiles this|{
 }|>
 
 main :: proc() {}
+`)
+}
+
+@(test)
+the_compiler_reports_what_only_another_profile_finds_wrong :: proc(t: ^testing.T) {
+	client := start_server(t, `
+=== main.odin
+package game
+
+when ODIN_OS == .Windows {
+	handle: u64 = "no"
+}
+
+main :: proc() {}
+=== ravenls.json
+{"target": "darwin_arm64", "profiles": {"shipped": {"target": "windows_amd64"}}}
+`)
+	defer stop_server(client)
+	expect_diagnostics(client, `
+package game
+
+when ODIN_OS == .Windows {
+	handle: u64 = <error: [shipped] |"no"|>
+}
+
+main :: proc() {}
+`)
+}
+
+@(test)
+half_typed_code_is_reported_once_however_many_profiles_see_it :: proc(t: ^testing.T) {
+	client := start_server(t, `
+=== main.odin
+package game
+
+x := y
+
+main :: proc() {}
+=== ravenls.json
+{"target": "darwin_arm64", "profiles": {"shipped": {"target": "windows_amd64"}}}
+`)
+	defer stop_server(client)
+	expect_diagnostics(client, `
+package game
+
+x := <error: Undeclared name|y|>
+
+main :: proc() {}
+`)
+	testkit.change_document(client, "main.odin", "package game\n\nx := \n\nmain :: proc() {}\n")
+	expect_diagnostics(client, `
+package game
+
+x :<error: expected an operand|=|> 
+
+mai<error: Expected ';', got :|n|> :: proc() {}
 `)
 }

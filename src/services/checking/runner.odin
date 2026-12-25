@@ -15,7 +15,7 @@ import "core:strings"
 import "core:sync"
 import "core:time"
 
-@(private = "file")
+@(private)
 LIMITS :: Process_Limits{2 * time.Minute, 64 << 20}
 @(private = "file")
 HELP_LIMITS :: Process_Limits{20 * time.Second, 4 << 20}
@@ -40,7 +40,7 @@ Compiler :: struct {
 	abilities: Abilities,
 }
 
-@(private = "file")
+@(private)
 Progress :: enum {
 	Done,
 	Interrupted,
@@ -99,6 +99,7 @@ take_request :: proc(checking: ^Checking) -> (request: Request, ok: bool) {
 	for &slot in checking.slots {
 		allow_process(&slot)
 	}
+	allow_process(&checking.elsewhere_slot)
 	return request, true
 }
 
@@ -138,7 +139,7 @@ run_request :: proc(runner: ^Runner, request: Request) -> Progress {
 		if len(checks) == 0 {
 			post_event(checking, {kind = .Settled, newest_seen = newest_open_file(request.view)})
 			if runner.graph.is_complete {
-				return .Done
+				return check_elsewhere(runner, view)
 			}
 			if !complete_graph(&runner.graph, view, &checking.has_news) {
 				return .Interrupted
@@ -308,13 +309,17 @@ prepare_run :: proc(runner: ^Runner, view: ^snapshot.View, check: Check, slot: ^
 	run.result.single_file = strings.clone(check.single_file, allocator_of(run.result))
 	run.stamps = stamps_of(runner, view, run.result)
 
-	settings := view.settings
-	run.program = Program {
-		command   = command_for(runner.compiler.path, settings, runner.compiler.abilities, run.check),
+	run.program = program_for(runner, view.settings, run.check)
+	return
+}
+
+@(private)
+program_for :: proc(runner: ^Runner, settings: ^workspace.Settings, check: Check) -> Program {
+	return {
+		command = command_for(runner.compiler.path, settings, runner.compiler.abilities, check),
 		directory = settings.roots[0] if len(settings.roots) > 0 else "",
 		odin_root = settings.odin_root,
 	}
-	return
 }
 
 @(private = "file")
@@ -388,7 +393,7 @@ wait_until :: proc(checking: ^Checking, due: time.Tick) {
 	}
 }
 
-@(private = "file")
+@(private)
 judge :: proc(outcome: Outcome) -> (report: format.Diagnostics, failure: Maybe(Failure), detail: string) {
 	switch outcome.ending {
 	case .Not_Started:
@@ -447,7 +452,7 @@ file_seen :: proc(seen: ^Sources_Seen, path: string) -> ^syntax.File {
 	return file
 }
 
-@(private = "file")
+@(private)
 collect_problems :: proc(runner: ^Runner, view: ^snapshot.View, result: ^Result, report: format.Diagnostics, stamps: map[string]workspace.Stamp, broken: ^[dynamic]string) -> (outdated: []string) {
 	context.allocator = context.temp_allocator
 	allocator := allocator_of(result^)
@@ -616,7 +621,7 @@ is_syntax_only :: proc(report: format.Diagnostics) -> bool {
 	return has_syntax_error
 }
 
-@(private = "file")
+@(private)
 stamps_of :: proc(runner: ^Runner, view: ^snapshot.View, result: Result) -> map[string]workspace.Stamp {
 	stamps := make(map[string]workspace.Stamp, context.temp_allocator)
 	for directory in result.covered {

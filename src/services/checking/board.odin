@@ -62,6 +62,7 @@ Entry :: struct {
 	accepted:       u64,
 	parsed:         Problem_List,
 	found:          Problem_List,
+	elsewhere:      Problem_List,
 	greyed:         Problem_List,
 	coroutines:     Problem_List,
 	is_unconfirmed: bool,
@@ -102,6 +103,7 @@ show_document :: proc(board: ^Board, file: ^syntax.File) {
 	expected := slice.clone_to_dynamic(entry.parsed.items[:], context.temp_allocator)
 	if previous.id != file.id {
 		carry_over(&entry.found.items, previous.text, file.text)
+		carry_over(&entry.elsewhere.items, previous.text, file.text)
 		carry_over(&expected, previous.text, file.text)
 		carry_over(&entry.coroutines.items, previous.text, file.text)
 		stretch_over(&entry.greyed.items, previous.text, file.text)
@@ -261,6 +263,37 @@ apply_result :: proc(board: ^Board, result: Result) {
 	}
 }
 
+apply_elsewhere :: proc(board: ^Board, result: Result) {
+	reported := make(map[^Entry][]Problem, context.temp_allocator)
+	for file_result in result.files {
+		entry := entry_for(board, file_result.file)
+		if !entry.is_open {
+			replace_file(entry, file_result.file)
+		} else if entry.file.text != file_result.file.text {
+			continue
+		}
+		entry.is_library = file_result.is_library
+		reported[entry] = file_result.problems
+	}
+	affected := make([dynamic]^Entry, context.temp_allocator)
+	for _, entry in board.entries {
+		if len(entry.elsewhere.items) > 0 || entry in reported {
+			append(&affected, entry)
+		}
+	}
+	for entry in affected {
+		replacement := begin_list(board)
+		for problem in reported[entry] or_else nil {
+			add_problem(&replacement, problem)
+		}
+		is_unchanged := same_problems(replacement.items[:], entry.elsewhere.items[:])
+		replace_list(board, &entry.elsewhere, replacement)
+		if !is_unchanged {
+			publish_entry(board, entry)
+		}
+	}
+}
+
 settle :: proc(board: ^Board, newest_seen: syntax.File_Id) {
 	unconfirmed := make([dynamic]^Entry, context.temp_allocator)
 	for _, entry in board.entries {
@@ -277,12 +310,13 @@ keep_only :: proc(board: ^Board, directories: []string, keeps_library: bool) {
 	forgotten := make([dynamic]^Entry, context.temp_allocator)
 	for _, entry in board.entries {
 		is_kept := keeps_library if entry.is_library else slice.contains(directories, os.dir(entry.path))
-		if !is_kept && len(entry.found.items) > 0 {
+		if !is_kept && (len(entry.found.items) > 0 || len(entry.elsewhere.items) > 0) {
 			append(&forgotten, entry)
 		}
 	}
 	for entry in forgotten {
 		clear(&entry.found.items)
+		clear(&entry.elsewhere.items)
 		publish_entry(board, entry)
 	}
 	forget_calls(board, directories, proc(call: string, kept: []string) -> bool {
@@ -388,7 +422,7 @@ add_finding :: proc(list: ^Problem_List, problem: Problem) {
 	add_problem(list, found)
 }
 
-@(private = "file")
+@(private)
 is_same_finding :: proc(a, b: Problem) -> bool {
 	first_a, _, _ := strings.partition(a.message, "\n")
 	first_b, _, _ := strings.partition(b.message, "\n")
@@ -406,6 +440,7 @@ entry_for :: proc(board: ^Board, file: ^syntax.File) -> ^Entry {
 	entry.fingerprint = fingerprint_of(file.text)
 	entry.parsed = begin_list(board)
 	entry.found = begin_list(board)
+	entry.elsewhere = begin_list(board)
 	entry.greyed = begin_list(board)
 	entry.coroutines = begin_list(board)
 	board.entries[entry.path] = entry
@@ -416,6 +451,7 @@ entry_for :: proc(board: ^Board, file: ^syntax.File) -> ^Entry {
 destroy_entry :: proc(board: ^Board, entry: ^Entry) {
 	arenas.release(&board.pool, entry.parsed.arena)
 	arenas.release(&board.pool, entry.found.arena)
+	arenas.release(&board.pool, entry.elsewhere.arena)
 	arenas.release(&board.pool, entry.greyed.arena)
 	arenas.release(&board.pool, entry.coroutines.arena)
 	syntax.release(entry.file)
@@ -445,9 +481,14 @@ replace_list :: proc(board: ^Board, list: ^Problem_List, replacement: Problem_Li
 
 @(private = "file")
 add_problem :: proc(list: ^Problem_List, problem: Problem) {
-	allocator := list.items.allocator
+	append(&list.items, copy_problem(problem, list.items.allocator))
+}
+
+@(private)
+copy_problem :: proc(problem: Problem, allocator: runtime.Allocator) -> Problem {
 	copied := problem
 	copied.message = strings.clone(problem.message, allocator)
+	copied.label = strings.clone(problem.label, allocator)
 	copied.tags = slice.clone(problem.tags, allocator)
 	copied.unchecked = slice.clone(problem.unchecked, allocator)
 	for &call in copied.unchecked {
@@ -459,7 +500,7 @@ add_problem :: proc(list: ^Problem_List, problem: Problem) {
 		related.message = strings.clone(related.message, allocator)
 		related.location.uri = strings.clone(related.location.uri, allocator)
 	}
-	append(&list.items, copied)
+	return copied
 }
 
 @(private = "file")
@@ -514,7 +555,7 @@ same_problems :: proc(a, b: []Problem) -> bool {
 		return false
 	}
 	for problem, i in a {
-		if problem.start != b[i].start || problem.end != b[i].end || problem.message != b[i].message {
+		if problem.start != b[i].start || problem.end != b[i].end || problem.message != b[i].message || problem.label != b[i].label {
 			return false
 		}
 	}
@@ -525,7 +566,7 @@ same_problems :: proc(a, b: []Problem) -> bool {
 move_related :: proc(board: ^Board, old, new: ^syntax.File) {
 	edits := edits_between(old.text, new.text)
 	for _, entry in board.entries {
-		for problems in ([][]Problem{entry.found.items[:], entry.coroutines.items[:]}) {
+		for problems in ([][]Problem{entry.found.items[:], entry.elsewhere.items[:], entry.coroutines.items[:]}) {
 			for &problem in problems {
 				move_places(&problem, edits, old, new)
 			}
@@ -570,7 +611,7 @@ publish_entry :: proc(board: ^Board, entry: ^Entry) {
 			board.publish(board.data, params)
 		}
 	}
-	if !entry.is_open && len(entry.found.items) == 0 {
+	if !entry.is_open && len(entry.found.items) == 0 && len(entry.elsewhere.items) == 0 {
 		delete_key(&board.entries, entry.path)
 		destroy_entry(board, entry)
 	}
@@ -587,6 +628,11 @@ visible_problems :: proc(entry: ^Entry) -> []Problem {
 			append(&shown, problem)
 		}
 	}
+	for problem in entry.elsewhere.items {
+		if !holds_finding(shown[:], problem) && !is_repeated(entry, problem) {
+			append(&shown, problem)
+		}
+	}
 	append(&shown, ..entry.coroutines.items[:])
 	append(&shown, ..entry.greyed.items[:])
 	slice.stable_sort_by(shown[:], proc(a, b: Problem) -> bool {
@@ -596,13 +642,31 @@ visible_problems :: proc(entry: ^Entry) -> []Problem {
 }
 
 @(private = "file")
+holds_finding :: proc(problems: []Problem, wanted: Problem) -> bool {
+	for known in problems {
+		if is_same_finding(known, wanted) {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+labelled :: proc(problem: Problem) -> string {
+	if problem.label == "" {
+		return problem.message
+	}
+	return fmt.aprintf("[%s] %s", problem.label, problem.message)
+}
+
+@(private = "file")
 diagnostic_from :: proc(board: ^Board, entry: ^Entry, problem: Problem) -> lsp.Diagnostic {
 	understood := board.client.capabilities.text_document.publish_diagnostics
 	diagnostic := lsp.Diagnostic {
 		range    = text.range_at(entry.file.text, entry.file.lines, problem.start, problem.end, board.client.encoding),
 		severity = problem.severity,
 		source   = "odin",
-		message  = problem.message,
+		message  = labelled(problem),
 	}
 	tags := make([dynamic]lsp.Diagnostic_Tag)
 	for tag in problem.tags {
@@ -631,7 +695,7 @@ diagnostic_from :: proc(board: ^Board, entry: ^Entry, problem: Problem) -> lsp.D
 		return diagnostic
 	}
 	message := strings.builder_make()
-	strings.write_string(&message, problem.message)
+	strings.write_string(&message, labelled(problem))
 	for place in related {
 		start := place.location.range.start
 		path, _ := workspace.path_from_uri(place.location.uri)

@@ -11,6 +11,7 @@ Problem :: struct {
 	severity:   lsp.Diagnostic_Severity,
 	is_syntax:  bool,
 	message:    string,
+	label:      string,
 	tags:       []lsp.Diagnostic_Tag,
 	related:    []Related,
 	unchecked:  []string,
