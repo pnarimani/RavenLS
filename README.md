@@ -35,3 +35,8 @@ It stays fast in large projects: most answers take [under 10ms](docs/PERFORMANCE
 | [Configuration](docs/CONFIG.md) | Every setting of `ravenls.json` |
 | [Formatting](docs/FORMATTING.md) | What the formatter changes and what it leaves alone |
 | [Performance](docs/PERFORMANCE.md) | Targets and benchmark results |
+| [Releasing](docs/RELEASING.md) | Publishing the server and the editor plugins |
+
+## Licence
+
+[zlib](LICENSE). The parser and tokenizer are [altered copies](src/syntax/parser/LICENSE) of those in Odin.
