@@ -14,5 +14,6 @@
 	{"check": "code action", "landed": true, "file": "main.odin", "at": "game.heal(|5)", "select": 1, "title": "Extract variable", "expect": "renaming value"},
 	{"check": "collection", "landed": true, "file": "tools/tool.odin", "at": "\"kit:u|i\"", "title": "Add collection \"kit\": \"libs/kit\"", "expect": "\"collections\": {\"kit\": \"libs/kit\"}"},
 	{"check": "code action", "landed": true, "file": "game/player.odin", "at": "health = |10\n}", "select": 2, "title": "Extract parameter", "expect": "renaming value"},
-	{"check": "refactoring", "landed": true, "file": "game/player.odin", "at": "reset :: proc(bon|us: int)", "title": "Delete parameter", "expect": "reset :: proc() {"}
+	{"check": "refactoring", "landed": true, "file": "game/player.odin", "at": "reset :: proc(bon|us: int)", "title": "Delete parameter", "expect": "reset :: proc() {"},
+	{"check": "rewrite", "landed": true, "file": "game/player.odin", "at": "i|f health <= 0", "title": "Invert if", "expect": "if health > 0 {\n\t\treturn\n\t}\n\thealth = 1"}
 ]

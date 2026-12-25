@@ -122,6 +122,11 @@ class FeaturesTest : ServerTestCase() {
 			"code action" -> checkCodeAction(row, editor)
 			"collection" -> checkCollection(row)
 			"refactoring" -> checkRefactoring(row, editor)
+			"rewrite" -> {
+				eventually("the action ${row.title}") { fixture.filterAvailableIntentions(row.title!!).isNotEmpty() }
+				fixture.launchAction(fixture.findSingleIntention(row.title!!))
+				expect(row) { editor.document.text }
+			}
 			else -> error("no check for ${row.check}")
 		}
 	}

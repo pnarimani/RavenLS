@@ -25,6 +25,8 @@ TOKEN_TYPES := []string{"function"}
 
 @(rodata)
 TAGS := []lsp.Diagnostic_Tag{.Unnecessary}
+CHECKED :: "if health <= 0 {\n\t\thealth = 1\n\t}\n"
+INVERTED :: "if health > 0 {\n\t\treturn\n\t}\n\thealth = 1\n"
 
 PARAMETER :: "bonus"
 
@@ -60,6 +62,7 @@ FEATURES := []request.Feature {
 			}
 		},
 	},
+	{code_actions = {offer = invert_check, kinds = {lsp.REFACTOR_REWRITE}}},
 }
 
 SERVICES := []service.Service {
@@ -321,6 +324,21 @@ rename_at :: proc(document: lsp.Text_Document_Identifier, position: lsp.Position
 	arguments := make([]json.Value, 1)
 	arguments[0], _ = json.parse(encoded)
 	return {"Rename", "odinls.rename", arguments}
+}
+
+invert_check :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> []lsp.Code_Action {
+	start := strings.index(ctx.file.text, CHECKED)
+	offset := request.offset_at(ctx, params.range.start)
+	if start < 0 || offset < start || offset >= start + len(CHECKED) {
+		return nil
+	}
+	edits := make([]lsp.Text_Edit, 1)
+	edits[0] = {request.range_of(ctx, ctx.file, start, start + len(CHECKED)), INVERTED}
+	changes := make(map[string][]lsp.Text_Edit)
+	changes[ctx.file.uri] = edits
+	actions := make([]lsp.Code_Action, 1)
+	actions[0] = {title = "Invert if", kind = lsp.REFACTOR_REWRITE, edit = lsp.Workspace_Edit{changes = changes}}
+	return actions
 }
 
 Word :: struct {

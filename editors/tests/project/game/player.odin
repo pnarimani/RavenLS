@@ -9,3 +9,9 @@ heal :: proc(amount: int) {
 reset :: proc(bonus: int) {
 	health = 10
 }
+
+revive :: proc() {
+	if health <= 0 {
+		health = 1
+	}
+}

@@ -259,8 +259,14 @@ code_after_code_action :: proc(target: Target, kind, title, source: string, loc 
 		return ""
 	}
 	action, is_offered := request_code_action(&session, kind, title, loc)
+	edit, has_edit := action.edit.?
+	provider, _ := session.client.capabilities.code_action_provider.?
+	if is_offered && !has_edit && provider.resolve_provider {
+		resolved := request_result(session.client, "codeAction/resolve", action, lsp.Code_Action, loc) or_else action
+		edit = resolved.edit.? or_else {}
+	}
 	result := make(map[string]string)
-	if is_offered && apply_workspace_edit(&session, &result, action.edit.? or_else {}, loc) {
+	if is_offered && apply_workspace_edit(&session, &result, edit, loc) {
 		return strings.clone(result[session.main.path])
 	}
 	return ""

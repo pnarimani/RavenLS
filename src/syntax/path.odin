@@ -72,6 +72,9 @@ touches :: proc(node: ^ast.Node, offset: int) -> bool {
 }
 
 last_offset :: proc(node: ^ast.Node) -> int {
+	if node == nil {
+		return 0
+	}
 	last := node.end.offset
 	#partial switch value in node.derived {
 	case ^ast.Value_Decl:
@@ -82,6 +85,22 @@ last_offset :: proc(node: ^ast.Node) -> int {
 		if len(value.body) > 0 {
 			return max(last, last_offset(value.body[len(value.body) - 1]))
 		}
+	case ^ast.Branch_Stmt:
+		if value.label == nil {
+			return max(last, node.pos.offset + len(value.tok.text))
+		}
+	case ^ast.Block_Stmt:
+		if value.uses_do && len(value.stmts) > 0 {
+			return max(last, last_offset(value.stmts[len(value.stmts) - 1]))
+		}
+	case ^ast.If_Stmt:
+		return max(last, last_offset(value.else_stmt if value.else_stmt != nil else value.body))
+	case ^ast.When_Stmt:
+		return max(last, last_offset(value.else_stmt if value.else_stmt != nil else value.body))
+	case ^ast.For_Stmt:
+		return max(last, last_offset(value.body))
+	case ^ast.Range_Stmt:
+		return max(last, last_offset(value.body))
 	case ^ast.Typeid_Type:
 		return max(last, node.pos.offset + len("typeid"))
 	case ^ast.Field:

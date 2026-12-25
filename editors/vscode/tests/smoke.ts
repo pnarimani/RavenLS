@@ -208,6 +208,17 @@ const featureChecks: Record<string, (feature: Feature, place: Place) => Promise<
 		}, feature.expect);
 	},
 
+	'rewrite': async (feature, { document, position }) => {
+		await eventually(async () => {
+			const actions = await ask<vscode.CodeAction[]>('vscode.executeCodeActionProvider', document.uri, new vscode.Range(position, position));
+			const action = actions.find(({ title }) => title === feature.title);
+			if (action?.edit !== undefined) {
+				await vscode.workspace.applyEdit(action.edit);
+			}
+			return document.getText();
+		}, feature.expect);
+	},
+
 	'code action': async (feature, { document, position, client }) => {
 		const selection = new vscode.Selection(position, document.positionAt(document.offsetAt(position) + (feature.select ?? 0)));
 		const editor = await vscode.window.showTextDocument(document);

@@ -5,12 +5,14 @@ import "collections"
 import "completion"
 import "definition"
 import "document_symbols"
+import "fill_fields"
 import "folding"
 import "formatting"
 import "highlight"
 import "hover"
 import "imports"
 import "inlay_hints"
+import "invert_if"
 import "links"
 import "parameters"
 import "paths"
@@ -28,12 +30,14 @@ ALL := []request.Feature{
 	completion.FEATURE,
 	definition.FEATURE,
 	document_symbols.FEATURE,
+	fill_fields.FEATURE,
 	folding.FEATURE,
 	formatting.FEATURE,
 	highlight.FEATURE,
 	hover.FEATURE,
 	imports.FEATURE,
 	inlay_hints.FEATURE,
+	invert_if.FEATURE,
 	links.FEATURE,
 	parameters.FEATURE,
 	paths.FEATURE,

@@ -1,5 +1,6 @@
 package bench
 
+import "base:runtime"
 import "../src/features/definition"
 import "../src/lsp"
 import "../src/request"
@@ -185,6 +186,8 @@ Answers :: struct {
 	wanted:   string,
 	shortest: int,
 	count:    int,
+	keeps:    bool,
+	body:     string,
 }
 
 Conversation :: struct {
@@ -198,7 +201,12 @@ begin_conversation :: proc(conversation: ^Conversation, features: []request.Feat
 	receive :: proc(data: rawptr, body: string) {
 		answers := (^Answers)(data)
 		wanted := answers.wanted if answers.wanted != "" else ".odin"
-		sync.atomic_add(&answers.count, int(len(body) >= answers.shortest && strings.contains(body, wanted)))
+		is_wanted := len(body) >= answers.shortest && strings.contains(body, wanted)
+		if is_wanted && answers.keeps {
+			delete(answers.body, runtime.heap_allocator())
+			answers.body = strings.clone(body, runtime.heap_allocator())
+		}
+		sync.atomic_add(&answers.count, int(is_wanted))
 		sync.post(&answers.arrived)
 	}
 	project := create_project(more_imports, more_code)
