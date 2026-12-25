@@ -193,6 +193,26 @@ delete_parameter_keeps_calls_passed_as_arguments :: proc(t: ^testing.T) {
 }
 
 @(test)
+delete_parameter_drops_the_locals_that_a_removed_argument_declares :: proc(t: ^testing.T) {
+	expect_refactoring(t, DELETE_PARAMETER, `
+ package game
+
+-f :: proc(a: int, <|>then: proc()) {}
++f :: proc(a: int) {}
+
+ run :: proc() {
+-	f(1, proc() {
+-		y := 2
+-		for x in 0 ..< y {
+-			_ = x
+-		}
+-	})
++	f(1)
+ }
+`, is_indexed = true)
+}
+
+@(test)
 delete_parameter_keeps_the_only_argument_of_a_call :: proc(t: ^testing.T) {
 	expect_refactoring(t, DELETE_PARAMETER, `
  package game

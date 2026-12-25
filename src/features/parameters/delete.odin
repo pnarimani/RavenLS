@@ -540,7 +540,8 @@ write_lines :: proc(r: ^Refactoring, work: ^File_Work, removed: []Removed, cuts:
 			if !name.has_target || !name.is_local || name.target in noted || refactor.is_member(&name) || name.written == nil || name.written.kind != .Variable {
 				continue
 			}
-			if is_still_used(item.found, name.target, removed) {
+			is_declared_within := name.target.path == work.file.path && first <= name.target.offset && name.target.offset < last
+			if is_declared_within || is_still_used(item.found, name.target, removed) {
 				continue
 			}
 			noted[name.target] = true
