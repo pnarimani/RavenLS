@@ -14,24 +14,33 @@ is_named_through_a_type :: proc(subject: ^Subject) -> bool {
 	return subject.kind == .Field || .Enum_Value in subject.flags || subject.standing.relation == .Parameter
 }
 
-targets_with_variants :: proc(search: ^Search, subject: ^Subject) -> []workspace.Target {
-	targets := make([dynamic]workspace.Target)
+configurations_with_variants :: proc(search: ^Search, subject: ^Subject) -> []int {
+	settings := search.view.settings
+	chosen := make([dynamic]int)
+	for i in 0 ..< settings.project_count {
+		if i != settings.configuration_index {
+			append(&chosen, i)
+		}
+	}
 	variants, depends_on_system := files_for_some_targets(search, subject)
 	if len(variants) == 0 && !depends_on_system {
-		return nil
+		return chosen[:]
 	}
 	known := make([dynamic]string, context.temp_allocator)
-	append(&known, choice_for(variants, search.view.settings.target))
-	for name in workspace.OTHER_TARGETS {
-		target := workspace.parse_target(name) or_continue
+	append(&known, choice_for(variants, settings.target))
+	for i in chosen {
+		append(&known, choice_for(variants, settings.configurations[i].target))
+	}
+	for i in settings.project_count ..< len(settings.configurations) {
+		target := settings.configurations[i].target
 		choice := choice_for(variants, target)
-		is_usual := depends_on_system && target.os != search.view.settings.target.os && slice.contains(workspace.USUAL_TARGETS, name)
-		if is_usual || brings_another_file(choice, known[:]) {
-			append(&targets, target)
+		is_usual := depends_on_system && target.os != settings.target.os && slice.contains(workspace.USUAL_TARGETS, target.name)
+		if i != settings.configuration_index && (is_usual || brings_another_file(choice, known[:])) {
+			append(&chosen, i)
 			append(&known, choice)
 		}
 	}
-	return targets[:]
+	return chosen[:]
 }
 
 @(private = "file")
@@ -104,12 +113,13 @@ append_if_related :: proc(search: ^Search, importers: index.Importers, files: ^[
 	}
 }
 
-visit_for_target :: proc(search: ^Search, subject: ^Subject, target: workspace.Target, data: ^$T, each: proc(usage: ^Usage, data: ^T)) {
-	visit_shared_files(search, subject, target, {data, (proc(usage: ^Usage, data: rawptr))(rawptr(each))})
+visit_for_configuration :: proc(search: ^Search, subject: ^Subject, configuration: int, data: ^$T, each: proc(usage: ^Usage, data: ^T)) {
+	visit_shared_files(search, subject, configuration, {data, (proc(usage: ^Usage, data: rawptr))(rawptr(each))})
 }
 
 @(private = "file")
-visit_shared_files :: proc(search: ^Search, subject: ^Subject, target: workspace.Target, visitor: Visitor) {
+visit_shared_files :: proc(search: ^Search, subject: ^Subject, configuration: int, visitor: Visitor) {
+	target := search.view.settings.configurations[configuration].target
 	for path in candidates(search, subject, subject.name) {
 		if request.is_cancelled(search.ctx) {
 			return
@@ -123,7 +133,7 @@ visit_shared_files :: proc(search: ^Search, subject: ^Subject, target: workspace
 		if len(places) == 0 {
 			continue
 		}
-		session := &world_for(search, target).session
+		session := &world_for(search, configuration).session
 		for occurrence in sema.occurrences_at(session, file, places, context.temp_allocator) {
 			if occurrence.symbol != nil {
 				report(occurrence, file, session, visitor)
