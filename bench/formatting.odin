@@ -4,13 +4,16 @@ import "../src/features/formatting"
 import "../src/lsp"
 import "../src/request"
 import "../src/server"
+import "../src/workspace"
 import "core:fmt"
+import "core:os"
 import "core:strings"
 import "core:sync"
 import "core:time"
 
 FORMAT_TIDY_FILE :: Benchmark{"format 5,000 tidy lines after an edit", Latency{10 * time.Millisecond, 500, format_tidy_file}}
 FORMAT_UNTIDY_FILE :: Benchmark{"format 5,000 untidy lines after an edit", Latency{10 * time.Millisecond, 500, format_untidy_file}}
+FORMAT_BLANK_LINES :: Benchmark{"format 5,000 lines that need blank lines after an edit", Latency{10 * time.Millisecond, 500, format_file_without_blank_lines}}
 FORMAT_LINE_BREAK :: Benchmark{"format after typing a line break", Latency{5 * time.Millisecond, 1_000, format_after_line_break}}
 FORMAT_BRACE :: Benchmark{"format after typing a closing brace", Latency{5 * time.Millisecond, 1_000, format_after_brace}}
 FORMAT_WIDE_TABLE :: Benchmark{"format a table of 300 rows with 600 columns", Latency{600 * time.Millisecond, 20, format_wide_table}}
@@ -31,14 +34,18 @@ Editor :: struct {
 }
 
 @(private = "file")
-open_editor :: proc(editor: ^Editor, code: string) -> bool {
+open_editor :: proc(editor: ^Editor, code: string, folder := "") -> bool {
 	note_answer :: proc(data: rawptr, body: string) {
 		editor := (^Editor)(data)
 		editor.length = len(body)
 		sync.post(&editor.answered)
 	}
 	editor.running = server.start({FEATURES, nil, 8, {editor, note_answer}})
-	server.post(editor.running, lsp.encode_request(i64(0), "initialize", struct {}{}))
+	params: lsp.Initialize_Params
+	if folder != "" {
+		params.workspace_folders = []lsp.Workspace_Folder{{workspace.uri_from_path(folder, context.temp_allocator), "bench"}}
+	}
+	server.post(editor.running, lsp.encode_request(i64(0), "initialize", params))
 	is_ready := sync.wait_with_timeout(&editor.answered, 5 * time.Second)
 	server.post(editor.running, lsp.encode_notification("textDocument/didOpen", lsp.Did_Open_Params{{URI, "odin", 0, code}}))
 	return is_ready
@@ -57,9 +64,9 @@ type_and_ask :: proc(editor: ^Editor, recorder: ^Recorder, change: lsp.Content_C
 }
 
 @(private = "file")
-format_file :: proc(recorder: ^Recorder, code, after: string, least_answer, most_answer: int) {
+format_file :: proc(recorder: ^Recorder, code, after: string, least_answer, most_answer: int, folder := "") {
 	editor: Editor
-	recorder.is_failed ||= !open_editor(&editor, code)
+	recorder.is_failed ||= !open_editor(&editor, code, folder)
 	defer server.finish(editor.running)
 	cursor := position_after(code, after)
 	for next_sample(recorder) {
@@ -80,6 +87,16 @@ format_tidy_file :: proc(recorder: ^Recorder) {
 
 format_untidy_file :: proc(recorder: ^Recorder) {
 	format_file(recorder, untidy_code(), TYPED_AFTER, 300_000, max(int))
+}
+
+format_file_without_blank_lines :: proc(recorder: ^Recorder) {
+	folder, error := os.make_directory_temp("", "odinls-bench-*", context.allocator)
+	fmt.assertf(error == nil, "could not create a directory: %v", error)
+	defer delete(folder)
+	defer os.remove_all(folder)
+	config, _ := os.join_path({folder, workspace.CONFIG_NAME}, context.temp_allocator)
+	_ = os.write_entire_file(config, `{"format": {"blank_lines_after_control_flow": 1}}`)
+	format_file(recorder, real_code(), TYPED_AFTER, 10_000, max(int), folder)
 }
 
 format_wide_table :: proc(recorder: ^Recorder) {
