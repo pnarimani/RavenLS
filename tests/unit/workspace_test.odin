@@ -97,7 +97,7 @@ package main
 	testing.expect(t, engine_known)
 	testing.expect_value(t, engine, join(project.directory, "libs", "engine", "render"))
 	shared, _ := workspace.resolve_import(settings, "/anywhere", "shared:tools")
-	testing.expect_value(t, shared, join("/opt/odin/shared", "tools"))
+	testing.expect_value(t, shared, at(join("/opt/odin/shared", "tools")))
 }
 
 @(test)
@@ -109,7 +109,7 @@ imports_without_a_collection_are_relative_to_their_file :: proc(t: ^testing.T) {
 
 	directory, known := workspace.resolve_import(project.settings, join("/games", "chess", "src"), "../engine")
 	testing.expect(t, known)
-	testing.expect_value(t, directory, join("/games", "chess", "engine"))
+	testing.expect_value(t, directory, at(join("/games", "chess", "engine")))
 	_, unknown := workspace.resolve_import(project.settings, "/games", "missing:thing")
 	testing.expect(t, !unknown)
 }
@@ -168,7 +168,7 @@ mistakes_in_the_configuration_are_explained :: proc(t: ^testing.T) {
 		project: Project
 		open_project(t, &project, strings.concatenate({"\n=== ravenls.json\n", c.config, "\n"}))
 		defer close_project(&project)
-		found := len(project.settings.problems) == 1 && strings.contains(project.settings.problems[0], c.problem)
+		found := len(project.settings.problems) == 1 && strings.contains(testkit.slashed(project.settings.problems[0]), testkit.slashed(c.problem))
 		testing.expectf(t, found, "%s: expected a problem about %q, got %q", c.config, c.problem, project.settings.problems)
 	}
 }
@@ -795,7 +795,7 @@ a_survey_lists_the_files_and_sizes_of_every_package_at_once :: proc(t: ^testing.
 	found := make([dynamic]string)
 	for pkg in workspace.survey_packages(directory) {
 		for file in pkg.files {
-			append(&found, fmt.tprintf("%s %s %d", pkg.name, strings.trim_prefix(file.path, directory), file.size))
+			append(&found, fmt.tprintf("%s %s %d", pkg.name, testkit.slashed(strings.trim_prefix(file.path, directory)), file.size))
 		}
 	}
 	expect_lines(t, found[:], {

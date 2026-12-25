@@ -45,7 +45,8 @@ read_absolute :: proc(path: string) -> string {
 }
 
 slashed :: proc(path: string, allocator := context.allocator) -> string {
-	result, _ := strings.replace_all(path, `\`, "/", allocator)
+	unescaped, _ := strings.replace_all(path, `\\`, `\`, context.temp_allocator)
+	result, _ := strings.replace_all(unescaped, `\`, "/", allocator)
 	return result
 }
 
