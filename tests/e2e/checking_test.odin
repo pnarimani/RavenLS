@@ -144,3 +144,25 @@ a_new_server_removes_what_a_killed_one_left_behind :: proc(t: ^testing.T) {
 	stop_server(testkit.start_with_environment(t, fmt.tprintf("TMPDIR='%s'", temporary), "package game\n"))
 	expect_empty(t, temporary)
 }
+
+@(test)
+the_check_waits_for_the_configured_delay :: proc(t: ^testing.T) {
+	client := testkit.start_with_environment(t, "TMPDIR=/tmp", "package game\n", "")
+	defer stop_server(client)
+	testkit.install_fake_compiler(client, "exit 0")
+	for delay in ([]int{500, 0}) {
+		testkit.change_on_disk(client, "ravenls.json", fmt.tprintf(`{{"odin_root": "odin", "check_delay": %d}}`, delay))
+		expect_no_diagnostics(client, testkit.code_at(client, "main.odin"))
+		shortest := max(time.Duration)
+		for i in 0 ..< 5 {
+			runs := len(testkit.compiler_runs(client))
+			code := fmt.tprintf("package game\n\nx := %d\ny :: proc( {{\n", delay + i)
+			edited := time.tick_now()
+			testkit.change_document(client, "main.odin", code)
+			testkit.wait_for_compiler_runs(client, runs + 1)
+			shortest = min(shortest, time.tick_since(edited))
+			time.sleep(20 * time.Millisecond)
+		}
+		testing.expectf(t, (shortest >= 500 * time.Millisecond) == (delay == 500), "a check starts after %v with a delay of %d ms", shortest, delay)
+	}
+}

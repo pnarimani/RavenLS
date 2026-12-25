@@ -53,7 +53,7 @@ find_coroutine_problems :: proc(recorder: ^Recorder) {
 	indexes: arenas.Pool
 	arenas.init(&indexes, index.ARENA_LIMITS)
 	defer arenas.destroy(&indexes)
-	resolver := testkit.open_resolver(directory)
+	resolver := open_limited_resolver(directory)
 	defer testkit.close_resolver(resolver)
 	testkit.index_project(resolver, files, &indexes)
 	for next_sample(recorder) {

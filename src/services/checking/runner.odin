@@ -1,6 +1,7 @@
 package checking
 
 import "../../cancellation"
+import "../../machine"
 import "../../snapshot"
 import "../../syntax"
 import "../../text"
@@ -133,7 +134,7 @@ run_request :: proc(runner: ^Runner, request: Request) -> Progress {
 	keep_interesting(runner, view)
 
 	for {
-		checks := next_checks(&runner.graph, view, runner.compiler.abilities, PARALLEL_CHECKS)
+		checks := next_checks(&runner.graph, view, runner.compiler.abilities, min(PARALLEL_CHECKS, machine.limits_now(checking.host.machine).compilers))
 		if len(checks) == 0 {
 			post_event(checking, {kind = .Settled, newest_seen = newest_open_file(request.view)})
 			if runner.graph.is_complete {

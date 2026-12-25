@@ -34,6 +34,7 @@ init_host :: proc(server: ^Server) {
 		client = &server.state.client,
 		allocator = server.allocator,
 		index_pool = &server.indexes,
+		machine = &server.machine,
 		server = server,
 		procedures = {coroutine_problems = find_coroutine_problems, inactive_code = find_inactive_code, submit = submit_background_work, submit_urgent = submit_urgent_work, notify = notify_client, request = request_of_client, post_to_owner = post_call},
 	}

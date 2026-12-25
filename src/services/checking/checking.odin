@@ -3,6 +3,7 @@ package checking
 import "../../arenas"
 import "../../cancellation"
 import "../../lsp"
+import "../../machine"
 import "../../service"
 import "../../snapshot"
 import "../../syntax"
@@ -27,6 +28,7 @@ SERVICE := service.Service {
 }
 
 TYPING_PAUSE :: 150 * time.Millisecond
+PLUGGED_IN_PAUSE :: 50 * time.Millisecond
 OPENING_PAUSE :: 20 * time.Millisecond
 PARALLEL_CHECKS :: 4
 
@@ -253,7 +255,14 @@ request_check :: proc(checking: ^Checking, view: ^snapshot.View, path: string, i
 	if is_edit {
 		interrupt(checking)
 	}
-	schedule(checking, view, TYPING_PAUSE if is_edit else OPENING_PAUSE)
+	schedule(checking, view, typing_pause(view.settings, machine.power_now(checking.host.machine)) if is_edit else OPENING_PAUSE)
+}
+
+typing_pause :: proc(settings: ^workspace.Settings, power: machine.Power) -> time.Duration {
+	if power == .Plugged_In {
+		return settings.check_delay.plugged_in.? or_else PLUGGED_IN_PAUSE
+	}
+	return settings.check_delay.battery.? or_else TYPING_PAUSE
 }
 
 @(private = "file")

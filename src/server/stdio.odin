@@ -2,6 +2,7 @@ package server
 
 import "../arenas"
 import "../lsp"
+import "../machine"
 import "../request"
 import "../service"
 import "../threads"
@@ -13,7 +14,7 @@ run_stdio :: proc(features: []request.Feature, services: []service.Service) -> (
 	worker_count := clamp(os.get_processor_core_count(), 2, 16)
 	end_on_signals()
 	output: Standard_Output
-	server := start({features, services, worker_count, {&output, write_frame}})
+	server := start({features, services, worker_count, {&output, write_frame}, machine.THIS})
 	output.server = server
 	return serve(server, standard_input())
 }

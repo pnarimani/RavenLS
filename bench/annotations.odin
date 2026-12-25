@@ -57,7 +57,7 @@ start_annotation_editor :: proc(editor: ^Annotation_Editor) {
 		editor.answer = strings.clone(body, runtime.heap_allocator())
 		sync.post(&editor.answered)
 	}
-	editor.server = server.start({features.ALL, nil, 2, {editor, take_answer}})
+	editor.server = server.start({features.ALL, nil, 2, {editor, take_answer}, simulated_machine()})
 	capabilities: lsp.Client_Capabilities
 	capabilities.text_document.completion.completion_item = {
 		snippets      = true,

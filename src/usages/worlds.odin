@@ -38,13 +38,16 @@ OTHER_TARGETS := []string {
 	"linux_arm64:android",
 }
 
-WORLD_BUDGET :: 32 << 20
+@(private = "file")
+SHARE_OF_A_WORLD :: 16
 
-WORLD_TABLE_BUDGET :: 4 << 20
+@(private = "file")
+SMALLEST_WORLD :: 32 << 20
 
-HELD_BUDGET :: 32 << 20
-
-KEPT_BUDGET :: 16 << 20
+@(private)
+world_budget :: proc(ctx: ^request.Context) -> int {
+	return max(SMALLEST_WORLD, sema.room_in(ctx.resolver.cache) / SHARE_OF_A_WORLD)
+}
 
 @(private)
 MAX_WORLDS :: 2
@@ -90,7 +93,8 @@ create_world :: proc(view: ^snapshot.View, target: workspace.Target, ctx: ^reque
 	world.view.settings = &world.settings
 	world.view.listings = workspace.create_listings(&world.pool, target, open_paths)
 	world.files = snapshot.begin_files(&world.view, runtime.heap_allocator())
-	sema.init_cache(&world.cache, WORLD_TABLE_BUDGET, budget = WORLD_BUDGET, allocator = runtime.heap_allocator())
+	budget := world_budget(ctx)
+	sema.init_cache(&world.cache, budget / 8, budget = budget, allocator = runtime.heap_allocator())
 	world.session = sema.begin(&world.files, &world.cache, &ctx.cancellation)
 	return world
 }
@@ -142,17 +146,17 @@ Load :: struct {
 }
 
 @(private = "file")
-trim_session :: proc(session: ^sema.Session, load: ^Load, path: string) {
+trim_session :: proc(session: ^sema.Session, load: ^Load, path: string, budget: int) {
 	if directory := os.dir(path); directory != load.directory {
-		load^ = {strings.clone(directory), HELD_BUDGET, false}
+		load^ = {strings.clone(directory), budget, false}
 	}
 	held := sema.memory_held(session)
 	if load.was_trimmed {
-		load.limit = max(HELD_BUDGET, held + KEPT_BUDGET)
+		load.limit = max(budget, held + budget / 2)
 		load.was_trimmed = false
 	}
 	if held > load.limit {
-		sema.trim(session, KEPT_BUDGET)
+		sema.trim(session, budget / 2)
 		load.was_trimmed = true
 	}
 }
@@ -162,13 +166,14 @@ trim :: proc(search: ^Search, file: ^syntax.File) {
 		return
 	}
 	path := strings.clone(file.path, context.temp_allocator)
-	trim_session(search.resolver, &search.load, path)
+	budget := world_budget(search.ctx)
+	trim_session(search.resolver, &search.load, path, budget)
 	for len(search.worlds) > MAX_WORLDS {
 		destroy_world(search.worlds[0])
 		ordered_remove(&search.worlds, 0)
 	}
 	for world in search.worlds {
-		trim_session(&world.session, &world.load, path)
+		trim_session(&world.session, &world.load, path, budget)
 	}
 }
 
