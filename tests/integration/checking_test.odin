@@ -576,3 +576,66 @@ package game
 <error: Path does not exist: ../mat|import "../mat"|>
 `)
 }
+
+@(private = "file")
+GENERIC_PROJECT :: `
+=== main.odin
+package game
+=== lib/lib.odin
+package lib
+
+f :: proc(a: $T) {
+	missing = 1
+}
+=== use/use.odin
+package use
+
+import "../lib"
+
+g :: proc() {
+	lib.f(1)
+}
+=== other/other.odin
+package other
+
+import "../lib"
+`
+
+@(private = "file")
+error_in_generic_code :: proc(client: ^testkit.Client) -> string {
+	context.allocator = context.temp_allocator
+	code := "package lib\n\nf :: proc(a: $T) {\n\tmissing = 1\n}\n"
+	generic := workspace.canonical_path(testkit.path_in(client.directory, "lib/lib.odin"))
+	caller := workspace.canonical_path(testkit.path_in(client.directory, "use/use.odin"))
+	call := fmt.tprintf("\t%s(6:2) instantiated as 'f($T=int)'", caller)
+	return fmt.tprintf(
+		"case \"$*\" in */use\\ *) ;; *) exit 0 ;; esac\nif [ -e fixed ]; then exit 0; fi\ncat <<'END'\n{{\n\"error_count\": 1, \"errors\": [{{\"type\": \"error\", \"pos\": {{\"file\": %q, \"offset\": %d, \"line\": 4, \"column\": 2, \"end_column\": 9}}, \"msgs\": [\"Undeclared name: missing\", %q]}}]}}\nEND\nexit 1",
+		generic,
+		strings.index(code, "missing"),
+		call,
+	)
+}
+
+@(test)
+an_error_in_generic_code_outlives_checks_of_packages_that_do_not_call_it :: proc(t: ^testing.T) {
+	SHOWN :: "\n=== lib/lib.odin\npackage lib\n\nf :: proc(a: $T) {\n\t<error: Undeclared name: missing|missing|> = 1\n}\n"
+	client := open_with_compiler(t, "exit 0", GENERIC_PROJECT)
+	defer testkit.disconnect(client)
+	expect_no_diagnostics(client, "package game\n")
+	testkit.replace_fake_compiler(client, error_in_generic_code(client))
+	testkit.open_document(client, "lib/lib.odin", "package lib\n\nf :: proc(a: $T) {\n\tmissing = 1\n}\n")
+	testkit.change_document(client, "lib/lib.odin", "package lib\n\nf :: proc(a: $T) {\n\tmissing = 1\n}\n\n")
+	expect_diagnostics(client, SHOWN)
+
+	runs := len(testkit.compiler_runs(client))
+	testkit.open_document(client, "other/other.odin", "package other\n\nimport \"../lib\"\n")
+	testkit.change_document(client, "other/other.odin", "package other\n\nimport \"../lib\"\n\n")
+	testkit.wait_for_compiler_runs(client, runs + 1)
+	for testkit.receive_diagnostics(client, testkit.QUIET_TIME) {}
+	expect_diagnostics(client, SHOWN)
+
+	testkit.write_file(client.directory, "odin/fixed", "")
+	testkit.open_document(client, "use/use.odin", "package use\n\nimport \"../lib\"\n\ng :: proc() {\n\tlib.f(1)\n}\n")
+	testkit.change_document(client, "use/use.odin", "package use\n\nimport \"../lib\"\n\ng :: proc() {}\n")
+	expect_no_diagnostics(client, "\n=== lib/lib.odin\npackage lib\n\nf :: proc(a: $T) {\n\tmissing = 1\n}\n\n")
+}

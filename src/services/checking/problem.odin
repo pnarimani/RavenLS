@@ -13,6 +13,7 @@ Problem :: struct {
 	message:    string,
 	tags:       []lsp.Diagnostic_Tag,
 	related:    []Related,
+	unchecked:  []string,
 }
 
 Related :: struct {
