@@ -33,7 +33,7 @@ Frame :: struct {
 }
 
 @(private = "file")
-MAX_DEPTH :: 24
+MAX_DEPTH :: 64
 
 @(private)
 Body :: struct {
@@ -89,6 +89,9 @@ effects_in :: proc(body: ^Body, node: ^ast.Node) -> Effect {
 				return nil
 			}
 			search := (^Search)(visitor.data)
+			if search.effect.disturbs {
+				return nil
+			}
 			if _, is_nested := node.derived.(^ast.Proc_Lit); is_nested {
 				return nil
 			}
@@ -356,6 +359,9 @@ call_effect :: proc(body: ^Body, call: ^ast.Call_Expr) -> (effect: Effect) {
 	}
 	for candidate in candidates {
 		effect = combine(effect, candidate_effect(body, call, candidate.symbol))
+		if effect.disturbs {
+			return
+		}
 	}
 	for argument in callers.read_arguments(body.session, body.file, call) {
 		effect = combine(effect, handed_effect(body, argument.value))
