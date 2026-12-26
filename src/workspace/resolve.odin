@@ -13,6 +13,9 @@ resolve_path :: proc(settings: ^Settings, directory, path: string, allocator := 
 
 directory_of :: proc(path: string) -> string {
 	folder, _ := os.split_path(path)
+	if folder == "" && os.is_absolute_path(path) {
+		return path
+	}
 	trimmed := strings.trim_right(folder, `/\`)
 	if trimmed == "" || (ODIN_OS == .Windows && len(trimmed) == 2 && trimmed[1] == ':') {
 		return folder
