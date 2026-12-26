@@ -89,7 +89,7 @@ a_check_without_a_compiler_only_claims_what_it_did :: proc(t: ^testing.T) {
 	when ODIN_OS != .Windows {
 		project := testkit.open_checked_project(t, `
 === ravenls.json
-{"target": "linux_amd64", "warn_about_coroutines": false}
+{"target": "linux_amd64", "warn_about_coroutines": false, "warn_readonly_pointers": false}
 === game/game_windows.odin
 package game
 `, uses_binary = true)
