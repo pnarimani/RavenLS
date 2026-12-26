@@ -89,20 +89,20 @@ LETTER_COUNTS := []int{0, 1, 2, 2, 2, 3}
 @(private = "file")
 LETTERS := "abcdefghilmnoprstuvw"
 
-@(private = "file")
 mixed_methods :: proc() -> []Typed {
-	rand.reset(1)
+	state := rand.create(1)
+	generator := rand.default_random_generator(&state)
 	situations := make([dynamic]Typed)
 	for receiver in RECEIVERS {
 		for count in LETTER_COUNTS {
 			letters := make([]u8, count)
 			for &letter in letters {
-				letter = LETTERS[rand.int_max(len(LETTERS))]
+				letter = LETTERS[rand.int_max(len(LETTERS), generator)]
 			}
 			append(&situations, Typed{strings.concatenate({receiver, string(letters)}), `"items"`})
 		}
 	}
-	rand.shuffle(situations[:])
+	rand.shuffle(situations[:], generator)
 	return situations[:]
 }
 
@@ -136,10 +136,11 @@ complete_mixed_methods :: proc() {
 	recorder := Recorder {
 		samples = make([]time.Duration, 4_000),
 	}
-	rand.reset(2)
+	state := rand.create(2)
+	generator := rand.default_random_generator(&state)
 	situations := make([]Typed, len(recorder.samples) + WARMUP_COUNT)
 	for &situation in situations {
-		situation = {strings.concatenate({rand.choice(RECEIVERS), rand.choice(BEGINNINGS)}), `"items"`}
+		situation = {strings.concatenate({rand.choice(RECEIVERS, generator), rand.choice(BEGINNINGS, generator)}), `"items"`}
 	}
 	complete_after_edit(&recorder, situations)
 	assert(!recorder.is_failed)
