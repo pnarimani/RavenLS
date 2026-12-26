@@ -213,8 +213,8 @@ place_of :: proc(body: ^Body, expression: ^ast.Node) -> (holder: ^sema.Symbol, h
 		}
 		current = inner
 	}
-	if storage.is_through && hops == 0 {
-		hops = 1
+	if storage.is_through && (hops == 0 || storage.name == nil) {
+		hops += 1
 	}
 	return storage.holder, hops
 }

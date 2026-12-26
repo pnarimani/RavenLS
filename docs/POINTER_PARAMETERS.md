@@ -27,6 +27,8 @@ address   :: proc(p: ^Player) -> int { h := &p.health; return h^ } // nothing: t
 
 Passing, returning, storing or comparing the pointer all count as using it. So do `&p.health`, `for &item in p.inventory`, `switch &v in p.shape` and slicing a fixed array.
 
+A part of the value that becomes an `any` keeps the pointer too, as in `return p.health` from a procedure that returns `any`, because an `any` refers to the original. Printing with `core:fmt` or `core:log` is fine.
+
 ### 2. Nothing can change the value while it is still read
 
 A value parameter keeps what it held at the call. A pointer shows every later write. RavenLS follows each procedure that is called before a read, and each one that those call.

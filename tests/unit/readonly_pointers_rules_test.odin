@@ -482,3 +482,85 @@ main :: proc() {
 }
 `)
 }
+
+@(test)
+a_value_that_stays_referenced_as_any_keeps_the_pointer :: proc(t: ^testing.T) {
+	expect_readonly_pointers(t, `
+package main
+
+import "core:fmt"
+
+Player :: struct {
+	health: int,
+	name:   string,
+}
+
+stored: any
+all:    [dynamic]any
+
+keep :: proc(value: any) {
+	stored = value
+}
+
+returned :: proc(player: ^Player) -> any {
+	return player.health
+}
+
+assigned :: proc(player: ^Player) {
+	stored = player.health
+}
+
+declared :: proc(player: ^Player) {
+	held: any = player^
+	_ = held
+}
+
+passed :: proc(player: ^Player) {
+	keep(player.health)
+}
+
+listed :: proc(player: ^Player) {
+	values := []any{player.health}
+	_ = values
+}
+
+appended :: proc(player: ^Player) {
+	append(&all, player.health)
+}
+
+printed :: proc(<warning: passed as 'Player'|player: ^Player|>) {
+	fmt.println(player.health, player^)
+	_ = fmt.tprintf("%s", player.name)
+}
+`)
+}
+
+@(test)
+a_write_through_a_used_pointer_field_keeps_the_pointer :: proc(t: ^testing.T) {
+	expect_no_readonly_pointers(t, `
+package main
+
+Player :: struct {
+	health: int,
+}
+
+Team :: struct {
+	captain: ^Player,
+}
+
+heal :: proc(using team: ^Team) {
+	captain.health = 1
+}
+
+checked :: proc(player: ^Player, team: ^Team) -> int {
+	heal(team)
+	return player.health
+}
+
+main :: proc() {
+	hero: Player
+	team: Team
+	_ = checked(&hero, &team)
+}
+`)
+}

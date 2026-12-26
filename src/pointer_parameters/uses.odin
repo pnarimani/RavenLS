@@ -4,6 +4,7 @@ import "../sema"
 import "../syntax"
 import "core:odin/ast"
 import "core:slice"
+import "core:strings"
 
 @(private = "file")
 Names :: struct {
@@ -49,7 +50,7 @@ read_only_uses :: proc(session: ^sema.Session, file: ^syntax.File, literal: ^ast
 		if used != target {
 			continue
 		}
-		if needs_pointer(&reading, occurrence.path, pointer.element) {
+		if needs_pointer(&reading, occurrence.path, pointer.element) || stays_referenced(&reading, occurrence.path) {
 			return
 		}
 		append(&ours, occurrence)
@@ -100,6 +101,71 @@ uses_of :: proc(search: ^Reading, literal: ^ast.Proc_Lit, name: string) -> []int
 	syntax.walk_with_bodies(&visitor, search.file, literal, search.bodies)
 	slice.sort(names.offsets[:])
 	return slice.unique(names.offsets[:])
+}
+
+@(private = "file")
+stays_referenced :: proc(search: ^Reading, path: []^ast.Node) -> bool {
+	at := len(path) - 1
+	climb: for at > 0 {
+		value := path[at]
+		#partial switch parent in path[at - 1].derived {
+		case ^ast.Paren_Expr, ^ast.Deref_Expr, ^ast.Type_Assertion:
+		case ^ast.Selector_Expr:
+			if parent.expr != value {
+				break climb
+			}
+		case ^ast.Index_Expr:
+			if parent.expr != value {
+				break climb
+			}
+		case ^ast.Matrix_Index_Expr:
+			if parent.expr != value {
+				break climb
+			}
+		case:
+			break climb
+		}
+		at -= 1
+	}
+	if at == 0 || !is_any(sema.expected_of_expression(search.session, search.file, path[at])) {
+		return false
+	}
+	#reverse for node in path[:at] {
+		#partial switch parent in node.derived {
+		case ^ast.Paren_Expr, ^ast.Field_Value:
+		case ^ast.Call_Expr:
+			return !only_prints(search, parent)
+		case:
+			return true
+		}
+	}
+	return true
+}
+
+@(private = "file")
+is_any :: proc(type: ^sema.Type) -> bool {
+	base := sema.base_type(type)
+	if base == nil {
+		return false
+	}
+	basic := base.variant.(sema.Basic) or_return
+	return basic.kind == .Any
+}
+
+@(private = "file")
+only_prints :: proc(search: ^Reading, call: ^ast.Call_Expr) -> bool {
+	candidates, _ := sema.callees_of(search.session, search.file, call)
+	for candidate in candidates {
+		symbol := sema.procedure_symbol(search.session, candidate.symbol)
+		if symbol == nil || symbol.package_ == nil {
+			return false
+		}
+		directory, _ := strings.replace_all(symbol.package_.directory, "\\", "/", context.temp_allocator)
+		if !strings.has_suffix(directory, "/core/fmt") && !strings.has_suffix(directory, "/core/log") {
+			return false
+		}
+	}
+	return len(candidates) > 0
 }
 
 @(private = "file")
