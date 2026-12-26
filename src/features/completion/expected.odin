@@ -224,18 +224,37 @@ offer_fields :: proc(c: ^Completer) -> (are_values_excluded: bool) {
 	case:
 		return false
 	}
-	fields: for member, i in sema.members_of(c.session, operand.type, context.temp_allocator) {
-		if member.method_name != "" || member.symbol.name in given {
+	members := sema.members_of(c.session, operand.type, context.temp_allocator)
+	holding := make(map[string]bool, context.temp_allocator)
+	for member in members {
+		if member.method_name == "" && member.symbol.name in given {
+			for step in member.path {
+				holding[step.name] = true
+			}
+		}
+	}
+	fields: for member, i in members {
+		if member.method_name != "" || member.symbol.name in given || member.symbol.name in holding {
 			continue
 		}
 		for step in member.path {
-			if step.name in given {
+			if step.name in given || is_held_by_pointer(c, step) {
 				continue fields
 			}
 		}
 		offer(c, {label = member.symbol.name, insert = named_value(c, member.symbol.name), kind = .Field, symbol = member.symbol, order = i32(i)}, FIELD_BONUS)
 	}
 	return len(given) > 0
+}
+
+@(private = "file")
+is_held_by_pointer :: proc(c: ^Completer, field: ^sema.Symbol) -> bool {
+	base := sema.base_type(sema.type_of(c.session, field))
+	if base == nil {
+		return false
+	}
+	_, is_pointer := base.variant.(sema.Pointer)
+	return is_pointer
 }
 
 @(private)
