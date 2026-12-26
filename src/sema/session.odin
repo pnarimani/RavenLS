@@ -9,6 +9,13 @@ Session :: struct {
 	cache:   ^Cache,
 	token:   ^cancellation.Token,
 	program: ^Program,
+	kept:    map[Kept]rawptr,
+}
+
+@(private = "file")
+Kept :: struct {
+	file:   syntax.File_Id,
+	offset: int,
 }
 
 begin :: proc(files: ^snapshot.Request_Files, cache: ^Cache, token: ^cancellation.Token) -> Session {
@@ -24,6 +31,7 @@ end_within :: proc(session: ^Session, budget: int) {
 	if session.program != nil {
 		return_program(session.cache, session.program, min(budget, budget_of(session)))
 		session.program = nil
+		session.kept = nil
 		snapshot.forget_trusted_files(session.files)
 	}
 }
@@ -36,6 +44,14 @@ program_of :: proc(session: ^Session) -> ^Program {
 	skip_too_deep(session.program)
 	session.program.owner = &session.program.scratch
 	return session.program
+}
+
+kept_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> rawptr {
+	return session.kept[{file.id, offset}]
+}
+
+keep_at :: proc(session: ^Session, file: ^syntax.File, offset: int, value: rawptr) {
+	session.kept[{file.id, offset}] = value
 }
 
 is_cut_off :: proc(session: ^Session) -> bool {

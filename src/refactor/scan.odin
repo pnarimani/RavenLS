@@ -26,11 +26,18 @@ Scan :: struct {
 
 scan :: proc(session: ^sema.Session, file: ^syntax.File, offset: int) -> (found: ^Scan, ok: bool) {
 	declaration := declaration_at(file, offset) or_return
+	start, end := syntax.extent_of(declaration)
+	if kept := (^Scan)(sema.kept_at(session, file, start)); kept != nil {
+		return kept, true
+	}
 	found = new(Scan)
 	found.session, found.file, found.declaration = session, file, declaration
-	found.start, found.end = syntax.extent_of(declaration)
+	found.start, found.end = start, end
 	collect_names(found)
 	collect_changes(found)
+	if !sema.is_cut_off(session) {
+		sema.keep_at(session, file, start, found)
+	}
 	return found, true
 }
 
