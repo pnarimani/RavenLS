@@ -263,8 +263,7 @@ loaded_memory :: proc(sources: ^Sources) -> int {
 uri_in_editor :: proc(sources: ^Sources, path: string, allocator := context.allocator) -> string {
 	sync.guard(&sources.mutex)
 	for alias in sources.aliases {
-		if strings.has_prefix(path, alias.canonical) && (len(path) == len(alias.canonical) || is_slash(path[len(alias.canonical)])) {
-			given := strings.concatenate({alias.given, path[len(alias.canonical):]}, context.temp_allocator)
+		if given, is_moved := move_path(path, alias.canonical, alias.given, context.temp_allocator); is_moved {
 			return uri_from_path(given, allocator)
 		}
 	}
@@ -288,11 +287,18 @@ directory_in_editor :: proc(sources: ^Sources, settings: ^Settings, file: ^synta
 with_canonical_root :: proc(sources: ^Sources, path: string, allocator := context.allocator) -> string {
 	sync.guard(&sources.mutex)
 	for alias in sources.aliases {
-		if is_inside(path, alias.given) {
-			return strings.concatenate({alias.canonical, path[len(alias.given):]}, allocator)
+		if canonical, is_moved := move_path(path, alias.given, alias.canonical, allocator); is_moved {
+			return canonical
 		}
 	}
 	return path
+}
+
+@(private = "file")
+move_path :: proc(path, from, to: string, allocator := context.allocator) -> (moved: string, ok: bool) {
+	rest := inside_of(path, from) or_return
+	needs_separator := rest != "" && !is_slash(to[len(to) - 1])
+	return strings.concatenate({to, os.Path_Separator_String if needs_separator else "", rest}, allocator), true
 }
 
 @(private = "file")

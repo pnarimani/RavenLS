@@ -1,0 +1,99 @@
+#+build windows
+package unit_tests
+
+import "../../src/arenas"
+import "../../src/lsp"
+import "../../src/syntax"
+import "../../src/workspace"
+import "../testkit"
+import "core:encoding/json"
+import "core:strings"
+import "core:testing"
+
+@(test)
+files_below_a_replaced_folder_keep_the_name_the_editor_gave_it :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	pool: arenas.Pool
+	arenas.init(&pool, syntax.ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+	sources: workspace.Sources
+	workspace.init_sources(&sources, &pool)
+	defer workspace.destroy_sources(&sources)
+	workspace.use_aliases(&sources, {{`P:\`, `C:\real\game`}, {`C:\link`, `E:\`}})
+	for c in ([][2]string{
+		{`C:\real\game\main.odin`, "file:///P%3A/main.odin"},
+		{`C:\real\game\ui\ui.odin`, "file:///P%3A/ui/ui.odin"},
+		{`C:\real\game`, "file:///P%3A/"},
+		{`C:\real\game2\main.odin`, "file:///C%3A/real/game2/main.odin"},
+		{`E:\main.odin`, "file:///C%3A/link/main.odin"},
+		{`E:\`, "file:///C%3A/link"},
+	}) {
+		testing.expect_value(t, workspace.uri_in_editor(&sources, c[0]), c[1])
+	}
+	settings := workspace.Settings{}
+	settings.roots = {`C:\real\game`, `E:\`}
+	for c in ([][2]string{
+		{"file:///P%3A/kit/main.odin", `C:\real\game\kit`},
+		{"file:///P%3A/main.odin", `C:\real\game`},
+		{"file:///C%3A/link/kit/main.odin", `E:\kit`},
+		{"file:///C%3A/link/main.odin", `E:\`},
+	}) {
+		file := syntax.create(&pool, `F:\elsewhere\main.odin`, 1, "package main\n", c[0])
+		defer syntax.release(file)
+		testing.expect_value(t, workspace.directory_in_editor(&sources, &settings, file), c[1])
+	}
+}
+
+@(private = "file")
+on_a_drive :: proc(t: ^testing.T, source: string, use: proc(client: ^testkit.Client)) {
+	context.allocator = context.temp_allocator
+	files, problem := testkit.parse_project(source)
+	testing.expect_value(t, problem, "")
+	directory := testkit.create_directory(files)
+	defer testkit.remove_directory(directory)
+	testkit.configure_odin_root(directory, testkit.fixture_root())
+	root, is_mapped := testkit.map_drive(directory)
+	if !testing.expect(t, is_mapped, "no drive letter is free") {
+		return
+	}
+	defer testkit.unmap_drive(root)
+	options := testkit.with_index(testkit.default_options())
+	client := testkit.connect_in_process(t, nil, options, root)
+	defer testkit.disconnect(client)
+	if testkit.initialize(client, options) {
+		testkit.wait_for_index(client)
+		use(client)
+	}
+}
+
+@(test)
+a_definition_on_a_replaced_drive_names_the_file_as_the_editor_does :: proc(t: ^testing.T) {
+	on_a_drive(t, "\n=== main.odin\npackage game\n\nx := total\n=== other.odin\npackage game\n\ntotal :: 1\n", proc(client: ^testkit.Client) {
+		testkit.open_document(client, "main.odin", "package game\n\nx := total\n")
+		params := lsp.Text_Document_Position_Params{text_document = {testkit.uri_in(client, "main.odin")}, position = {2, 6}}
+		id := testkit.send_request(client, "textDocument/definition", params)
+		answer, _ := testkit.wait_for_answer(client, id)
+		expected := testkit.uri_in(client, "other.odin")
+		testing.expectf(client.t, strings.contains(answer.result, expected), "%s is not in %s", expected, answer.result)
+	})
+}
+
+@(test)
+a_collection_is_added_on_a_replaced_drive :: proc(t: ^testing.T) {
+	on_a_drive(t, "\n=== main.odin\npackage game\n\nimport \"kit:ui\"\n=== libs/kit/ui/ui.odin\npackage ui\n", proc(client: ^testkit.Client) {
+		context.allocator = context.temp_allocator
+		testkit.open_document(client, "main.odin", "package game\n\nimport \"kit:ui\"\n")
+		params := lsp.Code_Action_Params{text_document = {testkit.uri_in(client, "main.odin")}, range = {{2, 10}, {2, 10}}}
+		params.ctx.only = {lsp.QUICK_FIX}
+		actions, _ := testkit.request_result(client, "textDocument/codeAction", params, []lsp.Code_Action)
+		is_offered := false
+		for action in actions {
+			command := action.command.? or_continue
+			is_offered = true
+			testkit.request_result(client, "workspace/executeCommand", lsp.Execute_Command_Params{command.command, command.arguments}, json.Value)
+		}
+		testing.expect(client.t, is_offered, "no collection was offered")
+		settings := testkit.read_file(client.directory, workspace.CONFIG_NAME)
+		testing.expectf(client.t, strings.contains(settings, `"kit": "libs/kit"`), "got %s", settings)
+	})
+}
