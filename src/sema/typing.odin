@@ -1,6 +1,7 @@
 package sema
 
 import "../syntax"
+import "../trace"
 import "core:odin/ast"
 import "core:slice"
 import "core:strings"
@@ -19,6 +20,7 @@ Choice :: struct {
 }
 
 call_being_typed :: proc(session: ^Session, file: ^syntax.File, call: ^ast.Call_Expr, offset: int, allocator := context.allocator) -> (open: Open_Call, ok: bool) {
+	trace.zone("sema: call being typed", file.path)
 	c, in_program, path := visited_path(session, file, offset) or_return
 	at, is_found := slice.linear_search(path, cast(^ast.Node)call)
 	if !is_found {

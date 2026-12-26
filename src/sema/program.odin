@@ -5,6 +5,7 @@ import "../cancellation"
 import "../index"
 import "../snapshot"
 import "../syntax"
+import "../trace"
 import "../workspace"
 import "base:runtime"
 import "core:hash/xxhash"
@@ -121,6 +122,7 @@ Package :: struct {
 
 @(private)
 create_program :: proc(pool: ^arenas.Pool, settings: ^workspace.Settings, heap: runtime.Allocator) -> ^Program {
+	trace.zone("sema: create program")
 	arena := arenas.acquire(pool)
 	allocator := virtual.arena_allocator(arena)
 	c := new(Program, allocator)
@@ -136,6 +138,7 @@ create_program :: proc(pool: ^arenas.Pool, settings: ^workspace.Settings, heap: 
 
 @(private)
 destroy_program :: proc(c: ^Program) {
+	trace.zone("sema: destroy program")
 	for _, package_ in c.packages {
 		unload_package(c, package_)
 	}
@@ -146,6 +149,7 @@ destroy_program :: proc(c: ^Program) {
 
 @(private)
 begin_program :: proc(c: ^Program, session: ^Session) {
+	trace.zone("sema: begin program")
 	c.session = session
 	c.depth = 0
 	c.steps = 0
@@ -157,9 +161,12 @@ begin_program :: proc(c: ^Program, session: ^Session) {
 	c.depth_limit = MAX_DEPTH
 	c.clock += 1
 	now := time.tick_now()
+	trace.begin("sema: check packages")
+	trace.note("sema: known packages", len(c.packages))
 	for _, package_ in c.packages {
 		package_.is_stale = package_.is_loaded && (!is_current(c, package_, now) || has_other_projects(c, package_))
 	}
+	trace.end()
 	unload_stale_packages(c)
 	trust_libraries(c)
 	clear_scratch(c)
@@ -167,6 +174,7 @@ begin_program :: proc(c: ^Program, session: ^Session) {
 
 @(private = "file")
 trust_libraries :: proc(c: ^Program) {
+	trace.zone("sema: trust libraries")
 	snapshot.forget_trusted_files(c.session.files)
 	for _, package_ in c.packages {
 		if package_.is_loaded && package_.is_library {
@@ -194,6 +202,7 @@ is_current :: proc(c: ^Program, package_: ^Package, now: time.Tick) -> bool {
 	if is_trusted(c, package_, now) {
 		return true
 	}
+	trace.zone("sema: compare files", package_.directory)
 	note_check(c, package_, now)
 	count := 0
 	for path in snapshot.package_files(c.session.files.view, package_.directory) {
@@ -239,6 +248,7 @@ has_open_file :: proc(c: ^Program, package_: ^Package) -> bool {
 
 @(private = "file")
 unload_stale_packages :: proc(c: ^Program) {
+	trace.zone("sema: unload stale packages")
 	spread := true
 	for spread {
 		spread = false
@@ -271,6 +281,7 @@ is_cancelled :: proc(c: ^Program) -> bool {
 
 @(private)
 forget_unused_packages :: proc(c: ^Program, budget: int) {
+	trace.zone("sema: forget unused packages")
 	spread_use(c)
 	for {
 		usage := measure_packages(c)
@@ -294,6 +305,7 @@ make_room_while_visiting :: proc(c: ^Program) {
 
 @(private = "file")
 make_room :: proc(c: ^Program) {
+	trace.zone("sema: make room")
 	budget := budget_of(c.session)
 	usage := measure_packages(c)
 	forget_surplus_programs(c.session.cache, c, usage.total, budget)
@@ -428,6 +440,7 @@ memory_of_packages :: proc(c: ^Program) -> int {
 
 @(private = "file")
 forget_package :: proc(c: ^Program, package_: ^Package) {
+	trace.zone("sema: forget package", package_.directory)
 	package_.is_stale = true
 	unload_stale_packages(c)
 }
@@ -478,6 +491,7 @@ unload_package :: proc(c: ^Program, package_: ^Package) {
 	if package_.arena == nil {
 		return
 	}
+	trace.zone("sema: unload package", package_.directory)
 	for file in package_.files {
 		release_table(file.table)
 		syntax.release(file.file)
@@ -532,6 +546,7 @@ load_package :: proc(c: ^Program, package_: ^Package) {
 	if package_.is_loaded {
 		return
 	}
+	trace.zone("sema: load package", package_.directory)
 	make_room(c)
 	package_.is_loaded = true
 	package_.is_library = workspace.is_library(c.settings, package_.directory)
@@ -548,6 +563,7 @@ load_package :: proc(c: ^Program, package_: ^Package) {
 	package_.bodies = make(map[^ast.Proc_Lit]^ast.Stmt, c.heap)
 	package_.methods = make(map[string][dynamic]Method_Place, c.heap)
 
+	trace.begin("sema: hold files")
 	files := make([dynamic]Package_File)
 	for path in snapshot.package_files(c.session.files.view, package_.directory) {
 		file := snapshot.hold_file(c.session.files, path)
@@ -561,6 +577,8 @@ load_package :: proc(c: ^Program, package_: ^Package) {
 	for file, i in files {
 		package_.sources[i] = file.file
 	}
+	trace.end()
+	trace.note("sema: files of package", len(files))
 	for &file in package_.files {
 		file.scope = new(Scope)
 		file.scope^ = {
