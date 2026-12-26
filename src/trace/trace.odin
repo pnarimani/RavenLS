@@ -39,6 +39,7 @@ start :: proc(path := "") {
 			path, _ = os.join_path({directory, fmt.tprintf("ravenls-%d.spall", os.get_pid())}, context.temp_allocator)
 		}
 		frequency, is_precise := time.tsc_frequency(20 * time.Millisecond)
+		is_precise &&= ODIN_ARCH == .amd64
 		scale := 1_000_000_000 / f64(frequency) if is_precise else 1
 		created: bool
 		output, created = spall.context_create_with_scale(path, is_precise, scale)
