@@ -9,6 +9,7 @@ import "core:testing"
 import "core:time"
 
 PARAMETER_ACTIONS :: Benchmark{"parameter actions in a file of 5,000 lines", Latency{10 * time.Millisecond, 300, offer_parameter_actions}}
+FIRST_PARAMETER_ACTIONS :: Benchmark{"first parameter actions in a file opened a moment ago", Latency{2 * time.Millisecond, 5, offer_first_actions}}
 PARAMETER_ACTIONS_NEAR_CALLS :: Benchmark{"parameter actions with 500 calls in the file", Latency{10 * time.Millisecond, 100, offer_actions_near_calls}}
 PARAMETER_ACTIONS_NEAR_LONG_CALLS :: Benchmark{"parameter actions with 500 calls over several lines", Latency{10 * time.Millisecond, 100, offer_actions_near_long_calls}}
 PARAMETER_ACTIONS_NEAR_OTHER_CALLS :: Benchmark{"parameter actions below 500 calls of another procedure", Latency{10 * time.Millisecond, 100, offer_actions_near_other_calls}}
@@ -17,6 +18,9 @@ PARAMETER_MEMORY :: Benchmark{"memory of parameter changes over 300 files", Memo
 
 @(private = "file")
 CALLING_FILES :: 300
+
+@(private = "file")
+TIME_TO_SETTLE :: 100 * time.Millisecond
 
 @(private = "file")
 CALLS_PER_FILE :: 20
@@ -96,6 +100,37 @@ offer_parameter_actions :: proc(recorder: ^Recorder) {
 		}
 		recorder.is_failed ||= !found
 		free_all(context.temp_allocator)
+	}
+}
+
+offer_first_actions :: proc(recorder: ^Recorder) {
+	code := real_code()
+	directory := testkit.create_directory(nil)
+	defer testkit.remove_directory(directory)
+	testkit.configure_odin_root(directory, ODIN_ROOT)
+	testkit.write_file(directory, "parser/parser.odin", code)
+	for next_sample(recorder) {
+		client := testkit.start_server_in(&tester, directory, shipped_options())
+		testkit.open_document(client, "parser/parser.odin", code)
+		stay_busy(TIME_TO_SETTLE)
+		range := range_of_marked(client, code, "parse_file :: proc(p: ^Parser, ", "")
+		begin(recorder)
+		actions := actions_at(client, "parser/parser.odin", range)
+		end(recorder)
+		found := false
+		for action in actions {
+			found ||= action.title == "Delete parameter"
+		}
+		recorder.is_failed ||= !found
+		testkit.disconnect(client)
+		free_all(context.temp_allocator)
+	}
+}
+
+@(private = "file")
+stay_busy :: proc(duration: time.Duration) {
+	started := time.tick_now()
+	for time.tick_since(started) < duration {
 	}
 }
 
