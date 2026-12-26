@@ -3,6 +3,7 @@ package compiler
 import "../cancellation"
 import "../snapshot"
 import "../syntax"
+import "../trace"
 import "../workspace"
 import "base:runtime"
 import "core:hash/xxhash"
@@ -94,6 +95,7 @@ forget_graph :: proc(graph: ^Graph) {
 }
 
 update_file :: proc(graph: ^Graph, view: ^snapshot.View, path: string, uses_open_text: bool, is_edited := false) -> (change: Change) {
+	trace.zone("compiler: update file", path)
 	node := node_at(graph, view, os.dir(path))
 	was_loaded := node.is_loaded
 	load_node(graph, view, node)
@@ -148,6 +150,7 @@ complete_graph :: proc(graph: ^Graph, view: ^snapshot.View, stop: ^cancellation.
 	if graph.is_complete {
 		return true
 	}
+	trace.zone("compiler: complete graph")
 	if !graph.is_walking {
 		workspace.begin_walk(&graph.walk, view.settings, graph.allocator)
 		graph.is_walking = true
@@ -247,6 +250,7 @@ load_libraries :: proc(graph: ^Graph, view: ^snapshot.View) {
 
 @(private = "file")
 load_every_import :: proc(graph: ^Graph, view: ^snapshot.View, with_libraries: bool) {
+	trace.zone("compiler: load every import")
 	missing := make([dynamic]^Node, context.temp_allocator)
 	for is_growing := true; is_growing; {
 		clear(&missing)
@@ -268,6 +272,7 @@ load_every_import :: proc(graph: ^Graph, view: ^snapshot.View, with_libraries: b
 
 @(private)
 refresh_open_files :: proc(graph: ^Graph, view: ^snapshot.View) {
+	trace.zone("compiler: refresh open files")
 	for _, node in graph.nodes {
 		node.is_open = false
 		for &file in node.files {

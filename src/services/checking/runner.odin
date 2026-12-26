@@ -6,6 +6,7 @@ import "../../machine"
 import "../../snapshot"
 import "../../syntax"
 import "../../threads"
+import "../../trace"
 import "base:runtime"
 import "core:os"
 import "core:slice"
@@ -25,6 +26,7 @@ Runner :: struct {
 	uses_overlay:       bool,
 	shown_failures:     bit_set[compiler.Failure],
 	shown_for_profiles: bit_set[compiler.Failure],
+	asked:              trace.Moment,
 }
 
 @(private)
@@ -37,6 +39,7 @@ Progress :: enum {
 @(private)
 run_requests :: proc(checking: ^Checking) {
 	context.allocator = checking.host.allocator
+	trace.name_thread("runner")
 	runner := new(Runner)
 	defer free(runner)
 	runner.checking = checking
@@ -68,6 +71,7 @@ take_request :: proc(checking: ^Checking) -> (request: Request, ok: bool) {
 			return
 		}
 		if checking.request.view == nil {
+			trace.zone("idle")
 			sync.wait(&checking.request_arrived, &checking.mutex)
 			continue
 		}
@@ -75,6 +79,7 @@ take_request :: proc(checking: ^Checking) -> (request: Request, ok: bool) {
 		if remaining <= 0 {
 			break
 		}
+		trace.zone("checking: pause after typing")
 		sync.wait_with_timeout(&checking.request_arrived, &checking.mutex, remaining)
 	}
 	request = checking.request
@@ -92,8 +97,10 @@ take_request :: proc(checking: ^Checking) -> (request: Request, ok: bool) {
 
 @(private = "file")
 run_request :: proc(runner: ^Runner, request: Request) -> Progress {
+	trace.zone("checking: run request")
 	checking := runner.checking
 	view := request.view
+	runner.asked = request.asked
 	if request.has_changed_settings {
 		post_event(checking, {kind = .Forgotten})
 		adopt_settings(runner, view)
@@ -156,6 +163,7 @@ newest_open_file :: proc(view: ^snapshot.View) -> (newest: syntax.File_Id) {
 
 @(private = "file")
 adopt_settings :: proc(runner: ^Runner, view: ^snapshot.View) {
+	trace.zone("checking: adopt settings")
 	shown := make([dynamic]string, context.temp_allocator)
 	for directory, node in runner.graph.nodes {
 		if !node.is_library && node.state != .Unchecked {
@@ -176,6 +184,7 @@ adopt_settings :: proc(runner: ^Runner, view: ^snapshot.View) {
 
 @(private = "file")
 prepare_overlay :: proc(runner: ^Runner, view: ^snapshot.View) -> (uses_overlay: bool) {
+	trace.zone("checking: prepare overlay")
 	unsaved := make([dynamic]^syntax.File, context.temp_allocator)
 	for file in view.open_files {
 		if os.is_absolute_path(file.path) && strings.has_suffix(file.path, ".odin") && !compiler.is_saved(view, file) {
@@ -200,6 +209,7 @@ prepare_overlay :: proc(runner: ^Runner, view: ^snapshot.View) -> (uses_overlay:
 
 @(private = "file")
 keep_interesting :: proc(runner: ^Runner, view: ^snapshot.View) {
+	trace.zone("checking: keep interesting")
 	kept := begin_result(runner.checking)
 	kept.covered = compiler.forget_uninteresting(&runner.graph, view, allocator_of(kept))
 	keeps_library := false
@@ -222,6 +232,8 @@ Started :: struct {
 
 @(private = "file")
 run_checks :: proc(runner: ^Runner, view: ^snapshot.View, checks: []compiler.Check, due: time.Tick) -> (progress: Progress) {
+	trace.zone("checking: run checks")
+	trace.note("checking: checks", len(checks))
 	context.allocator = context.temp_allocator
 	all := make([]Started, len(checks))
 	for check, i in checks {
@@ -245,6 +257,7 @@ run_checks :: proc(runner: ^Runner, view: ^snapshot.View, checks: []compiler.Che
 
 @(private = "file")
 prepare_check :: proc(runner: ^Runner, view: ^snapshot.View, check: compiler.Check, slot: ^compiler.Process_Slot) -> (started: Started) {
+	trace.zone("checking: prepare check")
 	check := check
 	if runner.uses_overlay {
 		check.overlay = active_overlay(&runner.overlay)
@@ -265,11 +278,13 @@ prepare_check :: proc(runner: ^Runner, view: ^snapshot.View, check: compiler.Che
 
 @(private = "file")
 run_compiler :: proc(started: ^Started) {
+	trace.zone("checking: run compiler")
 	started.outcome = compiler.run_program(started.run.slot, started.prepared.program, compiler.CHECK_LIMITS, runtime.heap_allocator())
 }
 
 @(private = "file")
 conclude_check :: proc(runner: ^Runner, view: ^snapshot.View, started: ^Started) -> Progress {
+	trace.zone("checking: conclude check")
 	check := started.prepared.check
 	checking := runner.checking
 	settings := view.settings
@@ -310,7 +325,7 @@ conclude_check :: proc(runner: ^Runner, view: ^snapshot.View, started: ^Started)
 	if !compiler.may_be_cut_short(settings, performed.error_count) {
 		result.accepted = accepted_texts(runner, view, result, performed.broken, allocator_of(result))
 	}
-	post_event(checking, {kind = .Checked, result = result})
+	post_event(checking, {kind = .Checked, result = result, asked = runner.asked})
 	is_posted = true
 	return .Done
 }
@@ -320,6 +335,7 @@ wait_until :: proc(checking: ^Checking, due: time.Tick) {
 	if time.tick_diff(time.tick_now(), due) <= 0 {
 		return
 	}
+	trace.zone("checking: wait until due")
 	threads.set_urgency(.Interactive)
 	defer threads.set_urgency(.Requested)
 	sync.guard(&checking.mutex)
