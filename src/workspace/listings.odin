@@ -1,6 +1,7 @@
 package workspace
 
 import "../arenas"
+import "../trace"
 import "base:runtime"
 import "core:mem/virtual"
 import "core:os"
@@ -40,6 +41,7 @@ Listing :: struct {
 }
 
 create_listings :: proc(pool: ^arenas.Pool, target: Target, open_paths: []string, lone_file := Lone_File{}) -> ^Listings {
+	trace.zone("workspace: create listings")
 	arena := arenas.acquire(pool)
 	context.allocator = virtual.arena_allocator(arena)
 	listings := new(Listings)
@@ -98,6 +100,7 @@ package_files :: proc(listings: ^Listings, directory: string) -> []string {
 		return listing.files
 	}
 
+	trace.zone("workspace: list package files", directory)
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 	context.allocator = context.temp_allocator
 	read_at := read_clock()

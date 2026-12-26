@@ -10,6 +10,7 @@ import "../service"
 import "../syntax"
 import "../tasks"
 import "../threads"
+import "../trace"
 import "../workspace"
 import "base:runtime"
 import "core:mem/virtual"
@@ -63,6 +64,7 @@ Server :: struct {
 }
 
 start :: proc(options: Options, allocator := context.allocator) -> ^Server {
+	trace.zone("server: start")
 	context.allocator = allocator
 	server := new(Server)
 	server.options = options
@@ -138,6 +140,7 @@ finish :: proc(server: ^Server) -> (exit_code: int) {
 
 @(private)
 send :: proc(server: ^Server, body: string) {
+	trace.zone("server: send")
 	sync.guard(&server.output_mutex)
 	server.options.output.write(server.options.output.data, body)
 }

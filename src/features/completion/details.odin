@@ -5,6 +5,7 @@ import "../../lsp"
 import "../../request"
 import "../../sema"
 import "../../syntax"
+import "../../trace"
 import "../../workspace"
 import "core:encoding/json"
 import "core:fmt"
@@ -247,6 +248,7 @@ declared_at :: proc(ctx: ^request.Context, file: ^syntax.File, offset, length: i
 
 @(private)
 resolve :: proc(ctx: ^request.Context, item: lsp.Completion_Item) -> lsp.Completion_Item {
+	trace.zone("completion: resolve")
 	item := item
 	symbol := symbol_from(ctx, item.data.(json.String) or_else "")
 	if symbol == nil {

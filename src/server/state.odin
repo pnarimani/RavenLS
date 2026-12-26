@@ -9,6 +9,7 @@ import "../snapshot"
 import "../syntax"
 import "../tasks"
 import "../threads"
+import "../trace"
 import "../workspace"
 import "core:mem/virtual"
 import "core:os"
@@ -51,6 +52,7 @@ init_state :: proc(server: ^Server) {
 own_state :: proc(server: ^Server) {
 	context.allocator = server.allocator
 	threads.set_urgency(.Interactive)
+	trace.name_thread("owner")
 	batch := make([dynamic]Incoming, 0, 64)
 	defer delete(batch)
 
@@ -60,6 +62,8 @@ own_state :: proc(server: ^Server) {
 			case server.state.phase == .Exited:
 				discard(server, incoming)
 			case incoming.call.run != nil:
+				trace.zone("server: call")
+				trace.note_since("server: waited for the owner, µs", incoming.arrived)
 				owner := owner_of(server)
 				incoming.call.run(incoming.call.data, &owner)
 			case:
@@ -130,15 +134,19 @@ destroy_state :: proc(server: ^Server) {
 
 @(private = "file")
 receive :: proc(server: ^Server, incoming: Incoming) {
+	trace.zone("server: receive")
+	trace.note_since("server: waited for the owner, µs", incoming.arrived)
 	allocator := virtual.arena_allocator(incoming.arena)
+	trace.begin("lsp: parse message")
 	message, problem := lsp.parse_message(incoming.body, allocator)
+	trace.end()
 	is_handed_over: bool
 	if problem != .None {
 		send(server, lsp.encode_error(message.id, problem, "the message is not a valid JSON-RPC 2.0 message", allocator))
 	} else {
 		switch message.kind {
 		case .Request:
-			is_handed_over = receive_request(server, message, incoming.arena)
+			is_handed_over = receive_request(server, message, incoming.arena, incoming.arrived)
 		case .Notification:
 			receive_notification(server, message, incoming.arena)
 		case .Response:
@@ -150,7 +158,8 @@ receive :: proc(server: ^Server, incoming: Incoming) {
 }
 
 @(private = "file")
-receive_request :: proc(server: ^Server, message: lsp.Message, arena: ^virtual.Arena) -> (is_handed_over: bool) {
+receive_request :: proc(server: ^Server, message: lsp.Message, arena: ^virtual.Arena, arrived: trace.Moment) -> (is_handed_over: bool) {
+	trace.zone("server: receive request", message.method)
 	context.allocator = virtual.arena_allocator(arena)
 	state := &server.state
 	switch {
@@ -178,7 +187,7 @@ receive_request :: proc(server: ^Server, message: lsp.Message, arena: ^virtual.A
 			send(server, lsp.encode_error(message.id, .Request_Failed, "too many requests are waiting"))
 			return
 		}
-		start_job(server, method, message, arena)
+		start_job(server, method, message, arena, arrived)
 		return true
 	}
 	return
@@ -186,6 +195,7 @@ receive_request :: proc(server: ^Server, message: lsp.Message, arena: ^virtual.A
 
 @(private = "file")
 receive_notification :: proc(server: ^Server, message: lsp.Message, arena: ^virtual.Arena) {
+	trace.zone("server: receive notification", message.method)
 	state := &server.state
 	if message.method == "exit" {
 		state.exit_code = 0 if state.phase == .Shut_Down else 1
@@ -248,6 +258,7 @@ receive_notification :: proc(server: ^Server, message: lsp.Message, arena: ^virt
 
 @(private = "file")
 initialize :: proc(server: ^Server, message: lsp.Message) {
+	trace.zone("server: initialize")
 	state := &server.state
 	session := virtual.arena_allocator(&state.arena)
 	params: lsp.Initialize_Params
@@ -287,6 +298,7 @@ initialize :: proc(server: ^Server, message: lsp.Message) {
 
 @(private = "file")
 finish_initialization :: proc(server: ^Server) {
+	trace.zone("server: finish initialization")
 	show_problems(server, server.state.settings)
 	if !server.state.client.capabilities.workspace.did_change_watched_files.dynamic_registration {
 		return
@@ -324,6 +336,7 @@ path_of_change :: proc(server: ^Server, directories: ^map[string]string, uri: st
 
 @(private)
 file_changed_on_disk :: proc(server: ^Server, path: string) {
+	trace.zone("server: file changed on disk", path)
 	workspace.forget_source(&server.sources, path)
 	drop_listings(&server.state)
 	drop_view(&server.state)
@@ -380,6 +393,7 @@ destroy_folder :: proc(folder: workspace.Root_Alias) {
 
 @(private = "file")
 load_settings :: proc(server: ^Server) -> ^workspace.Settings {
+	trace.zone("server: load settings")
 	folders := server.state.folders[:]
 	roots := make([]string, len(folders), context.temp_allocator)
 	aliases := make([dynamic]workspace.Root_Alias, context.temp_allocator)
@@ -397,6 +411,7 @@ load_settings :: proc(server: ^Server) -> ^workspace.Settings {
 
 @(private = "file")
 reload_settings :: proc(server: ^Server) {
+	trace.zone("server: reload settings")
 	state := &server.state
 	settings := load_settings(server)
 	show_problems(server, settings)
@@ -434,6 +449,7 @@ drop_view :: proc(state: ^State) {
 current_view :: proc(server: ^Server) -> ^snapshot.View {
 	state := &server.state
 	if state.view == nil {
+		trace.zone("server: create view")
 		open_files := make([]^syntax.File, len(state.documents), context.temp_allocator)
 		open_paths := make([]string, len(state.documents), context.temp_allocator)
 		i := 0

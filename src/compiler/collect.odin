@@ -3,6 +3,7 @@ package compiler
 import "../snapshot"
 import "../syntax"
 import "../text"
+import "../trace"
 import "../workspace"
 import format "core:odin/tool-format"
 import "core:os"
@@ -55,6 +56,7 @@ file_seen :: proc(seen: ^Sources_Seen, path: string) -> ^syntax.File {
 }
 
 collect_problems :: proc(reading: Reading, covered: []string, report: format.Diagnostics, stamps: map[string]workspace.Stamp, allocator := context.allocator) -> (collected: Collected) {
+	trace.zone("compiler: collect problems")
 	allocator := allocator
 	context.allocator = context.temp_allocator
 	view := reading.view

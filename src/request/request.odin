@@ -7,6 +7,7 @@ import "../sema"
 import "../snapshot"
 import "../syntax"
 import "../text"
+import "../trace"
 import "core:strings"
 
 Failure :: struct {
@@ -72,6 +73,7 @@ open_reading :: proc(ctx: ^Context, view: ^snapshot.View, cache: ^sema.Cache) {
 
 @(private)
 close_reading :: proc(ctx: ^Context) {
+	trace.zone("request: close reading")
 	sema.end(&ctx.resolver)
 	snapshot.end_files(&ctx.files)
 	snapshot.release(ctx.view)
@@ -174,6 +176,7 @@ location_of :: proc(ctx: ^Context, file: ^syntax.File, start, end: int) -> lsp.L
 }
 
 run :: proc(ctx: ^Context, method: Method, id: lsp.Request_Id, params, path: string) -> (response: string) {
+	trace.zone("request: run", method.name)
 	if method.needs_document && !is_cancelled(ctx) {
 		if path == "" {
 			fail(ctx, .Invalid_Params, "the parameters name no document")

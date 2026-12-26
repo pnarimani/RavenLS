@@ -3,6 +3,7 @@ package completion
 import "../../index"
 import "../../lsp"
 import "../../request"
+import "../../trace"
 
 FEATURE := request.Feature {
 	completion = {complete = complete, resolve = resolve, trigger_characters = {".", ">", "#", "@", "\""}},
@@ -23,6 +24,7 @@ begin :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> Completer
 
 @(private)
 complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> lsp.Completion_List {
+	trace.zone("completion: complete")
 	c := begin(ctx, params)
 	if params.ctx.trigger_kind == .Trigger_Character && !belongs_to(params.ctx.trigger_character, c.slot) {
 		return {}

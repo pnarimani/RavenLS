@@ -4,6 +4,7 @@ import "../lsp"
 import "../syntax"
 import "../tasks"
 import "../text"
+import "../trace"
 import "../workspace"
 import "core:strings"
 
@@ -24,6 +25,7 @@ Document :: struct {
 
 @(private)
 open_document :: proc(server: ^Server, item: lsp.Text_Document_Item) {
+	trace.zone("server: open document", item.uri)
 	path := path_of_uri(server, item.uri, context.temp_allocator)
 	document, is_open := server.state.documents[path]
 	if !is_open {
@@ -47,6 +49,7 @@ open_document :: proc(server: ^Server, item: lsp.Text_Document_Item) {
 
 @(private)
 change_document :: proc(server: ^Server, params: lsp.Did_Change_Params) {
+	trace.zone("server: change document", params.text_document.uri)
 	document := find_document(server, params.text_document.uri)
 	if document == nil {
 		return
@@ -73,6 +76,7 @@ change_document :: proc(server: ^Server, params: lsp.Did_Change_Params) {
 
 @(private)
 close_document :: proc(server: ^Server, uri: string) {
+	trace.zone("server: close document", uri)
 	document := find_document(server, uri)
 	if document == nil {
 		return
@@ -154,6 +158,7 @@ parse_ahead :: proc(server: ^Server) {
 		if document.is_parse_queued {
 			continue
 		}
+		trace.zone("server: parse ahead", document.path)
 		document.is_parse_queued = true
 		file := syntax.retain(current_file(server, document))
 		tasks.submit(&server.workers, .Interactive, parse_if_still_needed, file)
@@ -163,6 +168,7 @@ parse_ahead :: proc(server: ^Server) {
 
 @(private = "file")
 parse_if_still_needed :: proc(data: rawptr) {
+	trace.zone("server: parse if still needed")
 	file := (^syntax.File)(data)
 	if syntax.is_shared(file) {
 		_ = syntax.tree(file)

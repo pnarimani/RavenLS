@@ -9,6 +9,7 @@ import "../../service"
 import "../../snapshot"
 import "../../syntax"
 import "../../threads"
+import "../../trace"
 import "../../workspace"
 import "base:runtime"
 import "core:mem/virtual"
@@ -72,6 +73,7 @@ Request :: struct {
 	due:                  time.Tick,
 	paths:                map[string]bool,
 	has_changed_settings: bool,
+	asked:                trace.Moment,
 }
 
 @(private)
@@ -289,6 +291,7 @@ schedule :: proc(checking: ^Checking, view: ^snapshot.View, pause: time.Duration
 	}
 	request.view = view
 	request.due = due
+	request.asked = trace.now()
 	cancellation.cancel(&checking.has_news)
 	compiler.cancel_process(&checking.elsewhere_slot)
 	sync.signal(&checking.request_arrived)
@@ -332,6 +335,7 @@ Event :: struct {
 	inactive:      service.Inactive_Code,
 	coroutines:    service.Coroutine_Problems,
 	message:       string,
+	asked:         trace.Moment,
 }
 
 @(private)
@@ -360,6 +364,7 @@ destroy_event :: proc(checking: ^Checking, event: Event) {
 publish_events :: proc(checking: ^Checking) {
 	context.allocator = checking.host.allocator
 	threads.set_urgency(.Interactive)
+	trace.name_thread("publisher")
 	board: Board
 	init_board(&board, checking.host.client, checking.host, proc(data: rawptr, params: lsp.Publish_Diagnostics_Params) {
 		service.notify((^service.Host)(data), "textDocument/publishDiagnostics", params)
@@ -386,6 +391,7 @@ take_events :: proc(checking: ^Checking, batch: ^[dynamic]Event) -> bool {
 		if checking.is_publisher_done {
 			return false
 		}
+		trace.zone("idle")
 		sync.wait(&checking.events_arrived, &checking.mutex)
 	}
 	checking.events, batch^ = batch^, checking.events
@@ -404,6 +410,7 @@ is_shown_again :: proc(later: []Event, path: string) -> bool {
 
 @(private = "file")
 handle_event :: proc(board: ^Board, event: Event) {
+	trace.zone("checking: handle event")
 	switch event.kind {
 	case .Shown:
 		show_document(board, event.file)
@@ -413,6 +420,7 @@ handle_event :: proc(board: ^Board, event: Event) {
 		remove_file(board, event.path)
 	case .Checked:
 		apply_result(board, event.result)
+		trace.note_since("checking: published after the last change, µs", event.asked)
 	case .Checked_Elsewhere:
 		apply_elsewhere(board, event.result)
 	case .Kept:

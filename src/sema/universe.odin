@@ -1,5 +1,6 @@
 package sema
 
+import "../trace"
 import "../workspace"
 import "base:runtime"
 import "core:fmt"
@@ -127,6 +128,7 @@ CONVENTION_TYPE := Hidden_Enum {
 
 @(private)
 declare_universe :: proc(c: ^Program) {
+	trace.zone("sema: declare universe")
 	context.allocator = c.allocator
 	c.universe = make(map[string]^Symbol, 256)
 	for &type in BASIC_TYPES {

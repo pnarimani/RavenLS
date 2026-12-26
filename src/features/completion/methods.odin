@@ -6,6 +6,7 @@ import "../../lsp"
 import "../../request"
 import "../../sema"
 import "../../syntax"
+import "../../trace"
 import "../../workspace"
 import "core:odin/ast"
 import "core:slice"
@@ -82,6 +83,7 @@ Receiver :: struct {
 
 @(private)
 offer_methods :: proc(c: ^Completer, expression: ^ast.Expr) {
+	trace.zone("completion: offer methods")
 	if c.slot != .Member || !can_hold_a_call(c, expression) || c.ctx.client.keeps_text && is_followed_by(c, "(") || !is_index_ready(c) {
 		return
 	}
@@ -108,6 +110,8 @@ offer_methods :: proc(c: ^Completer, expression: ^ast.Expr) {
 		collect_matches(c, &receiver, "cstring", &methods, &seen)
 	}
 	collect_builtins(c, &receiver, &methods)
+	trace.note("completion: methods matched", len(methods))
+	trace.begin("completion: sort methods")
 	slice.sort_by(methods[:], proc(a, b: Method) -> bool {
 		if a.score != b.score {
 			return a.score > b.score
@@ -120,6 +124,7 @@ offer_methods :: proc(c: ^Completer, expression: ^ast.Expr) {
 		}
 		return a.declaration.path < b.declaration.path
 	})
+	trace.end()
 	offer_best(c, &receiver, methods[:])
 }
 
@@ -301,6 +306,7 @@ is_float :: proc(name: string) -> bool {
 
 @(private = "file")
 collect_matches :: proc(c: ^Completer, receiver: ^Receiver, form: string, methods: ^[dynamic]Method, seen: ^map[Declared]bool) {
+	trace.zone("completion: collect matches", form)
 	query := index.Receiver_Query{type = form, from = c.ctx.file.path, pattern = &c.pattern}
 	for &match in index.procedures_accepting(c.ctx.view.index, query, &c.ctx.cancellation, context.temp_allocator) {
 		declared := Declared{match.path, match.name_start}
@@ -566,6 +572,7 @@ BUILTINS := [][]string{{"len"}, {"cap"}, {"abs"}, {"min", "b"}, {"max", "b"}, {"
 
 @(private = "file")
 collect_builtins :: proc(c: ^Completer, receiver: ^Receiver, methods: ^[dynamic]Method) {
+	trace.zone("completion: collect builtins")
 	declarations: []index.Declaration
 	for builtin in BUILTINS {
 		name := builtin[0]
@@ -651,7 +658,9 @@ has_capacity :: proc(type: ^sema.Type) -> bool {
 
 @(private = "file")
 offer_best :: proc(c: ^Completer, receiver: ^Receiver, methods: []Method) {
+	trace.zone("completion: offer best")
 	offered, checked, loading := 0, 0, 0
+	defer trace.note("completion: methods checked", checked)
 	for &method in methods {
 		if offered == MAX_METHODS || checked == MAX_CHECKS || cancellation.is_cancelled(&c.ctx.cancellation) {
 			c.is_incomplete = true

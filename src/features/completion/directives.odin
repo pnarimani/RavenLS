@@ -1,6 +1,7 @@
 package completion
 
 import "../../documentation"
+import "../../trace"
 import "core:slice"
 import "core:strings"
 
@@ -99,6 +100,7 @@ RESULTS := []Directive {
 
 @(private)
 offer_directives :: proc(c: ^Completer) {
+	trace.zone("completion: offer directives")
 	hash := len(c.lexemes) - 1
 	if is_above_package(c) {
 		for tag, i in documentation.words_of(.File_Tag) {

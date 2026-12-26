@@ -2,6 +2,7 @@
 #+build !linux
 package compiler
 
+import "../trace"
 import "base:intrinsics"
 import "core:os"
 import "core:strings"
@@ -20,6 +21,7 @@ kill_process :: proc(process: Process) {
 }
 
 run_program :: proc(slot: ^Process_Slot, program: Program, limits: Process_Limits, allocator := context.allocator) -> (outcome: Outcome) {
+	trace.zone("compiler: run program")
 	if is_process_cancelled(slot) {
 		return {ending = .Cancelled}
 	}
@@ -30,7 +32,9 @@ run_program :: proc(slot: ^Process_Slot, program: Program, limits: Process_Limit
 	}
 	defer os.close(output)
 	intrinsics.atomic_store(&last_start, time.tick_now()._nsec)
+	trace.begin("compiler: spawn")
 	process, start_error := os.process_start({command = program.command, working_dir = program.directory, env = environment_with(program.odin_root), stdout = input, stderr = input})
+	trace.end()
 	os.close(input)
 	if start_error != nil {
 		return {ending = .Not_Started}
@@ -75,6 +79,7 @@ environment_with :: proc(odin_root: string) -> []string {
 
 @(private = "file")
 read_output :: proc(slot: ^Process_Slot, output: ^os.File, started: time.Tick, limits: Process_Limits, allocator := context.allocator) -> (text: string, ending: Ending) {
+	trace.zone("compiler: read output")
 	collected := make([dynamic]byte, allocator)
 	buffer: [16 << 10]byte
 	for {
@@ -105,6 +110,7 @@ read_output :: proc(slot: ^Process_Slot, output: ^os.File, started: time.Tick, l
 
 @(private = "file")
 wait_for_exit :: proc(slot: ^Process_Slot, process: os.Process, started: time.Tick, limits: Process_Limits, ending: ^Ending) -> (state: os.Process_State) {
+	trace.zone("compiler: wait for exit")
 	for {
 		state, _ = os.process_wait(process, POLL_INTERVAL)
 		if state.exited {

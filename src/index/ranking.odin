@@ -1,5 +1,6 @@
 package index
 
+import "../trace"
 import "core:slice"
 
 @(private)
@@ -42,6 +43,7 @@ rank :: proc(ranking: ^Ranking, candidate: Ranked) {
 
 @(private)
 finish_ranking :: proc(ranking: ^Ranking, allocator := context.allocator) -> []Declaration {
+	trace.zone("index: finish ranking")
 	context.user_ptr = ranking.snapshot
 	slice.sort_by(ranking.best[:], proc(a, b: Ranked) -> bool {
 		return is_better((^Snapshot)(context.user_ptr), a, b)

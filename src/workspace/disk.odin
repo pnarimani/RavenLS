@@ -2,6 +2,7 @@ package workspace
 
 import "../arenas"
 import "../syntax"
+import "../trace"
 import "core:os"
 import "core:time"
 
@@ -53,6 +54,7 @@ canonical_path_of_change :: proc(directories: ^map[string]string, path: string, 
 }
 
 read_from_disk :: proc(pool: ^arenas.Pool, path, uri: string) -> ^syntax.File {
+	trace.zone("workspace: read from disk", path)
 	handle, open_error := open_for_reading(path)
 	if open_error != nil {
 		return nil

@@ -1,6 +1,7 @@
 package index
 
 import "../cancellation"
+import "../trace"
 import "core:slice"
 import "core:strings"
 
@@ -75,6 +76,7 @@ Candidate :: struct {
 Found :: map[Global_Symbol]Candidate
 
 procedures_accepting :: proc(snapshot: ^Snapshot, query: Receiver_Query, token: ^cancellation.Token = nil, allocator := context.allocator) -> []Receiver_Match {
+	trace.zone("index: procedures accepting", query.type)
 	context.allocator = context.temp_allocator
 	offers := Offers {
 		snapshot = snapshot,
@@ -82,17 +84,25 @@ procedures_accepting :: proc(snapshot: ^Snapshot, query: Receiver_Query, token: 
 		list     = make([dynamic]Offer),
 		visited  = make(map[string]bool),
 	}
+	trace.begin("index: offer types")
 	offer_type(&offers, query.type, .Exact)
+	trace.end()
+	trace.note("index: offers", len(offers.list))
 
 	found := make(Found)
 	for offer in offers.list {
 		if token != nil && cancellation.is_cancelled(token) {
 			return nil
 		}
+		trace.zone("index: collect procedures")
 		collect_procedures(&offers, offer, &found)
 	}
+	trace.begin("index: follow names")
 	follow_names(snapshot, &found)
+	trace.end()
+	trace.note("index: procedures found", len(found))
 
+	trace.begin("index: match procedures")
 	matches := make([dynamic]Receiver_Match, allocator)
 	for global, candidate in found {
 		segment := snapshot.parts[global.part].segment
@@ -103,6 +113,8 @@ procedures_accepting :: proc(snapshot: ^Snapshot, query: Receiver_Query, token: 
 		}
 		append(&matches, Receiver_Match{declaration_of(segment, global.symbol), candidate.accepts, candidate.adjustment, candidate.fit, candidate.is_grouped, candidate.takes_all})
 	}
+	trace.end()
+	trace.zone("index: sort procedures")
 	slice.sort_by(matches[:], proc(a, b: Receiver_Match) -> bool {
 		if a.fit != b.fit {
 			return a.fit < b.fit

@@ -1,6 +1,7 @@
 #+build darwin, linux
 package compiler
 
+import "../trace"
 import "base:intrinsics"
 import "core:c"
 import "core:strings"
@@ -54,6 +55,7 @@ kill_process :: proc(process: Process) {
 }
 
 run_program :: proc(slot: ^Process_Slot, program: Program, limits: Process_Limits, allocator := context.allocator) -> (outcome: Outcome) {
+	trace.zone("compiler: run program")
 	if is_process_cancelled(slot) {
 		return {ending = .Cancelled}
 	}
@@ -95,6 +97,7 @@ spawning: sync.Mutex
 
 @(private = "file")
 spawn :: proc(program: Program) -> (process: Process, output: posix.FD, ok: bool) {
+	trace.zone("compiler: spawn")
 	sync.guard(&spawning)
 	ends: [2]posix.FD
 	if posix.pipe(&ends) != .OK {
@@ -153,6 +156,7 @@ environment_with :: proc(odin_root: string) -> []cstring {
 
 @(private = "file")
 read_output :: proc(slot: ^Process_Slot, output: posix.FD, started: time.Tick, limits: Process_Limits, allocator := context.allocator) -> (text: string, ending: Ending) {
+	trace.zone("compiler: read output")
 	collected := make([dynamic]byte, 0, 16 << 10, allocator)
 	for {
 		if len(collected) == limits.output_bytes {
@@ -189,6 +193,7 @@ read_output :: proc(slot: ^Process_Slot, output: posix.FD, started: time.Tick, l
 
 @(private = "file")
 wait_for_exit :: proc(slot: ^Process_Slot, started: time.Tick, limits: Process_Limits, ending: ^Ending) -> (status: c.int) {
+	trace.zone("compiler: wait for exit")
 	for !has_exited(slot, &status, ending^) {
 		if ending^ == .Finished && time.tick_since(started) > limits.duration {
 			ending^ = .Timed_Out

@@ -1,6 +1,7 @@
 package completion
 
 import "../../documentation"
+import "../../trace"
 import "base:runtime"
 import "core:reflect"
 import "core:slice"
@@ -23,6 +24,7 @@ BUILD_EXTRAS := []string{"ignore", "darwin:ios", "linux:android"}
 
 @(private)
 offer_texts :: proc(c: ^Completer, is_triggered: bool) {
+	trace.zone("completion: offer texts")
 	last := len(c.lexemes) - 1
 	if kind_at(c, last) == .File_Tag {
 		offer_file_tag(c)

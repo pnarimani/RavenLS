@@ -2,6 +2,7 @@ package sema
 
 import "../index"
 import "../syntax"
+import "../trace"
 import "core:odin/ast"
 import "core:slice"
 import "core:strings"
@@ -49,6 +50,8 @@ Occurrence_Search :: struct {
 }
 
 occurrences_at :: proc(session: ^Session, file: ^syntax.File, offsets: []int, allocator := context.allocator) -> []Occurrence {
+	trace.zone("sema: occurrences at", file.path)
+	trace.note("sema: offsets", len(offsets))
 	if len(offsets) == 0 {
 		return nil
 	}

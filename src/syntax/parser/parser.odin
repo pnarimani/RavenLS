@@ -1,5 +1,6 @@
 package parser
 
+import "../../trace"
 import "base:intrinsics"
 import "core:odin/ast"
 import "core:odin/tokenizer"
@@ -318,8 +319,15 @@ parse_file :: proc(p: ^Parser, file: ^ast.File) -> bool {
 
 	p.file.decls = make([dynamic]^ast.Stmt)
 
+	is_traced := trace.IS_ON && !p.is_outline && !p.skips_bodies
 	for p.curr_tok.kind != .EOF {
+		if is_traced {
+			trace.begin("parser: declaration", p.curr_tok.text)
+		}
 		stmt := parse_stmt(p)
+		if is_traced {
+			trace.end()
+		}
 		if stmt != nil {
 			if _, ok := stmt.derived.(^ast.Empty_Stmt); !ok {
 				append(&p.file.decls, stmt)

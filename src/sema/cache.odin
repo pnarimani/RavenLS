@@ -2,6 +2,7 @@ package sema
 
 import "../arenas"
 import "../syntax"
+import "../trace"
 import "../workspace"
 import "base:runtime"
 import "core:mem/virtual"
@@ -81,6 +82,7 @@ limit_cache :: proc(cache: ^Cache, budget, table_budget, max_idle: int) {
 }
 
 trim_cache :: proc(cache: ^Cache) {
+	trace.zone("sema: trim cache")
 	budget := room_in(cache)
 	forget_surplus_programs(cache, budget = budget)
 	if c := pop_idle(cache, nil); c != nil {
@@ -131,7 +133,9 @@ forget_programs :: proc(cache: ^Cache) {
 
 @(private = "file")
 pop_idle :: proc(cache: ^Cache, settings: ^workspace.Settings) -> ^Program {
+	trace.begin("sema: lock cache")
 	sync.guard(&cache.mutex)
+	trace.end()
 	#reverse for c, i in cache.idle {
 		if settings == nil || c.settings == settings {
 			ordered_remove(&cache.idle, i)
@@ -143,6 +147,7 @@ pop_idle :: proc(cache: ^Cache, settings: ^workspace.Settings) -> ^Program {
 
 @(private)
 take_program :: proc(cache: ^Cache, session: ^Session) -> ^Program {
+	trace.zone("sema: take program")
 	settings := session.files.view.settings
 	c := pop_idle(cache, settings)
 	if c == nil {
@@ -154,6 +159,8 @@ take_program :: proc(cache: ^Cache, session: ^Session) -> ^Program {
 
 @(private)
 return_program :: proc(cache: ^Cache, c: ^Program, budget: int) {
+	trace.zone("sema: return program")
+	trace.note("sema: steps", c.steps)
 	when CHECKS_OWNERSHIP {
 		check_ownership(c)
 	}
@@ -170,7 +177,9 @@ return_program :: proc(cache: ^Cache, c: ^Program, budget: int) {
 @(private = "file")
 keep_idle :: proc(cache: ^Cache, c: ^Program) {
 	c.idle_memory = memory_of_packages(c)
+	trace.begin("sema: lock cache")
 	sync.guard(&cache.mutex)
+	trace.end()
 	append(&cache.idle, c)
 }
 
@@ -180,7 +189,9 @@ take_table :: proc(cache: ^Cache, file: ^syntax.File) -> ^Declaration_Table {
 		return table
 	}
 	table := create_table(&cache.tables, file)
+	trace.begin("sema: lock cache")
 	sync.guard(&cache.mutex)
+	trace.end()
 	if winner, is_known := cache.known[file.id]; is_known {
 		release_table(table)
 		return retain_table(winner.table)
@@ -229,7 +240,9 @@ release_table :: proc(table: ^Declaration_Table) {
 
 @(private = "file")
 find_table :: proc(cache: ^Cache, id: syntax.File_Id) -> ^Declaration_Table {
+	trace.begin("sema: lock cache")
 	sync.guard(&cache.mutex)
+	trace.end()
 	known := &cache.known[id]
 	if known == nil {
 		return nil
@@ -262,6 +275,7 @@ forget_table :: proc(cache: ^Cache, id: syntax.File_Id) {
 
 @(private = "file")
 create_table :: proc(pool: ^arenas.Pool, file: ^syntax.File) -> ^Declaration_Table {
+	trace.zone("sema: create table", file.path)
 	arena := arenas.acquire(pool)
 	allocator := virtual.arena_allocator(arena)
 	table := new(Declaration_Table, allocator)

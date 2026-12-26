@@ -3,9 +3,11 @@ package definition
 import "../../lsp"
 import "../../request"
 import "../../sema"
+import "../../trace"
 
 @(private)
 find_declaration :: proc(ctx: ^request.Context, params: lsp.Text_Document_Position_Params) -> []lsp.Location {
+	trace.zone("definition: find declaration")
 	session := &ctx.resolver
 	offset := request.offset_at(ctx, params.position)
 	if exposure, is_exposed := sema.exposure_at(session, ctx.file, offset); is_exposed {

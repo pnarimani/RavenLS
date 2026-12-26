@@ -2,6 +2,7 @@ package hover
 
 import "../../documentation"
 import "../../lsp"
+import "../../trace"
 import "core:fmt"
 import "core:strings"
 
@@ -19,6 +20,7 @@ add_fact :: proc(sheet: ^Sheet, format: string, arguments: ..any) {
 
 @(private)
 render :: proc(sheet: Sheet, markup: string) -> lsp.Markup_Content {
+	trace.zone("hover: render")
 	is_markdown := markup == lsp.MARKDOWN
 	b := strings.builder_make()
 	if len(sheet.code) > 0 {

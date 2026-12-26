@@ -4,6 +4,7 @@ import "../../cancellation"
 import "../../compiler"
 import "../../snapshot"
 import "../../syntax"
+import "../../trace"
 import "../../workspace"
 import "base:runtime"
 import "core:fmt"
@@ -22,6 +23,7 @@ Found :: struct {
 
 @(private)
 check_elsewhere :: proc(runner: ^Runner, view: ^snapshot.View) -> Progress {
+	trace.zone("checking: check other profiles")
 	settings := view.settings
 	if settings.project_count <= 1 {
 		return .Done
@@ -58,6 +60,7 @@ check_elsewhere :: proc(runner: ^Runner, view: ^snapshot.View) -> Progress {
 
 @(private = "file")
 check_profile :: proc(runner: ^Runner, view: ^snapshot.View, found: ^Found, allocator: runtime.Allocator) -> Progress {
+	trace.zone("checking: check profile", view.settings.profile)
 	checking := runner.checking
 	for check in checks_of(runner, view) {
 		if cancellation.is_cancelled(&checking.has_news) || cancellation.is_cancelled(&checking.interrupt) {

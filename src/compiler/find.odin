@@ -1,5 +1,6 @@
 package compiler
 
+import "../trace"
 import "../workspace"
 import "core:os"
 import "core:strings"
@@ -16,6 +17,7 @@ Compiler :: struct {
 }
 
 find :: proc(compiler: ^Compiler, settings: ^workspace.Settings, slot: ^Process_Slot, allocator := context.allocator) -> Maybe(Failure) {
+	trace.zone("compiler: find")
 	path := path_of(settings)
 	stamp, exists := workspace.stamp_of(path)
 	if path == "" || !exists {

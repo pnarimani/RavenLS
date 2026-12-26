@@ -1,6 +1,7 @@
 package workspace
 
 import "../cancellation"
+import "../trace"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -42,6 +43,7 @@ list_packages :: proc(root: string, stop: ^cancellation.Token = nil, allocator :
 }
 
 survey_packages :: proc(root: string, stop: ^cancellation.Token = nil, allocator := context.allocator, excluded: []string = nil) -> []Surveyed_Package {
+	trace.zone("workspace: survey packages", root)
 	search := Package_Search {
 		stop     = stop,
 		excluded = excluded,

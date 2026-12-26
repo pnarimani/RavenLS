@@ -2,6 +2,7 @@ package compiler
 
 import "../snapshot"
 import "../syntax"
+import "../trace"
 import "../workspace"
 
 Run :: struct {
@@ -49,6 +50,7 @@ Performed :: struct {
 }
 
 prepare :: proc(run: Run, check: Check, allocator := context.allocator) -> Prepared {
+	trace.zone("compiler: prepare")
 	covered := covered_directories(run.graph, check, allocator)
 	stamps := make(map[string]workspace.Stamp, context.temp_allocator)
 	for directory in covered {
@@ -74,6 +76,7 @@ perform :: proc(run: Run, prepared: Prepared, allocator := context.allocator) ->
 }
 
 conclude :: proc(run: Run, prepared: Prepared, outcome: Outcome, allocator := context.allocator) -> (performed: Performed) {
+	trace.zone("compiler: conclude")
 	check := prepared.check
 	if outcome.ending == .Cancelled {
 		return {verdict = .Cancelled}

@@ -1,6 +1,7 @@
 package sema
 
 import "../syntax"
+import "../trace"
 import "../workspace"
 import "core:odin/ast"
 import "core:os"
@@ -17,6 +18,7 @@ Dead_Code :: struct {
 }
 
 inactive_code :: proc(session: ^Session, file: ^syntax.File, allocator := context.allocator) -> (spans, lingering: []Span) {
+	trace.zone("sema: inactive code", file.path)
 	if os.is_absolute_path(file.path) && !workspace.is_package_file(os.base(file.path), session.files.view.settings.target) {
 		return whole_of(file, allocator), nil
 	}

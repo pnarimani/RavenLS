@@ -2,11 +2,13 @@ package completion
 
 import "../../sema"
 import "../../syntax"
+import "../../trace"
 import "core:odin/ast"
 import "core:strings"
 
 @(private)
 offer_members :: proc(c: ^Completer) {
+	trace.zone("completion: offer members")
 	receiver := find_receiver(c)
 	if receiver == nil {
 		return
@@ -49,6 +51,7 @@ find_receiver :: proc(c: ^Completer) -> ^ast.Expr {
 
 @(private = "file")
 offer_names_in_package :: proc(c: ^Completer, package_: ^sema.Package) {
+	trace.zone("completion: offer names in package")
 	for symbol in sema.names_in_package(c.session, package_, context.temp_allocator) {
 		if _, is_match := score_of(c, symbol.name); !is_match {
 			continue
@@ -62,6 +65,7 @@ offer_names_in_package :: proc(c: ^Completer, package_: ^sema.Package) {
 
 @(private = "file")
 offer_members_of_type :: proc(c: ^Completer, type: ^sema.Type) {
+	trace.zone("completion: offer members of type")
 	for value, i in enum_values_of(type) {
 		offer(c, {label = value.name, kind = .Enum_Member, symbol = value, order = i32(i)})
 	}
@@ -89,6 +93,7 @@ enum_values_of :: proc(type: ^sema.Type) -> []^sema.Symbol {
 
 @(private = "file")
 offer_members_of_value :: proc(c: ^Completer, type: ^sema.Type) {
+	trace.zone("completion: offer members of value")
 	has_no_components := lacks_components(type)
 	for member, i in sema.members_of(c.session, type, context.temp_allocator) {
 		symbol := member.symbol

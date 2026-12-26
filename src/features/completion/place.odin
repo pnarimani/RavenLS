@@ -1,6 +1,7 @@
 package completion
 
 import "../../syntax"
+import "../../trace"
 import "core:odin/tokenizer"
 import "core:strings"
 
@@ -44,6 +45,8 @@ Place :: struct {
 
 @(private)
 find_place :: proc(file: ^syntax.File, cursor: int) -> (place: Place) {
+	trace.zone("completion: find place")
+	defer trace.note("completion: lexemes", len(place.lexemes))
 	place.code = read_code(file, cursor)
 	place.prefix = file.text[place.start:cursor]
 	if is_in_file_tag(&place.code, cursor) {

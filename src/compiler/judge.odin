@@ -1,9 +1,12 @@
 package compiler
 
+import "../trace"
 import format "core:odin/tool-format"
 import "core:strings"
 
 judge :: proc(outcome: Outcome) -> (report: format.Diagnostics, failure: Maybe(Failure), detail: string) {
+	trace.zone("compiler: judge")
+	trace.note("compiler: output bytes", len(outcome.output))
 	switch outcome.ending {
 	case .Not_Started:
 		return {}, .Missing, ""

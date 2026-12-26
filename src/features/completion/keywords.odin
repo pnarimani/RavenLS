@@ -1,6 +1,7 @@
 package completion
 
 import "../../syntax"
+import "../../trace"
 import "core:odin/ast"
 import "core:odin/tokenizer"
 import "core:strings"
@@ -86,6 +87,7 @@ DYNAMIC := []Keyword{{"dynamic", ""}}
 
 @(private)
 offer_keywords :: proc(c: ^Completer) {
+	trace.zone("completion: offer keywords")
 	switch c.slot {
 	case .Top_Level:
 		offer_words(c, TOP_LEVEL if has_package(c) else PACKAGE)
@@ -240,6 +242,7 @@ is_in :: proc(c: ^Completer, owner: tokenizer.Token_Kind) -> bool {
 
 @(private)
 offer_labels :: proc(c: ^Completer) {
+	trace.zone("completion: offer labels")
 	path := syntax.path_at(c.ctx.file, c.lexemes[len(c.lexemes) - 1].start, context.temp_allocator)
 	order: i32
 	#reverse for node in path {

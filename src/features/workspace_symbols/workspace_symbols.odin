@@ -3,6 +3,7 @@ package workspace_symbols
 import "../../index"
 import "../../lsp"
 import "../../request"
+import "../../trace"
 import "../../workspace"
 
 FEATURE := request.Feature {
@@ -27,6 +28,7 @@ search_symbols :: proc(ctx: ^request.Context, params: lsp.Workspace_Symbol_Param
 		return nil
 	}
 	found := index.search(ctx.view.index, {text = params.query, limit = MAX_SYMBOLS}, &ctx.cancellation)
+	trace.zone("workspace symbols: write answer")
 	symbols := make([]lsp.Workspace_Symbol, len(found))
 	for declaration, i in found {
 		symbols[i] = {

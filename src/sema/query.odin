@@ -1,6 +1,7 @@
 package sema
 
 import "../syntax"
+import "../trace"
 import "core:odin/ast"
 import "core:strings"
 
@@ -43,6 +44,7 @@ Name :: struct {
 }
 
 symbol_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> ^Symbol {
+	trace.zone("sema: symbol at", file.path)
 	place, is_found := visit_place(session, file, offset)
 	if !is_found {
 		return nil
@@ -55,6 +57,7 @@ symbol_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> ^Symbol
 }
 
 meanings_at :: proc(session: ^Session, file: ^syntax.File, offset: int, allocator := context.allocator) -> []^Symbol {
+	trace.zone("sema: meanings at", file.path)
 	symbol := symbol_at(session, file, offset)
 	if symbol == nil {
 		return nil
@@ -132,6 +135,7 @@ unroll_tail_type :: proc(session: ^Session) -> ^Type {
 }
 
 expected_type_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> ^Type {
+	trace.zone("sema: expected type at", file.path)
 	place, is_found := visit_place(session, file, offset)
 	if !is_found {
 		return nil
@@ -151,6 +155,7 @@ expected_type_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> 
 }
 
 visible_names :: proc(session: ^Session, file: ^syntax.File, offset: int, allocator := context.allocator) -> []Visible_Name {
+	trace.zone("sema: visible names", file.path)
 	place, is_found := visit_place(session, file, offset)
 	if !is_found {
 		return nil
@@ -187,10 +192,12 @@ visible_names :: proc(session: ^Session, file: ^syntax.File, offset: int, alloca
 			}
 		}
 	}
+	trace.note("sema: names found", len(names.names))
 	return names.names[:]
 }
 
 members_of :: proc(session: ^Session, type: ^Type, allocator := context.allocator) -> []Member {
+	trace.zone("sema: members of type")
 	c := program_of(session)
 	if type == nil {
 		return nil
@@ -358,6 +365,7 @@ is_declared_in :: proc(session: ^Session, directory, name: string) -> bool {
 }
 
 names_in_package :: proc(session: ^Session, package_: ^Package, allocator := context.allocator) -> []^Symbol {
+	trace.zone("sema: names in package")
 	c := program_of(session)
 	if package_ == nil {
 		return nil
@@ -379,6 +387,7 @@ names_in_package :: proc(session: ^Session, package_: ^Package, allocator := con
 }
 
 declaration_of :: proc(session: ^Session, symbol: ^Symbol) -> (site: Site, ok: bool) {
+	trace.zone("sema: declaration of symbol")
 	if symbol == nil {
 		return
 	}
@@ -481,6 +490,7 @@ group_of_path :: proc(file: ^Package_File, path: []^ast.Node) -> ^Symbol {
 }
 
 names_in :: proc(session: ^Session, file: ^syntax.File, allocator := context.allocator) -> []Name {
+	trace.zone("sema: names in file", file.path)
 	c := program_of(session)
 	in_program := file_in_program(c, file)
 	if in_program == nil {
@@ -591,6 +601,7 @@ visit_place :: proc(session: ^Session, file: ^syntax.File, offset: int) -> (plac
 
 @(private)
 visit_range :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> (place: Place, ok: bool) {
+	trace.zone("sema: visit range", file.path)
 	c := program_of(session)
 	place.file = file_in_program(c, file)
 	if place.file == nil || is_cancelled(c) {
@@ -598,7 +609,9 @@ visit_range :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> (
 	}
 	c.owner = place.file.package_
 	place.v = {c = c, span = {start, end}, innermost = place.file.scope}
+	trace.begin("sema: visit declarations")
 	visit_declarations(&place.v, place.file, syntax.tree(file).decls[:])
+	trace.end()
 	place.path = syntax.path_at(file, start, context.temp_allocator, bodies_of(place.file.package_))
 	return place, !c.is_aborted
 }

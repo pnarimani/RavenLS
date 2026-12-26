@@ -5,6 +5,7 @@ import "../../service"
 import "../../snapshot"
 import "../../syntax"
 import "../../threads"
+import "../../trace"
 import "core:fmt"
 import "core:slice"
 import "core:strings"
@@ -109,6 +110,7 @@ want :: proc(checking: ^Checking, path: string, wanted: Wanted) {
 run_greying :: proc(checking: ^Checking) {
 	context.allocator = checking.host.allocator
 	threads.set_urgency(.Requested)
+	trace.name_thread("greyer")
 	for {
 		path, wanted := next_to_grey(checking) or_break
 		view := wanted.view
@@ -126,6 +128,7 @@ run_greying :: proc(checking: ^Checking) {
 
 @(private = "file")
 grey_file :: proc(checking: ^Checking, wanted: Wanted, path: string) {
+	trace.zone("checking: grey file", path)
 	view := wanted.view
 	file := snapshot.find_open_file(view, path)
 	if file != nil && have_constants_changed(checking, file) && wanted.was_typed {
@@ -147,6 +150,7 @@ grey_file :: proc(checking: ^Checking, wanted: Wanted, path: string) {
 
 @(private = "file")
 check_coroutines :: proc(checking: ^Checking, view: ^snapshot.View, path: string) {
+	trace.zone("checking: check coroutines", path)
 	result := begin_result(checking)
 	found: service.Coroutine_Problems
 	if view.settings.warns_about_coroutines {
@@ -184,6 +188,7 @@ next_to_grey :: proc(checking: ^Checking) -> (path: string, wanted: Wanted, ok: 
 	sync.guard(&checking.mutex)
 	for !checking.is_stopping {
 		if len(checking.greying.wanted) == 0 {
+			trace.zone("idle")
 			sync.wait(&checking.greying.arrived, &checking.mutex)
 			continue
 		}
@@ -194,6 +199,7 @@ next_to_grey :: proc(checking: ^Checking) -> (path: string, wanted: Wanted, ok: 
 		}
 		if remaining := time.tick_diff(time.tick_now(), wanted.due); remaining > 0 {
 			path = ""
+			trace.zone("checking: pause before greying")
 			sync.wait_with_timeout(&checking.greying.arrived, &checking.mutex, remaining)
 			continue
 		}

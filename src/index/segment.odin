@@ -2,6 +2,7 @@ package index
 
 import "../arenas"
 import "../text"
+import "../trace"
 import "core:mem/virtual"
 import "core:slice"
 import "core:strings"
@@ -105,11 +106,16 @@ Segment :: struct {
 }
 
 create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
+	trace.zone("index: create segment")
+	trace.begin("index: settle types")
 	settle_types(drafts)
+	trace.end()
 	symbol_count := 0
 	for draft in drafts {
 		symbol_count += len(draft.declarations)
 	}
+	trace.note("index: symbols", symbol_count)
+	trace.begin("index: intern names")
 	strings_seen := begin_strings(symbol_count)
 	arena := arenas.acquire(pool)
 	allocator := virtual.arena_allocator(arena)
@@ -164,12 +170,20 @@ create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
 		segment.has_workspace_files ||= row.is_in_workspace
 		segment.package_keys[i] = hash_text(text_in(&strings_seen, row.directory))
 	}
+	trace.end()
+	trace.begin("index: sort imports")
 	sort_imports(imports[:])
 	segment.imports = slice.clone(imports[:], allocator)
 	segment.import_filter = filter_of_keys(imports[:], allocator)
 
+	trace.end()
+	trace.begin("index: rank names")
 	ranks := rank_names(segment, names[:], &strings_seen, allocator)
+	trace.end()
+	trace.begin("index: place symbols")
 	place_symbols(segment, name_numbers, ranks, allocator)
+	trace.end()
+	trace.begin("index: intern symbols")
 	receivers := make([dynamic]Keyed_Symbol, 0, symbol_count, context.temp_allocator)
 	links := make([dynamic]Keyed_Symbol, context.temp_allocator)
 	promotions := make([dynamic]Promotion, context.temp_allocator)
@@ -206,6 +220,8 @@ create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
 			append(&promotions, Promotion{segment.entries[first_entry + link.owner], intern(&strings_seen, link.type)})
 		}
 	}
+	trace.end()
+	trace.zone("index: sort keys")
 	sort_by_key(receivers[:])
 	sort_by_key(links[:])
 	slice.sort_by(promotions[:], proc(a, b: Promotion) -> bool {

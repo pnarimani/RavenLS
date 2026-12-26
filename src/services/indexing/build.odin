@@ -4,6 +4,7 @@ import "../../cancellation"
 import "../../index"
 import "../../machine"
 import "../../service"
+import "../../trace"
 import "../../workspace"
 import "core:mem/virtual"
 import "core:sync"
@@ -32,6 +33,7 @@ Chunk :: struct {
 
 @(private)
 start_build :: proc(indexing: ^Indexing) -> ^Build {
+	trace.zone("indexing: start build")
 	build := new(Build, indexing.host.allocator)
 	build.indexing = indexing
 	build.host = indexing.host
@@ -65,6 +67,7 @@ is_stopped :: proc(build: ^Build, stop: ^cancellation.Token) -> bool {
 
 @(private = "file")
 divide_work :: proc(build: ^Build, stop: ^cancellation.Token) {
+	trace.zone("indexing: divide work")
 	defer release_build(build)
 	allocator := virtual.arena_allocator(&build.arena)
 	sources := index.find_sources(build.settings, build.settings.collections, stop, allocator)
@@ -96,6 +99,7 @@ discard_chunk :: proc(chunk: ^Chunk) {
 
 @(private = "file")
 read_chunk :: proc(chunk: ^Chunk, stop: ^cancellation.Token) {
+	trace.zone("indexing: read chunk")
 	build := chunk.build
 	defer release_build(build)
 	chunk.segment = index.read_sources(build.host.index_pool, &build.reader, build.settings, chunk.sources, stop, &build.token)
@@ -121,6 +125,7 @@ post :: proc(build: ^Build, run: proc(build: ^Build, owner: ^service.Owner)) {
 
 @(private = "file")
 publish_workspace :: proc(build: ^Build, owner: ^service.Owner) {
+	trace.zone("indexing: publish workspace")
 	defer release_build(build)
 	indexing := build.indexing
 	if indexing.build == build && indexing.current == nil {
@@ -130,6 +135,7 @@ publish_workspace :: proc(build: ^Build, owner: ^service.Owner) {
 
 @(private = "file")
 publish_everything :: proc(build: ^Build, owner: ^service.Owner) {
+	trace.zone("indexing: publish everything")
 	defer release_build(build)
 	indexing := build.indexing
 	if indexing.build != build {

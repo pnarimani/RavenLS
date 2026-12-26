@@ -2,6 +2,7 @@ package sema
 
 import "../index"
 import "../syntax"
+import "../trace"
 import "core:fmt"
 import "core:odin/ast"
 import "core:strings"
@@ -24,6 +25,7 @@ Receiver :: struct {
 }
 
 receiver_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> (receiver: Receiver, ok: bool) {
+	trace.zone("sema: receiver between", file.path)
 	place := visit_range(session, file, start, end) or_return
 	c := place.v.c
 	for node, i in place.path {
@@ -72,6 +74,7 @@ receiver_between :: proc(session: ^Session, file: ^syntax.File, start, end: int)
 }
 
 takes_receiver :: proc(session: ^Session, receiver: Receiver, directory, name: string, adjustment: index.Adjustment, allocator := context.temp_allocator) -> (required: []string, takes_more, ok: bool) {
+	trace.zone("sema: takes receiver", name)
 	c := program_of(session)
 	c.owner = &c.scratch
 	package_ := package_at(c, directory)

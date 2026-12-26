@@ -5,6 +5,7 @@ import "../lsp"
 import "../sema"
 import "../snapshot"
 import "../syntax"
+import "../trace"
 import "../workspace"
 import "core:odin/ast"
 import "core:os"
@@ -13,6 +14,7 @@ import "core:strings"
 
 @(private)
 follow_file :: proc(ctx: ^Context) {
+	trace.zone("request: follow file")
 	if configuration := configuration_of_file(ctx); configuration != ctx.view.settings.configuration_index {
 		reconfigure(ctx, configuration)
 	}
@@ -36,6 +38,7 @@ configuration_of_file :: proc(ctx: ^Context) -> int {
 
 @(private)
 follow_cursor :: proc(ctx: ^Context, position: lsp.Position) {
+	trace.zone("request: follow cursor")
 	if ctx.follows != .Cursor && ctx.follows != .Branch || ctx.file == nil || !strings.contains(ctx.file.text, "when") {
 		return
 	}

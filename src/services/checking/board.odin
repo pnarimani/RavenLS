@@ -6,6 +6,7 @@ import "../../lsp"
 import "../../service"
 import "../../syntax"
 import "../../text"
+import "../../trace"
 import "../../workspace"
 import "base:runtime"
 import "core:encoding/json"
@@ -89,6 +90,7 @@ destroy_board :: proc(board: ^Board) {
 }
 
 show_document :: proc(board: ^Board, file: ^syntax.File) {
+	trace.zone("checking: show document", file.path)
 	entry := entry_for(board, file)
 	previous := entry.file
 
@@ -226,6 +228,7 @@ remove_file :: proc(board: ^Board, path: string) {
 }
 
 apply_result :: proc(board: ^Board, result: Result) {
+	trace.zone("checking: apply result")
 	affected := make([dynamic]^Entry, context.temp_allocator)
 	for _, entry in board.entries {
 		if is_covered(entry, result) {
@@ -611,6 +614,7 @@ move_places :: proc(problem: ^compiler.Problem, edits: []Edit_Span, old, new: ^s
 
 @(private = "file")
 publish_entry :: proc(board: ^Board, entry: ^Entry) {
+	trace.zone("checking: publish entry", entry.path)
 	context.allocator = context.temp_allocator
 	shown := visible_problems(entry)
 	entry.is_unconfirmed = false

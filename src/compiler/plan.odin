@@ -1,6 +1,7 @@
 package compiler
 
 import "../snapshot"
+import "../trace"
 import "../workspace"
 import "core:os"
 import "core:slice"
@@ -25,6 +26,8 @@ next_check :: proc(graph: ^Graph, view: ^snapshot.View, abilities: Abilities, al
 }
 
 next_checks :: proc(graph: ^Graph, view: ^snapshot.View, abilities: Abilities, parallel: int, allocator := context.temp_allocator) -> []Check {
+	trace.zone("compiler: next checks")
+	trace.note("compiler: packages in graph", len(graph.nodes))
 	context.allocator = allocator
 	load_imported(graph, view)
 	refresh_open_files(graph, view)
@@ -80,6 +83,7 @@ next_checks :: proc(graph: ^Graph, view: ^snapshot.View, abilities: Abilities, p
 }
 
 finish_check :: proc(graph: ^Graph, view: ^snapshot.View, check: Check, broken_paths: []string) {
+	trace.zone("compiler: finish check")
 	if len(broken_paths) == 0 {
 		forget_broken(graph, check)
 	}

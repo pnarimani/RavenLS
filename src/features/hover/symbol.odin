@@ -4,12 +4,14 @@ import "../../documentation"
 import "../../request"
 import "../../sema"
 import "../../syntax"
+import "../../trace"
 import "../../workspace"
 import "core:odin/ast"
 import "core:strings"
 
 @(private)
 explain_symbol :: proc(sheet: ^Sheet, subject: ^Subject) {
+	trace.zone("hover: explain symbol")
 	session := &subject.ctx.resolver
 	symbol := subject.symbol
 	subject.call = call_of_callee(subject)

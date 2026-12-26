@@ -11,6 +11,7 @@ import "../syntax"
 import "../tasks"
 import "../text"
 import "../threads"
+import "../trace"
 import "base:runtime"
 import "core:strings"
 
@@ -66,6 +67,7 @@ start_services :: proc(server: ^Server) {
 	context.allocator = server.allocator
 	server.services = make([]Running_Service, len(server.options.services))
 	for contract, i in server.options.services {
+		trace.zone("server: start service", contract.name)
 		server.services[i] = {contract, contract.start(&server.host)}
 	}
 	tell_settings_changed(server)
@@ -85,6 +87,7 @@ tell_settings_changed :: proc(server: ^Server) {
 	owner := owner_of(server)
 	for running in server.services {
 		if running.settings_changed != nil {
+			trace.zone("service: settings changed", running.name)
 			running.settings_changed(running.data, &owner, server.state.settings)
 		}
 	}
@@ -95,6 +98,7 @@ tell_document_changed :: proc(server: ^Server, file: ^syntax.File) {
 	owner := owner_of(server)
 	for running in server.services {
 		if running.document_changed != nil {
+			trace.zone("service: document changed", running.name)
 			running.document_changed(running.data, &owner, file)
 		}
 	}
@@ -105,6 +109,7 @@ tell_document_saved :: proc(server: ^Server, file: ^syntax.File) {
 	owner := owner_of(server)
 	for running in server.services {
 		if running.document_saved != nil {
+			trace.zone("service: document saved", running.name)
 			running.document_saved(running.data, &owner, file)
 		}
 	}
@@ -115,6 +120,7 @@ tell_file_changed :: proc(server: ^Server, path: string) {
 	owner := owner_of(server)
 	for running in server.services {
 		if running.file_changed != nil {
+			trace.zone("service: file changed", running.name)
 			running.file_changed(running.data, &owner, path)
 		}
 	}
@@ -125,6 +131,7 @@ tell_index_changed :: proc(server: ^Server) {
 	owner := owner_of(server)
 	for running in server.services {
 		if running.index_changed != nil {
+			trace.zone("service: index changed", running.name)
 			running.index_changed(running.data, &owner)
 		}
 	}
@@ -132,6 +139,7 @@ tell_index_changed :: proc(server: ^Server) {
 
 @(private = "file")
 find_coroutine_problems :: proc(host: ^service.Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator: runtime.Allocator) -> (found: service.Coroutine_Problems) {
+	trace.zone("server: find coroutine problems", path)
 	server := (^Server)(host.server)
 	context.allocator = context.temp_allocator
 	files := snapshot.begin_files(view)
@@ -180,6 +188,7 @@ find_coroutine_problems :: proc(host: ^service.Host, view: ^snapshot.View, path:
 
 @(private = "file")
 find_inactive_code :: proc(host: ^service.Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator: runtime.Allocator) -> (inactive: service.Inactive_Code) {
+	trace.zone("server: find inactive code", path)
 	server := (^Server)(host.server)
 	files := snapshot.begin_files(view)
 	defer snapshot.end_files(&files)
@@ -254,6 +263,7 @@ submit_urgent_work :: proc(host: ^service.Host, run: proc(data: rawptr, stop: ^c
 
 @(private = "file")
 run_background_work :: proc(data: rawptr) {
+	trace.zone("server: background work")
 	work := (^Background_Work)(data)
 	server := work.server
 	context.allocator = server.allocator

@@ -6,6 +6,7 @@ import "../machine"
 import "../request"
 import "../service"
 import "../threads"
+import "../trace"
 import "core:io"
 import "core:mem/virtual"
 import "core:os"
@@ -38,12 +39,14 @@ Reading :: struct {
 @(private = "file")
 read_frames :: proc(reading: ^Reading) {
 	threads.set_urgency(.Interactive)
+	trace.name_thread("reader")
 	server := reading.server
 	reader := new(lsp.Frame_Reader)
 	defer free(reader)
 	lsp.init_frame_reader(reader, reading.source)
 	for {
 		length := lsp.read_frame_header(reader) or_break
+		trace.zone("server: read message")
 		arena := arenas.acquire(&server.messages)
 		body, _ := make([]byte, length, virtual.arena_allocator(arena))
 		if !lsp.read_frame_body(reader, body) {

@@ -1,13 +1,15 @@
 package server
 
 import "../service"
+import "../trace"
 import "core:mem/virtual"
 import "core:sync"
 
 Incoming :: struct {
-	arena: ^virtual.Arena,
-	body:  string,
-	call:  Call,
+	arena:   ^virtual.Arena,
+	body:    string,
+	call:    Call,
+	arrived: trace.Moment,
 }
 
 Call :: struct {
@@ -35,6 +37,8 @@ destroy_inbox :: proc(inbox: ^Inbox) {
 
 @(private)
 deliver :: proc(inbox: ^Inbox, incoming: Incoming) {
+	incoming := incoming
+	incoming.arrived = trace.now()
 	{
 		sync.guard(&inbox.mutex)
 		append(&inbox.waiting, incoming)
@@ -65,6 +69,7 @@ take_all :: proc(inbox: ^Inbox, taken: ^[dynamic]Incoming) -> (ok: bool) {
 		if inbox.is_closed {
 			return false
 		}
+		trace.zone("idle")
 		sync.wait(&inbox.arrived, &inbox.mutex)
 	}
 	inbox.waiting, taken^ = taken^, inbox.waiting

@@ -1,6 +1,7 @@
 package completion
 
 import "../../sema"
+import "../../trace"
 import "../../syntax/parser"
 import "core:slice"
 
@@ -327,6 +328,7 @@ returns_a_value :: proc(c: ^Completer, type: ^sema.Type) -> bool {
 
 @(private)
 offer_unroll_counts :: proc(c: ^Completer) {
+	trace.zone("completion: offer unroll counts")
 	if c.restriction.allowed == .Literal_One {
 		offer(c, {label = "1", kind = .Constant})
 		return
@@ -342,6 +344,7 @@ offer_unroll_counts :: proc(c: ^Completer) {
 
 @(private)
 offer_unroll_tail :: proc(c: ^Completer) {
+	trace.zone("completion: offer unroll tail")
 	for i in innermost(c).opening + 1 ..< len(c.lexemes) {
 		if text_of(c, c.lexemes[i]) == "tail" {
 			return
@@ -352,6 +355,7 @@ offer_unroll_tail :: proc(c: ^Completer) {
 
 @(private)
 offer_unroll_values :: proc(c: ^Completer) {
+	trace.zone("completion: offer unroll values")
 	if text_of(c, c.lexemes[len(c.lexemes) - 2]) != "tail" {
 		return
 	}

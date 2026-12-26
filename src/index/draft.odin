@@ -2,6 +2,7 @@ package index
 
 import "../syntax"
 import "../text"
+import "../trace"
 import "../workspace"
 import "core:odin/ast"
 import "core:os"
@@ -70,6 +71,7 @@ Collector :: struct {
 }
 
 draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settings, allocator := context.allocator) -> Draft {
+	trace.zone("index: draft file", file.path)
 	context.allocator = allocator
 	collector := Collector {
 		file     = file,
