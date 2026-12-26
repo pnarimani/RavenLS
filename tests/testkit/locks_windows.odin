@@ -13,6 +13,12 @@ make_unreadable :: proc(path: string) -> (lock: Unreadable_File, err: os.Error) 
 	if handle == windows.INVALID_HANDLE_VALUE {
 		return {}, os.Platform_Error(windows.GetLastError())
 	}
+	whole_file: windows.OVERLAPPED
+	if !windows.LockFileEx(handle, windows.LOCKFILE_EXCLUSIVE_LOCK, 0, max(u32), max(u32), &whole_file) {
+		error := os.Platform_Error(windows.GetLastError())
+		windows.CloseHandle(handle)
+		return {}, error
+	}
 	return {handle = handle}, nil
 }
 
