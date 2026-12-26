@@ -25,25 +25,6 @@ Procedure :: struct {
 	parameters:  []Parameter,
 }
 
-@(private = "file", rodata)
-FIXING_ATTRIBUTES := []string{
-	"deferred_in",
-	"deferred_in_by_ptr",
-	"deferred_in_out",
-	"deferred_in_out_by_ptr",
-	"deferred_none",
-	"deferred_out",
-	"deferred_out_by_ptr",
-	"export",
-	"fini",
-	"init",
-	"instrumentation_enter",
-	"instrumentation_exit",
-	"link_name",
-	"linkage",
-	"test",
-}
-
 @(private)
 identifier_of :: proc(expression: ^ast.Node) -> ^ast.Ident {
 	if expression == nil {
@@ -123,24 +104,8 @@ declaration_problem :: proc(procedure: Procedure, path: []^ast.Node) -> refactor
 			return fmt.aprintf("'%s' is in a foreign block", name)
 		}
 	}
-	for attribute in procedure.declaration.attributes {
-		for element in attribute.elems {
-			key := element
-			if pair, is_pair := element.derived.(^ast.Field_Value); is_pair {
-				key = pair.field
-			}
-			ident := identifier_of(key)
-			if ident == nil {
-				continue
-			}
-			is_fixing := strings.has_prefix(ident.name, "objc_")
-			for fixing in FIXING_ATTRIBUTES {
-				is_fixing ||= ident.name == fixing
-			}
-			if is_fixing {
-				return fmt.aprintf("'%s' has the attribute '%s', which fixes how it is called", name, ident.name)
-			}
-		}
+	if attribute, is_fixing := syntax.fixing_attribute(procedure.declaration); is_fixing {
+		return fmt.aprintf("'%s' has the attribute '%s', which fixes how it is called", name, attribute)
 	}
 	return nil
 }
