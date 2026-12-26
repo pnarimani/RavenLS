@@ -239,25 +239,36 @@ fix_a_coroutine :: proc(recorder: ^Recorder, is_applied: bool) {
 		}
 		testkit.write_file(directory, "bench.odin", code_with_coroutines())
 	}
+	code := code_with_coroutines()
+	deferred := u32(strings.count(code[:strings.last_index(code, "defer delete(path)")], "\n"))
+	measure_a_fix(recorder, is_applied, {write_project, code, {deferred, 2}, "Allocate 'path'", "co.allocator()\""})
+}
+
+Measured_Fix :: struct {
+	prepare:     proc(directory: string),
+	code:        string,
+	cursor:      lsp.Position,
+	title:       string,
+	in_the_edit: string,
+}
+
+measure_a_fix :: proc(recorder: ^Recorder, is_applied: bool, fix: Measured_Fix) {
 	indexed := new(Indexed_Server)
-	start_indexed_server(indexed, write_project, resolves_later = true)
+	start_indexed_server(indexed, fix.prepare, resolves_later = true)
 	defer stop_indexed_server(indexed)
 	uri := strings.concatenate({indexed.uri, "/bench.odin"})
-	code := code_with_coroutines()
-	server.post(indexed.server, lsp.encode_notification("textDocument/didOpen", lsp.Did_Open_Params{{uri, "odin", 0, code}}))
-	deferred := u32(strings.count(code[:strings.last_index(code, "defer delete(path)")], "\n"))
+	server.post(indexed.server, lsp.encode_notification("textDocument/didOpen", lsp.Did_Open_Params{{uri, "odin", 0, fix.code}}))
 	for version := 1; next_sample(recorder); version += 1 {
 		context.allocator = context.temp_allocator
 		is_insertion := version % 2 == 1
 		change := lsp.Content_Change {
-			range = lsp.Range{{deferred + 1, 0}, {deferred + 1, 0 if is_insertion else 1}},
+			range = lsp.Range{{fix.cursor.line + 1, 0}, {fix.cursor.line + 1, 0 if is_insertion else 1}},
 			text  = "\t" if is_insertion else "",
 		}
 		edit := lsp.encode_notification("textDocument/didChange", lsp.Did_Change_Params{{uri, version}, {change}})
-		cursor := lsp.Position{deferred, 2}
 		params := lsp.Code_Action_Params {
 			text_document = {uri},
-			range         = {cursor, cursor},
+			range         = {fix.cursor, fix.cursor},
 		}
 		if !is_applied {
 			begin(recorder)
@@ -266,7 +277,7 @@ fix_a_coroutine :: proc(recorder: ^Recorder, is_applied: bool) {
 		ask(indexed, "textDocument/codeAction", params)
 		if !is_applied {
 			end(recorder)
-			recorder.is_failed ||= !strings.contains(indexed.answer, "Allocate 'path'")
+			recorder.is_failed ||= !strings.contains(indexed.answer, fix.title)
 			free_all(context.temp_allocator)
 			continue
 		}
@@ -275,13 +286,13 @@ fix_a_coroutine :: proc(recorder: ^Recorder, is_applied: bool) {
 		}
 		recorder.is_failed ||= !lsp.decode(indexed.answer, &offered)
 		for action in offered.result {
-			if strings.has_prefix(action.title, "Allocate 'path'") {
+			if strings.has_prefix(action.title, fix.title) {
 				begin(recorder)
 				ask(indexed, "codeAction/resolve", action)
 				end(recorder)
 			}
 		}
-		recorder.is_failed ||= !strings.contains(indexed.answer, "co.allocator()\"")
+		recorder.is_failed ||= !strings.contains(indexed.answer, fix.in_the_edit)
 		free_all(context.temp_allocator)
 	}
 }
