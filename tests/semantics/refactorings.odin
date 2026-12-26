@@ -288,7 +288,7 @@ apply_action :: proc(run: ^Run, path: string, range: lsp.Range, kind: string, ti
 		return
 	}
 	step = {path = path, before = make(map[string]string)}
-	if command, has_command := action.command.?; has_command && len(command.arguments) == 1 {
+	if command, has_command := resolved.command.?; has_command && len(command.arguments) == 1 {
 		step.position = position_of(command.arguments[0])
 	}
 	for uri, edits in edit.changes {
@@ -365,7 +365,7 @@ compare_meanings :: proc(run: ^Run, path, before: string, edits: []lsp.Text_Edit
 	for meaning in meant {
 		start := moved(spans[:], meaning.start) or_continue
 		target := meaning.target
-		if strings.has_suffix(meaning.path, path) {
+		if strings.has_suffix(testkit.slashed(meaning.path, context.temp_allocator), testkit.slashed(path, context.temp_allocator)) {
 			target = moved(spans[:], meaning.target) or_continue
 		}
 		found, is_found := now[start]

@@ -2,6 +2,7 @@ package workspace
 
 import "core:os"
 import "core:strings"
+import "core:time"
 import "core:unicode"
 import "core:unicode/utf8"
 
@@ -48,11 +49,17 @@ locate_config :: proc(roots: []string, file_path: string, allocator := context.a
 	return {path, directory, EMPTY_CONFIG}, true
 }
 
+@(private = "file")
+LONGEST_WAIT_TO_REPLACE :: 250 * time.Millisecond
+
 write_config :: proc(path, content: string) -> (problem: string) {
 	target := canonical_path(path, context.temp_allocator)
 	permissions: Maybe(os.Permissions)
 	if info, error := os.stat(target, context.temp_allocator); error == nil {
-		if .Write_User not_in info.mode {
+		if info.type == .Directory {
+			return "a folder has this name"
+		}
+		if is_read_only(target, info) {
 			return "the file is read-only"
 		}
 		permissions = info.mode
@@ -73,13 +80,26 @@ write_config :: proc(path, content: string) -> (problem: string) {
 		error = os.chmod(name, kept)
 	}
 	if error == nil {
-		error = os.rename(name, target)
+		error = replace_file(name, target)
 	}
 	if error != nil {
 		_ = os.remove(name)
 		return os.error_string(error)
 	}
 	return ""
+}
+
+@(private = "file")
+replace_file :: proc(source, target: string) -> os.Error {
+	started := time.tick_now()
+	for {
+		error := os.rename(source, target)
+		may_be_held_open := ODIN_OS == .Windows && error == .Permission_Denied
+		if !may_be_held_open || time.tick_since(started) > LONGEST_WAIT_TO_REPLACE {
+			return error
+		}
+		time.sleep(time.Millisecond)
+	}
 }
 
 @(private)

@@ -4,7 +4,7 @@ import "../../request"
 import "../../sema"
 import "../../workspace"
 import "core:odin/ast"
-import "core:strings"
+import "core:os"
 
 @(private)
 Classifier :: struct {
@@ -15,8 +15,10 @@ Classifier :: struct {
 @(private)
 classifier_for :: proc(ctx: ^request.Context) -> (classifier: Classifier) {
 	classifier.ctx = ctx
-	root := strings.trim_right(ctx.view.settings.odin_root, `/\`)
-	classifier.libraries = {strings.concatenate({root, "/base"}), strings.concatenate({root, "/core"})}
+	root := ctx.view.settings.odin_root
+	base, _ := os.join_path({root, "base"}, context.allocator)
+	core, _ := os.join_path({root, "core"}, context.allocator)
+	classifier.libraries = {base, core}
 	return
 }
 
@@ -91,8 +93,6 @@ is_bound_by_value :: proc(symbol: ^sema.Symbol) -> bool {
 	#partial switch node in symbol.node.derived {
 	case ^ast.Range_Stmt:
 		return symbol.index < len(node.vals) && !is_address(node.vals[symbol.index])
-	case ^ast.Unroll_Range_Stmt:
-		return true
 	case ^ast.Type_Switch_Stmt:
 		tag, is_tag := node.tag.derived.(^ast.Assign_Stmt)
 		return is_tag && len(tag.lhs) > 0 && !is_address(tag.lhs[0])

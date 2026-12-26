@@ -72,10 +72,10 @@ one_package_is_found_by_its_directory :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	indexed := start_index(t, LIBRARIES)
 	defer stop_index(indexed)
-	found, is_known := index.find_package(indexed.snapshot, "/odin/core/encoding/json")
+	found, is_known := index.find_package(indexed.snapshot, at("/odin/core/encoding/json"))
 	testing.expect(t, is_known)
 	testing.expect_value(t, found.import_path, "core:encoding/json")
-	_, is_known = index.find_package(indexed.snapshot, "/odin/core/nothing")
+	_, is_known = index.find_package(indexed.snapshot, at("/odin/core/nothing"))
 	testing.expect(t, !is_known)
 }
 

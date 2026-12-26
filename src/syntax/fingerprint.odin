@@ -1,5 +1,6 @@
 package syntax
 
+import "../trace"
 import "core:hash/xxhash"
 import "core:odin/ast"
 import "core:odin/tokenizer"
@@ -11,6 +12,7 @@ Fingerprint_Of :: enum {
 }
 
 fingerprint_of :: proc(file: ^File, of: Fingerprint_Of) -> u64 {
+	trace.zone("syntax: fingerprint", file.path)
 	Skipping :: struct {
 		of:      Fingerprint_Of,
 		skipped: [dynamic][2]int,

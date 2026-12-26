@@ -110,13 +110,17 @@ request_refusal :: proc(target: Target, method, new_name, source: string, loc: r
 
 @(private = "file")
 expect_reason :: proc(t: ^testing.T, message, reason: string, loc: runtime.Source_Code_Location) {
-	if message != "" && !strings.contains(message, reason) {
+	if message != "" && !strings.contains(slashed(message, context.temp_allocator), slashed(reason, context.temp_allocator)) {
 		report(t, loc, "refused for another reason.\nexpected: %s\nactual: %s", reason, message)
 	}
 }
 
 expect_quick_fix :: proc(target: Target, title: string, diff: string, is_open := true, solves := "", loc := #caller_location) {
 	expect_code_action(target, lsp.QUICK_FIX, title, diff, "", loc, is_open, solves)
+}
+
+expect_refused_quick_fix :: proc(target: Target, title, reason, source: string, loc := #caller_location) {
+	expect_refused_refactoring(target, title, reason, source, kind = lsp.QUICK_FIX, loc = loc)
 }
 
 expect_source_action :: proc(target: Target, kind, title, diff: string, loc := #caller_location) {
@@ -228,7 +232,7 @@ expect_refused_refactoring :: proc(target: Target, title: string, reason: string
 		return
 	}
 	if disabled, is_refused := action.disabled.?; is_refused {
-		if !strings.contains(disabled.reason, reason) {
+		if !strings.contains(slashed(disabled.reason, context.temp_allocator), slashed(reason, context.temp_allocator)) {
 			report(t, loc, "%q is refused for another reason.\nexpected: %s\nactual: %s", title, reason, disabled.reason)
 		}
 		return

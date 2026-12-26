@@ -2,6 +2,7 @@ package snapshot
 
 import "../index"
 import "../syntax"
+import "../trace"
 import "../workspace"
 import "base:runtime"
 import "core:slice"
@@ -18,6 +19,7 @@ View :: struct {
 }
 
 create :: proc(contents: View, allocator := context.allocator) -> ^View {
+	trace.zone("snapshot: create view")
 	view := new(View, allocator)
 	view^ = contents
 	view.open_files = slice.clone(contents.open_files, allocator)
@@ -32,6 +34,14 @@ create :: proc(contents: View, allocator := context.allocator) -> ^View {
 	view.allocator = allocator
 	view.reference_count = 1
 	return view
+}
+
+reconfigured :: proc(view: ^View, configuration: int) -> ^View {
+	trace.zone("snapshot: reconfigure")
+	contents := view^
+	contents.settings = workspace.settings_of_configuration(view.settings, configuration)
+	contents.listings = workspace.listings_for(view.listings, contents.settings.target)
+	return create(contents, view.allocator)
 }
 
 retain :: proc(view: ^View) -> ^View {

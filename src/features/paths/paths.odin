@@ -98,7 +98,7 @@ add_packages :: proc(search: ^Search, colon: int) {
 			continue
 		}
 		if pkg.is_in_workspace {
-			if path := workspace.relative_path(search.directory, pkg.link if pkg.link != "" else pkg.directory); matches(path, typed) && !(is_below && strings.has_prefix(path, "../")) && (typed != "" || pkg.import_path == "") {
+			if path, is_reachable := workspace.relative_path(search.directory, pkg.link if pkg.link != "" else pkg.directory); is_reachable && matches(path, typed) && !(is_below && strings.has_prefix(path, "../")) && (typed != "" || pkg.import_path == "") {
 				add_package(search, pkg, path, typed, range, "1")
 			}
 		}

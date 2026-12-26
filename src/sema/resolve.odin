@@ -90,11 +90,16 @@ resolve_node :: proc(c: ^Program, symbol: ^Symbol) {
 	case ^ast.Bit_Field_Field:
 		symbol.type = resolve_type(c, symbol.scope, node.type)
 	case ^ast.Range_Stmt:
+		if node.unroll && symbol.index == LANE_INDEX {
+			symbol.type = basic(.Int)
+			return
+		}
 		resolve_loop_variable(c, symbol, node.expr, len(node.vals))
-	case ^ast.Unroll_Range_Stmt:
-		resolve_loop_variable(c, symbol, node.expr, 2 if node.val1 != nil else 1)
 	}
 }
+
+@(private = "file")
+LANE_INDEX :: 2
 
 @(private = "file")
 is_named_by :: proc(type: ^Type, symbol: ^Symbol) -> bool {

@@ -29,11 +29,11 @@ parse_target :: proc(name: string) -> (target: Target, ok: bool) {
 	return target, target.os != .Unknown && target.arch != .Unknown
 }
 
-subtarget_of :: proc(settings: ^Settings) -> runtime.Odin_Platform_Subtarget_Type {
-	if settings.target.subtarget != .Default {
-		return settings.target.subtarget
+subtarget_of :: proc(configuration: ^Configuration) -> runtime.Odin_Platform_Subtarget_Type {
+	if configuration.target.subtarget != .Default {
+		return configuration.target.subtarget
 	}
-	for flag in settings.check_flags {
+	for flag in configuration.check_flags {
 		if strings.has_prefix(flag, SUBTARGET_FLAG) {
 			_, subtarget := parser.get_build_os_from_string(flag[len(SUBTARGET_FLAG) - 1:])
 			return subtarget

@@ -149,7 +149,7 @@ resolve_between_edits :: proc(recorder: ^Recorder, imports, code: string, target
 		testkit.write_file(directory, workspace.CONFIG_NAME, fmt.tprintf(`{{"odin_root": %q, "target": %q}}`, ODIN_ROOT, target))
 	}
 	write_app(directory, imports, code)
-	resolver := testkit.open_resolver(directory)
+	resolver := open_limited_resolver(directory)
 	defer testkit.close_resolver(resolver)
 	path := testkit.path_in(resolver.directory, "app_0.odin")
 	text := strings.clone(snapshot.hold_file(&resolver.files, path).text)

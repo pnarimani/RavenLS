@@ -3,6 +3,7 @@ package features
 import "../request"
 import "collections"
 import "completion"
+import "coroutine_fixes"
 import "default_context"
 import "definition"
 import "document_symbols"
@@ -30,6 +31,7 @@ import "workspace_symbols"
 ALL := []request.Feature{
 	collections.FEATURE,
 	completion.FEATURE,
+	coroutine_fixes.FEATURE,
 	default_context.FEATURE,
 	definition.FEATURE,
 	document_symbols.FEATURE,

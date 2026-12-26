@@ -154,7 +154,7 @@ describe_range :: proc(resolver: ^Resolver, file: ^syntax.File, range: Marked_Ra
 	if !is_declared {
 		return "unresolved", ""
 	}
-	path := strings.trim_prefix(site.file.path[min(len(resolver.directory), len(site.file.path)):], "/")
+	path := strings.trim_prefix(slashed(site.file.path[min(len(resolver.directory), len(site.file.path)):], context.temp_allocator), "/")
 	for place in definitions {
 		if place.path == path && place.start == site.start && place.end == site.end {
 			return range.label, place.name

@@ -4,6 +4,7 @@ import "../../cancellation"
 import "../../index"
 import "../../service"
 import "../../syntax"
+import "../../trace"
 import "../../workspace"
 import "core:os"
 import "core:strings"
@@ -88,6 +89,7 @@ Change_Reading :: struct {
 
 @(private = "file")
 read_changes :: proc(job: ^Update_Job, stop: ^cancellation.Token) {
+	trace.zone("indexing: read changes")
 	reading := Change_Reading {
 		job     = job,
 		visited = make(map[string]bool, context.temp_allocator),
@@ -105,10 +107,10 @@ read_changes :: proc(job: ^Update_Job, stop: ^cancellation.Token) {
 		case file != nil:
 			change(&reading, path)
 			if os.is_absolute_path(path) {
-				add_draft(&reading, file, place_of(job, path, directory_of(path)) or_else index.Place{directory = directory_of(path), is_in_workspace = true, is_outside = true})
+				add_draft(&reading, file, place_of(job, path, workspace.directory_of(path)) or_else index.Place{directory = workspace.directory_of(path), is_in_workspace = true, is_outside = true})
 			}
 		case strings.has_suffix(path, ".odin"):
-			read_again(&reading, path, directory_of(path))
+			read_again(&reading, path, workspace.directory_of(path))
 		case:
 			append(&directories, path)
 		}
@@ -128,6 +130,7 @@ read_changes :: proc(job: ^Update_Job, stop: ^cancellation.Token) {
 
 @(private = "file")
 publish_update :: proc(job: ^Update_Job, owner: ^service.Owner) {
+	trace.zone("indexing: publish update")
 	defer release_job(job)
 	indexing := job.indexing
 	if indexing.current != job.base || indexing.build != nil {
@@ -159,7 +162,7 @@ add_draft :: proc(reading: ^Change_Reading, file: ^syntax.File, place: index.Pla
 @(private = "file")
 read_again :: proc(reading: ^Change_Reading, path, directory: string) {
 	change(reading, path)
-	name := path[len(directory_of(path)):]
+	name := path[len(workspace.directory_of(path)):]
 	place, is_indexed := place_of(reading.job, path, directory)
 	if !is_indexed || strings.has_prefix(strings.trim_left(name, `/\`), ".") {
 		return
@@ -195,7 +198,7 @@ read_directories_again :: proc(reading: ^Change_Reading, directories: []string, 
 			append(&places, directory)
 		}
 		for collection in reading.job.settings.collections {
-			if _, is_inside := path_inside(directory, collection.path); is_inside && collection.path != directory {
+			if _, is_inside := index.path_inside(directory, collection.path); is_inside && collection.path != directory {
 				append(&places, collection.path)
 			}
 		}
@@ -204,7 +207,7 @@ read_directories_again :: proc(reading: ^Change_Reading, directories: []string, 
 		if !os.is_directory(directory) {
 			continue
 		}
-		for pkg in workspace.survey_packages(directory, stop, excluded = excluded_below(reading.job.settings, directory)) {
+		for pkg in workspace.survey_packages(directory, stop, excluded = index.excluded_below(reading.job.settings, directory)) {
 			for file in pkg.files {
 				append(&found, Found_File{file.path, pkg.directory})
 			}
@@ -242,45 +245,14 @@ place_of :: proc(job: ^Update_Job, path, directory: string) -> (place: index.Pla
 	place.directory = directory
 	longest := -1
 	for collection in job.settings.collections {
-		if name, is_inside := path_inside(collection.path, directory); is_inside && len(collection.path) > longest && !workspace.is_excluded(excluded_below(job.settings, collection.path), collection.path, directory) {
+		if name, is_inside := index.path_inside(collection.path, directory); is_inside && len(collection.path) > longest && !workspace.is_excluded(index.excluded_below(job.settings, collection.path), collection.path, directory) {
 			longest = len(collection.path)
-			place.import_path = import_path_of(collection.name, name, context.temp_allocator)
+			place.import_path = index.import_path_in(collection.name, name, context.temp_allocator)
 		}
 	}
 	for root in job.settings.roots {
-		_, is_inside := path_inside(root, directory)
+		_, is_inside := index.path_inside(root, directory)
 		place.is_in_workspace ||= is_inside && !workspace.is_excluded(job.settings.excluded, root, directory)
 	}
 	return place, place.import_path != "" || place.is_in_workspace
-}
-
-@(private)
-excluded_below :: proc(settings: ^workspace.Settings, directory: string) -> []string {
-	for root in settings.roots {
-		if _, is_inside := path_inside(root, directory); is_inside {
-			return settings.excluded
-		}
-	}
-	return nil
-}
-
-@(private = "file")
-path_inside :: proc(root, directory: string) -> (inside: string, ok: bool) {
-	if !strings.has_prefix(directory, root) {
-		return "", false
-	}
-	rest := directory[len(root):]
-	if rest == "" {
-		return "", true
-	}
-	if rest[0] != '/' && rest[0] != '\\' {
-		return "", false
-	}
-	inside, _ = strings.replace_all(rest[1:], `\`, "/", context.temp_allocator)
-	for folder in strings.split(inside, "/", context.temp_allocator) {
-		if strings.has_prefix(folder, ".") {
-			return "", false
-		}
-	}
-	return inside, true
 }

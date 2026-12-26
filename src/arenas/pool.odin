@@ -1,5 +1,6 @@
 package arenas
 
+import "../trace"
 import "base:runtime"
 import "base:sanitizer"
 import "core:mem/virtual"
@@ -7,6 +8,7 @@ import "core:sync"
 
 IS_QUARANTINING :: .Address in ODIN_SANITIZER_FLAGS
 QUARANTINE_SIZE :: 64
+NEVER_RELEASED :: "an arena was never released"
 
 Kind :: enum {
 	Contiguous,
@@ -37,6 +39,9 @@ init :: proc(pool: ^Pool, limits: Limits, allocator := context.allocator) {
 }
 
 destroy :: proc(pool: ^Pool) {
+	when ODIN_DEBUG {
+		assert(live_count(pool) == 0, NEVER_RELEASED)
+	}
 	give_back_free(pool)
 	delete(pool.free)
 	for arena in pool.released {
@@ -44,6 +49,10 @@ destroy :: proc(pool: ^Pool) {
 		destroy_arena(pool, arena)
 	}
 	delete(pool.released)
+}
+
+keep_at_most :: proc(pool: ^Pool, bytes: uint) {
+	sync.atomic_store(&pool.limits.keep_bytes, bytes)
 }
 
 give_back_free :: proc(pool: ^Pool) {
@@ -62,6 +71,7 @@ acquire :: proc(pool: ^Pool) -> ^virtual.Arena {
 			return pop(&pool.free)
 		}
 	}
+	trace.zone("arenas: reserve")
 	arena := new(virtual.Arena, pool.allocator)
 	error: virtual.Allocator_Error
 	switch pool.limits.kind {
@@ -92,11 +102,14 @@ live_count :: proc(pool: ^Pool) -> int {
 
 @(private)
 recycle :: proc(pool: ^Pool, arena: ^virtual.Arena) -> bool {
+	trace.zone("arenas: recycle")
+	trace.note("arenas: used bytes", int(arena.total_used))
 	virtual.arena_free_all(arena)
-	if arena.curr_block == nil || arena.kind == .Growing && arena.curr_block.reserved > pool.limits.keep_bytes {
+	keep_bytes := sync.atomic_load(&pool.limits.keep_bytes)
+	if arena.curr_block == nil || arena.kind == .Growing && arena.curr_block.reserved > keep_bytes {
 		return false
 	}
-	virtual.arena_trim(arena, pool.limits.keep_bytes)
+	virtual.arena_trim(arena, keep_bytes)
 	sync.guard(&pool.mutex)
 	if len(pool.free) == pool.limits.max_free {
 		return false
@@ -132,6 +145,7 @@ quarantine :: proc(pool: ^Pool, arena: ^virtual.Arena) {
 
 @(private)
 destroy_arena :: proc(pool: ^Pool, arena: ^virtual.Arena) {
+	trace.zone("arenas: destroy")
 	virtual.arena_destroy(arena)
 	free(arena, pool.allocator)
 }

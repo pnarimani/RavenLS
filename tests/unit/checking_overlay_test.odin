@@ -145,8 +145,11 @@ only_the_user_may_read_unsaved_text :: proc(t: ^testing.T) {
 	main := syntax.create(&trial.pool, "/game/main.odin", 1, "package game\n")
 	defer syntax.release(main)
 	path, _ := checking.write_overlay(&trial.overlay, {main})
-	info, _ := os.stat(os.dir(path), context.temp_allocator)
-	testing.expect_value(t, info.mode & os.Permissions_All, os.Permissions{.Read_User, .Write_User, .Execute_User})
+	testing.expect(t, os.is_directory(os.dir(path)))
+	when ODIN_OS != .Windows {
+		info, _ := os.stat(os.dir(path), context.temp_allocator)
+		testing.expect_value(t, info.mode & os.Permissions_All, os.Permissions{.Read_User, .Write_User, .Execute_User})
+	}
 }
 
 @(test)
@@ -165,8 +168,8 @@ text_left_behind_by_servers_that_are_gone_is_removed :: proc(t: ^testing.T) {
 	testkit.write_file(parent, "other-2147483600-1/1.odin", "package game\n")
 	link, _ := os.join_path({parent, "ravenls-2147483600-link"}, context.allocator)
 	inner_link, _ := os.join_path({parent, "ravenls-2147483600-1", "link"}, context.allocator)
-	testing.expect(t, os.symlink(elsewhere, link) == nil)
-	testing.expect(t, os.symlink(elsewhere, inner_link) == nil)
+	testing.expect(t, testkit.create_link(elsewhere, link) == nil)
+	testing.expect(t, testkit.create_link(elsewhere, inner_link) == nil)
 
 	checking.remove_leftovers(parent)
 

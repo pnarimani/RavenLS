@@ -5,6 +5,7 @@ import "../../index"
 import "../../service"
 import "../../snapshot"
 import "../../syntax"
+import "../../trace"
 import "../../workspace"
 import "core:slice"
 import "core:strings"
@@ -69,6 +70,7 @@ settings_changed :: proc(data: rawptr, owner: ^service.Owner, settings: ^workspa
 
 @(private)
 rebuild :: proc(indexing: ^Indexing, owner: ^service.Owner) {
+	trace.zone("indexing: rebuild")
 	if indexing.build != nil {
 		cancellation.cancel(&indexing.build.token)
 		release_build(indexing.build)
@@ -100,6 +102,7 @@ file_changed :: proc(data: rawptr, owner: ^service.Owner, path: string) {
 
 @(private)
 replace_index :: proc(indexing: ^Indexing, owner: ^service.Owner, next: ^index.Snapshot) {
+	trace.zone("indexing: replace index")
 	if indexing.current != nil {
 		index.release(indexing.current)
 	}

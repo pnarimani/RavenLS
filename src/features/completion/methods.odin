@@ -6,6 +6,7 @@ import "../../lsp"
 import "../../request"
 import "../../sema"
 import "../../syntax"
+import "../../trace"
 import "../../workspace"
 import "core:odin/ast"
 import "core:slice"
@@ -23,9 +24,6 @@ TYPED_TO_LOOK_FAR :: 2
 
 @(private = "file")
 LOAD_BUDGET :: 384 << 10
-
-@(private = "file")
-KEPT_AFTER_METHODS :: 80 << 20
 
 @(private = "file")
 AFTER_ALL_MEMBERS :: -4 * index.CLASS
@@ -85,10 +83,10 @@ Receiver :: struct {
 
 @(private)
 offer_methods :: proc(c: ^Completer, expression: ^ast.Expr) {
+	trace.zone("completion: offer methods")
 	if c.slot != .Member || !can_hold_a_call(c, expression) || c.ctx.client.keeps_text && is_followed_by(c, "(") || !is_index_ready(c) {
 		return
 	}
-	sema.keep_at_most(c.session, KEPT_AFTER_METHODS)
 	receiver: Receiver
 	receiver.start, receiver.end = expression.pos.offset, expression.end.offset
 	receiver.analysis = sema.receiver_between(c.session, c.ctx.file, receiver.start, receiver.end) or_else {}
@@ -112,6 +110,8 @@ offer_methods :: proc(c: ^Completer, expression: ^ast.Expr) {
 		collect_matches(c, &receiver, "cstring", &methods, &seen)
 	}
 	collect_builtins(c, &receiver, &methods)
+	trace.note("completion: methods matched", len(methods))
+	trace.begin("completion: sort methods")
 	slice.sort_by(methods[:], proc(a, b: Method) -> bool {
 		if a.score != b.score {
 			return a.score > b.score
@@ -124,6 +124,7 @@ offer_methods :: proc(c: ^Completer, expression: ^ast.Expr) {
 		}
 		return a.declaration.path < b.declaration.path
 	})
+	trace.end()
 	offer_best(c, &receiver, methods[:])
 }
 
@@ -305,10 +306,11 @@ is_float :: proc(name: string) -> bool {
 
 @(private = "file")
 collect_matches :: proc(c: ^Completer, receiver: ^Receiver, form: string, methods: ^[dynamic]Method, seen: ^map[Declared]bool) {
+	trace.zone("completion: collect matches", form)
 	query := index.Receiver_Query{type = form, from = c.ctx.file.path, pattern = &c.pattern}
 	for &match in index.procedures_accepting(c.ctx.view.index, query, &c.ctx.cancellation, context.temp_allocator) {
 		declared := Declared{match.path, match.name_start}
-		if declared in seen || !is_offerable(c, receiver, &match.declaration) || !can_adjust(receiver, match.adjustment) || fails_beyond_the_checker(receiver, &match) {
+		if declared in seen || !is_offerable(c, receiver, &match.declaration) || !can_adjust(receiver, match.adjustment) || fails_beyond_the_checker(receiver, &match) || !request.compiles_here(c.ctx, &match.declaration) {
 			continue
 		}
 		if receiver.needs_value && match.kind == .Procedure && gives_nothing(match.signature) {
@@ -547,9 +549,20 @@ position_of :: proc(receiver: ^Receiver, declaration: ^index.Declaration) -> (po
 }
 
 @(private = "file")
+folder_depth :: proc(path: string) -> int {
+	depth := 0
+	for i in 0 ..< len(path) {
+		if path[i] == '/' || ODIN_OS == .Windows && path[i] == '\\' {
+			depth += 1
+		}
+	}
+	return depth
+}
+
+@(private = "file")
 folders_of :: proc(pkg: ^index.Package) -> i32 {
 	if pkg.is_in_workspace {
-		return i32(strings.count(pkg.directory, "/"))
+		return i32(folder_depth(pkg.directory))
 	}
 	return i32(strings.count(pkg.import_path, "/")) + (100 if strings.has_prefix(pkg.import_path, "core:") else 200)
 }
@@ -559,6 +572,7 @@ BUILTINS := [][]string{{"len"}, {"cap"}, {"abs"}, {"min", "b"}, {"max", "b"}, {"
 
 @(private = "file")
 collect_builtins :: proc(c: ^Completer, receiver: ^Receiver, methods: ^[dynamic]Method) {
+	trace.zone("completion: collect builtins")
 	declarations: []index.Declaration
 	for builtin in BUILTINS {
 		name := builtin[0]
@@ -644,7 +658,9 @@ has_capacity :: proc(type: ^sema.Type) -> bool {
 
 @(private = "file")
 offer_best :: proc(c: ^Completer, receiver: ^Receiver, methods: []Method) {
+	trace.zone("completion: offer best")
 	offered, checked, loading := 0, 0, 0
+	defer trace.note("completion: methods checked", checked)
 	for &method in methods {
 		if offered == MAX_METHODS || checked == MAX_CHECKS || cancellation.is_cancelled(&c.ctx.cancellation) {
 			c.is_incomplete = true
@@ -699,6 +715,9 @@ offer_method :: proc(c: ^Completer, receiver: ^Receiver, method: ^Method, requir
 		candidate.detail = "builtin"
 	case:
 		access := access_to(c, &declaration.pkg)
+		if access.name == "" {
+			return
+		}
 		qualifier = strings.concatenate({access.name, "."})
 		candidate.needed = access.needed
 		candidate.detail = access.source

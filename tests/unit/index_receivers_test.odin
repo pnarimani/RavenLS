@@ -8,6 +8,11 @@ import "core:testing"
 
 @(private = "file")
 expect_methods :: proc(t: ^testing.T, source: string, query: index.Receiver_Query, expected: []string, loc := #caller_location) {
+	query := query
+	query.type = native_text(query.type)
+	if query.from != "" {
+		query.from = at(query.from)
+	}
 	context.allocator = context.temp_allocator
 	indexed := start_index(t, source, loc = loc)
 	defer stop_index(indexed)
@@ -403,7 +408,7 @@ merged_edits_keep_what_is_known_about_types :: proc(t: ^testing.T) {
 	for i in 0 ..< 4 {
 		change_in_index(indexed, "game/player.odin", fmt.tprintf("package game\n\nheal :: proc(amount: int) {{}}\nedit :: %d\n", i))
 	}
-	testing.expect_value(t, len(index.procedures_accepting(indexed.snapshot, {type = `"/work/game".Player`})), 1)
+	testing.expect_value(t, len(index.procedures_accepting(indexed.snapshot, {type = native_text(`"/work/game".Player`)})), 1)
 	testing.expect_value(t, len(index.procedures_accepting(indexed.snapshot, {type = "i32"})), 1)
 	testing.expect_value(t, len(index.procedures_accepting(indexed.snapshot, {type = "int"})), 0)
 }
@@ -414,7 +419,7 @@ another_name_leads_to_its_latest_type :: proc(t: ^testing.T) {
 	indexed := start_index(t, "\n=== main.odin\npackage main\n\nA :: struct {}\nB :: struct {}\ntake_a :: proc(a: A) {}\ntake_b :: proc(b: B) {}\n=== name.odin\npackage main\n\nName :: A\n")
 	defer stop_index(indexed)
 	change_in_index(indexed, "name.odin", "package main\n\nName :: B\n")
-	found := index.procedures_accepting(indexed.snapshot, {type = `"/work".Name`})
+	found := index.procedures_accepting(indexed.snapshot, {type = native_text(`"/work".Name`)})
 	testing.expect_value(t, len(found), 1)
 	testing.expect_value(t, found[0].name, "take_b")
 }

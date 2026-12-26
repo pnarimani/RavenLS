@@ -38,6 +38,34 @@ jobs:
       - uses: ./.github/actions/odin
       - run: .github/run.sh make ${{ matrix.suite }} PART=${{ matrix.part }}
 
+  windows:
+    name: windows ${{ matrix.suite }}${{ matrix.part && format(' {0}', matrix.part) }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {suite: unit}
+          - {suite: integration, part: 1/2}
+          - {suite: integration, part: 2/2}
+          - {suite: e2e}
+          - {suite: libraries}
+          - {suite: semantics}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Allow symbolic links without administrator rights
+        shell: pwsh
+        run: New-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' -Name AllowDevelopmentWithoutDevLicense -PropertyType DWord -Value 1 -Force | Out-Null
+      - name: Install make
+        shell: pwsh
+        run: choco install make --yes --no-progress
+      - uses: ./.github/actions/odin
+      - run: bash .github/run.sh make ${{ matrix.suite }} PART=${{ matrix.part }}
+
   neovim:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

@@ -1,6 +1,7 @@
 package completion
 
 import "../../syntax"
+import "../../trace"
 import "core:odin/ast"
 import "core:odin/tokenizer"
 import "core:strings"
@@ -64,6 +65,12 @@ OPERATORS := []Keyword{{"or_else", ""}, {"or_return", ""}, {"in", ""}, {"not_in"
 LABELLED := []Keyword{{"for", "for $1 {\n\t$0\n}"}, {"switch", "switch $1 {\n$0\n}"}, {"if", "if $1 {\n\t$0\n}"}}
 
 @(private = "file", rodata)
+UNROLLED := []Keyword{{"for", "for $1 in $2 {\n\t$0\n}"}}
+
+@(private = "file", rodata)
+UNROLLED_ONCE := []Keyword{{"for", "for $1 {\n\t$0\n}"}}
+
+@(private = "file", rodata)
 IN_LOOPS := []Keyword{{"or_break", ""}, {"or_continue", ""}}
 
 @(private = "file", rodata)
@@ -80,12 +87,15 @@ DYNAMIC := []Keyword{{"dynamic", ""}}
 
 @(private)
 offer_keywords :: proc(c: ^Completer) {
+	trace.zone("completion: offer keywords")
 	switch c.slot {
 	case .Top_Level:
 		offer_words(c, TOP_LEVEL if has_package(c) else PACKAGE)
 	case .Statement:
 		offer_words(c, STATEMENTS, STATEMENT_BONUS)
 		offer_jumps(c)
+	case .Unrolled_Loop:
+		offer_words(c, UNROLLED_ONCE if is_unrolled_once(&c.code) else UNROLLED, STATEMENT_BONUS)
 	case .Else:
 		offer_words(c, AFTER_ELSE)
 	case .Definition:
@@ -111,7 +121,7 @@ offer_keywords :: proc(c: ^Completer) {
 		if innermost(c).bracket == .Top && !has_libraries(c) {
 			offer_words(c, IMPORT)
 		}
-	case .None, .Procedure_Name, .Break, .Continue, .Member, .Method, .Selector, .Directive, .Attribute, .Text:
+	case .None, .Unroll_Count, .Unroll_Argument, .Unroll_Value, .Procedure_Name, .Break, .Continue, .Member, .Method, .Selector, .Directive, .Attribute, .Text:
 	}
 }
 
@@ -145,7 +155,7 @@ offer_word :: proc(c: ^Completer, name: string) {
 	offer(c, {label = name, kind = .Keyword}, STATEMENT_BONUS)
 }
 
-@(private = "file")
+@(private)
 is_line_done :: proc(c: ^Completer) -> bool {
 	rest := c.text[c.end:]
 	line_end := strings.index_byte(rest, '\n')
@@ -232,6 +242,7 @@ is_in :: proc(c: ^Completer, owner: tokenizer.Token_Kind) -> bool {
 
 @(private)
 offer_labels :: proc(c: ^Completer) {
+	trace.zone("completion: offer labels")
 	path := syntax.path_at(c.ctx.file, c.lexemes[len(c.lexemes) - 1].start, context.temp_allocator)
 	order: i32
 	#reverse for node in path {
@@ -243,8 +254,6 @@ offer_labels :: proc(c: ^Completer) {
 		case ^ast.For_Stmt:
 			label, is_loop = statement.label, true
 		case ^ast.Range_Stmt:
-			label, is_loop = statement.label, true
-		case ^ast.Unroll_Range_Stmt:
 			label, is_loop = statement.label, true
 		case ^ast.Switch_Stmt:
 			label = statement.label

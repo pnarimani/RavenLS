@@ -1,12 +1,12 @@
 package index
 
+import "../syntax"
 import "../workspace"
 import "core:odin/ast"
 import "core:reflect"
 import "core:slice"
 import "core:strconv"
 
-@(private)
 Truth :: enum {
 	Unknown,
 	False,
@@ -26,6 +26,50 @@ Value :: union {
 
 @(private = "file")
 MAX_STEPS :: 1_000
+
+truth_along :: proc(file: ^syntax.File, path: []^ast.Node, settings: ^workspace.Settings) -> (truth: Truth, is_branched: bool) {
+	collector := Collector {
+		file     = file,
+		tree     = syntax.tree(file),
+		settings = settings,
+	}
+	truth = .True
+	for node, i in path {
+		choice := node.derived.(^ast.When_Stmt) or_continue
+		if i + 1 >= len(path) {
+			continue
+		}
+		taken: Truth
+		switch path[i + 1] {
+		case cast(^ast.Node)choice.body:
+			taken = truth_of(&collector, choice.cond)
+		case cast(^ast.Node)choice.else_stmt:
+			taken = opposite_of(truth_of(&collector, choice.cond))
+		case:
+			continue
+		}
+		is_branched = true
+		if taken == .False {
+			return .False, true
+		}
+		if taken == .Unknown {
+			truth = .Unknown
+		}
+	}
+	return
+}
+
+@(private = "file")
+opposite_of :: proc(truth: Truth) -> Truth {
+	switch truth {
+	case .True:
+		return .False
+	case .False:
+		return .True
+	case .Unknown:
+	}
+	return .Unknown
+}
 
 @(private)
 truth_of :: proc(collector: ^Collector, condition: ^ast.Expr) -> Truth {

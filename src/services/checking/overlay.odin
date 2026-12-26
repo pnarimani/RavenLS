@@ -1,6 +1,7 @@
 package checking
 
 import "../../syntax"
+import "../../trace"
 import "base:runtime"
 import "core:fmt"
 import "core:math/rand"
@@ -37,6 +38,8 @@ destroy_overlay :: proc(overlay: ^Overlay) {
 }
 
 write_overlay :: proc(overlay: ^Overlay, files: []^syntax.File) -> (index_path: string, ok: bool) {
+	trace.zone("checking: write overlay")
+	trace.note("checking: unsaved files", len(files))
 	if len(files) == 0 && overlay.directory == "" {
 		return "", true
 	}

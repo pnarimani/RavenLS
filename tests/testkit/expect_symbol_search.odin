@@ -3,6 +3,7 @@ package testkit
 import "../../src/lsp"
 import "../../src/text"
 import "core:fmt"
+import "core:os"
 import "core:strings"
 import "core:time"
 
@@ -30,7 +31,7 @@ search_symbols :: proc(client: ^Client, query: string) -> (lines: []string, ok: 
 	lines = make([]string, len(symbols))
 	for symbol, i in symbols {
 		path := document_path(client, symbol.location.uri)
-		code := read_file("/", path) if strings.has_prefix(path, "/") else code_at(client, path)
+		code := read_absolute(path) if os.is_absolute_path(path) else code_at(client, path)
 		starts := text.line_starts(code)
 		start := text.offset_at(code, starts, symbol.location.range.start, client.encoding)
 		end := text.offset_at(code, starts, symbol.location.range.end, client.encoding)

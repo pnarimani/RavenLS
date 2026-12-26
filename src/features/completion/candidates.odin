@@ -4,6 +4,7 @@ import "../../index"
 import "../../lsp"
 import "../../request"
 import "../../sema"
+import "../../trace"
 import "core:fmt"
 import "core:slice"
 import "core:strings"
@@ -38,6 +39,7 @@ Completer :: struct {
 	purpose:       Slot,
 	expected:      ^sema.Type,
 	is_key:        bool,
+	restriction:   Restriction,
 	pattern:       index.Pattern,
 	candidates:    [dynamic]Candidate,
 	visible:       []sema.Visible_Name,
@@ -56,7 +58,7 @@ score_of :: proc(c: ^Completer, name: string) -> (score: i32, is_match: bool) {
 
 offer :: proc(c: ^Completer, candidate: Candidate, bonus: i32 = 0) {
 	score, is_match := score_of(c, candidate.filter if candidate.filter != "" else candidate.label)
-	if !is_match {
+	if !is_match || !admits(c, candidate) {
 		return
 	}
 	added := candidate
@@ -71,12 +73,16 @@ offer :: proc(c: ^Completer, candidate: Candidate, bonus: i32 = 0) {
 }
 
 finish :: proc(c: ^Completer) -> (list: lsp.Completion_List) {
+	trace.zone("completion: finish")
+	trace.note("completion: candidates", len(c.candidates))
+	trace.begin("completion: sort")
 	slice.sort_by(c.candidates[:], proc(a, b: Candidate) -> bool {
 		if a.score != b.score {
 			return a.score > b.score
 		}
 		return a.order < b.order if a.order != b.order else a.label < b.label
 	})
+	trace.end()
 	list.is_incomplete = c.is_incomplete || len(c.candidates) > MAX_ITEMS
 	list.items = make([]lsp.Completion_Item, min(len(c.candidates), MAX_ITEMS))
 	range := request.range_of(c.ctx, c.ctx.file, c.start, c.end)

@@ -53,7 +53,7 @@ use_imports :: proc(ctx: ^Context, file: ^syntax.File, directories: []string) ->
 	for directory, i in directories {
 		if directory not_in used.known {
 			pkg := find_package(ctx, directory) or_continue
-			name, needed := name_new_import(ctx, file, &used, pkg)
+			name, needed := name_new_import(ctx, file, &used, pkg) or_continue
 			used.taken[name] = true
 			used.known[directory] = name
 			append(&wanted, needed)
@@ -85,17 +85,18 @@ read_import_names :: proc(ctx: ^Context, file: ^syntax.File) -> (used: Import_Na
 	return
 }
 
-name_new_import :: proc(ctx: ^Context, file: ^syntax.File, used: ^Import_Names, pkg: index.Package) -> (name: string, needed: New_Import) {
+name_new_import :: proc(ctx: ^Context, file: ^syntax.File, used: ^Import_Names, pkg: index.Package) -> (name: string, needed: New_Import, ok: bool) {
+	path := path_to_package(ctx, file, pkg) or_return
 	name = pkg.import_name if pkg.import_name != "" else pkg.name
 	if name in used.taken {
 		name = strings.concatenate({qualifier_of(pkg.import_path if pkg.import_path != "" else pkg.directory), "_", name})
 	}
-	return name, {path_to_package(ctx, file, pkg), name if name != pkg.import_name else ""}
+	return name, {path, name if name != pkg.import_name else ""}, true
 }
 
-path_to_package :: proc(ctx: ^Context, file: ^syntax.File, pkg: index.Package) -> string {
+path_to_package :: proc(ctx: ^Context, file: ^syntax.File, pkg: index.Package) -> (path: string, ok: bool) {
 	if pkg.import_path != "" {
-		return pkg.import_path
+		return pkg.import_path, true
 	}
 	own_directory := workspace.directory_in_editor(ctx.view.sources, ctx.view.settings, file, context.temp_allocator)
 	return workspace.relative_path(own_directory, pkg.link if pkg.link != "" else pkg.directory)

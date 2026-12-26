@@ -509,7 +509,7 @@ with_other_gaps :: proc(code: string, keeps_indentation := false) -> string {
 	result := strings.builder_make(0, len(code) * 2)
 	state: tokenizer.Tokenizer
 	tokenizer.init(&state, code, "", nil)
-	random := u32(len(code))
+	random := u32(len(code) - strings.count(code, "\r"))
 	end := 0
 	for {
 		token := tokenizer.scan(&state)
@@ -553,10 +553,20 @@ difference_between :: proc(old_code, new_code: string, may_reorder := false) -> 
 	if len(new_words) > len(old_words) {
 		return "there are more words than before"
 	}
-	if tree_of(old_code) != tree_of(new_code) {
+	if tree_of(without_indentation(old_code)) != tree_of(without_indentation(new_code)) {
 		return "the tree is different"
 	}
 	return ""
+}
+
+@(private = "file")
+without_indentation :: proc(code: string) -> string {
+	result := strings.builder_make(0, len(code))
+	rest := code
+	for line in strings.split_lines_after_iterator(&rest) {
+		strings.write_string(&result, strings.trim_left(line, " \t"))
+	}
+	return strings.to_string(result)
 }
 
 @(private = "file")

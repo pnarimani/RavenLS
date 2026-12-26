@@ -1511,3 +1511,57 @@ renaming_at_a_declaration_in_a_tagged_library_file_reaches_the_program :: proc(t
 +heal :: proc() {}
 `)
 }
+
+@(test)
+rename_ignores_broken_files_that_cannot_see_the_symbol :: proc(t: ^testing.T) {
+	expect_rename(t, "restore", `
+=== game/player.odin
+ package game
+
+-he<|>al :: proc() {}
++restore :: proc() {}
+=== tools/broken.odin
+ package tools
+
+ heal :: proc( {
+`)
+}
+
+@(test)
+rename_refuses_broken_files_that_can_see_the_symbol :: proc(t: ^testing.T) {
+	expect_refused_rename(t, "restore", "a syntax error in tools/broken.odin", `
+=== game/player.odin
+package game
+
+he<|>al :: proc() {}
+=== tools/broken.odin
+package tools
+
+broken := )
+
+import "../game"
+
+main :: proc() { game.heal() }
+`)
+}
+
+@(test)
+rename_of_a_field_still_sees_generic_code_that_never_imports_its_type :: proc(t: ^testing.T) {
+	expect_refused_rename(t, "extent", "depends on a type parameter", `
+=== shapes/shapes.odin
+package shapes
+
+Shape :: struct { si<|>ze: int }
+=== measure/measure.odin
+package measure
+
+measure :: proc(thing: $T) -> int { return thing.size }
+=== app/app.odin
+package app
+
+import "../measure"
+import "../shapes"
+
+main :: proc() { _ = measure.measure(shapes.Shape{}) }
+`)
+}

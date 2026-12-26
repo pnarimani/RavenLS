@@ -162,12 +162,12 @@ drop_test :: proc(t: rawptr) {}
 drop_builtin :: proc() {}
 Drop :: struct {}
 === render/windows.odin
-#+build windows
+#+build ` + OTHER_BUILD_TAG + `
 package render
 
 drop_window :: proc() {}
 === only_windows/a.odin
-#+build windows
+#+build ` + OTHER_BUILD_TAG + `
 package only_windows
 
 drop_everything :: proc() {}

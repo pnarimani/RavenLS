@@ -2,6 +2,7 @@ package workspace
 
 import "../arenas"
 import "../format"
+import "../trace"
 import "core:encoding/json"
 import "core:fmt"
 import "core:mem/virtual"
@@ -9,6 +10,7 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:sync"
+import "core:time"
 
 CONFIG_NAME :: "ravenls.json"
 
@@ -28,43 +30,63 @@ Define :: struct {
 	value: string,
 }
 
+Check_Delay :: struct {
+	plugged_in: Maybe(time.Duration),
+	battery:    Maybe(time.Duration),
+}
+
 Settings :: struct {
-	roots:           []string,
-	odin_root:       string,
-	collections:     []Collection,
-	target:          Target,
-	defines:         []Define,
-	check_flags:     []string,
-	style:           format.Style,
-	excluded:        []string,
-	hints:           Inlay_Hints,
-	greys_inactive:  bool,
-	problems:        []string,
-	is_readable:     bool,
-	arena:           ^virtual.Arena,
-	pool:            ^arenas.Pool,
-	reference_count: int,
+	roots:                  []string,
+	odin_root:              string,
+	collections:            []Collection,
+	aliases:                []Root_Alias,
+	using configuration:    Configuration,
+	configurations:         []Configuration,
+	project_count:          int,
+	variants:               []^Settings,
+	owner:                  ^Settings,
+	configuration_index:    int,
+	style:                  format.Style,
+	excluded:               []string,
+	hints:                  Inlay_Hints,
+	greys_inactive:         bool,
+	warns_about_coroutines: bool,
+	check_delay:            Check_Delay,
+	problems:               []string,
+	is_readable:            bool,
+	arena:                  ^virtual.Arena,
+	pool:                   ^arenas.Pool,
+	reference_count:        int,
 }
 
 @(private)
 Config_File :: struct {
-	odin_root:          string,
-	collections:        map[string]string,
-	target:             string,
-	defines:            map[string]json.Value,
-	check_flags:        []string,
-	format:             Format_Config,
-	exclude:            []string,
-	inlay_hints:        Inlay_Hints_Config,
-	grey_inactive_code: bool,
+	odin_root:             string,
+	collections:           map[string]string,
+	target:                string,
+	defines:               map[string]json.Value,
+	check_flags:           []string,
+	profiles:              map[string]Profile_Config,
+	default_profile:       string,
+	format:                Format_Config,
+	exclude:               []string,
+	inlay_hints:           Inlay_Hints_Config,
+	grey_inactive_code:    bool,
+	warn_about_coroutines: bool,
+	check_delay:           json.Value,
 }
 
 @(private = "file")
+LONGEST_CHECK_DELAY :: 5_000
+
+@(private = "file")
 DEFAULT_CONFIG :: Config_File {
-	grey_inactive_code = true,
+	grey_inactive_code    = true,
+	warn_about_coroutines = true,
 }
 
 load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
+	trace.zone("workspace: load settings")
 	arena := arenas.acquire(pool)
 	context.allocator = virtual.arena_allocator(arena)
 	settings := new(Settings)
@@ -86,9 +108,11 @@ load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
 	}
 
 	environment_root := os.get_env("ODIN_ROOT", context.temp_allocator)
-	root_problem: string
 	configured_root := join(config_directory, config.odin_root) if config.odin_root != "" else ""
-	settings.odin_root, root_problem = find_odin_root(configured_root, environment_root)
+	aliases := make([dynamic]Root_Alias)
+	odin_root, root_problem := find_odin_root(configured_root, environment_root)
+	settings.odin_root = odin_root.canonical
+	keep_drive(&aliases, odin_root)
 	if root_problem != "" {
 		append(&problems, root_problem)
 	}
@@ -101,26 +125,62 @@ load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
 			append(&problems, fmt.aprintf("%s: unknown target %q", CONFIG_NAME, config.target))
 		}
 	}
-	settings.collections = list_collections(settings.odin_root, config_directory, config.collections)
+	settings.collections = list_collections(settings.odin_root, config_directory, config.collections, &aliases)
+	settings.aliases = aliases[:]
 	settings.defines = list_defines(config.defines, &problems)
 	settings.check_flags = config.check_flags
-	settings.target.subtarget = subtarget_of(settings)
+	set_up_configurations(settings, config.profiles, config.default_profile, &problems)
 	settings.style = read_style(config.format, &problems)
 	settings.excluded = list_excluded(config_directory, config.exclude)
 	settings.hints = read_hints(config.inlay_hints)
 	settings.greys_inactive = config.grey_inactive_code
+	settings.warns_about_coroutines = config.warn_about_coroutines
+	settings.check_delay = read_check_delay(config.check_delay, &problems)
 	settings.problems = problems[:]
+	create_variants(settings)
 	return settings
 }
 
+@(private = "file")
+read_check_delay :: proc(value: json.Value, problems: ^[dynamic]string) -> (delay: Check_Delay) {
+	places, has_places := value.(json.Object)
+	if !has_places {
+		both := read_delay("check_delay", value, problems)
+		return {both, both}
+	}
+	for name in places {
+		if name != "plugged_in" && name != "battery" {
+			append(problems, fmt.aprintf("%s: unknown setting \"check_delay.%s\"", CONFIG_NAME, name))
+		}
+	}
+	delay.plugged_in = read_delay("check_delay.plugged_in", places["plugged_in"], problems)
+	delay.battery = read_delay("check_delay.battery", places["battery"], problems)
+	return
+}
+
+@(private = "file")
+read_delay :: proc(name: string, value: json.Value, problems: ^[dynamic]string) -> Maybe(time.Duration) {
+	if is_unset(value) {
+		return nil
+	}
+	number, is_number := whole_number(value)
+	if !is_number || number < 0 || number > LONGEST_CHECK_DELAY {
+		append(problems, fmt.aprintf("%s: setting %q must be between 0 and %d", CONFIG_NAME, name, LONGEST_CHECK_DELAY))
+		return nil
+	}
+	return time.Duration(number) * time.Millisecond
+}
+
 retain_settings :: proc(settings: ^Settings) -> ^Settings {
-	sync.atomic_add(&settings.reference_count, 1)
+	owner := settings.owner if settings.owner != nil else settings
+	sync.atomic_add(&owner.reference_count, 1)
 	return settings
 }
 
 release_settings :: proc(settings: ^Settings) {
-	if sync.atomic_sub(&settings.reference_count, 1) == 1 {
-		arenas.release(settings.pool, settings.arena)
+	owner := settings.owner if settings.owner != nil else settings
+	if sync.atomic_sub(&owner.reference_count, 1) == 1 {
+		arenas.release(owner.pool, owner.arena)
 	}
 }
 
@@ -147,7 +207,8 @@ import_path_of :: proc(settings: ^Settings, directory: string, allocator := cont
 	if best.name == "" {
 		return ""
 	}
-	folder := strings.trim_prefix(directory[len(best.path):], "/")
+	rest, _ := inside_of(directory, best.path)
+	folder, _ := strings.replace_all(rest, `\`, "/", context.temp_allocator)
 	return strings.concatenate({best.name, ":", folder if folder != "" else "."}, allocator)
 }
 
@@ -169,26 +230,27 @@ is_library :: proc(settings: ^Settings, directory: string) -> bool {
 }
 
 is_inside :: proc(path, directory: string) -> bool {
-	return directory != "" && strings.has_prefix(path, directory) && (len(path) == len(directory) || path[len(directory)] == '/')
+	_, ok := inside_of(path, directory)
+	return ok
 }
 
-find_odin_root :: proc(configured, environment: string, allocator := context.allocator) -> (root: string, problem: string) {
+find_odin_root :: proc(configured, environment: string, allocator := context.allocator) -> (root: Root_Alias, problem: string) {
 	if configured != "" {
 		if !is_odin_root(configured) {
-			return "", fmt.aprintf("%s: %q is not an Odin installation", CONFIG_NAME, configured, allocator = allocator)
+			return {}, fmt.aprintf("%s: %q is not an Odin installation", CONFIG_NAME, configured, allocator = allocator)
 		}
-		return join(configured, "", allocator), ""
+		return alias_of(join(configured, "", allocator), allocator), ""
 	}
 	if environment != "" && is_odin_root(environment) {
-		return join(environment, "", allocator), ""
+		return alias_of(join(environment, "", allocator), allocator), ""
 	}
 	state, output, errors, error := os.process_exec({command = {"odin", "root"}}, context.temp_allocator)
 	_ = errors
 	reported := strings.trim_space(string(output))
 	if error != nil || !state.success || !is_odin_root(reported) {
-		return "", strings.clone("could not find Odin: put odin on the PATH, or set ODIN_ROOT or \"odin_root\" in " + CONFIG_NAME, allocator)
+		return {}, strings.clone("could not find Odin: put odin on the PATH, or set ODIN_ROOT or \"odin_root\" in " + CONFIG_NAME, allocator)
 	}
-	return join(reported, "", allocator), ""
+	return alias_of(join(reported, "", allocator), allocator), ""
 }
 
 @(private)
@@ -228,10 +290,12 @@ parse_config :: proc(content: []byte, problems: ^[dynamic]string) -> (config: Co
 }
 
 @(private = "file")
-list_collections :: proc(odin_root, config_directory: string, configured: map[string]string) -> []Collection {
+list_collections :: proc(odin_root, config_directory: string, configured: map[string]string, aliases: ^[dynamic]Root_Alias) -> []Collection {
 	collections := make([dynamic]Collection)
 	for name, path in configured {
-		append(&collections, Collection{name, canonical_path(join(config_directory, path))})
+		folder := alias_of(join(config_directory, path))
+		append(&collections, Collection{name, folder.canonical})
+		keep_drive(aliases, folder)
 	}
 	if odin_root != "" {
 		for name in ([]string{"base", "core", "vendor", "shared"}) {
@@ -247,6 +311,18 @@ list_collections :: proc(odin_root, config_directory: string, configured: map[st
 }
 
 @(private = "file")
+alias_of :: proc(given: string, allocator := context.allocator) -> Root_Alias {
+	return {given, canonical_path(given, allocator)}
+}
+
+@(private = "file")
+keep_drive :: proc(aliases: ^[dynamic]Root_Alias, folder: Root_Alias) {
+	if !strings.equal_fold(volume_of(folder.given), volume_of(folder.canonical)) {
+		append(aliases, folder)
+	}
+}
+
+@(private = "file")
 list_excluded :: proc(config_directory: string, configured: []string) -> []string {
 	excluded := make([]string, len(configured))
 	for folder, i in configured {
@@ -256,7 +332,7 @@ list_excluded :: proc(config_directory: string, configured: []string) -> []strin
 	return excluded
 }
 
-@(private = "file")
+@(private)
 list_defines :: proc(configured: map[string]json.Value, problems: ^[dynamic]string) -> []Define {
 	defines := make([dynamic]Define)
 	for name, value in configured {

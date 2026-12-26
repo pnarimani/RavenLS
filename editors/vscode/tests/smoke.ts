@@ -235,15 +235,16 @@ const featureChecks: Record<string, (feature: Feature, place: Place) => Promise<
 			if (at < 0) {
 				return offered.map(({ title }) => title).join('\n');
 			}
+			const resolved = await ask<vscode.CodeAction[]>('vscode.executeCodeActionProvider', document.uri, selection, extract, at + 1);
+			const action = resolved[at];
+			if (action?.edit === undefined || action.command === undefined) {
+				return `${feature.title} comes without an edit and a command`;
+			}
 			editor.selection = selection;
+			renamed = '';
 			if (at === 0) {
 				await vscode.commands.executeCommand('editor.action.codeAction', { kind: extract, apply: 'first' });
 			} else {
-				const resolved = await ask<vscode.CodeAction[]>('vscode.executeCodeActionProvider', document.uri, selection, extract, at + 1);
-				const action = resolved[at];
-				if (action?.edit === undefined || action.command === undefined) {
-					return `${feature.title} comes without an edit and a command`;
-				}
 				await vscode.workspace.applyEdit(action.edit);
 				await vscode.commands.executeCommand(action.command.command, ...action.command.arguments ?? []);
 			}

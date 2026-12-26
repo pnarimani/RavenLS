@@ -24,8 +24,8 @@ SMALL_SEARCH_TEXT :: 512 << 10
 
 @(private)
 METHODS := []request.Method {
-	request.method("textDocument/prepareRename", prepare_rename),
-	request.method("textDocument/rename", rename, stale = .Cancel_For_Any_Document),
+	request.method("textDocument/prepareRename", prepare_rename, follows = .Branch),
+	request.method("textDocument/rename", rename, stale = .Cancel_For_Any_Document, follows = .Branch),
 }
 
 @(private)

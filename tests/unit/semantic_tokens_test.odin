@@ -272,7 +272,8 @@ remembered_tokens_belong_to_one_file_and_the_oldest_are_forgotten :: proc(t: ^te
 	request.init_token_results(&results)
 	defer request.destroy_token_results(&results)
 	context.allocator = context.temp_allocator
-	ctx := request.Context{results = &results}
+	shared := request.Shared{results = &results}
+	ctx := request.Context{shared = &shared}
 	first := request.remember_tokens(&ctx, "file:///first.odin", {1, 2, 3, 4, 5})
 	_, of_another := request.recall_tokens(&ctx, "file:///second.odin", first)
 	testing.expect(t, !of_another, "a result of another file was recalled")
@@ -291,7 +292,8 @@ a_cancelled_request_keeps_the_result_the_editor_has :: proc(t: ^testing.T) {
 	request.init_token_results(&results)
 	defer request.destroy_token_results(&results)
 	context.allocator = context.temp_allocator
-	ctx := request.Context{results = &results}
+	shared := request.Shared{results = &results}
+	ctx := request.Context{shared = &shared}
 	first := request.remember_tokens(&ctx, "file:///first.odin", {1, 2, 3, 4, 5})
 	cancellation.cancel(&ctx.cancellation)
 	testing.expect_value(t, request.remember_tokens(&ctx, "file:///first.odin", {1, 2, 3, 4, 5}), "")

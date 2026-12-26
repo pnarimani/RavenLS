@@ -236,6 +236,9 @@ PROVEN_PACKAGES := []string{"core/strings", "core/math/linalg", "core/bytes", "c
 ODIN_FAILS_TO_COMPILE_PSEUDO_INVERSE :: "Undeclared name: matrix_inverse_generic"
 
 @(private = "file")
+MIN_DURATION_HAS_NO_ABSOLUTE :: "from 'abs(MIN_DURATION)' cannot be represented"
+
+@(private = "file")
 RECEIVERS_PER_PACKAGE :: 40
 
 @(private = "file")
@@ -388,11 +391,17 @@ filled :: proc(written: string) -> (result: string, has_unnamed: bool) {
 	b := strings.builder_make()
 	rest := written
 	for len(rest) > 0 {
-		at := strings.index_byte(rest, '$')
+		at := strings.index_any(rest, "$\\")
 		if at < 0 || at + 1 >= len(rest) {
 			break
 		}
 		strings.write_string(&b, rest[:at])
+		if rest[at] == '\\' {
+			is_escape := strings.index_byte("$}\\", rest[at + 1]) >= 0
+			strings.write_string(&b, rest[at + 1:at + 2] if is_escape else rest[at:at + 2])
+			rest = rest[at + 2:]
+			continue
+		}
 		if rest[at + 1] == '{' {
 			close := strings.index_byte(rest[at:], '}')
 			strings.write_string(&b, "{}")
@@ -596,7 +605,7 @@ verify :: proc(t: ^testing.T, name, directory: string, files: []Source_File, acc
 			}
 			key := fmt.aprintf("%s: %s -> %s: %s", name, item.spot.value, strings.trim_space(item.written), message)
 			switch {
-			case is_about_the_statement(message) || is_at_a_filler(item.written, column):
+			case is_about_the_statement(message) || is_at_a_filler(item.written, column) || strings.contains(message, MIN_DURATION_HAS_NO_ABSOLUTE):
 			case item.is_grouped && strings.contains(item.written, "{}"):
 				unclear[fmt.aprintf("%d:%d", file_number, line)] = true
 			case strings.contains(item.written, "{}") && is_about_missing_arguments(message):

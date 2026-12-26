@@ -6,6 +6,7 @@ import "../lsp"
 import "../request"
 import "../service"
 import "../snapshot"
+import "../trace"
 import "core:mem/virtual"
 import "core:strings"
 import "core:sync"
@@ -18,9 +19,11 @@ Job :: struct {
 	method: request.Method,
 	params: string,
 	path:   string,
+	shared: request.Shared,
 	ctx:    request.Context,
 
 	is_large: bool,
+	arrived:  trace.Moment,
 }
 
 @(private)
@@ -33,7 +36,8 @@ Running_Requests :: struct {
 MAX_RUNNING_REQUESTS :: 10_000
 
 @(private)
-start_job :: proc(server: ^Server, method: request.Method, message: lsp.Message, arena: ^virtual.Arena) {
+start_job :: proc(server: ^Server, method: request.Method, message: lsp.Message, arena: ^virtual.Arena, arrived: trace.Moment) {
+	trace.zone("server: start job", method.name)
 	context.allocator = virtual.arena_allocator(arena)
 	job := new(Job)
 	job.server = server
@@ -41,10 +45,11 @@ start_job :: proc(server: ^Server, method: request.Method, message: lsp.Message,
 	job.id = message.id
 	job.method = method
 	job.params = message.params
+	job.arrived = arrived
 	if method.needs_document {
 		job.path = document_path_in(server, message.params)
 	}
-	request.begin(&job.ctx, &server.state.client, snapshot.retain(current_view(server)), &server.semantics, &server.providers)
+	request.begin(&job.ctx, &job.shared, &server.state.client, snapshot.retain(current_view(server)), &server.semantics, &server.providers)
 	job.ctx.output = {server, send_from_request, change_from_request}
 	job.ctx.turns = {job, take_turn}
 	job.ctx.results = &server.results
@@ -74,6 +79,7 @@ cancel_by_id :: proc(running: ^Running_Requests, id: lsp.Request_Id) {
 
 @(private)
 cancel_stale :: proc(running: ^Running_Requests, path: string) {
+	trace.zone("server: cancel stale", path)
 	sync.guard(&running.mutex)
 	for job in running.jobs {
 		if job.method.stale == .Cancel_For_Any_Document || job.method.stale == .Cancel && job.path == path {
@@ -133,6 +139,7 @@ discard_change :: proc(data: rawptr) {
 @(private)
 run_job :: proc(data: rawptr) {
 	job := (^Job)(data)
+	trace.zone("server: run job", job.method.name)
 	server := job.server
 	arena := job.arena
 	context.allocator = virtual.arena_allocator(arena)
@@ -143,6 +150,7 @@ run_job :: proc(data: rawptr) {
 	}
 	remove_job(&server.running, job)
 	send(server, response)
+	trace.note_since("server: answered after, µs", job.arrived)
 	request.end(&job.ctx)
 	had_turn, turn := job.ctx.has_turn, job.ctx.turn
 	arenas.release(&server.messages, arena)

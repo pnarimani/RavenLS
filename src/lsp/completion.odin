@@ -85,6 +85,7 @@ Completion_Item :: struct {
 	commit_characters:     []string `json:"commitCharacters,omitempty"`,
 	data:                  json.Value `json:"data,omitempty"`,
 	provider:              Maybe(int) `json:"-"`,
+	configuration:         int `json:"-"`,
 }
 
 Completion_Label_Details :: struct {

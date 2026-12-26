@@ -64,10 +64,14 @@ fail_to_offer :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> 
 
 @(private = "file")
 connect_providers :: proc(t: ^testing.T, features: []request.Feature) -> ^testkit.Client {
+	return connect_providers_to(t, "package game\n", features)
+}
+
+connect_providers_to :: proc(t: ^testing.T, source: string, features: []request.Feature) -> ^testkit.Client {
 	options := testkit.default_options()
 	options.features = features
 	options.services = nil
-	return connect(t, "package game\n", options)
+	return connect(t, source, options)
 }
 
 @(private = "file")
@@ -326,6 +330,45 @@ code_actions_are_resolved_by_the_provider_that_made_them :: proc(t: ^testing.T) 
 	testing.expect(t, fix.command == nil)
 	finished, _ := testkit.request_result(client, "codeAction/resolve", actions[1], lsp.Code_Action)
 	testing.expect_value(t, finished.command.?.title, "later")
+}
+
+@(private = "file")
+offer_lazily_with_command :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> []lsp.Code_Action {
+	command := lsp.Command{"Rename", "test.rename", slice.clone([]json.Value{json.String("here")})}
+	return slice.clone([]lsp.Code_Action{{title = "Extract", kind = lsp.REFACTOR, command = command, data = json.String("later")}})
+}
+
+@(private = "file")
+keep_action :: proc(ctx: ^request.Context, action: lsp.Code_Action) -> lsp.Code_Action {
+	return action
+}
+
+@(test)
+the_command_of_a_lazy_code_action_comes_with_its_resolution :: proc(t: ^testing.T) {
+	for resolves_commands in ([]bool{true, false}) {
+		options := testkit.default_options()
+		options.features = {{code_actions = {offer = offer_lazily_with_command, resolve = keep_action}}}
+		options.services = nil
+		options.resolves_no_commands = !resolves_commands
+		client := connect(t, "package game\n", options)
+		defer testkit.disconnect(client)
+		actions, _ := testkit.request_result(client, "textDocument/codeAction", lsp.Code_Action_Params{text_document = document_params(client, "main.odin").text_document}, []lsp.Code_Action)
+		if !testing.expect_value(t, len(actions), 1) {
+			return
+		}
+		testing.expect_value(t, actions[0].command == nil, resolves_commands)
+		resolved, _ := testkit.request_result(client, "codeAction/resolve", actions[0], lsp.Code_Action)
+		again, _ := testkit.request_result(client, "codeAction/resolve", resolved, lsp.Code_Action)
+		for answer in ([]lsp.Code_Action{resolved, again}) {
+			command, has_command := answer.command.?
+			if !testing.expect(t, has_command, "the resolved action has no command") {
+				continue
+			}
+			testing.expect_value(t, command.title, "Rename")
+			testing.expect_value(t, command.command, "test.rename")
+			testing.expect_value(t, len(command.arguments), 1)
+		}
+	}
 }
 
 @(private = "file")

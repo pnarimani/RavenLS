@@ -4,7 +4,8 @@ import "core:strings"
 
 Indexed_File :: struct {
 	path:      string,
-	is_active: bool,
+	is_active:  bool,
+	is_generic: bool,
 }
 
 @(private = "file")
@@ -23,7 +24,7 @@ files_mentioning :: proc(snapshot: ^Snapshot, name: string, allocator := context
 				continue
 			}
 			if may_contain(segment.filters[file.first_filter:][:file.filter_length], hash) {
-				append(&found, Indexed_File{text_of(segment, file.path), file.is_active})
+				append(&found, Indexed_File{text_of(segment, file.path), file.is_active, file.is_generic})
 			}
 		}
 	}

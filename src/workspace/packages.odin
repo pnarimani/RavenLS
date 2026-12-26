@@ -1,6 +1,7 @@
 package workspace
 
 import "../cancellation"
+import "../trace"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -24,7 +25,7 @@ list_package_files :: proc(directory: string, target: Target, allocator := conte
 	files := make([dynamic]string, allocator)
 	canonical_directory := canonical_path(directory, context.temp_allocator)
 	for entry in read_directory(canonical_directory) {
-		if is_package_file(entry.name, target) && type_of_entry(canonical_directory, entry) == .Regular {
+		if is_package_file(entry.name, target) && is_file_entry(canonical_directory, entry) {
 			append(&files, path_of_entry(canonical_directory, entry, allocator))
 		}
 	}
@@ -42,6 +43,7 @@ list_packages :: proc(root: string, stop: ^cancellation.Token = nil, allocator :
 }
 
 survey_packages :: proc(root: string, stop: ^cancellation.Token = nil, allocator := context.allocator, excluded: []string = nil) -> []Surveyed_Package {
+	trace.zone("workspace: survey packages", root)
 	search := Package_Search {
 		stop     = stop,
 		excluded = excluded,
@@ -73,7 +75,7 @@ collect_packages :: proc(search: ^Package_Search, directory, name: string) {
 	allocator := search.packages.allocator
 	files := make([dynamic]Package_File, allocator)
 	for entry in entries {
-		if strings.has_suffix(entry.name, ".odin") && !strings.has_prefix(entry.name, ".") && type_of_entry(directory, entry) == .Regular {
+		if strings.has_suffix(entry.name, ".odin") && !strings.has_prefix(entry.name, ".") && is_file_entry(directory, entry) {
 			append(&files, Package_File{path_of_entry(directory, entry, allocator), int(entry.size)})
 		}
 	}
@@ -100,6 +102,17 @@ type_of_entry :: proc(directory: string, entry: os.File_Info) -> os.File_Type {
 	}
 	followed, error := os.stat(join(directory, entry.name, context.temp_allocator), context.temp_allocator)
 	return .Undetermined if error != nil else followed.type
+}
+
+@(private)
+is_file_entry :: proc(directory: string, entry: os.File_Info) -> bool {
+	#partial switch type_of_entry(directory, entry) {
+	case .Regular:
+		return true
+	case .Undetermined:
+		return entry.type != .Symlink
+	}
+	return false
 }
 
 @(private)

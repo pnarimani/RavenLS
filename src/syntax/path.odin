@@ -1,5 +1,6 @@
 package syntax
 
+import "../trace"
 import "core:odin/ast"
 
 path_at :: proc(file: ^File, offset: int, allocator := context.allocator, bodies := PARSE_AGAIN) -> []^ast.Node {
@@ -28,6 +29,7 @@ path_at :: proc(file: ^File, offset: int, allocator := context.allocator, bodies
 		return visitor
 	}
 
+	trace.zone("syntax: path at", file.path)
 	search := Search {
 		offset = offset,
 		path   = make([dynamic]^ast.Node, 0, 16, allocator),
@@ -147,8 +149,6 @@ first_offset :: proc(node: ^ast.Node) -> int {
 	case ^ast.For_Stmt:
 		leading = value.label
 	case ^ast.Range_Stmt:
-		leading = value.label
-	case ^ast.Inline_Range_Stmt:
 		leading = value.label
 	case ^ast.Switch_Stmt:
 		leading = value.label

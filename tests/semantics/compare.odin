@@ -109,6 +109,9 @@ ask_compiler :: proc(directory, target: string, error_text: ^string = nil, flags
 	if export.unmarshal_semantics(content, &answers) != nil {
 		return {}, "the export is unreadable"
 	}
+	for &file in answers.files {
+		file, _ = os.clean_path(file, context.allocator)
+	}
 	return
 }
 
@@ -288,7 +291,7 @@ is_same_number :: proc(ours, theirs: string) -> bool {
 
 @(private)
 base_name :: proc(path: string) -> string {
-	return path[strings.last_index_byte(path, '/') + 1:]
+	return os.base(path)
 }
 
 @(private = "file")

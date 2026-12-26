@@ -2,15 +2,18 @@ package workspace
 
 import "../arenas"
 import "../syntax"
+import "../trace"
 import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:sync"
 
-DEFAULT_SOURCE_BUDGET :: 64 << 20
+DEFAULT_SOURCE_BUDGET :: 256 << 20
 
 @(private = "file")
 GROWTH_BETWEEN_SEARCHES :: 16
+@(private = "file")
+FILES_IN_BATCH :: 16
 
 Root_Alias :: struct {
 	given:     string,
@@ -23,11 +26,12 @@ Sources :: struct {
 	mutex:      sync.Mutex,
 	aliases:    [dynamic]Root_Alias,
 	renames:    int,
-	files:      map[string]Source,
+	files:      map[string]^Source,
+	oldest:     ^Source,
+	newest:     ^Source,
 	loaded:     int,
 	searches:   int,
 	full_until: int,
-	clock:      int,
 	changes:    map[string]int,
 	edits:      Edits,
 }
@@ -46,24 +50,30 @@ limit_sources :: proc(sources: ^Sources, budget: int) {
 
 @(private)
 Source :: struct {
-	file:      ^syntax.File,
-	stamp:     Stamp,
-	memory:    int,
-	last_used: int,
+	file:   ^syntax.File,
+	stamp:  Stamp,
+	racy:   bool,
+	memory: int,
+	older:  ^Source,
+	newer:  ^Source,
+}
+
+@(private = "file")
+Surplus :: struct {
+	files: [FILES_IN_BATCH]^syntax.File,
+	count: int,
 }
 
 init_sources :: proc(sources: ^Sources, pool: ^arenas.Pool, budget := DEFAULT_SOURCE_BUDGET, allocator := context.allocator) {
 	sources.pool = pool
 	sources.budget = budget
-	sources.files = make(map[string]Source, allocator)
+	sources.files = make(map[string]^Source, allocator)
 	sources.aliases = make([dynamic]Root_Alias, allocator)
 	sources.changes = make(map[string]int, allocator)
 }
 
 destroy_sources :: proc(sources: ^Sources) {
-	for _, source in sources.files {
-		syntax.release(source.file)
-	}
+	forget_every_source(sources)
 	delete(sources.files)
 	forget_aliases(sources)
 	delete(sources.aliases)
@@ -83,10 +93,17 @@ use_aliases :: proc(sources: ^Sources, aliases: []Root_Alias) {
 		append(&sources.aliases, Root_Alias{strings.clone(alias.given, sources.aliases.allocator), strings.clone(alias.canonical, sources.aliases.allocator)})
 	}
 	sources.renames += 1
+	forget_every_source(sources)
+}
+
+@(private = "file")
+forget_every_source :: proc(sources: ^Sources) {
 	for _, source in sources.files {
 		syntax.release(source.file)
+		free(source, sources.files.allocator)
 	}
 	clear(&sources.files)
+	sources.oldest, sources.newest = nil, nil
 	sources.loaded = 0
 	sources.full_until = 0
 }
@@ -101,6 +118,7 @@ forget_aliases :: proc(sources: ^Sources) {
 }
 
 load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
+	trace.zone("workspace: load source", path)
 	if sources.edits.beneath != nil {
 		return load_edited(sources, path)
 	}
@@ -112,19 +130,26 @@ load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
 
 	renames: int
 	{
+		trace.begin("workspace: lock sources")
 		sync.guard(&sources.mutex)
+		trace.end()
 		if file := find_current(sources, path, stamp); file != nil {
 			return syntax.retain(file)
 		}
 		renames = sources.renames
 	}
+	read_at := read_clock()
 	file := read_from_disk(sources.pool, path, uri_in_editor(sources, path, context.temp_allocator))
 	if file == nil {
 		return nil
 	}
 	syntax.skip_bodies(file)
 
+	surplus: Surplus
+	defer release_surplus(&surplus)
+	trace.begin("workspace: lock sources")
 	sync.guard(&sources.mutex)
+	trace.end()
 	if sources.renames != renames {
 		return file
 	}
@@ -132,11 +157,19 @@ load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
 		syntax.release(file)
 		return syntax.retain(winner)
 	}
+	if known := sources.files[path]; known != nil && known.racy && known.file.text == file.text {
+		unlink(sources, known)
+		link_as_newest(sources, known)
+		known.stamp = stamp
+		known.racy = is_racy(stamp, read_at)
+		syntax.release(file)
+		return syntax.retain(known.file)
+	}
 	if path in sources.files {
 		record_change(sources, path)
 	}
 	remove_source(sources, path)
-	keep_source(sources, file, stamp)
+	keep_source(sources, file, stamp, is_racy(stamp, read_at), &surplus)
 	return syntax.retain(file)
 }
 
@@ -153,22 +186,32 @@ load_edited :: proc(sources: ^Sources, path: string) -> ^syntax.File {
 		return load_source(sources.edits.beneath, path)
 	}
 	syntax.skip_bodies(file)
+	surplus: Surplus
+	defer release_surplus(&surplus)
 	sync.guard(&sources.mutex)
-	keep_source(sources, file, {})
+	keep_source(sources, file, {}, false, &surplus)
 	return syntax.retain(file)
 }
 
 @(private = "file")
-keep_source :: proc(sources: ^Sources, file: ^syntax.File, stamp: Stamp) {
-	sources.clock += 1
-	sources.files[file.path] = {file, stamp, 0, sources.clock}
-	measure_source(sources, &sources.files[file.path])
-	evict_least_used(sources, file)
+keep_source :: proc(sources: ^Sources, file: ^syntax.File, stamp: Stamp, racy: bool, surplus: ^Surplus) {
+	source := new(Source, sources.files.allocator)
+	source.file = file
+	source.stamp = stamp
+	source.racy = racy
+	sources.files[file.path] = source
+	link_as_newest(sources, source)
+	measure_source(sources, source)
+	evict_least_used(sources, file, surplus)
 }
 
 return_source :: proc(sources: ^Sources, file: ^syntax.File) {
+	surplus: Surplus
+	defer release_surplus(&surplus)
+	trace.begin("workspace: lock sources")
 	sync.guard(&sources.mutex)
-	source := &sources.files[file.path]
+	trace.end()
+	source := sources.files[file.path]
 	is_known := source != nil && source.file == file
 	if !is_known && sources.edits.beneath != nil {
 		return_source(sources.edits.beneath, file)
@@ -182,14 +225,20 @@ return_source :: proc(sources: ^Sources, file: ^syntax.File) {
 		if !syntax.is_shared(file) {
 			sources.full_until = 0
 		}
-		evict_least_used(sources, file)
+		evict_least_used(sources, file, &surplus)
 	}
 }
 
 forget_source :: proc(sources: ^Sources, path: string) {
-	sync.guard(&sources.mutex)
-	record_change(sources, path)
-	remove_source(sources, path)
+	file: ^syntax.File
+	{
+		sync.guard(&sources.mutex)
+		record_change(sources, path)
+		file = take_source(sources, path)
+	}
+	if file != nil {
+		syntax.release(file)
+	}
 }
 
 @(private = "file")
@@ -222,8 +271,7 @@ loaded_memory :: proc(sources: ^Sources) -> int {
 uri_in_editor :: proc(sources: ^Sources, path: string, allocator := context.allocator) -> string {
 	sync.guard(&sources.mutex)
 	for alias in sources.aliases {
-		if strings.has_prefix(path, alias.canonical) && (len(path) == len(alias.canonical) || path[len(alias.canonical)] == '/') {
-			given := strings.concatenate({alias.given, path[len(alias.canonical):]}, context.temp_allocator)
+		if given, is_moved := move_path(path, alias.canonical, alias.given, context.temp_allocator); is_moved {
 			return uri_from_path(given, allocator)
 		}
 	}
@@ -247,11 +295,18 @@ directory_in_editor :: proc(sources: ^Sources, settings: ^Settings, file: ^synta
 with_canonical_root :: proc(sources: ^Sources, path: string, allocator := context.allocator) -> string {
 	sync.guard(&sources.mutex)
 	for alias in sources.aliases {
-		if is_inside(path, alias.given) {
-			return strings.concatenate({alias.canonical, path[len(alias.given):]}, allocator)
+		if canonical, is_moved := move_path(path, alias.given, alias.canonical, allocator); is_moved {
+			return canonical
 		}
 	}
 	return path
+}
+
+@(private = "file")
+move_path :: proc(path, from, to: string, allocator := context.allocator) -> (moved: string, ok: bool) {
+	rest := inside_of(path, from) or_return
+	needs_separator := rest != "" && !is_slash(to[len(to) - 1])
+	return strings.concatenate({to, os.Path_Separator_String if needs_separator else "", rest}, allocator), true
 }
 
 @(private = "file")
@@ -267,12 +322,12 @@ record_change :: proc(sources: ^Sources, path: string) {
 
 @(private = "file")
 find_current :: proc(sources: ^Sources, path: string, stamp: Stamp) -> ^syntax.File {
-	source := &sources.files[path]
-	if source == nil || source.stamp != stamp {
+	source := sources.files[path]
+	if source == nil || source.stamp != stamp || source.racy {
 		return nil
 	}
-	sources.clock += 1
-	source.last_used = sources.clock
+	unlink(sources, source)
+	link_as_newest(sources, source)
 	return source.file
 }
 
@@ -285,27 +340,105 @@ measure_source :: proc(sources: ^Sources, source: ^Source) {
 
 @(private = "file")
 remove_source :: proc(sources: ^Sources, path: string) {
-	if source, loaded := sources.files[path]; loaded {
-		delete_key(&sources.files, path)
-		sources.loaded -= source.memory
-		syntax.release(source.file)
+	if file := take_source(sources, path); file != nil {
+		syntax.release(file)
 	}
 }
 
 @(private = "file")
-evict_least_used :: proc(sources: ^Sources, newest: ^syntax.File) {
-	for sources.loaded > max(sources.budget, sources.full_until) {
-		sources.searches += 1
-		oldest: Source
-		for _, source in sources.files {
-			if source.file != newest && !syntax.is_shared(source.file) && (oldest.file == nil || source.last_used < oldest.last_used) {
-				oldest = source
-			}
+take_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
+	source := sources.files[path]
+	if source == nil {
+		return nil
+	}
+	file := source.file
+	delete_key(&sources.files, path)
+	unlink(sources, source)
+	sources.loaded -= source.memory
+	free(source, sources.files.allocator)
+	return file
+}
+
+@(private = "file")
+link_as_newest :: proc(sources: ^Sources, source: ^Source) {
+	source.older, source.newer = sources.newest, nil
+	if sources.newest != nil {
+		sources.newest.newer = source
+	} else {
+		sources.oldest = source
+	}
+	sources.newest = source
+}
+
+@(private = "file")
+unlink :: proc(sources: ^Sources, source: ^Source) {
+	if source.older != nil {
+		source.older.newer = source.newer
+	} else {
+		sources.oldest = source.newer
+	}
+	if source.newer != nil {
+		source.newer.older = source.older
+	} else {
+		sources.newest = source.older
+	}
+	source.older, source.newer = nil, nil
+}
+
+trim_sources :: proc(sources: ^Sources) {
+	trace.zone("workspace: trim sources")
+	{
+		sync.guard(&sources.mutex)
+		sources.full_until = 0
+	}
+	is_done := false
+	for !is_done {
+		surplus: Surplus
+		{
+			sync.guard(&sources.mutex)
+			evict_least_used(sources, nil, &surplus)
 		}
-		if oldest.file == nil {
+		release_surplus(&surplus)
+		is_done = surplus.count < FILES_IN_BATCH
+	}
+}
+
+@(private = "file")
+release_surplus :: proc(surplus: ^Surplus) {
+	for file in surplus.files[:surplus.count] {
+		syntax.release(file)
+	}
+}
+
+@(private = "file")
+evict_least_used :: proc(sources: ^Sources, newest: ^syntax.File, surplus: ^Surplus) {
+	for surplus.count < FILES_IN_BATCH && sources.loaded > max(sources.budget, sources.full_until) {
+		trace.zone("workspace: evict least used")
+		sources.searches += 1
+		unused := find_oldest_unused(sources, newest)
+		if unused == nil {
 			sources.full_until = sources.loaded + sources.budget / GROWTH_BETWEEN_SEARCHES
 			return
 		}
-		remove_source(sources, oldest.file.path)
+		surplus.files[surplus.count] = take_source(sources, unused.file.path)
+		surplus.count += 1
 	}
+}
+
+@(private = "file")
+find_oldest_unused :: proc(sources: ^Sources, newest: ^syntax.File) -> ^Source {
+	for _ in 0 ..< len(sources.files) {
+		source := sources.oldest
+		if source.file != newest && !syntax.is_shared(source.file) {
+			return source
+		}
+		unlink(sources, source)
+		link_as_newest(sources, source)
+	}
+	return nil
+}
+
+source_budget :: proc(sources: ^Sources) -> int {
+	sync.guard(&sources.mutex)
+	return sources.budget
 }

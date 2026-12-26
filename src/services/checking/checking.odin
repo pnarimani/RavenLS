@@ -1,12 +1,15 @@
 package checking
 
+import "../../compiler"
 import "../../arenas"
 import "../../cancellation"
 import "../../lsp"
+import "../../machine"
 import "../../service"
 import "../../snapshot"
 import "../../syntax"
 import "../../threads"
+import "../../trace"
 import "../../workspace"
 import "base:runtime"
 import "core:mem/virtual"
@@ -22,11 +25,14 @@ SERVICE := service.Service {
 	document_changed = document_changed,
 	document_saved   = document_saved,
 	file_changed     = file_changed,
+	index_changed    = index_changed,
 	stop             = stop,
 }
 
 TYPING_PAUSE :: 150 * time.Millisecond
+PLUGGED_IN_PAUSE :: 50 * time.Millisecond
 OPENING_PAUSE :: 20 * time.Millisecond
+PARALLEL_CHECKS :: 4
 
 @(private)
 Checking :: struct {
@@ -44,8 +50,9 @@ Checking :: struct {
 	stop:              cancellation.Token,
 	interrupt:         cancellation.Token,
 	has_news:          cancellation.Token,
-	slot:              Process_Slot,
-	help_slot:         Process_Slot,
+	slots:             [PARALLEL_CHECKS]compiler.Process_Slot,
+	help_slot:         compiler.Process_Slot,
+	elsewhere_slot:    compiler.Process_Slot,
 
 	results:           arenas.Pool,
 	publisher:         ^threads.Thread,
@@ -66,6 +73,7 @@ Request :: struct {
 	due:                  time.Tick,
 	paths:                map[string]bool,
 	has_changed_settings: bool,
+	asked:                trace.Moment,
 }
 
 @(private)
@@ -90,7 +98,8 @@ stop :: proc(data: rawptr) {
 	checking := (^Checking)(data)
 	context.allocator = checking.host.allocator
 	cancellation.cancel(&checking.stop)
-	cancel_process(&checking.help_slot)
+	compiler.cancel_process(&checking.help_slot)
+	compiler.cancel_process(&checking.elsewhere_slot)
 
 	{
 		sync.guard(&checking.mutex)
@@ -197,6 +206,11 @@ file_changed :: proc(data: rawptr, owner: ^service.Owner, path: string) {
 	}
 }
 
+@(private)
+index_changed :: proc(data: rawptr, owner: ^service.Owner) {
+	follow_coroutines((^Checking)(data), service.current_view(owner))
+}
+
 @(private = "file")
 Refresh :: struct {
 	checking: ^Checking,
@@ -246,7 +260,14 @@ request_check :: proc(checking: ^Checking, view: ^snapshot.View, path: string, i
 	if is_edit {
 		interrupt(checking)
 	}
-	schedule(checking, view, TYPING_PAUSE if is_edit else OPENING_PAUSE)
+	schedule(checking, view, typing_pause(view.settings, machine.power_now(checking.host.machine)) if is_edit else OPENING_PAUSE)
+}
+
+typing_pause :: proc(settings: ^workspace.Settings, power: machine.Power) -> time.Duration {
+	if power == .Plugged_In {
+		return settings.check_delay.plugged_in.? or_else PLUGGED_IN_PAUSE
+	}
+	return settings.check_delay.battery.? or_else TYPING_PAUSE
 }
 
 @(private = "file")
@@ -270,14 +291,18 @@ schedule :: proc(checking: ^Checking, view: ^snapshot.View, pause: time.Duration
 	}
 	request.view = view
 	request.due = due
+	request.asked = trace.now()
 	cancellation.cancel(&checking.has_news)
+	compiler.cancel_process(&checking.elsewhere_slot)
 	sync.signal(&checking.request_arrived)
 }
 
 @(private = "file")
 interrupt :: proc(checking: ^Checking) {
 	cancellation.cancel(&checking.interrupt)
-	cancel_process(&checking.slot)
+	for &slot in checking.slots {
+		compiler.cancel_process(&slot)
+	}
 }
 
 @(private)
@@ -291,10 +316,12 @@ Event_Kind :: enum {
 	Closed,
 	Removed,
 	Checked,
+	Checked_Elsewhere,
 	Kept,
 	Forgotten,
 	Settled,
 	Greyed,
+	Followed,
 }
 
 @(private)
@@ -306,7 +333,9 @@ Event :: struct {
 	keeps_library: bool,
 	newest_seen:   syntax.File_Id,
 	inactive:      service.Inactive_Code,
+	coroutines:    service.Coroutine_Problems,
 	message:       string,
+	asked:         trace.Moment,
 }
 
 @(private)
@@ -335,6 +364,7 @@ destroy_event :: proc(checking: ^Checking, event: Event) {
 publish_events :: proc(checking: ^Checking) {
 	context.allocator = checking.host.allocator
 	threads.set_urgency(.Interactive)
+	trace.name_thread("publisher")
 	board: Board
 	init_board(&board, checking.host.client, checking.host, proc(data: rawptr, params: lsp.Publish_Diagnostics_Params) {
 		service.notify((^service.Host)(data), "textDocument/publishDiagnostics", params)
@@ -361,6 +391,7 @@ take_events :: proc(checking: ^Checking, batch: ^[dynamic]Event) -> bool {
 		if checking.is_publisher_done {
 			return false
 		}
+		trace.zone("idle")
 		sync.wait(&checking.events_arrived, &checking.mutex)
 	}
 	checking.events, batch^ = batch^, checking.events
@@ -379,6 +410,7 @@ is_shown_again :: proc(later: []Event, path: string) -> bool {
 
 @(private = "file")
 handle_event :: proc(board: ^Board, event: Event) {
+	trace.zone("checking: handle event")
 	switch event.kind {
 	case .Shown:
 		show_document(board, event.file)
@@ -388,6 +420,9 @@ handle_event :: proc(board: ^Board, event: Event) {
 		remove_file(board, event.path)
 	case .Checked:
 		apply_result(board, event.result)
+		trace.note_since("checking: published after the last change, µs", event.asked)
+	case .Checked_Elsewhere:
+		apply_elsewhere(board, event.result)
 	case .Kept:
 		keep_only(board, event.result.covered, event.keeps_library)
 	case .Forgotten:
@@ -396,6 +431,8 @@ handle_event :: proc(board: ^Board, event: Event) {
 		settle(board, event.newest_seen)
 	case .Greyed:
 		grey_out(board, event.path, event.inactive, event.message)
+	case .Followed:
+		warn_about_coroutines(board, event.path, event.coroutines)
 	}
 }
 

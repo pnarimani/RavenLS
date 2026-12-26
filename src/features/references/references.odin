@@ -13,7 +13,7 @@ FEATURE := request.Feature {
 }
 
 @(private)
-METHODS := []request.Method{request.method("textDocument/references", find_references)}
+METHODS := []request.Method{request.method("textDocument/references", find_references, follows = .Branch)}
 
 @(private)
 Answer :: struct {

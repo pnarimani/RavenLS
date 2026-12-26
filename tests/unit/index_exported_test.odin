@@ -1,6 +1,7 @@
 package unit_tests
 
 import "../../src/index"
+import "../../src/syntax"
 import "core:fmt"
 import "core:testing"
 
@@ -66,9 +67,9 @@ a_prefix_finds_names_in_any_case_and_leaves_out_private_ones :: proc(t: ^testing
 
 @(test)
 the_own_package_sees_its_private_names :: proc(t: ^testing.T) {
-	expect_exported(t, {name = "to_secret", from = "/odin/core/strings/other.odin"}, {"core:strings to_secret"})
-	expect_exported(t, {name = "to_file", from = "/odin/core/strings/other.odin"}, {})
-	expect_exported(t, {name = "to_file", from = "/odin/core/strings/conversion.odin"}, {"core:strings to_file"})
+	expect_exported(t, {name = "to_secret", from = at("/odin/core/strings/other.odin")}, {"core:strings to_secret"})
+	expect_exported(t, {name = "to_file", from = at("/odin/core/strings/other.odin")}, {})
+	expect_exported(t, {name = "to_file", from = at("/odin/core/strings/conversion.odin")}, {"core:strings to_file"})
 }
 
 @(private = "file")
@@ -78,6 +79,21 @@ names_of :: proc(declarations: []index.Declaration) -> []string {
 		names[i] = declaration.name
 	}
 	return names
+}
+
+@(test)
+a_package_in_a_root_sees_its_private_names :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	root :: `C:\` when ODIN_OS == .Windows else "/"
+	indexed := start_index(t, "=== main.odin\npackage main\n")
+	defer stop_index(indexed)
+	file := syntax.create(&indexed.sources, root + "main.odin", 1, "package main\n\n@(private) hidden :: 1\n")
+	defer syntax.release(file)
+	segment := index.create_segment(&indexed.indexes, {index.draft_file(file, {directory = root, is_in_workspace = true}, &indexed.settings, context.temp_allocator)})
+	snapshot := index.create(&indexed.indexes, {segment})
+	defer index.release(snapshot)
+	index.release_segment(segment)
+	expect_lines(t, names_of(index.exported(snapshot, {name = "hidden", from = root + "other.odin"})), {"hidden"})
 }
 
 @(test)
@@ -118,7 +134,7 @@ package main
 `)
 	defer stop_index(indexed)
 	seen_from :: proc(indexed: ^Indexed, path: string) -> []string {
-		return names_of(index.exported(indexed.snapshot, {is_prefix = true, from = path}))
+		return names_of(index.exported(indexed.snapshot, {is_prefix = true, from = at(path)}))
 	}
 	expect_lines(t, seen_from(indexed, "/odin/vendor/zip/zip.odin"), {"here", "shared"})
 	expect_lines(t, seen_from(indexed, "/odin/vendor/zip/more.odin"), {"shared"})
@@ -132,7 +148,7 @@ intrinsics_are_indexed_although_no_build_contains_their_file :: proc(t: ^testing
 	indexed := start_index(t, source)
 	defer stop_index(indexed)
 	expect_lines(t, names_of(index.exported(indexed.snapshot, {is_prefix = true, leaves_out_builtin = true})), {"trap"})
-	found, _ := index.find_package(indexed.snapshot, "/odin/base/intrinsics")
+	found, _ := index.find_package(indexed.snapshot, at("/odin/base/intrinsics"))
 	testing.expect(t, found.is_for_target)
 }
 

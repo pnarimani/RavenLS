@@ -15,9 +15,11 @@ check_other_targets :: proc(plan: ^Plan) {
 	if !usages.is_named_through_a_type(plan.subject) {
 		return
 	}
-	for target in usages.targets_with_variants(plan.search, plan.subject) {
-		comparison := Comparison{plan, target.name}
-		usages.visit_for_target(plan.search, plan.subject, target, &comparison, compare_with_plan)
+	for configuration in usages.configurations_with_variants(plan.search, plan.subject) {
+		other := plan.search.view.settings.configurations[configuration]
+		built := fmt.aprintf("the %s profile", other.profile) if other.profile != "" else other.target.name
+		comparison := Comparison{plan, built}
+		usages.visit_for_configuration(plan.search, plan.subject, configuration, &comparison, compare_with_plan)
 		if plan.reason != "" || refactor.is_cancelled(plan) {
 			return
 		}

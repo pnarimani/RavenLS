@@ -22,16 +22,16 @@ SERVERS   := $(if $(PREBUILT),,host-server)
 
 comma := ,
 define check_test_names
-	@for name in $(subst $(comma), ,$(ONLY)); do \
+	$(if $(PART),,@for name in $(subst $(comma), ,$(ONLY)); do \
 		grep -rqE "^[[:space:]]*$${name##*.} ::" tests/$(1) || { echo "tests/$(1) has no test called $$name"; exit 1; }; \
-	done
+	done)
 endef
 
-.PHONY: all debug release host-server package-test unit integration e2e test libraries asan asan-probe asan-unit asan-integration asan-e2e tsan tsan-unit tsan-integration tsan-e2e bench semantics editors canned-server nvim-test vscode-test vsix jetbrains-test jetbrains-zip clean
+.PHONY: all debug release host-server package-test spall bench-spall trace-report check-references unit integration e2e test libraries asan asan-probe asan-unit asan-integration asan-e2e tsan tsan-unit tsan-integration tsan-e2e bench bench-test semantics editors canned-server nvim-test vscode-test vsix jetbrains-test jetbrains-zip clean
 
 all: debug test asan tsan bench
 
-test: unit integration e2e
+test: unit integration e2e bench-test
 
 bin:
 	mkdir -p bin
@@ -42,7 +42,19 @@ debug: | bin
 release: | bin
 	$(ODIN) build src $(VET) -o:speed $(RELEASE_TARGET) -out:bin/ravenls
 
-unit: | bin
+spall: | bin
+	$(ODIN) build src $(VET) -o:speed -define:SPALL=true -out:bin/ravenls-spall
+
+bench-spall: | bin
+	$(ODIN) build bench $(VET) -o:speed -define:SPALL=true -out:bin/bench-spall
+
+trace-report: | bin
+	$(ODIN) build tools/trace_report $(VET) -o:speed -out:bin/trace-report
+
+check-references:
+	@! grep -rnE 'syntax\.retain\(' src/features src/refactor src/request src/usages || { echo "code that answers a request takes no references: use request.keep or request.adopt"; exit 1; }
+
+unit: check-references | bin
 	$(call check_test_names,unit)
 	$(ODIN) test tests/unit $(TESTS) -out:bin/unit
 
@@ -90,9 +102,12 @@ tsan-e2e: | bin
 	$(ODIN) build tests/probes/echo_server $(VET) -debug -sanitize:thread -out:bin/echo-server-tsan
 	RAVENLS_BINARY=bin/ravenls-tsan ECHO_SERVER_BINARY=bin/echo-server-tsan $(ODIN) test tests/e2e $(TESTS) -out:bin/e2e-tsan
 
+bench-test: | bin
+	$(ODIN) test bench $(VET) -debug -define:ODIN_TEST_FANCY=false -define:ODIN_TEST_THREADS=1 -out:bin/bench-test
+
 bench: | bin
 	$(ODIN) build bench $(VET) -o:speed -out:bin/bench
-	bin/bench $(ONLY)
+	bin/bench '$(ONLY)'
 
 editors: nvim-test vscode-test vsix jetbrains-test jetbrains-zip package-test
 

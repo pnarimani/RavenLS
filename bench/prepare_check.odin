@@ -1,7 +1,7 @@
 package bench
 
 import "../src/arenas"
-import "../src/services/checking"
+import "../src/compiler"
 import "../src/snapshot"
 import "../src/syntax"
 import "../src/workspace"
@@ -43,9 +43,9 @@ prepare_check :: proc(recorder: ^Recorder) {
 	listings := workspace.create_listings(&listings_pool, settings.target, nil)
 	defer workspace.release_listings(listings)
 
-	graph: checking.Graph
-	checking.init_graph(&graph)
-	defer checking.destroy_graph(&graph)
+	graph: compiler.Graph
+	compiler.init_graph(&graph)
+	defer compiler.destroy_graph(&graph)
 	path, _ := os.join_path({root, "package0", "file0.odin"}, context.allocator)
 	defer delete(path)
 	for version := 0; next_sample(recorder); version += 1 {
@@ -54,12 +54,12 @@ prepare_check :: proc(recorder: ^Recorder) {
 		view := snapshot.create({settings = settings, open_files = {file}, listings = listings, sources = &sources}, context.temp_allocator)
 		defer snapshot.release(view)
 		if version == 0 {
-			_ = checking.complete_graph(&graph, view)
+			_ = compiler.complete_graph(&graph, view)
 		}
 		begin(recorder)
-		checking.update_file(&graph, view, path, true)
-		interesting := checking.forget_uninteresting(&graph, view, context.temp_allocator)
-		check, has_work := checking.next_check(&graph, view, {.Several_Packages})
+		compiler.update_file(&graph, view, path, true)
+		interesting := compiler.forget_uninteresting(&graph, view, context.temp_allocator)
+		check, has_work := compiler.next_check(&graph, view, {.Several_Packages})
 		end(recorder)
 		recorder.is_failed ||= !has_work || len(interesting) != PACKAGE_COUNT || len(check.packages) == 0
 		free_all(context.temp_allocator)

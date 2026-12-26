@@ -70,10 +70,14 @@ ask_about_if :: proc(recorder: ^Recorder, more_code, place: string, more_imports
 	code := conversation.project.code
 	cursor := position_of(code, strings.index(code, place) + 1)
 	conversation.answers.wanted = TITLE
-	for id := 1; next_sample(recorder); id += 1 {
+	edited := position_of(code, strings.last_index(code, "\tother := table"))
+	for version := 1; next_sample(recorder); version += 1 {
+		type_tab(&conversation, edited, version)
+		ask(&conversation, 2 * version, "textDocument/codeAction", {})
+		recorder.is_failed ||= !wait_for_answer(&conversation)
 		found := conversation.answers.count
 		begin(recorder)
-		ask(&conversation, id, "textDocument/codeAction", cursor)
+		ask(&conversation, 2 * version + 1, "textDocument/codeAction", cursor)
 		recorder.is_failed ||= !wait_for_answer(&conversation)
 		end(recorder)
 		recorder.is_failed ||= conversation.answers.count == found

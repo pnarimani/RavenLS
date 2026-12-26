@@ -48,7 +48,7 @@ time_answers_after_edits :: proc(recorder: ^Recorder, method: string, params: an
 		answers.is_failed ||= strings.contains(body[:min(len(body), 64)], `"error"`)
 		sync.post(&answers.arrived)
 	}
-	running := server.start({features.ALL, nil, 8, {&answers, take_answer}})
+	running := server.start({features.ALL, nil, 8, {&answers, take_answer}, simulated_machine()})
 	defer server.finish(running)
 
 	code := real_code()

@@ -30,7 +30,7 @@ find_runtime :: proc(ctx: ^request.Context) -> Runtime {
 		}
 	}
 	used := request.read_import_names(ctx, ctx.file)
-	name, needed := request.name_new_import(ctx, ctx.file, &used, index.Package{name = PACKAGE, import_name = PACKAGE, import_path = IMPORT_PATH})
+	name, needed, _ := request.name_new_import(ctx, ctx.file, &used, index.Package{name = PACKAGE, import_name = PACKAGE, import_path = IMPORT_PATH})
 	return {name, needed.path, needed.alias, true}
 }
 

@@ -2,6 +2,7 @@ package testkit
 
 import "../../src/features"
 import "../../src/lsp"
+import "../../src/machine"
 import "../../src/request"
 import "../../src/server"
 import "../../src/service"
@@ -64,6 +65,7 @@ Options :: struct {
 	completion_items:       lsp.Completion_Item_Support,
 	editor:                 string,
 	eager_code_actions:     bool,
+	resolves_no_commands:   bool,
 	token_types:            []string,
 	token_modifiers:        []string,
 	wants_refreshes:        bool,
@@ -71,6 +73,7 @@ Options :: struct {
 	lacks_commands:         bool,
 	lacks_literals:         bool,
 	lacks_disabled_actions: bool,
+	reader:                 machine.Reader,
 	allocator:              runtime.Allocator,
 }
 
@@ -81,7 +84,10 @@ ALL_ENCODINGS := []string{"utf-8", "utf-16"}
 ALL_MARKUP := []string{lsp.MARKDOWN, lsp.PLAIN_TEXT}
 
 @(rodata)
-RESOLVED_LATER := []string{"edit"}
+RESOLVED_LATER := []string{"edit", "command"}
+
+@(rodata)
+EDITS_RESOLVED_LATER := []string{"edit"}
 
 @(rodata)
 ALL_TOKEN_TYPES := []string{"namespace", "type", "class", "enum", "interface", "struct", "typeParameter", "parameter", "variable", "property", "enumMember", "event", "function", "method", "macro", "keyword", "modifier", "comment", "string", "number", "regexp", "operator", "decorator", "label"}
@@ -129,6 +135,7 @@ connect_in_process :: proc(t: ^testing.T, files: []Project_File, options: Option
 		services     = slice.clone(options.services, client.allocator),
 		worker_count = options.worker_count,
 		output       = {client, receive_body},
+		reader       = options.reader,
 	}
 	client.transport = {
 		data = server.start(server_options, options.allocator),
@@ -249,7 +256,7 @@ initialize :: proc(client: ^Client, options: Options, loc := #caller_location) -
 	params.capabilities.text_document.code_action.disabled_support = !options.lacks_disabled_actions
 	if !options.eager_code_actions {
 		params.capabilities.text_document.code_action.data_support = true
-		params.capabilities.text_document.code_action.resolve_support.properties = RESOLVED_LATER
+		params.capabilities.text_document.code_action.resolve_support.properties = EDITS_RESOLVED_LATER if options.resolves_no_commands else RESOLVED_LATER
 	}
 	params.capabilities.text_document.completion.completion_item = options.completion_items
 	params.capabilities.text_document.document_symbol.hierarchical = !options.wants_flat_symbols

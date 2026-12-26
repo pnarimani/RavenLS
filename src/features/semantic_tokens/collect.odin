@@ -23,6 +23,32 @@ Collection :: struct {
 }
 
 @(private)
+tokens_of_every_branch :: proc(ctx: ^request.Context, start, end: int) -> []Token {
+	tokens := collect_tokens(ctx, start, end)
+	branches := request.branches_elsewhere(ctx, start, end)
+	if len(branches) == 0 {
+		return tokens
+	}
+	merged := slice.clone_to_dynamic(tokens)
+	for branch in branches {
+		#reverse for token, i in merged {
+			if token.start >= branch.start && token.start < branch.end {
+				ordered_remove(&merged, i)
+			}
+		}
+		for token in collect_tokens(branch.reader, max(start, branch.start), min(end, branch.end)) {
+			if token.start >= branch.start && token.start < branch.end {
+				append(&merged, token)
+			}
+		}
+	}
+	slice.sort_by(merged[:], proc(a, b: Token) -> bool {
+		return a.start < b.start
+	})
+	return merged[:]
+}
+
+@(private = "file")
 collect_tokens :: proc(ctx: ^request.Context, start, end: int) -> []Token {
 	reading, ok := sema.read_span(&ctx.resolver, ctx.file, start, end)
 	if !ok {

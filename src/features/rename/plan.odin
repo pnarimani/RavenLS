@@ -24,6 +24,7 @@ make_plan :: proc(search: ^usages.Search, subject: ^usages.Subject, new_name: st
 	plan.subject = subject
 	plan.declared = slice.to_dynamic(subject.declarations)
 	plan.new_name = new_name
+	search.seeks_doubts = true
 	if !usages.visit(search, subject, &plan, plan_edit) || plan.reason != "" {
 		return
 	}

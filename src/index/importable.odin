@@ -1,6 +1,7 @@
 package index
 
 import "../cancellation"
+import "../trace"
 
 Importable_Query :: struct {
 	text:      string,
@@ -25,6 +26,7 @@ Search :: struct {
 }
 
 search_importable :: proc(snapshot: ^Snapshot, query: Importable_Query, token: ^cancellation.Token = nil, allocator := context.allocator) -> []Declaration {
+	trace.zone("index: search importable", query.text)
 	if query.text == "" {
 		return nil
 	}
@@ -53,6 +55,7 @@ is_time_to_stop :: #force_inline proc(search: ^Search, step: int) -> bool {
 
 @(private = "file")
 rank_prefix :: proc(search: ^Search, part_number: int, bonuses: []i32) #no_bounds_check {
+	trace.zone("index: rank prefix")
 	segment := search.ranking.snapshot.parts[part_number].segment
 	first, last := names_with_prefix(segment, search.text)
 	for id in first ..< last {
@@ -94,6 +97,7 @@ score_of_prefix :: proc(name, prefix: string) -> i32 {
 
 @(private = "file")
 rank_words :: proc(search: ^Search, part_number: int, bonuses: []i32) #no_bounds_check {
+	trace.zone("index: rank words")
 	segment := search.ranking.snapshot.parts[part_number].segment
 	letters := letters_in(search.text)
 	first := fold(search.text[0])

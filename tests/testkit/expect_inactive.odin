@@ -22,7 +22,8 @@ expect_inactive :: proc(t: ^testing.T, source: string, loc := #caller_location) 
 	written := slice.clone(files)
 	for &file in written {
 		if file.path == workspace.CONFIG_NAME {
-			filled, _ := strings.replace_all(file.source.text, ROOT_PLACEHOLDER, fixture_root())
+			escaped, _ := strings.replace_all(fixture_root(), `\`, `\\`, context.temp_allocator)
+			filled, _ := strings.replace_all(file.source.text, ROOT_PLACEHOLDER, escaped)
 			file.source.text = filled
 		}
 	}

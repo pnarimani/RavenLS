@@ -1,6 +1,7 @@
 package index
 
 import "../cancellation"
+import "../trace"
 import "core:strings"
 
 Search_Query :: struct {
@@ -18,6 +19,7 @@ WORKSPACE_BONUS :: 40
 NAMES_BETWEEN_CHECKS :: 1 << 11
 
 search :: proc(snapshot: ^Snapshot, query: Search_Query, token: ^cancellation.Token = nil, allocator := context.allocator) -> []Declaration {
+	trace.zone("index: search", query.text)
 	query := query
 	dot := strings.last_index_byte(query.text, '.')
 	package_pattern := query.text[:max(dot, 0)]
@@ -32,6 +34,8 @@ search :: proc(snapshot: ^Snapshot, query: Search_Query, token: ^cancellation.To
 		if query.is_only_in_workspace && !segment.has_workspace_files {
 			continue
 		}
+		trace.zone("index: search part")
+		trace.note("index: names in part", len(segment.letters))
 		highest_bonus := i32(WORKSPACE_BONUS) if segment.has_workspace_files else 0
 		accepted := packages_to_search(segment, query, package_pattern)
 		for name_letters, rank_of_name in segment.letters {

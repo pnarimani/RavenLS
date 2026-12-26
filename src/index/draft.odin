@@ -2,6 +2,7 @@ package index
 
 import "../syntax"
 import "../text"
+import "../trace"
 import "../workspace"
 import "core:odin/ast"
 import "core:os"
@@ -20,6 +21,8 @@ Draft :: struct {
 	place:        Place,
 	package_name: string,
 	is_active:    bool,
+	is_generic:   bool,
+	pauses:       bool,
 	length:       u32,
 	filter:       []u64,
 	imports:      []u64,
@@ -68,6 +71,7 @@ Collector :: struct {
 }
 
 draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settings, allocator := context.allocator) -> Draft {
+	trace.zone("index: draft file", file.path)
 	context.allocator = allocator
 	collector := Collector {
 		file     = file,
@@ -76,6 +80,7 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 	}
 	collector.path = strings.clone(file.path)
 	collector.place = place
+	collector.is_generic = strings.index_byte(file.text, '$') >= 0
 	collector.length = u32(len(file.text))
 	collector.package_name = strings.clone(collector.tree.pkg_name)
 	collector.declarations = make([dynamic]Draft_Declaration, 0, len(collector.tree.decls))
@@ -86,11 +91,14 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 	}
 	tags := tags_of_file(file)
 	collector.is_active = is_file_for(file, settings.target) || place.import_path == "base:intrinsics"
+	collect_imports(&collector)
+	if len(syntax.errors(file)) > 0 {
+		add_written_imports(&collector)
+	}
+	collector.draft.imports = keys_of_imports(&collector)
 	if !collector.is_active {
 		return collector.draft
 	}
-	collect_imports(&collector)
-	collector.draft.imports = keys_of_imports(&collector)
 	visibility := flags_of_file(tags)
 	if place.import_path == "base:builtin" {
 		visibility += {.Builtin}
@@ -162,6 +170,7 @@ collect_alternatives :: proc(collector: ^Collector, node: ^ast.When_Stmt, flags:
 @(private = "file")
 collect_values :: proc(collector: ^Collector, node: ^ast.Value_Decl, inherited: Flags) {
 	flags := flags_of_attributes(node.attributes[:], inherited)
+	collector.pauses ||= is_tagged(node.attributes[:], PAUSES_TAG)
 	for name, i in node.names {
 		value := node.values[i] if i < len(node.values) else nil
 		declaration := Draft_Declaration {

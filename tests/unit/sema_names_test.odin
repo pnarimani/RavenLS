@@ -403,7 +403,8 @@ main :: proc() {
 
 @(test)
 foreign_libraries_are_shared_by_the_files_of_a_package :: proc(t: ^testing.T) {
-	expect_resolution(t, `
+	convention := "stdcall" if ODIN_OS == .Windows else "cdecl"
+	source, _ := strings.replace_all(`
 === main.odin
 package game
 
@@ -413,13 +414,14 @@ foreign <ref|engine|> {
 }
 
 main :: proc() {
-	<type: proc "cdecl" ()|engine_start|>
+	<type: proc "CONVENTION" ()|engine_start|>
 }
 === library.odin
 package game
 
 foreign import <def|engine|> "engine.a"
-`)
+`, "CONVENTION", convention, context.temp_allocator)
+	expect_resolution(t, source)
 }
 
 @(test)

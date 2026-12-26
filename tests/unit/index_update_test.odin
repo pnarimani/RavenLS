@@ -42,7 +42,7 @@ contents :: proc(snapshot: ^index.Snapshot) -> []string {
 	}
 	for type in ([]string{`"/work/game".Player`, "int"}) {
 		for found in index.procedures_accepting(snapshot, {type = type}) {
-			append(&lines, fmt.tprintf("%s takes %s %v %v %s", found.name, type, found.fit, found.adjustment, found.accepts))
+			append(&lines, fmt.tprintf("%s takes %s %v %v %s", found.name, native_text(type), found.fit, found.adjustment, found.accepts))
 		}
 	}
 	for name in ([]string{"heal", "Body", "start"}) {
@@ -52,7 +52,7 @@ contents :: proc(snapshot: ^index.Snapshot) -> []string {
 		})
 		append(&lines, fmt.tprintf("%s in %v", name, mentions))
 	}
-	importers := index.importers_of(snapshot, "/work/game")
+	importers := index.importers_of(snapshot, at("/work/game"))
 	for pkg in index.packages(snapshot, "") {
 		append(&lines, fmt.tprintf("%s reaches game: %v", pkg.directory, index.is_importer(importers, pkg.directory)))
 	}
@@ -82,15 +82,15 @@ created_and_deleted_files_come_and_go :: proc(t: ^testing.T) {
 	indexed := start_index(t, SOURCE)
 	defer stop_index(indexed)
 	change_in_index(indexed, "tools/tool.odin", "package tools\n\nhammer :: 1\n")
-	_, is_known := index.find_package(indexed.snapshot, "/work/tools")
+	_, is_known := index.find_package(indexed.snapshot, at("/work/tools"))
 	testing.expect(t, is_known)
 	change_in_index(indexed, "tools/tool.odin", nil)
-	_, is_known = index.find_package(indexed.snapshot, "/work/tools")
+	_, is_known = index.find_package(indexed.snapshot, at("/work/tools"))
 	testing.expect(t, !is_known)
 	testing.expect_value(t, len(index.exported(indexed.snapshot, {name = "hammer"})), 0)
 
 	change_in_index(indexed, "game/player.odin", nil)
-	_, is_known = index.find_package(indexed.snapshot, "/work/game")
+	_, is_known = index.find_package(indexed.snapshot, at("/work/game"))
 	testing.expect(t, is_known)
 	testing.expect_value(t, len(index.packages(indexed.snapshot, "game")), 1)
 	change_in_index(indexed, "game/enemy.odin", nil)
@@ -111,7 +111,7 @@ files_are_found_by_a_directory_above_them :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	indexed := start_index(t, "\n=== game/player.odin\npackage game\n=== game/ai/enemy.odin\npackage ai\n=== games/other.odin\npackage games\n")
 	defer stop_index(indexed)
-	found := index.files_under(indexed.snapshot, {"/work/game"})
+	found := index.files_under(indexed.snapshot, {at("/work/game")})
 	slice.sort(found)
 	expect_lines(t, found, {"/work/game/ai/enemy.odin", "/work/game/player.odin"})
 }
@@ -218,7 +218,7 @@ Row :: distinct []int
 	defer stop_index(indexed)
 	names_for :: proc(indexed: ^Indexed, type: string) -> string {
 		names := make([dynamic]string)
-		for found in index.procedures_accepting(indexed.snapshot, {type = type}) {
+		for found in index.procedures_accepting(indexed.snapshot, {type = native_text(type)}) {
 			append(&names, found.name)
 		}
 		slice.sort(names[:])

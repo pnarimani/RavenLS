@@ -5,6 +5,7 @@ import "../../service"
 import "../../snapshot"
 import "../../syntax"
 import "../../threads"
+import "../../trace"
 import "core:fmt"
 import "core:slice"
 import "core:strings"
@@ -23,23 +24,42 @@ Greying :: struct {
 }
 
 @(private)
+Part :: enum u8 {
+	Inactive_Code,
+	Coroutines,
+}
+
+@(private)
+Parts :: bit_set[Part;u8]
+
+@(private)
 Wanted :: struct {
 	view:      ^snapshot.View,
 	due:       time.Tick,
 	sequence:  int,
 	was_typed: bool,
+	parts:     Parts,
 }
 
 @(private)
 grey_open_files :: proc(checking: ^Checking, view: ^snapshot.View) {
-	if !understands_greying(checking) {
-		return
+	want_open_files(checking, view, time.tick_now(), understood_parts(checking))
+}
+
+@(private)
+follow_coroutines :: proc(checking: ^Checking, view: ^snapshot.View) {
+	if view.settings.warns_about_coroutines {
+		want_open_files(checking, view, time.tick_add(time.tick_now(), GREYING_PAUSE), {.Coroutines})
 	}
+}
+
+@(private = "file")
+want_open_files :: proc(checking: ^Checking, view: ^snapshot.View, due: time.Tick, parts: Parts) {
 	sync.guard(&checking.mutex)
 	for file in view.open_files {
 		if is_odin_code(file.path) {
 			checking.greying.sequence += 1
-			want(checking, file.path, {snapshot.retain(view), time.tick_now(), checking.greying.sequence, false})
+			want(checking, file.path, {snapshot.retain(view), due, checking.greying.sequence, false, parts})
 		}
 	}
 	sync.signal(&checking.greying.arrived)
@@ -47,19 +67,21 @@ grey_open_files :: proc(checking: ^Checking, view: ^snapshot.View) {
 
 @(private)
 grey_typed_file :: proc(checking: ^Checking, view: ^snapshot.View, path: string) {
-	if !understands_greying(checking) {
-		return
-	}
 	sync.guard(&checking.mutex)
 	checking.greying.sequence += 1
-	want(checking, path, {snapshot.retain(view), time.tick_add(time.tick_now(), GREYING_PAUSE), checking.greying.sequence, true})
+	want(checking, path, {snapshot.retain(view), time.tick_add(time.tick_now(), GREYING_PAUSE), checking.greying.sequence, true, understood_parts(checking)})
 	sync.signal(&checking.greying.arrived)
 }
 
 @(private = "file")
-understands_greying :: proc(checking: ^Checking) -> bool {
+understood_parts :: proc(checking: ^Checking) -> Parts {
 	understood := checking.host.client.capabilities.text_document.publish_diagnostics.tag_support.value_set
-	return slice.contains(understood, lsp.Diagnostic_Tag.Unnecessary)
+	return {.Inactive_Code, .Coroutines} if slice.contains(understood, lsp.Diagnostic_Tag.Unnecessary) else {.Coroutines}
+}
+
+@(private = "file")
+is_urgent :: proc(wanted: Wanted) -> bool {
+	return !wanted.was_typed && wanted.parts != {.Coroutines}
 }
 
 @(private = "file")
@@ -76,10 +98,11 @@ want :: proc(checking: ^Checking, path: string, wanted: Wanted) {
 	} else {
 		snapshot.release(previous.view)
 	}
-	if !wanted.was_typed && time.tick_diff(previous.due, wanted.due) > 0 {
+	if (is_urgent(wanted) || is_urgent(previous)) && time.tick_diff(previous.due, wanted.due) > 0 {
 		merged.due = previous.due
 	}
 	merged.was_typed ||= previous.was_typed
+	merged.parts += previous.parts
 	checking.greying.wanted[path] = merged
 }
 
@@ -87,26 +110,55 @@ want :: proc(checking: ^Checking, path: string, wanted: Wanted) {
 run_greying :: proc(checking: ^Checking) {
 	context.allocator = checking.host.allocator
 	threads.set_urgency(.Requested)
+	trace.name_thread("greyer")
 	for {
 		path, wanted := next_to_grey(checking) or_break
 		view := wanted.view
-		file := snapshot.find_open_file(view, path)
-		if file != nil && have_constants_changed(checking, file) && wanted.was_typed {
-			grey_other_files(checking, wanted, path)
+		if .Inactive_Code in wanted.parts {
+			grey_file(checking, wanted, path)
 		}
-		result := begin_result(checking)
-		inactive: service.Inactive_Code
-		if view.settings.greys_inactive {
-			inactive = service.inactive_code(checking.host, view, path, &checking.stop, allocator_of(result))
-		} else if file != nil {
-			inactive.file = file.id
+		if .Coroutines in wanted.parts {
+			check_coroutines(checking, view, path)
 		}
-		message := fmt.aprintf("not compiled for %s", view.settings.target.name, allocator = allocator_of(result))
-		post_event(checking, {kind = .Greyed, path = strings.clone(path, allocator_of(result)), result = result, inactive = inactive, message = message})
 		snapshot.release(view)
 		delete(path)
 		free_all(context.temp_allocator)
 	}
+}
+
+@(private = "file")
+grey_file :: proc(checking: ^Checking, wanted: Wanted, path: string) {
+	trace.zone("checking: grey file", path)
+	view := wanted.view
+	file := snapshot.find_open_file(view, path)
+	if file != nil && have_constants_changed(checking, file) && wanted.was_typed {
+		grey_other_files(checking, wanted, path)
+	}
+	result := begin_result(checking)
+	inactive: service.Inactive_Code
+	if view.settings.greys_inactive {
+		inactive = service.inactive_code(checking.host, view, path, &checking.stop, allocator_of(result))
+	} else if file != nil {
+		inactive.file = file.id
+	}
+	message := fmt.aprintf("not compiled for %s", view.settings.target.name, allocator = allocator_of(result))
+	if view.settings.project_count > 1 {
+		message = strings.clone("no profile compiles this", allocator_of(result))
+	}
+	post_event(checking, {kind = .Greyed, path = strings.clone(path, allocator_of(result)), result = result, inactive = inactive, message = message})
+}
+
+@(private = "file")
+check_coroutines :: proc(checking: ^Checking, view: ^snapshot.View, path: string) {
+	trace.zone("checking: check coroutines", path)
+	result := begin_result(checking)
+	found: service.Coroutine_Problems
+	if view.settings.warns_about_coroutines {
+		found = service.coroutine_problems(checking.host, view, path, &checking.stop, allocator_of(result))
+	} else if file := snapshot.find_open_file(view, path); file != nil {
+		found.file = file.id
+	}
+	post_event(checking, {kind = .Followed, path = strings.clone(path, allocator_of(result)), result = result, coroutines = found})
 }
 
 @(private = "file")
@@ -126,7 +178,7 @@ grey_other_files :: proc(checking: ^Checking, edited: Wanted, path: string) {
 	sync.guard(&checking.mutex)
 	for file in edited.view.open_files {
 		if file.path != path && is_odin_code(file.path) {
-			want(checking, file.path, {snapshot.retain(edited.view), time.tick_now(), edited.sequence, false})
+			want(checking, file.path, {snapshot.retain(edited.view), time.tick_now(), edited.sequence, false, {.Inactive_Code}})
 		}
 	}
 }
@@ -136,6 +188,7 @@ next_to_grey :: proc(checking: ^Checking) -> (path: string, wanted: Wanted, ok: 
 	sync.guard(&checking.mutex)
 	for !checking.is_stopping {
 		if len(checking.greying.wanted) == 0 {
+			trace.zone("idle")
 			sync.wait(&checking.greying.arrived, &checking.mutex)
 			continue
 		}
@@ -146,6 +199,7 @@ next_to_grey :: proc(checking: ^Checking) -> (path: string, wanted: Wanted, ok: 
 		}
 		if remaining := time.tick_diff(time.tick_now(), wanted.due); remaining > 0 {
 			path = ""
+			trace.zone("checking: pause before greying")
 			sync.wait_with_timeout(&checking.greying.arrived, &checking.mutex, remaining)
 			continue
 		}

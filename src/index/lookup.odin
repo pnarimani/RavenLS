@@ -1,8 +1,7 @@
 package index
 
-import "core:os"
+import "../workspace"
 import "core:slice"
-import "core:strings"
 
 @(private)
 Global_Symbol :: struct {
@@ -97,8 +96,7 @@ is_visible_from :: proc(segment: ^Segment, symbol: Symbol, path: string) -> bool
 		return text_of(segment, segment.files[symbol.file].path) == path
 	}
 	if .Package_Private in symbol.flags {
-		folder, _ := os.split_path(path)
-		return strings.trim_right(folder, `/\`) == directory_of(segment, symbol)
+		return workspace.directory_of(path) == directory_of(segment, symbol)
 	}
 	return true
 }

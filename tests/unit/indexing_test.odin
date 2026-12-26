@@ -78,7 +78,7 @@ the_index_covers_the_workspace_and_every_collection :: proc(t: ^testing.T) {
 	for name in ([]string{"start", "main", "game", "core:encoding/json", "core:encoding/json.Value", "base:runtime.Context", "vendor:raylib.InitWindow"}) {
 		testing.expectf(t, slice.contains(names, name), "%s is missing", name)
 	}
-	testing.expect(t, !slice.contains(names, "core:strings.only_on_windows"))
+	testing.expect(t, slice.contains(names, "core:strings.only_on_windows") == (ODIN_OS == .Windows))
 }
 
 @(test)
@@ -619,7 +619,7 @@ a_linked_file_belongs_to_one_package :: proc(t: ^testing.T) {
 	defer testkit.remove_directory(library)
 	link :: proc(t: ^testing.T, outside, name, project, folder: string) -> string {
 		target := workspace.canonical_path(testkit.path_in(outside, name))
-		testing.expect(t, os.symlink(target, testkit.path_in(project, strings.concatenate({folder, "/", name}))) == nil)
+		testing.expect(t, testkit.create_link(target, testkit.path_in(project, strings.concatenate({folder, "/", name}))) == nil)
 		return target
 	}
 	shared := link(t, outside, "shared.odin", project, "a")

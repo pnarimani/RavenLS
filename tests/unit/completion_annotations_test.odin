@@ -80,7 +80,7 @@ directives_are_offered_where_they_can_stand :: proc(t: ^testing.T) {
 	expect_inside(t, "#par<|>", {"partial"}, {"assert"})
 	expect_inside(t, "x := #<|>", {"load", "config", "file", "directory", "line", "location", "defined", "force_inline"}, {"partial", "packed", "optional_ok"})
 	expect_inside(t, "x := len(#<|>)", {"load", "config"}, {"partial"})
-	expect_inside(t, "x: #<|>", {"soa", "simd", "type", "row_major"}, {"load", "partial"})
+	expect_inside(t, "x: #<|>", {"soa", "simd", "type", "row_major", "unroll", "reverse", "partial"}, {"load", "assert"})
 	expect_at_top(t, "Entity :: struct #<|> {}", {"packed", "raw_union", "align"}, {"no_nil", "load", "no_copy"})
 	expect_at_top(t, "Entity :: struct #packed #<|> {}", {"align"}, {"packed", "load"})
 	expect_at_top(t, "Entity :: struct #align(4) #<|> {}", {"packed"}, {"align"})
@@ -240,4 +240,17 @@ diverging_procedures_count_as_having_no_results :: proc(t: ^testing.T) {
 	expect_at_top(t, "@(<|>)\ndie :: proc \"contextless\" () -> ! { for {} }", {"disabled", "init", "fini"}, {"require_results"})
 	expect_completions(t, "package game\n\nforeign {\n\t@(<|>)\n\tdie :: proc() -> ! ---\n}\n", {"cold"}, {"require_results"})
 	expect_inside(t, "@(<|>)\n\tdie :: proc() -> ! { for {} }", {"cold"}, {"require_results"})
+}
+
+@(test)
+a_file_tag_is_completed_after_a_space :: proc(t: ^testing.T) {
+	expect_completions(t, "#+ <|>\npackage game\n", {"build", "feature", "vet"})
+	expect_completions(t, "#+\t<|>\npackage game\n", {"build"})
+	expect_completions(t, "#+ <|>linux\npackage game\n", {"build"})
+}
+
+@(test)
+nothing_is_offered_inside_the_start_of_a_file_tag :: proc(t: ^testing.T) {
+	expect_no_completions(t, "#<|>+build linux\npackage game\n")
+	expect_no_completions(t, "#<|>+\npackage game\n")
 }

@@ -1,13 +1,14 @@
 package completion
 
 import "../../documentation"
+import "../../trace"
 import "base:runtime"
 import "core:reflect"
 import "core:slice"
 import "core:strings"
 
 @(private = "file", rodata)
-CONVENTIONS := []string{"odin", "contextless", "c", "cdecl", "system", "stdcall", "std", "fastcall", "fast", "none", "naked", "win64", "sysv", "vectorcall", "preserve/none", "preserve/most", "preserve/all"}
+CONVENTIONS := []string{"odin", "contextless", "com", "c", "cdecl", "system", "stdcall", "std", "fastcall", "fast", "none", "naked", "win64", "sysv", "vectorcall", "preserve/none", "preserve/most", "preserve/all"}
 
 @(private = "file", rodata)
 VISIBILITIES := []string{"file", "package"}
@@ -23,6 +24,7 @@ BUILD_EXTRAS := []string{"ignore", "darwin:ios", "linux:android"}
 
 @(private)
 offer_texts :: proc(c: ^Completer, is_triggered: bool) {
+	trace.zone("completion: offer texts")
 	last := len(c.lexemes) - 1
 	if kind_at(c, last) == .File_Tag {
 		offer_file_tag(c)
@@ -153,7 +155,7 @@ tag_position :: proc(c: ^Completer) -> (position: Tag_Position, ok: bool) {
 		}
 		offset += len(position.value_quote)
 	}
-	return position, true
+	return position, found || offset >= len(content)
 }
 
 @(private = "file")
@@ -224,13 +226,15 @@ takes_omitempty :: proc(c: ^Completer, position: Tag_Position) -> bool {
 
 @(private = "file")
 offer_file_tag :: proc(c: ^Completer) {
-	start := c.lexemes[len(c.lexemes) - 1].start
-	typed := c.text[start + len("#+"):c.start]
-	if typed == "" {
+	start := c.lexemes[len(c.lexemes) - 1].start + len("#+")
+	if c.start < start {
+		return
+	}
+	words := strings.fields(c.text[start:c.start], context.temp_allocator)
+	if len(words) == 0 {
 		add_words(c, .File_Tag)
 		return
 	}
-	words := strings.fields(typed, context.temp_allocator)
 	given := make([dynamic]string, context.temp_allocator)
 	for word in words[1:] {
 		append(&given, strings.trim(word, "!,"))

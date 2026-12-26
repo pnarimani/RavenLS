@@ -117,8 +117,6 @@ role_of :: proc(file: ^Package_File, path: []^ast.Node) -> Name_Role {
 		return .Declaration if node.type == child else .Use
 	case ^ast.Range_Stmt:
 		return .Declaration if is_among(node.vals, child) else .Label if node.label == child else .Use
-	case ^ast.Unroll_Range_Stmt:
-		return .Declaration if node.val0 == child || node.val1 == child else .Label if node.label == child else .Use
 	case ^ast.Assign_Stmt:
 		return .Declaration if node.op.kind == .In && is_among(node.lhs, child) else .Use
 	case ^ast.Unary_Expr:
@@ -200,11 +198,16 @@ role_of_argument :: proc(call: ^ast.Call_Expr, argument: ^ast.Node) -> Name_Role
 	return .Use
 }
 
+is_compiled_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> bool {
+	c, in_program, path, ok := visited_path(session, file, offset)
+	return ok && in_program.is_built && is_compiled(c, in_program, path)
+}
+
 @(private = "file")
 is_compiled :: proc(c: ^Program, file: ^Package_File, path: []^ast.Node) -> bool {
 	for node, i in path {
 		choice := node.derived.(^ast.When_Stmt) or_continue
-		if path[i + 1] == choice.cond {
+		if i + 1 >= len(path) || path[i + 1] == choice.cond {
 			continue
 		}
 		body := active_branch(c, scope_of_path(file, path[:i + 1]), choice)
@@ -245,10 +248,6 @@ is_declared_on_the_way :: proc(path: []^ast.Node, name: string) -> bool {
 			}
 		case ^ast.Range_Stmt:
 			if names_any(inner.vals, name) {
-				return true
-			}
-		case ^ast.Unroll_Range_Stmt:
-			if names_any({inner.val0, inner.val1}, name) {
 				return true
 			}
 		case ^ast.Type_Switch_Stmt:

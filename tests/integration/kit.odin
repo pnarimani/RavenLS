@@ -32,6 +32,7 @@ expect_signature_documentation :: testkit.expect_signature_documentation
 expect_no_references :: testkit.expect_no_references
 expect_no_type_definition :: testkit.expect_no_type_definition
 expect_quick_fix :: testkit.expect_quick_fix
+expect_refused_quick_fix :: testkit.expect_refused_quick_fix
 expect_refactoring :: testkit.expect_refactoring
 expect_references :: testkit.expect_references
 expect_references_without_declaration :: testkit.expect_references_without_declaration

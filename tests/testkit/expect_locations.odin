@@ -3,6 +3,7 @@ package testkit
 import "../../src/lsp"
 import "../../src/text"
 import "base:runtime"
+import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:testing"
@@ -58,7 +59,7 @@ expect_definition_in_library :: proc(target: Target, source: string, file: strin
 	found := make([dynamic]string)
 	for location in locations {
 		path := document_path(session.client, location.uri)
-		code := read_file("/", path)
+		code := read_absolute(path)
 		lines := text.line_starts(code)
 		start := text.offset_at(code, lines, location.range.start, session.client.encoding)
 		end := text.offset_at(code, lines, location.range.end, session.client.encoding)
@@ -148,11 +149,11 @@ without_library :: proc(session: ^Session, locations: []lsp.Location, library: L
 	outside := make([dynamic]string)
 	for location in locations {
 		path := document_path(session.client, location.uri)
-		if !strings.has_prefix(path, "/") {
+		if !os.is_absolute_path(path) {
 			append(&inside, location)
 			continue
 		}
-		code := read_file("/", path)
+		code := read_absolute(path)
 		lines := text.line_starts(code)
 		start := text.offset_at(code, lines, location.range.start, session.client.encoding)
 		end := text.offset_at(code, lines, location.range.end, session.client.encoding)

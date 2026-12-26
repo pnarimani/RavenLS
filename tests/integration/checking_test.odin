@@ -1,6 +1,8 @@
 #+build darwin, linux
 package integration_tests
 
+import "../../src/compiler"
+import "../../src/machine"
 import "../../src/services/checking"
 import "../../src/lsp"
 import "../../src/workspace"
@@ -20,10 +22,11 @@ import "core:time"
 HANGING :: "sleep 1000"
 
 @(private = "file")
-open_with_compiler :: proc(t: ^testing.T, script: string, code := "package game\n", help := testkit.NEW_COMPILER_HELP, allocator := runtime.Allocator{}, loc := #caller_location) -> ^testkit.Client {
+open_with_compiler :: proc(t: ^testing.T, script: string, code := "package game\n", help := testkit.NEW_COMPILER_HELP, allocator := runtime.Allocator{}, reader := machine.Reader{}, loc := #caller_location) -> ^testkit.Client {
 	context.allocator = context.temp_allocator
 	files, _ := testkit.parse_project(code)
 	options := testkit.default_options()
+	options.reader = reader
 	options.services = {checking.SERVICE}
 	if allocator.procedure != nil {
 		options.allocator = allocator
@@ -247,6 +250,47 @@ the_compiler_waits_until_typing_pauses :: proc(t: ^testing.T) {
 	}
 }
 
+@(private = "file")
+simulate :: proc(reading: ^machine.Reading) -> machine.Reader {
+	return {reading, proc(data: rawptr) -> machine.Reading {return (^machine.Reading)(data)^}, time.Second}
+}
+
+@(private = "file")
+shortest_time_to_a_check :: proc(t: ^testing.T, client: ^testkit.Client) -> time.Duration {
+	expect_no_diagnostics(client, "package game\n")
+	shortest := max(time.Duration)
+	for i in 0 ..< 8 {
+		runs := len(testkit.compiler_runs(client))
+		edited := time.tick_now()
+		testkit.change_document(client, "main.odin", fmt.tprintf("package game\n\nx := %d\n", i))
+		testkit.wait_for_compiler_runs(client, runs + 1)
+		shortest = min(shortest, time.tick_since(edited))
+		expect_no_diagnostics(client, fmt.tprintf("package game\n\nx := %d\n", i))
+	}
+	return shortest
+}
+
+@(test)
+the_compiler_waits_for_less_time_while_plugged_in :: proc(t: ^testing.T) {
+	reading := machine.Reading{32 << 30, .Plenty, .Plugged_In}
+	client := open_with_compiler(t, "exit 0", reader = simulate(&reading))
+	defer testkit.disconnect(client)
+	shortest := shortest_time_to_a_check(t, client)
+	testing.expectf(t, shortest >= checking.PLUGGED_IN_PAUSE && shortest < checking.TYPING_PAUSE, "a check starts after %v", shortest)
+}
+
+@(test)
+a_configured_delay_wins_over_the_power_and_changes_at_once :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	reading := machine.Reading{32 << 30, .Plenty, .Plugged_In}
+	client := open_with_compiler(t, "exit 0", reader = simulate(&reading))
+	defer testkit.disconnect(client)
+	config, _ := strings.replace(testkit.read_file(client.directory, "ravenls.json"), "{", "{\"check_delay\": 400, ", 1)
+	testkit.change_on_disk(client, "ravenls.json", config)
+	shortest := shortest_time_to_a_check(t, client)
+	testing.expectf(t, shortest >= 400 * time.Millisecond, "a check starts after %v", shortest)
+}
+
 @(test)
 a_crash_is_mentioned_once_and_keeps_the_last_errors :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
@@ -323,7 +367,7 @@ a_linked_compiler_is_found :: proc(t: ^testing.T) {
 	installed := testkit.path_in(client.directory, "odin/odin")
 	elsewhere := testkit.path_in(client.directory, "odin/odin-2026")
 	testing.expect_value(t, os.rename(installed, elsewhere), nil)
-	testing.expect_value(t, os.symlink(elsewhere, installed), nil)
+	testing.expect_value(t, testkit.create_link(elsewhere, installed), nil)
 	testkit.change_document(client, "main.odin", "package game\n\nx := 1\n")
 	testkit.wait_for_compiler_runs(client, 2)
 }
@@ -455,7 +499,7 @@ a_file_for_another_target_keeps_its_syntax_errors :: proc(t: ^testing.T) {
 a_list_that_was_cut_does_not_clear_other_files :: proc(t: ^testing.T) {
 	client := open_with_compiler(t, "exit 0", "\n=== main.odin\npackage game\n=== other.odin\npackage game\n\nx := y\n")
 	defer testkit.disconnect(client)
-	testkit.change_on_disk(client, "ravenls.json", `{"odin_root": "odin", "check_flags": ["-max-error-count:1"]}`)
+	testkit.change_on_disk(client, "ravenls.json", `{"odin_root": "odin", "check_flags": ["-max-error-count:2"]}`)
 	expect_no_diagnostics(client, "package game\n")
 	testkit.replace_fake_compiler(client, testkit.compiler_error(client, "other.odin", UNDECLARED, "Undeclared name: y"))
 	testkit.change_document(client, "main.odin", "package game\n\nz := )\n")
@@ -575,4 +619,109 @@ package game
 
 <error: Path does not exist: ../mat|import "../mat"|>
 `)
+}
+
+@(private = "file")
+GENERIC_PROJECT :: `
+=== main.odin
+package game
+=== lib/lib.odin
+package lib
+
+f :: proc(a: $T) {
+	missing = 1
+}
+=== use/use.odin
+package use
+
+import "../lib"
+
+g :: proc() {
+	lib.f(1)
+}
+=== other/other.odin
+package other
+
+import "../lib"
+`
+
+@(private = "file")
+error_in_generic_code :: proc(client: ^testkit.Client) -> string {
+	context.allocator = context.temp_allocator
+	code := "package lib\n\nf :: proc(a: $T) {\n\tmissing = 1\n}\n"
+	generic := workspace.canonical_path(testkit.path_in(client.directory, "lib/lib.odin"))
+	caller := workspace.canonical_path(testkit.path_in(client.directory, "use/use.odin"))
+	call := fmt.tprintf("\t%s(6:2) instantiated as 'f($T=int)'", caller)
+	return fmt.tprintf(
+		"case \"$*\" in */use\\ *) ;; *) exit 0 ;; esac\nif [ -e fixed ]; then exit 0; fi\ncat <<'END'\n{{\n\"error_count\": 1, \"errors\": [{{\"type\": \"error\", \"pos\": {{\"file\": %q, \"offset\": %d, \"line\": 4, \"column\": 2, \"end_column\": 9}}, \"msgs\": [\"Undeclared name: missing\", %q]}}]}}\nEND\nexit 1",
+		generic,
+		strings.index(code, "missing"),
+		call,
+	)
+}
+
+@(test)
+an_error_in_generic_code_outlives_checks_of_packages_that_do_not_call_it :: proc(t: ^testing.T) {
+	SHOWN :: "\n=== lib/lib.odin\npackage lib\n\nf :: proc(a: $T) {\n\t<error: Undeclared name: missing|missing|> = 1\n}\n"
+	client := open_with_compiler(t, "exit 0", GENERIC_PROJECT)
+	defer testkit.disconnect(client)
+	expect_no_diagnostics(client, "package game\n")
+	testkit.replace_fake_compiler(client, error_in_generic_code(client))
+	testkit.open_document(client, "lib/lib.odin", "package lib\n\nf :: proc(a: $T) {\n\tmissing = 1\n}\n")
+	testkit.change_document(client, "lib/lib.odin", "package lib\n\nf :: proc(a: $T) {\n\tmissing = 1\n}\n\n")
+	expect_diagnostics(client, SHOWN)
+
+	runs := len(testkit.compiler_runs(client))
+	testkit.open_document(client, "other/other.odin", "package other\n\nimport \"../lib\"\n")
+	testkit.change_document(client, "other/other.odin", "package other\n\nimport \"../lib\"\n\n")
+	testkit.wait_for_compiler_runs(client, runs + 1)
+	for testkit.receive_diagnostics(client, testkit.QUIET_TIME) {}
+	expect_diagnostics(client, SHOWN)
+
+	testkit.write_file(client.directory, "odin/fixed", "")
+	testkit.open_document(client, "use/use.odin", "package use\n\nimport \"../lib\"\n\ng :: proc() {\n\tlib.f(1)\n}\n")
+	testkit.change_document(client, "use/use.odin", "package use\n\nimport \"../lib\"\n\ng :: proc() {}\n")
+	expect_no_diagnostics(client, "\n=== lib/lib.odin\npackage lib\n\nf :: proc(a: $T) {\n\tmissing = 1\n}\n\n")
+}
+
+@(test)
+checks_of_many_importers_run_side_by_side :: proc(t: ^testing.T) {
+	testing.expect_value(t, most_checks_at_once(t, .Plenty), 2)
+}
+
+@(test)
+checks_of_many_importers_run_one_by_one_while_memory_is_low :: proc(t: ^testing.T) {
+	testing.expect_value(t, most_checks_at_once(t, .Low), 1)
+}
+
+@(private = "file")
+most_checks_at_once :: proc(t: ^testing.T, pressure: machine.Pressure) -> (most: int) {
+	context.allocator = context.temp_allocator
+	source := strings.builder_make()
+	strings.write_string(&source, "\n=== main.odin\npackage game\n=== lib/lib.odin\npackage lib\n")
+	for i in 0 ..< 2 * compiler.MAX_PACKAGES_PER_CHECK {
+		fmt.sbprintf(&source, "=== a_%d/a.odin\npackage a_%d\n\nimport \"../lib\"\n", i, i)
+	}
+	reading := machine.Reading{32 << 30, pressure, .Battery}
+	client := open_with_compiler(t, "exit 0", strings.to_string(source), reader = simulate(&reading))
+	defer testkit.disconnect(client)
+	expect_no_diagnostics(client, "package game\n")
+	runs := len(testkit.compiler_runs(client))
+	testkit.replace_fake_compiler(client, "mkdir at.$$\nsleep 0.5\nls -d at.* | wc -l >> together\nsleep 0.5\nrmdir at.$$")
+	testkit.open_document(client, "lib/lib.odin", "package lib\n")
+	testkit.change_document(client, "lib/lib.odin", "package lib\n\nx := 1\n")
+	testkit.wait_for_compiler_runs(client, runs + 3)
+	started := time.tick_now()
+	finished := 0
+	for finished < 3 && time.tick_since(started) < testkit.ANSWER_TIMEOUT {
+		finished = 0
+		rest := strings.trim_space(testkit.read_file(client.directory, "odin/together"))
+		for line in strings.split_lines_iterator(&rest) {
+			count, _ := strconv.parse_int(strings.trim_space(line))
+			most = max(most, count)
+			finished += 1
+		}
+		time.sleep(10 * time.Millisecond)
+	}
+	return
 }

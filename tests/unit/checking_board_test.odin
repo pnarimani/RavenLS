@@ -3,6 +3,7 @@ package unit_tests
 import "../../src/arenas"
 import "../../src/lsp"
 import "../../src/service"
+import "../../src/compiler"
 import "../../src/services/checking"
 import "../../src/syntax"
 import "../../src/text"
@@ -112,12 +113,12 @@ compile_file :: proc(trial: ^Board_Trial, file: ^syntax.File, source: string, is
 		found.is_syntax = is_syntax_only
 	}
 	result := checking.Result {
-		accepted       = nil if is_syntax_only && len(problems) > 0 else slice.clone([]u64{checking.fingerprint_of(file.text)}),
+		accepted       = nil if is_syntax_only && len(problems) > 0 else slice.clone([]u64{compiler.fingerprint_of(file.text)}),
 		covered        = slice.clone([]string{os.dir(file.path)}),
 		is_syntax_only = is_syntax_only,
 	}
 	if len(problems) > 0 {
-		result.files = slice.clone([]checking.File_Result{{file, is_library, problems[:]}})
+		result.files = slice.clone([]compiler.File_Problems{{file, is_library, problems[:]}})
 	}
 	checking.apply_result(&trial.board, result)
 }
@@ -194,15 +195,15 @@ greyed_code_between_the_places_of_one_edit_stays_greyed :: proc(t: ^testing.T) {
 	trial: Board_Trial
 	begin_board(&trial, t)
 	defer end_board(&trial)
-	type_version(&trial, 1, "package game\nname := 1\nwhen a {\n\tb()\n}\nrun :: proc() { name = 2 }\n")
-	grey(&trial, "package game\nname := 1\nwhen a <hint: not compiled|{\n\tb()\n}|>\nrun :: proc() { name = 2 }\n")
+	type_version(&trial, 1, "package game\nname := 1\nwhen a {\n\tB :: 1\n}\nrun :: proc() { name = 2 }\n")
+	grey(&trial, "package game\nname := 1\nwhen a <hint: not compiled|{\n\tB :: 1\n}|>\nrun :: proc() { name = 2 }\n")
 	clear(&trial.published)
-	type_version(&trial, 2, "package game\ntitle := 1\nwhen a {\n\tb()\n}\nrun :: proc() { title = 2 }\n")
+	type_version(&trial, 2, "package game\ntitle := 1\nwhen a {\n\tB :: 1\n}\nrun :: proc() { title = 2 }\n")
 	checking.settle(&trial.board, trial.current["/game/main.odin"].id)
-	expect_published(&trial, "/game/main.odin version 2: package game\ntitle := 1\nwhen a <hint: not compiled|{\n\tb()\n}|>\nrun :: proc() { title = 2 }\n")
-	type_version(&trial, 3, "package game\ntitle := 1\nwhen x {\n\twhen a {\n\t\tb()\n\t}\n}\nrun :: proc() { title = 2 }\n")
+	expect_published(&trial, "/game/main.odin version 2: package game\ntitle := 1\nwhen a <hint: not compiled|{\n\tB :: 1\n}|>\nrun :: proc() { title = 2 }\n")
+	type_version(&trial, 3, "package game\ntitle := 1\nwhen x {\n\twhen a {\n\t\tB :: 1\n\t}\n}\nrun :: proc() { title = 2 }\n")
 	checking.settle(&trial.board, trial.current["/game/main.odin"].id)
-	expect_published(&trial, "/game/main.odin version 3: package game\ntitle := 1\nwhen x {\n\twhen a <hint: not compiled|{\n\t\tb()\n\t}|>\n}\nrun :: proc() { title = 2 }\n")
+	expect_published(&trial, "/game/main.odin version 3: package game\ntitle := 1\nwhen x {\n\twhen a <hint: not compiled|{\n\t\tB :: 1\n\t}|>\n}\nrun :: proc() { title = 2 }\n")
 }
 
 @(test)
@@ -215,6 +216,64 @@ closing_a_document_ends_the_greying :: proc(t: ^testing.T) {
 	clear(&trial.published)
 	checking.close_document(&trial.board, "/game/main.odin")
 	expect_published(&trial, "/game/main.odin: package game\n")
+}
+
+@(private = "file")
+warn :: proc(trial: ^Board_Trial, source: string, causes: []service.Coroutine_Cause = nil, file_id := Maybe(syntax.File_Id){}) {
+	context.allocator = context.temp_allocator
+	marked, problem := testkit.parse_markers(source)
+	testing.expect_value(trial.t, problem, "")
+	problems := make([dynamic]service.Coroutine_Problem)
+	for range in marked.ranges {
+		append(&problems, service.Coroutine_Problem{{range.start, range.end}, range.message, range.label == "hint", causes})
+	}
+	path := "/game/main.odin"
+	checking.warn_about_coroutines(&trial.board, path, {file_id.? or_else trial.current[path].id, problems[:]})
+}
+
+@(test)
+warnings_about_coroutines_move_with_the_code :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	type_version(&trial, 1, "package game\nrun :: proc() {\ndefer a()\nwait()\ny := 1\n}\n")
+	stale := trial.current["/game/main.odin"].id
+	warn(&trial, "package game\nrun :: proc() {\n<warning: skipped|defer a()|>\nwait()\n<hint: never pauses|y|> := 1\n}\n")
+	expect_published(&trial, "/game/main.odin version 1: package game\nrun :: proc() {\n<warning: skipped|defer a()|>\nwait()\n<hint: never pauses|y|> := 1\n}\n")
+	type_version(&trial, 2, "package game\n\nrun :: proc() {\ndefer a()\nwait()\ny := 1\n}\n")
+	expect_published(&trial)
+	warn(&trial, "package game\n\nrun :: proc() {\ndefer a()\nwait()\ny := 1\n}\n", file_id = stale)
+	expect_published(&trial)
+	warn(&trial, "package game\n\nrun :: proc() {\n<warning: skipped|defer a()|>\nwait()\n<hint: never pauses|y|> := 1\n}\n")
+	expect_published(&trial)
+	type_version(&trial, 3, "package game\n\nrun :: proc() {\ndefer b()\nwait()\ny := 1\n}\n")
+	checking.settle(&trial.board, trial.current["/game/main.odin"].id)
+	expect_published(&trial, "/game/main.odin version 3: package game\n\nrun :: proc() {\ndefer b()\nwait()\n<hint: never pauses|y|> := 1\n}\n")
+	checking.close_document(&trial.board, "/game/main.odin")
+	expect_published(&trial, "/game/main.odin: package game\n\nrun :: proc() {\ndefer b()\nwait()\ny := 1\n}\n")
+}
+
+@(test)
+the_place_of_the_pause_is_shown_with_the_warning :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	code := "package game\nrun :: proc() {\ndefer a()\nwait()\n}\n"
+	type_version(&trial, 1, code)
+	file := trial.current["/game/main.odin"]
+	at := strings.index(code, "wait()")
+	causes := []service.Coroutine_Cause{{{at, at + 6}, file.path, file.id, {uri = file.uri}, "can pause here"}}
+	warn(&trial, "package game\nrun :: proc() {\n<warning: skipped|defer a()|>\nwait()\n}\n", causes)
+	testing.expect_value(t, len(trial.published), 1)
+	related := trial.last.diagnostics[0].related_information
+	if testing.expect_value(t, len(related), 1) {
+		testing.expect_value(t, related[0].message, "can pause here")
+		testing.expect_value(t, related[0].location.range.start, lsp.Position{3, 0})
+	}
+	warn(&trial, "package game\nrun :: proc() {\n<warning: skipped|defer a()|>\nwait()\n}\n", causes)
+	testing.expect_value(t, len(trial.published), 1)
+	warn(&trial, "package game\nrun :: proc() {\n<warning: skipped|defer a()|>\nwait()\n}\n")
+	testing.expect_value(t, len(trial.published), 2)
 }
 
 @(test)
@@ -399,8 +458,8 @@ details_follow_what_the_editor_understands :: proc(t: ^testing.T) {
 		main := trial.current["/game/main.odin"]
 		first := strings.index(main.text, "heal")
 		second := strings.last_index(main.text, "heal")
-		related := []checking.Related{{path = main.path, start = first, end = first + 4, message = "here", location = {uri = main.uri}, version = main.id}}
-		problems := []checking.Problem{{start = second, end = second + 4, severity = .Error, message = "Redeclaration of 'heal'", tags = {.Unnecessary}, related = related}}
+		related := []compiler.Related{{path = main.path, start = first, end = first + 4, message = "here", location = {uri = main.uri}, version = main.id}}
+		problems := []compiler.Problem{{start = second, end = second + 4, severity = .Error, message = "Redeclaration of 'heal'", tags = {.Unnecessary}, related = related}}
 		checking.apply_result(&trial.board, {files = {{main, false, problems}}, covered = {"/game"}})
 		return trial.last.diagnostics[0]
 	}
@@ -440,8 +499,8 @@ related_locations_follow_edits_of_their_file :: proc(t: ^testing.T) {
 	main, player := trial.current["/game/main.odin"], trial.current["/game/player.odin"]
 	outdated := player.id
 	start := strings.index(main.text, "heal")
-	related := []checking.Related{{path = player.path, start = start, end = start + 4, message = "here", location = {uri = player.uri}, version = player.id}}
-	problems := []checking.Problem{{start = start, end = start + 4, severity = .Error, message = "Redeclaration", related = related}}
+	related := []compiler.Related{{path = player.path, start = start, end = start + 4, message = "here", location = {uri = player.uri}, version = player.id}}
+	problems := []compiler.Problem{{start = start, end = start + 4, severity = .Error, message = "Redeclaration", related = related}}
 	checking.apply_result(&trial.board, {files = {{main, false, problems}}, covered = {"/game"}})
 
 	type_version(&trial, 2, "package game\n\nheal :: proc() {}\n", "/game/player.odin")
@@ -455,8 +514,8 @@ related_locations_follow_edits_of_their_file :: proc(t: ^testing.T) {
 	checking.settle(&trial.board, max(syntax.File_Id))
 	testing.expect_value(t, related_name(&trial, trial.current["/game/player.odin"]), "nothing")
 
-	late_place := []checking.Related{{path = "/game/player.odin", start = start, end = start + 4, message = "here", location = {uri = "file:///game/player.odin"}, version = outdated}}
-	late := []checking.Problem{{start = start, end = start + 4, severity = .Error, message = "Redeclaration", related = late_place}}
+	late_place := []compiler.Related{{path = "/game/player.odin", start = start, end = start + 4, message = "here", location = {uri = "file:///game/player.odin"}, version = outdated}}
+	late := []compiler.Problem{{start = start, end = start + 4, severity = .Error, message = "Redeclaration", related = late_place}}
 	checking.apply_result(&trial.board, {files = {{trial.current["/game/main.odin"], false, late}}, covered = {"/game"}})
 	testing.expect_value(t, related_name(&trial, trial.current["/game/player.odin"]), "nothing")
 }
@@ -529,4 +588,170 @@ a_file_without_any_code_has_no_errors :: proc(t: ^testing.T) {
 	}
 	type_version(&trial, 3, "\nx := 1\n")
 	testing.expect(t, len(trial.last.diagnostics) > 0, "the package declaration is not missed")
+}
+
+@(private = "file")
+GENERIC :: "/game/lib/lib.odin"
+
+@(private = "file")
+check_generic :: proc(trial: ^Board_Trial, covered: []string, calls: ..string) {
+	context.allocator = context.temp_allocator
+	file := trial.current[GENERIC]
+	if file == nil {
+		file = hold(trial, GENERIC, "x := y\n")
+	}
+	result := checking.Result {
+		covered = covered,
+	}
+	if len(calls) > 0 {
+		related := make([]compiler.Related, len(calls))
+		for path, i in calls {
+			uri := strings.concatenate({"file://", path})
+			related[i] = {path = path, message = "instantiated as 'f($T=int)'", location = {uri = uri}, is_call_site = true}
+		}
+		problems := make([]compiler.Problem, 1)
+		problems[0] = {start = 5, end = 6, severity = .Error, message = "Undeclared\ninstantiated as 'f($T=int)'", related = related}
+		result.files = slice.clone([]compiler.File_Problems{{file, false, problems}})
+	}
+	checking.apply_result(&trial.board, result)
+}
+
+@(private = "file")
+SHOWN_ERROR :: "/game/lib/lib.odin: x := <error: Undeclared|y|>\n"
+
+@(private = "file")
+CLEARED_ERROR :: "/game/lib/lib.odin: x := y\n"
+
+@(test)
+an_error_in_generic_code_stays_until_its_call_is_checked_again :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	check_generic(&trial, {"/game/lib", "/game/use"}, "/game/use/use.odin")
+	expect_published(&trial, SHOWN_ERROR)
+	check_generic(&trial, {"/game/lib"})
+	check_generic(&trial, {"/game/lib", "/game/other"})
+	expect_published(&trial)
+	check_generic(&trial, {"/game/lib", "/game/use"})
+	expect_published(&trial, CLEARED_ERROR)
+}
+
+@(test)
+an_error_from_two_calls_is_shown_once_and_stays_until_both_are_checked :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	check_generic(&trial, {"/game/lib", "/game/use"}, "/game/use/use.odin")
+	check_generic(&trial, {"/game/lib", "/game/tool"}, "/game/tool/tool.odin")
+	testing.expect_value(t, len(trial.board.entries[GENERIC].found.items), 1)
+	clear(&trial.published)
+	check_generic(&trial, {"/game/lib", "/game/use"})
+	testing.expect_value(t, len(trial.board.entries[GENERIC].found.items), 1)
+	check_generic(&trial, {"/game/lib", "/game/tool"})
+	testing.expect(t, GENERIC not_in trial.board.entries)
+}
+
+@(test)
+removing_the_calling_file_removes_the_error_of_the_generic_code :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	check_generic(&trial, {"/game/lib", "/game/use"}, "/game/use/use.odin")
+	expect_published(&trial, SHOWN_ERROR)
+	checking.remove_file(&trial.board, "/game/use/use.odin")
+	expect_published(&trial, CLEARED_ERROR)
+}
+
+@(test)
+forgetting_the_calling_package_removes_the_error_of_the_generic_code :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+	check_generic(&trial, {"/game/lib", "/game/use"}, "/game/use/use.odin")
+	expect_published(&trial, SHOWN_ERROR)
+	checking.keep_only(&trial.board, {"/game/lib", "/game/use"}, false)
+	expect_published(&trial)
+	checking.keep_only(&trial.board, {"/game/lib"}, false)
+	expect_published(&trial, CLEARED_ERROR)
+}
+
+@(private = "file")
+report_elsewhere :: proc(trial: ^Board_Trial, code, message: string, path := "/game/main.odin") {
+	context.allocator = context.temp_allocator
+	marked, problem := testkit.parse_markers(code)
+	testing.expect_value(trial.t, problem, "")
+	file := syntax.create(&trial.files, path, 0, marked.text, strings.concatenate({"file://", path}))
+	defer syntax.release(file)
+	result: checking.Result
+	problems := []compiler.Problem{{start = marked.ranges[0].start, end = marked.ranges[0].end, severity = .Error, message = message, label = "windows"}}
+	result.files = {{file = file, problems = problems}}
+	checking.apply_elsewhere(&trial.board, result)
+}
+
+@(test)
+errors_of_another_profile_outlast_a_round_that_read_older_text :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+
+	type_version(&trial, 1, "package game\nx := y\n")
+	clear(&trial.published)
+	report_elsewhere(&trial, "package game\nx := <error|y|>\n", "Undeclared name: y")
+	expect_published(&trial, "/game/main.odin version 1: package game\nx := <error: [windows] Undeclared name: y|y|>\n")
+	type_version(&trial, 2, "package game\nx := y\n\n")
+	clear(&trial.published)
+	report_elsewhere(&trial, "package game\nx := <error|y|>\n", "Undeclared name: y")
+	expect_published(&trial)
+}
+
+@(test)
+a_fixed_error_does_not_come_back_as_one_of_another_profile :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+
+	compile(&trial, "package game\nx := <error: Undeclared name: y|y|>\n")
+	report_elsewhere(&trial, "package game\nx := <error|y|>\n", "Undeclared name: y")
+	expect_published(&trial, "/game/main.odin: package game\nx := <error: Undeclared name: y|y|>\n")
+	compile(&trial, "package game\nx := y\n")
+	expect_published(&trial, "/game/main.odin: package game\nx := y\n")
+}
+
+@(test)
+an_error_that_only_another_profile_has_stays_after_the_active_check :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+
+	hold(&trial, "/game/main.odin", "package game\nx := y\n")
+	report_elsewhere(&trial, "package game\nx := <error|y|>\n", "Undeclared name: y")
+	clear(&trial.published)
+	compile(&trial, "package game\nx := y\n")
+	expect_published(&trial)
+}
+
+@(test)
+removing_a_file_removes_the_errors_of_other_profiles_too :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+
+	hold(&trial, "/game/main.odin", "package game\nx := y\n")
+	report_elsewhere(&trial, "package game\nx := <error|y|>\n", "Undeclared name: y")
+	clear(&trial.published)
+	checking.remove_file(&trial.board, "/game/main.odin")
+	expect_published(&trial, "/game/main.odin: package game\nx := y\n")
+}
+
+@(test)
+errors_of_a_closed_file_move_with_the_text_another_profile_read :: proc(t: ^testing.T) {
+	trial: Board_Trial
+	begin_board(&trial, t)
+	defer end_board(&trial)
+
+	compile(&trial, "package game\nx := <error: Undeclared name: y|y|>\n")
+	clear(&trial.published)
+	hold(&trial, "/game/main.odin", "package game\n\n\nx := y\nz := w\n")
+	report_elsewhere(&trial, "package game\n\n\nx := y\nz := <error|w|>\n", "Undeclared name: w")
+	expect_published(&trial, "/game/main.odin: package game\n\n\nx := <error: Undeclared name: y|y|>\nz := <error: [windows] Undeclared name: w|w|>\n")
 }

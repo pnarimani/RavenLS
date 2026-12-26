@@ -1,5 +1,7 @@
 package text
 
+import "../trace"
+
 Buffer :: struct {
 	content: [dynamic]byte,
 	lines:   [dynamic]i32,
@@ -15,6 +17,7 @@ content :: proc(buffer: Buffer) -> string {
 }
 
 set_content :: proc(buffer: ^Buffer, code: string) {
+	trace.zone("text: set content")
 	clear(&buffer.content)
 	append(&buffer.content, code)
 	clear(&buffer.lines)
@@ -23,6 +26,7 @@ set_content :: proc(buffer: ^Buffer, code: string) {
 }
 
 replace :: proc(buffer: ^Buffer, start, end: int, new_text: string) {
+	trace.zone("text: replace")
 	first_changed := max(1, line_at(buffer.lines[:], start - 1) + 1)
 	first_kept := line_at(buffer.lines[:], end) + 1
 

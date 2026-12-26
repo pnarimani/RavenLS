@@ -9,12 +9,12 @@ import "core:strings"
 LINK_ARROW :: " -> "
 
 create_directory :: proc(files: []Project_File) -> string {
-	created, error := os.make_directory_temp("", "ravenls-*", context.allocator)
+	created, error := os.make_directory_temp("", "ravenls-*", context.temp_allocator)
 	fmt.assertf(error == nil, "could not create a temporary directory: %v", error)
-	root, _ := os.get_absolute_path(created, context.allocator)
+	root := workspace.canonical_path(created, context.allocator)
 	for file in files {
 		if link, is_link, target := strings.partition(file.path, LINK_ARROW); is_link != "" {
-			error = os.symlink(target, path_in(root, link, context.temp_allocator))
+			error = create_link(target, path_in(root, link, context.temp_allocator))
 			fmt.assertf(error == nil, "could not link %s: %v", file.path, error)
 		} else {
 			write_file(root, file.path, file.source.text)
@@ -39,6 +39,17 @@ read_file :: proc(root, path: string) -> string {
 	return "" if error != nil else string(code)
 }
 
+read_absolute :: proc(path: string) -> string {
+	code, error := os.read_entire_file(path, context.allocator)
+	return "" if error != nil else string(code)
+}
+
+slashed :: proc(path: string, allocator := context.allocator) -> string {
+	unescaped, _ := strings.replace_all(path, `\\`, `\`, context.temp_allocator)
+	result, _ := strings.replace_all(unescaped, `\`, "/", allocator)
+	return result
+}
+
 remove_directory :: proc(root: string) {
 	_ = os.remove_all(root)
 }
@@ -59,6 +70,8 @@ odin_root_config :: proc(root: string, settings := "") -> string {
 }
 
 fixture_root :: proc(allocator := context.allocator) -> string {
-	root, _ := os.join_path({#directory, "..", "fixtures", "odin"}, allocator)
-	return root
+	root, _ := os.join_path({#directory, "..", "fixtures", "odin"}, context.temp_allocator)
+	return workspace.canonical_path(root, allocator)
 }
+
+

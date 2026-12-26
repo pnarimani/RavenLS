@@ -2,6 +2,7 @@ package completion
 
 import "../../sema"
 import "../../syntax"
+import "../../trace"
 import "core:odin/ast"
 import "core:slice"
 import "core:strings"
@@ -17,6 +18,7 @@ VARIANT_BONUS :: 400
 
 @(private)
 offer_selectors :: proc(c: ^Completer) {
+	trace.zone("completion: offer selectors")
 	dot := c.lexemes[len(c.lexemes) - 1].start
 	c.expected = expected_type(c, len(c.lexemes) - 2, dot)
 	offer_expected_values(c, dot)
@@ -24,6 +26,7 @@ offer_selectors :: proc(c: ^Completer) {
 
 @(private)
 expected_type :: proc(c: ^Completer, last, position: int) -> ^sema.Type {
+	trace.zone("completion: expected type")
 	starts_element := kind_at(c, last) == .Comma || kind_at(c, last) == .Open_Brace
 	if literal := enclosing_literal(c); literal != nil && starts_element {
 		operand, _ := sema.operand_between(c.session, c.ctx.file, literal.pos.offset, literal.end.offset)
@@ -39,6 +42,7 @@ expected_type :: proc(c: ^Completer, last, position: int) -> ^sema.Type {
 
 @(private)
 offer_expected_values :: proc(c: ^Completer, position: int) {
+	trace.zone("completion: offer expected values")
 	handled := handled_values(c, position)
 	for value, i in selectable_values(c, c.expected) {
 		if value.name in handled {
@@ -173,6 +177,7 @@ enclosing_cases :: proc(c: ^Completer) -> []^ast.Case_Clause {
 
 @(private)
 offer_fields_to_measure :: proc(c: ^Completer) -> (is_measuring: bool) {
+	trace.zone("completion: offer fields to measure")
 	level := innermost(c)
 	if level.commas != 1 || level.opening == 0 || text_of(c, c.lexemes[level.opening - 1]) != "offset_of" {
 		return false
@@ -197,6 +202,7 @@ offer_fields_to_measure :: proc(c: ^Completer) -> (is_measuring: bool) {
 
 @(private)
 offer_fields :: proc(c: ^Completer) -> (are_values_excluded: bool) {
+	trace.zone("completion: offer fields")
 	literal := enclosing_literal(c)
 	if literal == nil {
 		return false
@@ -224,18 +230,37 @@ offer_fields :: proc(c: ^Completer) -> (are_values_excluded: bool) {
 	case:
 		return false
 	}
-	fields: for member, i in sema.members_of(c.session, operand.type, context.temp_allocator) {
-		if member.method_name != "" || member.symbol.name in given {
+	members := sema.members_of(c.session, operand.type, context.temp_allocator)
+	holding := make(map[string]bool, context.temp_allocator)
+	for member in members {
+		if member.method_name == "" && member.symbol.name in given {
+			for step in member.path {
+				holding[step.name] = true
+			}
+		}
+	}
+	fields: for member, i in members {
+		if member.method_name != "" || member.symbol.name in given || member.symbol.name in holding {
 			continue
 		}
 		for step in member.path {
-			if step.name in given {
+			if step.name in given || is_held_by_pointer(c, step) {
 				continue fields
 			}
 		}
 		offer(c, {label = member.symbol.name, insert = named_value(c, member.symbol.name), kind = .Field, symbol = member.symbol, order = i32(i)}, FIELD_BONUS)
 	}
 	return len(given) > 0
+}
+
+@(private = "file")
+is_held_by_pointer :: proc(c: ^Completer, field: ^sema.Symbol) -> bool {
+	base := sema.base_type(sema.type_of(c.session, field))
+	if base == nil {
+		return false
+	}
+	_, is_pointer := base.variant.(sema.Pointer)
+	return is_pointer
 }
 
 @(private)
@@ -271,6 +296,7 @@ is_in_type_switch :: proc(c: ^Completer) -> bool {
 
 @(private)
 offer_missing_variants :: proc(c: ^Completer) -> (has_variants: bool) {
+	trace.zone("completion: offer missing variants")
 	statement := enclosing_switch(c).derived.(^ast.Type_Switch_Stmt)
 	tag, is_tag := statement.tag.derived.(^ast.Assign_Stmt)
 	if !is_tag || len(tag.rhs) == 0 {
@@ -290,6 +316,9 @@ offer_missing_variants :: proc(c: ^Completer) -> (has_variants: bool) {
 		}
 	}
 	for variant, i in variants {
+		if !is_nameable(variant) {
+			continue
+		}
 		name := type_in_code(c, variant)
 		if !slice.contains(handled[:], name) {
 			offer(c, {label = name, kind = kind_of_type(variant), order = i32(i)}, VARIANT_BONUS)

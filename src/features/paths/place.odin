@@ -25,7 +25,7 @@ Place :: struct {
 find_place :: proc(file: ^syntax.File, cursor: int) -> (place: Place) {
 	code := file.text
 	line_start, line_end := text.line_span(code, file.lines, text.line_at(file.lines, cursor))
-	if strings.index_any(code[line_start:cursor], "\"`") < 0 {
+	if strings.index_any(code[line_start:cursor], "\"`") < 0 || !may_hold_path(code, cursor) {
 		return
 	}
 	scanner: tokenizer.Tokenizer
@@ -55,6 +55,19 @@ find_place :: proc(file: ^syntax.File, cursor: int) -> (place: Place) {
 		}
 		remember(&history, token)
 	}
+}
+
+@(private = "file")
+LOAD_REACH :: 256
+
+@(private = "file")
+may_hold_path :: proc(code: string, cursor: int) -> bool {
+	recent := code[max(0, cursor - LOAD_REACH):cursor]
+	if strings.contains(recent, "load") || strings.contains(recent, "exists") {
+		return true
+	}
+	block := strings.last_index_byte(code[:cursor], '}') + 1
+	return strings.contains(code[block:cursor], "import")
 }
 
 @(private)

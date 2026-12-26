@@ -68,7 +68,8 @@
 		],
 		"configurationDefaults": {
 			"[odin]": {
-				"editor.insertSpaces": false
+				"editor.insertSpaces": false,
+				"editor.wordBasedSuggestions": "off"
 			}
 		},
 		"commands": [

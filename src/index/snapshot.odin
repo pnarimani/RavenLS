@@ -1,6 +1,7 @@
 package index
 
 import "../arenas"
+import "../trace"
 import "core:mem/virtual"
 import "core:slice"
 import "core:sync"
@@ -65,6 +66,8 @@ source_length :: proc(snapshot: ^Snapshot, directory: string) -> (length: int) {
 
 @(private)
 create_from_parts :: proc(pool: ^arenas.Pool, parts: []Part, is_complete: bool) -> ^Snapshot {
+	trace.zone("index: create snapshot")
+	trace.note("index: parts", len(parts))
 	arena := arenas.acquire(pool)
 	context.allocator = virtual.arena_allocator(arena)
 	snapshot := new(Snapshot)

@@ -11,7 +11,6 @@ import "../../workspace"
 import "core:fmt"
 import "core:odin/ast"
 import "core:os"
-import "core:strings"
 
 @(private)
 Inlining :: struct {
@@ -36,7 +35,6 @@ offer_inline :: proc(ctx: ^request.Context, search: ^usages.Search, start, end: 
 	if !is_found {
 		return
 	}
-	defer syntax.release(found.file)
 	plan: refactor.Plan
 	refactor.begin(&plan, search)
 	found.plan = &plan
@@ -73,7 +71,6 @@ plan_inlining :: proc(plan: ^refactor.Plan, start, end: int) {
 		refactor.refuse(plan, "there is nothing to inline here")
 		return
 	}
-	defer syntax.release(found.file)
 	found.plan = plan
 	if reason, failed := declaration_problem(&found).?; failed {
 		refactor.refuse(plan, reason)
@@ -122,7 +119,7 @@ inlining_at :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int)
 			found.is_local = true
 		}
 	}
-	found.file = syntax.retain(site.file)
+	found.file = request.keep(search.ctx, site.file)
 	return found, true
 }
 
@@ -357,7 +354,7 @@ remove_declaration :: proc(found: ^Inlining) {
 		refactor.replace(found.plan, file, start, end, "")
 		return
 	}
-	remove_lines(found.plan, file, start, end)
+	refactor.remove_lines(found.plan, file, start, end)
 }
 
 @(private = "file")
@@ -375,86 +372,4 @@ header_of :: proc(found: ^Inlining) -> (end: int, is_initial: bool) {
 		return parent.body.pos.offset, parent.init == declaration
 	}
 	return
-}
-
-@(private = "file")
-remove_lines :: proc(plan: ^refactor.Plan, file: ^syntax.File, start, end: int) {
-	code := file.text
-	line_start := start
-	for line_start > 0 && (code[line_start - 1] == ' ' || code[line_start - 1] == '\t') {
-		line_start -= 1
-	}
-	begins_line := line_start == 0 || code[line_start - 1] == '\n'
-	after := end
-	for after < len(code) && (code[after] == ';' || code[after] == ' ' || code[after] == '\t') {
-		after += 1
-	}
-	if after < len(code) && code[after] == '\r' {
-		after += 1
-	}
-	ends_line := after >= len(code) || code[after] == '\n'
-	if !ends_line {
-		refactor.replace(plan, file, start, after, "")
-		return
-	}
-	if !begins_line {
-		refactor.replace(plan, file, len(strings.trim_right(code[:start], " \t;")), end, "")
-		return
-	}
-	after = min(after + 1, len(code))
-	if is_blank_before(code, line_start) {
-		switch {
-		case is_blank_line(code, after):
-			for after < len(code) && code[after] != '\n' {
-				after += 1
-			}
-			after = min(after + 1, len(code))
-		case is_closing(code, after):
-			line_start -= 1
-			for line_start > 0 && code[line_start - 1] != '\n' {
-				line_start -= 1
-			}
-		}
-	}
-	refactor.replace(plan, file, line_start, after, "")
-}
-
-@(private = "file")
-is_blank_before :: proc(code: string, line_start: int) -> bool {
-	if line_start == 0 {
-		return false
-	}
-	previous := line_start - 1
-	for previous > 0 && (code[previous - 1] == ' ' || code[previous - 1] == '\t' || code[previous - 1] == '\r') {
-		previous -= 1
-	}
-	return previous > 0 && code[previous - 1] == '\n'
-}
-
-@(private = "file")
-is_closing :: proc(code: string, at: int) -> bool {
-	for character in transmute([]byte)code[at:] {
-		switch character {
-		case ' ', '\t':
-		case '}':
-			return true
-		case:
-			return false
-		}
-	}
-	return false
-}
-
-@(private = "file")
-is_blank_line :: proc(code: string, at: int) -> bool {
-	for character in transmute([]byte)code[at:] {
-		switch character {
-		case ' ', '\t', '\r':
-		case '\n':
-			return true
-		case:
-			return false
-		}
-	}
-	return false
 }

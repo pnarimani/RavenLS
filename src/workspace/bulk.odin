@@ -2,6 +2,7 @@ package workspace
 
 import "../arenas"
 import "../syntax"
+import "../trace"
 import "core:sync"
 
 DEFAULT_BULK_BUDGET :: 96 << 20
@@ -37,6 +38,7 @@ visit_in_bulk :: proc(reader: ^Bulk_Reader, path: string, data: ^$T, visit: proc
 		return false
 	}
 	expected := int(stamp.size) * bytes_per_code_byte
+	trace.zone("workspace: visit in bulk", path)
 	take_room(reader, expected)
 	defer give_room(reader, expected)
 	file := read_from_disk(&reader.pool, path, "")
@@ -52,6 +54,7 @@ visit_in_bulk :: proc(reader: ^Bulk_Reader, path: string, data: ^$T, visit: proc
 take_room :: proc(reader: ^Bulk_Reader, amount: int) {
 	sync.guard(&reader.mutex)
 	for reader.in_use > 0 && reader.in_use + amount > reader.budget {
+		trace.zone("workspace: wait for room")
 		sync.wait(&reader.room, &reader.mutex)
 	}
 	reader.in_use += amount

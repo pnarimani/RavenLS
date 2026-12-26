@@ -1,6 +1,8 @@
 package workspace
 
 import "../arenas"
+import "../trace"
+import "base:runtime"
 import "core:mem/virtual"
 import "core:os"
 import "core:slice"
@@ -17,20 +19,29 @@ LISTINGS_ARENA_LIMITS :: arenas.Limits {
 Listings :: struct {
 	target:          Target,
 	open_paths:      []string,
+	lone_file:       Lone_File,
 	mutex:           sync.Mutex,
 	directories:     map[string]Listing,
+	siblings:        [dynamic]^Listings,
 	arena:           ^virtual.Arena,
 	pool:            ^arenas.Pool,
 	reference_count: int,
 }
 
+Lone_File :: struct {
+	directory: string,
+	path:      string,
+}
+
 @(private)
 Listing :: struct {
 	stamp: Stamp,
+	racy:  bool,
 	files: []string,
 }
 
-create_listings :: proc(pool: ^arenas.Pool, target: Target, open_paths: []string) -> ^Listings {
+create_listings :: proc(pool: ^arenas.Pool, target: Target, open_paths: []string, lone_file := Lone_File{}) -> ^Listings {
+	trace.zone("workspace: create listings")
 	arena := arenas.acquire(pool)
 	context.allocator = virtual.arena_allocator(arena)
 	listings := new(Listings)
@@ -39,7 +50,9 @@ create_listings :: proc(pool: ^arenas.Pool, target: Target, open_paths: []string
 	for path, i in open_paths {
 		listings.open_paths[i] = strings.clone(path)
 	}
+	listings.lone_file = {strings.clone(lone_file.directory), strings.clone(lone_file.path)}
 	listings.directories = make(map[string]Listing)
+	listings.siblings = make([dynamic]^Listings)
 	listings.arena = arena
 	listings.pool = pool
 	listings.reference_count = 1
@@ -53,27 +66,60 @@ retain_listings :: proc(listings: ^Listings) -> ^Listings {
 
 release_listings :: proc(listings: ^Listings) {
 	if sync.atomic_sub(&listings.reference_count, 1) == 1 {
+		for sibling in listings.siblings {
+			release_listings(sibling)
+		}
 		arenas.release(listings.pool, listings.arena)
 	}
 }
 
+listings_for :: proc(listings: ^Listings, target: Target) -> ^Listings {
+	if listings.target == target {
+		return listings
+	}
+	sync.guard(&listings.mutex)
+	for sibling in listings.siblings {
+		if sibling.target == target {
+			return sibling
+		}
+	}
+	sibling := create_listings(listings.pool, target, listings.open_paths)
+	context.allocator = virtual.arena_allocator(listings.arena)
+	append(&listings.siblings, sibling)
+	return sibling
+}
+
 package_files :: proc(listings: ^Listings, directory: string) -> []string {
+	if listings.lone_file.path != "" && listings.lone_file.directory == directory {
+		return slice.from_ptr(&listings.lone_file.path, 1)
+	}
 	stamp, _ := stamp_of(directory)
 	sync.guard(&listings.mutex)
-	if listing, is_known := listings.directories[directory]; is_known && listing.stamp == stamp {
+	listing, is_known := listings.directories[directory]
+	if is_known && listing.stamp == stamp && !listing.racy {
 		return listing.files
 	}
 
-	context.allocator = virtual.arena_allocator(listings.arena)
+	trace.zone("workspace: list package files", directory)
+	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
+	context.allocator = context.temp_allocator
+	read_at := read_clock()
 	files := slice.to_dynamic(list_package_files(directory, listings.target))
 	for path in listings.open_paths {
-		folder, name := os.split_path(path)
-		is_inside := strings.trim_right(folder, `/\`) == directory
-		if is_inside && is_package_file(name, listings.target) && !slice.contains(files[:], path) {
+		if directory_of(path) == directory && is_package_file(os.base(path), listings.target) && !slice.contains(files[:], path) {
 			append(&files, path)
 		}
 	}
 	slice.sort(files[:])
-	listings.directories[strings.clone(directory)] = {stamp, files[:]}
-	return files[:]
+	context.allocator = virtual.arena_allocator(listings.arena)
+	kept := listing.files
+	if !is_known || !slice.equal(kept, files[:]) {
+		kept = make([]string, len(files))
+		for path, i in files {
+			kept[i] = strings.clone(path)
+		}
+	}
+	key := directory if is_known else strings.clone(directory)
+	listings.directories[key] = {stamp, is_racy(stamp, read_at), kept}
+	return kept
 }

@@ -97,8 +97,8 @@ unsaved_text_decides_whether_an_open_file_has_to_be_read :: proc(t: ^testing.T) 
 		testing.expect_value(t, is_complete, expected_complete, loc = loc)
 	}
 	open := []^syntax.File {
-		syntax.create(&indexed.sources, "/work/main.odin", 2, "package main\n\nmain :: proc() { game.cure(5) }\n"),
-		syntax.create(&indexed.sources, "/work/new_windows.odin", 1, "package main\n\nstart :: proc() { game.cure(5) }\n"),
+		syntax.create(&indexed.sources, at("/work/main.odin"), 2, "package main\n\nmain :: proc() { game.cure(5) }\n"),
+		syntax.create(&indexed.sources, at("/work/new_windows.odin"), 1, "package main\n\nstart :: proc() { game.cure(5) }\n"),
 	}
 	defer for file in open {
 		syntax.release(file)

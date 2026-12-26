@@ -439,6 +439,57 @@ main :: proc() {}
 `)
 }
 
+@(test)
+syntax_errors_in_closed_programs_are_shown :: proc(t: ^testing.T) {
+	SOURCE :: `
+=== game/game.odin
+package game
+
+SPEED :: 1
+=== tools/one.odin
+package main
+
+import "../game"
+
+main :: proc() { _ = game.SPEED }
+=== tools/two.odin
+package main
+
+import "../game"
+
+main :: proc() { _ = game.SPEED }
+`
+	BROKEN :: `
+=== game/game.odin
+package game
+
+SPEED :: 1
+=== tools/one.odin
+package main
+
+import "../game"
+
+main :: proc() { _ = game.SPEED }
+=== tools/two.odin
+package main
+
+import "../game"
+
+main :: proc() {
+	x := <error: Expected an operand|)|>
+}
+`
+	for opened in ([]string{"", "tools/one.odin"}) {
+		client := open_checked(t, SOURCE)
+		defer testkit.disconnect(client)
+		if opened != "" {
+			testkit.open_document(client, opened, "package main\n\nimport \"../game\"\n\nmain :: proc() { _ = game.SPEED }\n")
+		}
+		testkit.change_on_disk(client, "tools/two.odin", "package main\n\nimport \"../game\"\n\nmain :: proc() {\n\tx := )\n}\n")
+		expect_diagnostics(client, BROKEN)
+	}
+}
+
 @(private = "file")
 HEALING :: `
 === main.odin
@@ -551,20 +602,11 @@ heal :: proc() {}
 
 @(test)
 unusual_paths_and_characters_do_not_shift_errors :: proc(t: ^testing.T) {
-	client := open_checked(t, `
-=== größe & länge/my "file" 1.odin
-package game
-
-/* 🙂 */ größe: int = "zwölf 🙂"
-`, encodings = {"utf-16"})
+	file := `größe & länge/my "file" 1.odin` when ODIN_OS != .Windows else `größe & länge/my 'file' 1.odin`
+	client := open_checked(t, fmt.tprintf("\n=== %s\npackage game\n\n/* 🙂 */ größe: int = \"zwölf 🙂\"\n", file), encodings = {"utf-16"})
 	defer testkit.disconnect(client)
 	testing.expect_value(t, client.capabilities.position_encoding, "utf-16")
-	expect_diagnostics(client, `
-=== größe & länge/my "file" 1.odin
-package game
-
-/* 🙂 */ größe: int = <error: Cannot convert|"zwölf 🙂"|>
-`)
+	expect_diagnostics(client, fmt.tprintf("\n=== %s\npackage game\n\n/* 🙂 */ größe: int = <error: Cannot convert|\"zwölf 🙂\"|>\n", file))
 }
 
 @(test)

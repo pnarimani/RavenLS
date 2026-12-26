@@ -1,5 +1,6 @@
 package unit_tests
 
+import "../../src/lsp"
 import "../testkit"
 import "core:strings"
 import "core:testing"
@@ -1711,4 +1712,26 @@ run :: proc() {
 	_ = f(nil, 1)
 }
 `, is_indexed = true)
+}
+
+@(test)
+a_parameter_that_cannot_be_extracted_yet_runs_no_command :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	code := "package game\n\ndamage :: proc(base: int) -> int {\n\treturn base * 2\n}\n"
+	client := connect(t, code, testkit.default_options())
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "main.odin", code)
+	start := strings.index(code, "2")
+	params := lsp.Code_Action_Params{text_document = {testkit.uri_in(client, "main.odin")}, range = {testkit.position_in(client, code, start), testkit.position_in(client, code, start + 1)}}
+	actions, _ := testkit.request_result(client, "textDocument/codeAction", params, []lsp.Code_Action)
+	for action in actions {
+		if action.title != EXTRACT_PARAMETER {
+			continue
+		}
+		testing.expectf(t, action.command == nil, "the action runs %v before its edit is known", action.command)
+		answer, _ := testkit.wait_for_answer(client, testkit.send_request(client, "codeAction/resolve", action))
+		testing.expectf(t, strings.contains(answer.error, "still being indexed"), "the action is answered with %q", answer.error if answer.error != "" else answer.result)
+		return
+	}
+	testing.expectf(t, false, "%q is not offered: %v", EXTRACT_PARAMETER, actions)
 }

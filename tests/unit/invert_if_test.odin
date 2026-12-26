@@ -1560,7 +1560,8 @@ update :: proc() {
 +	os.exit(1)
  }
 `)
-	expect_refused_refactoring(t, INVERT, "cannot tell what 'scope' calls", `
+	other_os := ".Linux" if ODIN_OS == .Windows else ".Windows"
+	source, _ := strings.replace_all(`
 === game/game.odin
 package game
 
@@ -1569,7 +1570,7 @@ finish :: proc(p: ^int) {}
 @(deferred_in = finish)
 scope :: proc(p: ^int) {}
 
-when ODIN_OS == .Windows {
+when ODIN_OS == OTHER_OS {
 	inside :: proc() -> int {
 		n := 1
 		i<|>f n == 1 {
@@ -1579,7 +1580,8 @@ when ODIN_OS == .Windows {
 		return n
 	}
 }
-`)
+`, "OTHER_OS", other_os, context.temp_allocator)
+	expect_refused_refactoring(t, INVERT, "a 'defer' in the body would run after the result", source)
 }
 
 @(test)
@@ -2383,18 +2385,16 @@ invert_if_refuses_what_a_move_would_change :: proc(t: ^testing.T) {
 }
 
 @(test)
-invert_if_offers_no_exit_that_the_code_does_not_allow :: proc(t: ^testing.T) {
-	expect_no_code_action(t, INVERT, `
-package game
-
-run :: proc() {
-	#unroll for i in 0 ..< 2 {
-		i<|>f i > 0 {
-			log()
-		}
-	}
+invert_if_continues_an_unrolled_loop_like_any_other :: proc(t: ^testing.T) {
+	PLAIN :: "package game\n\nlog :: proc() {}\n\nrun :: proc() {\n\tfor i in 0 ..< 2 {\n\t\ti<|>f i > 0 {\n\t\t\tlog()\n\t\t}\n\t}\n}\n"
+	unrolled, _ := strings.replace(PLAIN, "for i", "#unroll for i", 1, context.temp_allocator)
+	plain := testkit.code_after_refactoring(t, INVERT, PLAIN)
+	expected, _ := strings.replace(plain, "for i", "#unroll for i", 1, context.temp_allocator)
+	testing.expect_value(t, testkit.code_after_refactoring(t, INVERT, unrolled), expected)
 }
-`)
+
+@(test)
+invert_if_offers_no_exit_that_the_code_does_not_allow :: proc(t: ^testing.T) {
 	expect_no_code_action(t, INVERT, `
 package game
 

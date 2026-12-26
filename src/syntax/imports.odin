@@ -158,3 +158,21 @@ newline_of :: proc(file: ^File) -> string {
 	first := strings.index_byte(file.text, '\n')
 	return "\r\n" if first > 0 && file.text[first - 1] == '\r' else "\n"
 }
+
+written_imports :: proc(file: ^File, allocator := context.allocator) -> []string {
+	paths := make([dynamic]string, allocator)
+	rest := file.text
+	for line in strings.split_lines_iterator(&rest) {
+		words := strings.trim_space(line)
+		words = strings.trim_left_space(strings.trim_prefix(words, "@require"))
+		words = strings.trim_left_space(strings.trim_prefix(words, "foreign"))
+		if !strings.has_prefix(words, "import") {
+			continue
+		}
+		_, _, quoted := strings.partition(words, "\"")
+		if path, quote, _ := strings.partition(quoted, "\""); quote != "" {
+			append(&paths, path)
+		}
+	}
+	return paths[:]
+}

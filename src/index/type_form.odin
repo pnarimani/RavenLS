@@ -1,6 +1,7 @@
 package index
 
 import "../workspace"
+import "../syntax"
 import "core:odin/ast"
 import "core:odin/tokenizer"
 import "core:strconv"
@@ -353,6 +354,22 @@ resolved_directory :: proc(collector: ^Collector, imported: ^Imported) -> string
 		imported.directory, _ = workspace.resolve_import(collector.settings, collector.place.directory, imported.path)
 	}
 	return imported.directory
+}
+
+@(private)
+add_written_imports :: proc(collector: ^Collector) {
+	all := make([dynamic]Imported, context.temp_allocator)
+	append(&all, ..collector.imported)
+	for path in syntax.written_imports(collector.file, context.temp_allocator) {
+		is_known := false
+		for imported in all {
+			is_known ||= imported.path == path
+		}
+		if !is_known {
+			append(&all, Imported{path[strings.last_index_any(path, "/:") + 1:], path, ""})
+		}
+	}
+	collector.imported = all[:]
 }
 
 @(private)

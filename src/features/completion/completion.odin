@@ -3,6 +3,7 @@ package completion
 import "../../index"
 import "../../lsp"
 import "../../request"
+import "../../trace"
 
 FEATURE := request.Feature {
 	completion = {complete = complete, resolve = resolve, trigger_characters = {".", ">", "#", "@", "\""}},
@@ -10,17 +11,20 @@ FEATURE := request.Feature {
 
 begin :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> Completer {
 	place := find_place(ctx.file, request.offset_at(ctx, params.position))
-	return {
+	c := Completer {
 		ctx        = ctx,
 		session    = &ctx.resolver,
 		place      = place,
 		pattern    = index.prepare_pattern(place.prefix),
 		candidates = make([dynamic]Candidate, context.temp_allocator),
 	}
+	c.restriction = restriction_of(&c)
+	return c
 }
 
 @(private)
 complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> lsp.Completion_List {
+	trace.zone("completion: complete")
 	c := begin(ctx, params)
 	if params.ctx.trigger_kind == .Trigger_Character && !belongs_to(params.ctx.trigger_character, c.slot) {
 		return {}
@@ -59,6 +63,12 @@ complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> lsp.Co
 		offer_attributes(&c)
 	case .Directive:
 		offer_directives(&c)
+	case .Unroll_Count:
+		offer_unroll_counts(&c)
+	case .Unroll_Argument:
+		offer_unroll_tail(&c)
+	case .Unroll_Value:
+		offer_unroll_values(&c)
 	case .Text:
 		offer_texts(&c, params.ctx.trigger_kind == .Trigger_Character)
 	}

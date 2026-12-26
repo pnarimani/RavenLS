@@ -23,9 +23,13 @@ Indexed :: struct {
 	allocator: runtime.Allocator,
 }
 
+at :: proc(path: string) -> string {
+	return workspace.canonical_path(path, context.temp_allocator)
+}
+
 index_settings :: proc(target := "linux_amd64", defines: []workspace.Define = nil) -> (settings: workspace.Settings) {
-	settings.roots = slice.clone([]string{WORKSPACE}, context.temp_allocator)
-	settings.collections = slice.clone([]workspace.Collection{{"base", "/odin/base"}, {"core", "/odin/core"}, {"vendor", "/odin/vendor"}}, context.temp_allocator)
+	settings.roots = slice.clone([]string{at(WORKSPACE)}, context.temp_allocator)
+	settings.collections = slice.clone([]workspace.Collection{{"base", at("/odin/base")}, {"core", at("/odin/core")}, {"vendor", at("/odin/vendor")}}, context.temp_allocator)
 	settings.target, _ = workspace.parse_target(target)
 	settings.defines = defines
 	return
@@ -35,11 +39,11 @@ place_in_index :: proc(path: string) -> (full_path: string, place: index.Place) 
 	folder := path[:max(0, strings.last_index_byte(path, '/'))]
 	for collection in ([]string{"base", "core", "vendor"}) {
 		if strings.has_prefix(folder, collection) && strings.has_prefix(folder[len(collection):], "/") {
-			return fmt.tprintf("/odin/%s", path), {fmt.tprintf("/odin/%s", folder), fmt.tprintf("%s:%s", collection, folder[len(collection) + 1:]), false, false, ""}
+			return at(fmt.tprintf("/odin/%s", path)), {at(fmt.tprintf("/odin/%s", folder)), fmt.tprintf("%s:%s", collection, folder[len(collection) + 1:]), false, false, ""}
 		}
 	}
-	directory := WORKSPACE if folder == "" else fmt.tprintf("%s/%s", WORKSPACE, folder)
-	return fmt.tprintf("%s/%s", WORKSPACE, path), {directory, "", true, false, ""}
+	directory := at(WORKSPACE) if folder == "" else at(fmt.tprintf("%s/%s", WORKSPACE, folder))
+	return at(fmt.tprintf("%s/%s", WORKSPACE, path)), {directory, "", true, false, ""}
 }
 
 start_index :: proc(t: ^testing.T, source: string, settings := workspace.Settings{}, loc := #caller_location) -> ^Indexed {
@@ -107,10 +111,43 @@ stop_index :: proc(indexed: ^Indexed) {
 expect_lines :: proc(t: ^testing.T, actual, expected: []string, loc := #caller_location) {
 	testing.expectf(
 		t,
-		slice.equal(actual, expected),
+		slice.equal(actual, native_texts(expected)),
 		"expected:\n%s\nbut got:\n%s",
 		strings.join(expected, "\n", context.temp_allocator),
 		strings.join(actual, "\n", context.temp_allocator),
 		loc = loc,
 	)
+}
+
+native_texts :: proc(texts: []string) -> []string {
+	result := make([]string, len(texts), context.temp_allocator)
+	for text, i in texts {
+		result[i] = native_text(text)
+	}
+	return result
+}
+
+native_text :: proc(text: string) -> string {
+	builder := strings.builder_make(context.temp_allocator)
+	start := 0
+	for i in 0 ..= len(text) {
+		if i == len(text) || strings.contains_rune(" \"`\t\n(),[]{}|", rune(text[i])) {
+			strings.write_string(&builder, native_token(text[start:i]))
+			if i < len(text) {
+				strings.write_byte(&builder, text[i])
+			}
+			start = i + 1
+		}
+	}
+	return strings.to_string(builder)
+}
+
+@(private = "file")
+native_token :: proc(token: string) -> string {
+	for root in ([]string{WORKSPACE, "/odin"}) {
+		if strings.has_prefix(token, root) && (len(token) == len(root) || token[len(root)] == '/') {
+			return workspace.canonical_path(token, context.temp_allocator)
+		}
+	}
+	return token
 }

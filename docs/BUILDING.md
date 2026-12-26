@@ -2,7 +2,7 @@
 
 ## Server
 
-You need `make` and the [Odin compiler](https://odin-lang.org/docs/install/) on your `PATH`. RavenLS is developed and tested with `dev-2026-12`.
+You need `make` and the [Odin compiler](https://odin-lang.org/docs/install/) on your `PATH`. RavenLS is developed and tested with `dev-2026-12a`.
 
 ```sh
 git clone https://github.com/pnarimani/RavenLS.git ravenls
@@ -46,7 +46,9 @@ The Neovim configuration needs no build.
 | `make test` | Unit, integration and end-to-end tests |
 | `make unit ONLY=unit_tests.some_test` | One test. `integration` and `e2e` work the same way |
 | `make asan`, `make tsan` | The tests with the address or thread sanitizer |
-| `make bench` | The [benchmarks](PERFORMANCE.md) |
+| `make bench` | The [benchmarks](../bench), which fail when a limit is missed |
+| `make bench ONLY='edit to hover\|edit to members'` | Only the benchmarks whose name contains one of these |
+| `make bench-test` | The tests of the benchmark framework itself |
 | `make all` | A debug build and all of the above |
 | `make libraries` | Formats all of `base`, `core` and `vendor` and checks the result |
 | `make semantics` | Compares what names mean to RavenLS and to the compiler |

@@ -1,6 +1,7 @@
 package index
 
 import "../arenas"
+import "../trace"
 import "core:slice"
 import "core:strings"
 
@@ -14,6 +15,8 @@ Update :: struct {
 MERGE_FACTOR :: 2
 
 plan_update :: proc(pool: ^arenas.Pool, snapshot: ^Snapshot, changed_paths: []string, drafts: []Draft, allocator := context.allocator) -> Update {
+	trace.zone("index: plan update")
+	trace.note("index: changed files", len(changed_paths))
 	merged := slice.to_dynamic(drafts, context.temp_allocator)
 	learn_redeclared_names(snapshot, changed_paths, merged[:])
 	size := size_of_drafts(drafts)
@@ -49,6 +52,7 @@ release_update :: proc(update: Update) {
 }
 
 apply_update :: proc(pool: ^arenas.Pool, current: ^Snapshot, update: Update) -> ^Snapshot {
+	trace.zone("index: apply update")
 	parts := make([dynamic]Part, 0, len(current.parts) + 1, context.temp_allocator)
 	for part in current.parts {
 		if slice.contains(update.dropped, part.segment) {
@@ -186,6 +190,8 @@ drafts_of :: proc(part: Part, changed_paths: []string) -> []Draft {
 			place        = {pkg.directory, pkg.import_path, pkg.is_in_workspace, pkg.is_outside, pkg.link},
 			package_name = pkg.name,
 			is_active    = file.is_active,
+			is_generic   = file.is_generic,
+			pauses       = file.pauses,
 			length       = file.length,
 			redeclared   = file.redeclared,
 			filter       = segment.filters[file.first_filter:][:file.filter_length],

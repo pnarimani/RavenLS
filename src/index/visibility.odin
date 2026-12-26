@@ -4,6 +4,21 @@ import "../syntax"
 import "core:odin/ast"
 import "core:odin/parser"
 
+PAUSES_TAG :: "pauses"
+
+is_tagged :: proc(attributes: []^ast.Attribute, tag: string) -> bool {
+	for attribute in attributes {
+		for element in attribute.elems {
+			pair := element.derived.(^ast.Field_Value) or_continue
+			ident := pair.field.derived.(^ast.Ident) or_continue
+			if ident.name == "tag" && is_text(pair.value, tag) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 flags_of_attributes :: proc(attributes: []^ast.Attribute, inherited: Flags) -> Flags {
 	flags := inherited
 	for attribute in attributes {

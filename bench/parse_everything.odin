@@ -1,5 +1,6 @@
 package bench
 
+import "../src/machine"
 import "../src/syntax"
 import "../src/tasks"
 import "../src/workspace"
@@ -8,7 +9,7 @@ import "core:os"
 import "core:strings"
 import "core:sync"
 
-PARSE_EVERYTHING :: Benchmark{"memory to parse every collection", Memory{300 << 20, read_everything}}
+PARSE_EVERYTHING :: Benchmark{"memory to parse every collection", Memory{LOW_MEMORY, read_everything}}
 
 MIN_PARSED_FILES :: 1_000
 
@@ -24,7 +25,7 @@ File_To_Read :: struct {
 
 read_everything :: proc() {
 	reading: Reading
-	workspace.init_bulk_reader(&reading.reader)
+	workspace.init_bulk_reader(&reading.reader, machine.limits_for(0, simulated.pressure).reading)
 	workers: tasks.Pool
 	tasks.start(&workers, clamp(os.get_processor_core_count(), 2, 16))
 	for collection in ([]string{"base", "core", "vendor"}) {

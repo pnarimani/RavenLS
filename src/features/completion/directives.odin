@@ -1,6 +1,7 @@
 package completion
 
 import "../../documentation"
+import "../../trace"
 import "core:slice"
 import "core:strings"
 
@@ -23,9 +24,14 @@ STATEMENTS := []Directive {
 	{"force_inline", ""},
 	{"force_no_inline", ""},
 	{"must_tail", ""},
-	{"unroll", ""},
 	{"reverse", ""},
 }
+
+@(private = "file", rodata)
+LABELLED := []Directive{{"partial", ""}, {"reverse", ""}}
+
+@(private = "file", rodata)
+UNROLLS := []Directive{{"unroll", "unroll for $1 in $2 {\n\t$0\n}"}, {"unroll(N)", "unroll(${1:4}) for $2 in $3 {\n\t$0\n}"}}
 
 @(private = "file", rodata)
 EXPRESSIONS := []Directive {
@@ -94,6 +100,7 @@ RESULTS := []Directive {
 
 @(private)
 offer_directives :: proc(c: ^Completer) {
+	trace.zone("completion: offer directives")
 	hash := len(c.lexemes) - 1
 	if is_above_package(c) {
 		for tag, i in documentation.words_of(.File_Tag) {
@@ -132,6 +139,7 @@ offer_directives :: proc(c: ^Completer) {
 	case .Statement:
 		add_directives(c, STATEMENTS, given[:])
 		add_directives(c, CHECKS)
+		add_unrolls(c, given[:])
 	case .Definition:
 		add_directives(c, EXPRESSIONS, given[:])
 		add_directives(c, TYPES[1:])
@@ -139,6 +147,10 @@ offer_directives :: proc(c: ^Completer) {
 		add_directives(c, EXPRESSIONS, given[:])
 	case .Type:
 		add_directives(c, TYPES, given[:])
+		if innermost(c).bracket == .Block && kind_at(c, anchor) == .Colon {
+			add_directives(c, LABELLED, given[:], len(TYPES))
+			add_unrolls(c, given[:])
+		}
 	case .Parameter:
 		add_directives(c, PARAMETERS, given[:])
 	case .Struct_Field:
@@ -194,7 +206,28 @@ asm_directives_given :: proc(c: ^Completer) -> []string {
 }
 
 @(private = "file")
-add_directives :: proc(c: ^Completer, directives: []Directive, given: []string = nil) {
+add_unrolls :: proc(c: ^Completer, given: []string) {
+	if slice.contains(given, "unroll") {
+		return
+	}
+	expands := c.ctx.client.capabilities.text_document.completion.completion_item.snippets && is_line_done(c)
+	for unroll, i in UNROLLS {
+		offer(c, {
+			label   = unroll.name,
+			filter  = "unroll",
+			kind    = .Snippet if expands else .Keyword,
+			insert  = unroll.call if expands else "unroll",
+			snippet = expands,
+			order   = i32(len(STATEMENTS) + i),
+		})
+		if !expands {
+			return
+		}
+	}
+}
+
+@(private = "file")
+add_directives :: proc(c: ^Completer, directives: []Directive, given: []string = nil, first := 0) {
 	expands := c.ctx.client.capabilities.text_document.completion.completion_item.snippets && !is_followed_by(c, "(")
 	for directive, i in directives {
 		if slice.contains(given, directive.name) {
@@ -206,7 +239,7 @@ add_directives :: proc(c: ^Completer, directives: []Directive, given: []string =
 			kind    = .Keyword,
 			insert  = directive.call if is_call else directive.name,
 			snippet = is_call,
-			order   = i32(i),
+			order   = i32(first + i),
 		})
 	}
 }

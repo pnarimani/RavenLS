@@ -2,10 +2,10 @@ package testkit
 
 import "core:time"
 
-import "../../src/services/checking"
+import "../../src/compiler"
 
 @(private = "file")
-RUN_LIMITS :: checking.Process_Limits {
+RUN_LIMITS :: compiler.Process_Limits {
 	duration     = 10 * time.Minute,
 	output_bytes = 16 << 20,
 }
@@ -16,7 +16,7 @@ run :: proc(command: []string, allocator := context.allocator) -> (output: strin
 		append(&arguments, "/usr/bin/env")
 	}
 	append(&arguments, ..command)
-	slot: checking.Process_Slot
-	outcome := checking.run_program(&slot, {command = arguments[:]}, RUN_LIMITS, allocator)
+	slot: compiler.Process_Slot
+	outcome := compiler.run_program(&slot, {command = arguments[:]}, RUN_LIMITS, allocator)
 	return outcome.output, outcome.ending == .Finished && outcome.exit_code == 0 && outcome.signal == 0
 }

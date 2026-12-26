@@ -2,6 +2,7 @@ package completion
 
 import "../../sema"
 import "../../syntax/parser"
+import "../../trace"
 import "core:odin/tokenizer"
 import "core:slice"
 import "core:strings"
@@ -121,6 +122,7 @@ Declaration :: struct {
 
 @(private)
 offer_attributes :: proc(c: ^Completer) {
+	trace.zone("completion: offer attributes")
 	is_local := is_in_procedure(c)
 	declaration := subjects_below(c, is_local)
 	given := given_attributes(c)

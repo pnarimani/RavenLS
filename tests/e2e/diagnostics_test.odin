@@ -2,6 +2,7 @@ package e2e_tests
 
 import "../testkit"
 import "core:fmt"
+import "core:slice"
 import "core:strings"
 import "core:testing"
 
@@ -104,9 +105,27 @@ main :: proc() { game.heal("five") }
 `)
 }
 
+@(private = "file")
+missing_compiler_path :: proc() -> []string {
+	when ODIN_OS == .Windows {
+		return slice.clone([]string{`PATH=C:\nowhere`}, context.temp_allocator)
+	} else {
+		return slice.clone([]string{"PATH=/nowhere"}, context.temp_allocator)
+	}
+}
+
+@(private = "file")
+missing_temporary_directory :: proc() -> []string {
+	when ODIN_OS == .Windows {
+		return slice.clone([]string{`TEMP=C:\nowhere`, `TMP=C:\nowhere`}, context.temp_allocator)
+	} else {
+		return slice.clone([]string{"TMPDIR=/nowhere"}, context.temp_allocator)
+	}
+}
+
 @(test)
 a_missing_compiler_is_mentioned_once :: proc(t: ^testing.T) {
-	client := testkit.start_with_environment(t, "PATH=/nowhere", `
+	client := testkit.start_with_environment(t, missing_compiler_path(), `
 === main.odin
 package game
 === ravenls.json
@@ -130,7 +149,7 @@ package base
 
 @(test)
 without_a_temporary_directory_saved_code_is_checked :: proc(t: ^testing.T) {
-	client := testkit.start_with_environment(t, "TMPDIR=/nowhere", `
+	client := testkit.start_with_environment(t, missing_temporary_directory(), `
 package game
 
 score: int = 1
@@ -210,6 +229,129 @@ import "../lib"
 main :: proc() {
 	x: int = <error: Cannot convert|lib.WHO|>
 	_ = x
+}
+`)
+}
+
+@(test)
+an_error_in_generic_code_stays_until_the_call_is_gone :: proc(t: ^testing.T) {
+	client := start_server(t, `
+=== app/main.odin
+package app
+
+import "../shared"
+
+main :: proc() { shared.use(1) }
+=== shared/shared.odin
+package shared
+
+use :: proc(value: $T) {}
+=== other/other.odin
+package other
+
+import "../shared"
+`)
+	defer stop_server(client)
+	expect_no_diagnostics(client, `
+=== shared/shared.odin
+package shared
+
+use :: proc(value: $T) {}
+`)
+	type_in_editor(client, `
+=== shared/shared.odin
+ package shared
+
+-use :: proc(value: $T) {}
++use :: proc(value: $T) { missing = 1 }
+`)
+	expect_diagnostics(client, `
+=== shared/shared.odin
+package shared
+
+use :: proc(value: $T) { <error: Undeclared name: missing|missing|> = 1 }
+`)
+
+	type_in_editor(client, `
+=== other/other.odin
+ package other
+
+ import "../shared"
++
++score: int = "one"
+`)
+	expect_diagnostics(client, `
+=== other/other.odin
+package other
+
+import "../shared"
+
+score: int = <error: Cannot convert|"one"|>
+=== shared/shared.odin
+package shared
+
+use :: proc(value: $T) { <error: Undeclared name: missing|missing|> = 1 }
+`)
+
+	type_in_editor(client, `
+=== app/main.odin
+ package app
+
+ import "../shared"
+
+-main :: proc() { shared.use(1) }
++main :: proc() {}
+`)
+	expect_no_diagnostics(client, `
+=== shared/shared.odin
+package shared
+
+use :: proc(value: $T) { missing = 1 }
+`)
+}
+
+@(test)
+a_syntax_error_saved_into_a_closed_program_is_shown :: proc(t: ^testing.T) {
+	client := start_server(t, `
+=== game/game.odin
+package game
+
+SPEED :: 1
+=== tools/one.odin
+package main
+
+import "../game"
+
+main :: proc() { _ = game.SPEED }
+=== tools/two.odin
+package main
+
+import "../game"
+
+main :: proc() { _ = game.SPEED }
+`)
+	defer stop_server(client)
+
+	testkit.change_on_disk(client, "tools/two.odin", "package main\n\nimport \"../game\"\n\nmain :: proc() {\n\tx := )\n}\n")
+
+	expect_diagnostics(client, `
+=== game/game.odin
+package game
+
+SPEED :: 1
+=== tools/one.odin
+package main
+
+import "../game"
+
+main :: proc() { _ = game.SPEED }
+=== tools/two.odin
+package main
+
+import "../game"
+
+main :: proc() {
+	x := <error: Expected an operand|)|>
 }
 `)
 }
