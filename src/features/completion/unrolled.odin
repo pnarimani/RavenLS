@@ -4,7 +4,17 @@ import "../../sema"
 import "../../syntax/parser"
 
 @(private = "file")
+LOOPED_BONUS :: 200
+
+@(private = "file")
 MAX_COUNT :: 1024
+
+@(private)
+Unroll :: enum u8 {
+	None,
+	Full,
+	Grouped,
+}
 
 @(private)
 is_unroll_call :: proc(code: ^Code, opening: int) -> bool {
@@ -27,6 +37,22 @@ ends_unroll :: proc(code: ^Code, last: int) -> bool {
 is_unrolled_once :: proc(code: ^Code) -> bool {
 	last := len(code.lexemes) - 1
 	return kind_at(code, last) == .Close_Paren && code.lexemes[last].partner == last - 2 && text_of(code, code.lexemes[last - 1]) == "1"
+}
+
+@(private)
+unroll_after_in :: proc(code: ^Code) -> Unroll {
+	i := len(code.lexemes) - 1
+	if kind_at(code, i) != .In {
+		return .None
+	}
+	i -= 1
+	for kind_at(code, i) == .Ident && !is_directive(code, i) || kind_at(code, i) == .Comma || kind_at(code, i) == .And {
+		i -= 1
+	}
+	if kind_at(code, i) != .For || !ends_unroll(code, i - 1) {
+		return .None
+	}
+	return .Grouped if kind_at(code, i - 1) == .Close_Paren else .Full
 }
 
 @(private)
@@ -97,4 +123,46 @@ is_before_a_loop_of_three_parts :: proc(c: ^Completer) -> bool {
 			return false
 		}
 	}
+}
+
+@(private)
+fits_unroll :: proc(c: ^Completer, unroll: Unroll, visible: sema.Visible_Name) -> (bonus: i32, fits: bool) {
+	symbol := visible.symbol
+	if unroll == .None {
+		return 0, true
+	}
+	#partial switch symbol.kind {
+	case .Type:
+		base := sema.base_type(symbol.type)
+		if base == nil || visible.origin == .Universe {
+			return 0, true
+		}
+		_, is_enum := base.variant.(sema.Enum)
+		return LOOPED_BONUS if is_enum else 0, true
+	case .Variable, .Parameter, .Constant:
+	case:
+		return 0, true
+	}
+	base := sema.base_type(symbol.type)
+	if base == nil {
+		return 0, true
+	}
+	is_grouped := unroll == .Grouped
+	#partial switch variant in base.variant {
+	case sema.Array:
+		return LOOPED_BONUS, !variant.is_simd
+	case sema.Enumerated_Array:
+		return LOOPED_BONUS, true
+	case sema.Slice, sema.Dynamic_Array, sema.Fixed_Dynamic_Array:
+		return LOOPED_BONUS, is_grouped
+	case sema.Soa:
+		return LOOPED_BONUS, is_grouped || variant.kind == .Fixed
+	case sema.Map, sema.Bit_Set:
+		return 0, false
+	case sema.Basic:
+		if .String in variant.families {
+			return LOOPED_BONUS, !is_grouped && symbol.kind == .Constant && variant.kind != .Cstring && variant.kind != .Cstring16
+		}
+	}
+	return 0, true
 }

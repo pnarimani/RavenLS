@@ -89,6 +89,36 @@ a_loop_with_three_parts_is_unrolled_once :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_full_unroll_loops_over_what_has_a_known_length :: proc(t: ^testing.T) {
+	excluded := []string{"items", "grown", "table", "flags", "text"}
+	expect_completions(t, looped("#unroll for x in <|>"), {"arr", "Color", "NAME", "WIDTH"}, excluded)
+	expect_completions(t, looped("#unroll for x, i in <|> {}"), {"arr"}, excluded)
+	expect_first_completions(t, "package game\n\nColor :: enum {Red}\n\nmain :: proc(count: int) {\n\tother: int\n\tarr: [4]int\n\t#unroll for x in <|>\n}\n", {"arr", "Color"})
+}
+
+@(test)
+an_unroll_in_groups_loops_over_lengths_of_run_time :: proc(t: ^testing.T) {
+	excluded := []string{"table", "flags", "text", "NAME"}
+	expect_completions(t, looped("#unroll(2) for x in <|>"), {"arr", "items", "grown", "Color", "count"}, excluded)
+	expect_completions(t, looped("#unroll(WIDTH, tail = .Unrolled) for &x in <|> {}"), {"items"}, excluded)
+	expect_first_completions(t, "package game\n\nmain :: proc(items: []int) {\n\tother: int\n\t#unroll(2) for x in <|>\n}\n", {"items"})
+}
+
+@(test)
+soa_and_simd_values_follow_the_compiler :: proc(t: ^testing.T) {
+	HEADER :: "package game\n\nS :: struct {a: int}\nWIDE : cstring : \"ab\"\n\nmain :: proc(cells: #soa[]S, rows: ^[]int) {\n\tfixed: #soa[4]S\n\tlanes: #simd[4]int\n\tsome: [dynamic; 8]int\n\t"
+	expect_completions(t, HEADER + "#unroll for x in <|>\n}\n", {"fixed", "rows"}, {"cells", "lanes", "some", "WIDE"})
+	expect_completions(t, HEADER + "#unroll(2) for x in <|>\n}\n", {"fixed", "cells", "some", "rows"}, {"lanes", "WIDE"})
+}
+
+@(test)
+other_loops_still_loop_over_everything :: proc(t: ^testing.T) {
+	expect_completions(t, looped("for x in <|>"), {"arr", "items", "table", "flags", "text", "NAME"})
+	expect_completions(t, looped("#unroll for x in 0 ..< <|>"), {"WIDTH", "count"})
+	expect_completions(t, looped("#unroll for x in arr {\n\t\tif x in <|>\n\t}"), {"table", "flags"})
+}
+
+@(test)
 an_unroll_is_inserted_with_its_loop :: proc(t: ^testing.T) {
 	editor := testkit.start_editor(t, {snippets = true})
 	defer testkit.stop_server(editor)
