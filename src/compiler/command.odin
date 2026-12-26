@@ -1,6 +1,6 @@
-package checking
+package compiler
 
-import "../../workspace"
+import "../workspace"
 import "core:fmt"
 import "core:os"
 import "core:slice"

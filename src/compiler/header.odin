@@ -1,6 +1,6 @@
-package checking
+package compiler
 
-import "../../workspace"
+import "../workspace"
 import "core:odin/tokenizer"
 import "core:strings"
 

@@ -103,40 +103,56 @@ Summary :: struct {
 @(private)
 MAX_PARAMETERS :: 64
 
-@(private)
-Analysis :: struct {
-	session:   ^sema.Session,
-	reach:     Reach,
-	bodies:    map[Procedure_Key]^Body,
-	summaries: map[Procedure_Key]^Summary,
-	tentative: [dynamic]Procedure_Key,
-	depth:     int,
-	started:   map[Procedure_Key]bool,
-	findings:  [dynamic]Finding,
+Knowledge :: struct {
+	bodies: map[Procedure_Key]^Body,
 }
 
-find :: proc(session: ^sema.Session, file: ^syntax.File, reach: Reach, start := 0, end := max(int)) -> []Finding {
+@(private)
+Analysis :: struct {
+	using knowledge: ^Knowledge,
+	session:         ^sema.Session,
+	reach:           Reach,
+	summaries:       map[Procedure_Key]^Summary,
+	tentative:       [dynamic]Procedure_Key,
+	depth:           int,
+	started:         map[Procedure_Key]bool,
+	findings:        [dynamic]Finding,
+}
+
+find :: proc(session: ^sema.Session, file: ^syntax.File, reach: Reach, start := 0, end := max(int), knowledge: ^Knowledge = nil) -> []Finding {
 	directory := directory_of(file.path)
 	if len(reach.libraries) == 0 || is_library(reach, directory) || !can_reach(reach, directory) {
 		return nil
 	}
+	only_here: Knowledge
+	known := knowledge if knowledge != nil else &only_here
+	if known.bodies == nil {
+		known.bodies = make(map[Procedure_Key]^Body)
+	}
 	analysis := Analysis {
+		knowledge = known,
 		session   = session,
 		reach     = reach,
-		bodies    = make(map[Procedure_Key]^Body),
 		summaries = make(map[Procedure_Key]^Summary),
 		tentative = make([dynamic]Procedure_Key),
 		started   = make(map[Procedure_Key]bool),
 		findings  = make([dynamic]Finding),
 	}
 	first, last := declarations_around(file, start, end)
-	if !sema.resolve_between(session, file, first, last) {
-		return nil
-	}
 	written := procedures_in(&analysis, file, first, last)
+	is_resolved := false
 	for procedure in written {
-		body := read_body(&analysis, file, procedure.literal, procedure.procedure)
-		analysis.bodies[key_of(procedure.procedure)] = body
+		key := key_of(procedure.procedure)
+		body := analysis.bodies[key]
+		if body == nil {
+			if !is_resolved && !sema.resolve_between(session, file, first, last) {
+				return nil
+			}
+			is_resolved = true
+			body = read_body(&analysis, file, procedure.literal, procedure.procedure)
+			analysis.bodies[key] = body
+		}
+		body.procedure = procedure.procedure
 		for call in body.calls {
 			if call.role == .Start && call.given.has_body {
 				analysis.started[key_of(call.given)] = true

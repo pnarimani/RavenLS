@@ -309,3 +309,49 @@ package shared
 use :: proc(value: $T) { missing = 1 }
 `)
 }
+
+@(test)
+a_syntax_error_saved_into_a_closed_program_is_shown :: proc(t: ^testing.T) {
+	client := start_server(t, `
+=== game/game.odin
+package game
+
+SPEED :: 1
+=== tools/one.odin
+package main
+
+import "../game"
+
+main :: proc() { _ = game.SPEED }
+=== tools/two.odin
+package main
+
+import "../game"
+
+main :: proc() { _ = game.SPEED }
+`)
+	defer stop_server(client)
+
+	testkit.change_on_disk(client, "tools/two.odin", "package main\n\nimport \"../game\"\n\nmain :: proc() {\n\tx := )\n}\n")
+
+	expect_diagnostics(client, `
+=== game/game.odin
+package game
+
+SPEED :: 1
+=== tools/one.odin
+package main
+
+import "../game"
+
+main :: proc() { _ = game.SPEED }
+=== tools/two.odin
+package main
+
+import "../game"
+
+main :: proc() {
+	x := <error: Expected an operand|)|>
+}
+`)
+}

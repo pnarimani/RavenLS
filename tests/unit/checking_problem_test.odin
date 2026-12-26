@@ -1,6 +1,7 @@
 package unit_tests
 
 import "../../src/lsp"
+import "../../src/compiler"
 import "../../src/services/checking"
 import "../testkit"
 import "core:testing"
@@ -12,8 +13,8 @@ SEVERITY_LABELS := [lsp.Diagnostic_Severity]string {
 	.Hint        = "hint",
 }
 
-marked_problems :: proc(source: testkit.Marked_Source) -> [dynamic]checking.Problem {
-	problems := make([dynamic]checking.Problem)
+marked_problems :: proc(source: testkit.Marked_Source) -> [dynamic]compiler.Problem {
+	problems := make([dynamic]compiler.Problem)
 	for range in source.ranges {
 		severity: lsp.Diagnostic_Severity
 		for label, candidate in SEVERITY_LABELS {
@@ -21,12 +22,12 @@ marked_problems :: proc(source: testkit.Marked_Source) -> [dynamic]checking.Prob
 				severity = candidate
 			}
 		}
-		append(&problems, checking.Problem{start = range.start, end = range.end, severity = severity, message = range.message})
+		append(&problems, compiler.Problem{start = range.start, end = range.end, severity = severity, message = range.message})
 	}
 	return problems
 }
 
-render_problems :: proc(code: string, problems: []checking.Problem) -> string {
+render_problems :: proc(code: string, problems: []compiler.Problem) -> string {
 	ranges := make([]testkit.Marked_Range, len(problems))
 	for problem, i in problems {
 		ranges[i] = {SEVERITY_LABELS[problem.severity], problem.message, problem.start, problem.end}
