@@ -82,7 +82,7 @@ coroutines_are_checked_for_clients_that_cannot_grey_code :: proc(t: ^testing.T) 
 @(private = "file")
 start_greyed_editor :: proc(tags := []lsp.Diagnostic_Tag{.Unnecessary}) -> ^Greyed_Editor {
 	editor := new(Greyed_Editor)
-	editor.directory = workspace.canonical_path(testkit.create_directory(nil))
+	editor.directory = testkit.create_directory(nil)
 	testkit.configure_odin_root(editor.directory, ODIN_ROOT)
 	arenas.init(&editor.settings, workspace.SETTINGS_ARENA_LIMITS)
 	arenas.init(&editor.listings, workspace.LISTINGS_ARENA_LIMITS)
