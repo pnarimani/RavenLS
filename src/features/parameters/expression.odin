@@ -1,5 +1,6 @@
 package parameters
 
+import "../../callers"
 import "../../refactor"
 import "../../sema"
 import "../../syntax"
@@ -21,7 +22,7 @@ Extraction :: struct {
 	file:        ^syntax.File,
 	session:     ^sema.Session,
 	found:       ^refactor.Scan,
-	procedure:   Procedure,
+	procedure:   callers.Procedure,
 	declared_at: []^ast.Node,
 	body:        ^ast.Block_Stmt,
 	body_at:     int,
@@ -76,7 +77,7 @@ analyze :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int) -> 
 	if count == 0 {
 		return
 	}
-	procedure, declared_at, is_named := procedure_at(x.path, literal_at)
+	procedure, declared_at, is_named := callers.procedure_at(x.path, literal_at)
 	if !is_named {
 		return x, "the procedure around it has no name", true
 	}
@@ -89,7 +90,7 @@ analyze :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int) -> 
 	if count > 1 {
 		return x, "the expression has several values", true
 	}
-	if problem := declaration_problem(x.procedure, x.declared_at); problem != nil {
+	if problem := callers.declaration_problem(x.procedure, x.declared_at); problem != nil {
 		return x, problem, true
 	}
 	x.found = refactor.scan(x.session, file, x.value.pos.offset) or_return
@@ -112,7 +113,7 @@ analyze :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int) -> 
 }
 
 @(private = "file")
-is_parameter_name :: proc(procedure: Procedure, value: ^ast.Expr) -> bool {
+is_parameter_name :: proc(procedure: callers.Procedure, value: ^ast.Expr) -> bool {
 	ident, is_ident := value.derived.(^ast.Ident)
 	if !is_ident {
 		return false
@@ -182,7 +183,7 @@ parameter_index :: proc(x: ^Extraction, target: sema.Target) -> int {
 		if parameter.ident == nil {
 			continue
 		}
-		if ident := identifier_of(parameter.ident); ident != nil && ident.pos.offset == target.offset {
+		if ident := callers.identifier_of(parameter.ident); ident != nil && ident.pos.offset == target.offset {
 			return i
 		}
 	}
@@ -285,7 +286,7 @@ is_static :: proc(declaration: ^ast.Value_Decl) -> bool {
 			if pair, is_pair := element.derived.(^ast.Field_Value); is_pair {
 				key = pair.field
 			}
-			if ident := identifier_of(key); ident != nil && (ident.name == "static" || ident.name == "thread_local") {
+			if ident := callers.identifier_of(key); ident != nil && (ident.name == "static" || ident.name == "thread_local") {
 				return true
 			}
 		}
@@ -301,7 +302,7 @@ is_text :: proc(x: ^Extraction, node: ^ast.Expr) -> bool {
 
 @(private = "file")
 is_measured :: proc(x: ^Extraction, call: ^ast.Call_Expr) -> bool {
-	ident := identifier_of(call.expr)
+	ident := callers.identifier_of(call.expr)
 	if ident == nil {
 		return false
 	}
@@ -319,11 +320,11 @@ is_measured :: proc(x: ^Extraction, call: ^ast.Call_Expr) -> bool {
 @(private = "file")
 takes_constants :: proc(x: ^Extraction, call: ^ast.Call_Expr) -> bool {
 	callee := ast.unparen_expr(call.expr)
-	if ident := identifier_of(callee); ident != nil && ident.name == "swizzle" {
+	if ident := callers.identifier_of(callee); ident != nil && ident.name == "swizzle" {
 		return true
 	}
 	if selector, is_selector := callee.derived.(^ast.Selector_Expr); is_selector {
-		ident := identifier_of(selector.expr)
+		ident := callers.identifier_of(selector.expr)
 		return ident != nil && ident.name == "intrinsics"
 	}
 	return false
@@ -453,7 +454,7 @@ may_leave :: proc(x: ^Extraction, statement: ^ast.Node, before: int) -> bool {
 						walk.found ||= procedure.is_diverging
 					}
 				}
-				if ident := identifier_of(value.expr); ident != nil {
+				if ident := callers.identifier_of(value.expr); ident != nil {
 					switch ident.name {
 					case "assert", "panic", "ensure", "unimplemented", "assertf", "panicf", "ensuref":
 						walk.found = true

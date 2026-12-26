@@ -1,13 +1,12 @@
-package parameters
+package callers
 
-import "../../refactor"
-import "../../sema"
-import "../../syntax"
+import "../refactor"
+import "../sema"
+import "../syntax"
 import "core:odin/ast"
 import "core:slice"
 import "core:strings"
 
-@(private)
 Noted_Call :: struct {
 	path:        string,
 	open:        int,
@@ -16,8 +15,7 @@ Noted_Call :: struct {
 	target:      sema.Target,
 }
 
-@(private)
-read_call :: proc(r: ^Refactoring, work: ^File_Work, found: Found_Call, is_copied := false) -> (is_ours: bool, ok: bool) {
+read_call :: proc(r: ^Callers, work: ^File_Work, found: Found_Call, is_copied := false) -> (is_ours: bool, ok: bool) {
 	call := sema.call_at(work.session, work.file, found.call.open.offset + 1)
 	if len(call.candidates) == 0 || call.group != nil && call.outcome != .Selected {
 		refuse_declaration(r, work, found.call.open.offset, "it is unknown which procedure a call calls")
@@ -46,8 +44,7 @@ read_call :: proc(r: ^Refactoring, work: ^File_Work, found: Found_Call, is_copie
 	return is_ours, true
 }
 
-@(private)
-watch_calls :: proc(r: ^Refactoring) {
+watch_calls :: proc(r: ^Callers) {
 	for noted in r.noted {
 		if !slice.contains(r.also[:], noted.path) {
 			append(&r.also, noted.path)
@@ -63,7 +60,7 @@ watch_calls :: proc(r: ^Refactoring) {
 
 @(private = "file")
 inspect :: proc(data: rawptr, plan: ^refactor.Plan, checked: refactor.Checked_File) {
-	r := (^Refactoring)(data)
+	r := (^Callers)(data)
 	for noted in r.noted {
 		if noted.path != checked.path {
 			continue
@@ -93,7 +90,7 @@ inspect :: proc(data: rawptr, plan: ^refactor.Plan, checked: refactor.Checked_Fi
 }
 
 @(private = "file")
-check_constants :: proc(r: ^Refactoring, plan: ^refactor.Plan, checked: refactor.Checked_File) {
+check_constants :: proc(r: ^Callers, plan: ^refactor.Plan, checked: refactor.Checked_File) {
 	Search :: struct {
 		opens: map[int]int,
 		plan:  ^refactor.Plan,

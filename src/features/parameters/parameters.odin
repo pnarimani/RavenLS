@@ -1,7 +1,8 @@
 package parameters
 
-import "../../lsp"
+import "../../callers"
 import "../../refactor"
+import "../../lsp"
 import "../../request"
 import "../../syntax"
 import "../../text"
@@ -35,7 +36,7 @@ TITLE_EXTRACT :: "Extract parameter"
 
 @(private = "file")
 Selected :: struct {
-	procedure: Procedure,
+	procedure: callers.Procedure,
 	path:      []^ast.Node,
 	at:        int,
 }
@@ -48,7 +49,7 @@ parameter_at :: proc(file: ^syntax.File, start, end: int) -> (selected: Selected
 		if !is_procedure || literal.type == nil || literal.type.params == nil {
 			continue
 		}
-		procedure, at := procedure_at(path, i) or_continue
+		procedure, at := callers.procedure_at(path, i) or_continue
 		for parameter, index in procedure.parameters {
 			if parameter.ident == nil {
 				continue
@@ -203,7 +204,7 @@ offer_deletion :: proc(ctx: ^request.Context, start, end: int, actions: ^[dynami
 		return
 	}
 	TITLE :: "Delete parameter"
-	problem, is_refused := declaration_problem(selected.procedure, selected.path).?
+	problem, is_refused := callers.declaration_problem(selected.procedure, selected.path).?
 	if !is_refused {
 		search: usages.Search
 		usages.begin(&search, ctx)
@@ -259,7 +260,7 @@ plan_delete :: proc(r: ^Refactoring, start, end: int) -> (is_planned: bool) {
 		parameter.name = strings.clone(parameter.name)
 	}
 	deletion := Deletion{selected.at, r.signature[selected.at].name}
-	if gather(r) {
+	if callers.gather(r) {
 		plan_deletion(r, &deletion)
 	}
 	if r.reason == "" && !request.is_cancelled(ctx) {

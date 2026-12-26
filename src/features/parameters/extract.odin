@@ -1,5 +1,6 @@
 package parameters
 
+import "../../callers"
 import "../../index"
 import "../../refactor"
 import "../../request"
@@ -72,7 +73,7 @@ new_name_of :: proc(r: ^Refactoring, x: ^Extraction) -> string {
 }
 
 @(private)
-position_of_parameter :: proc(procedure: Procedure, has_omissions: bool) -> int {
+position_of_parameter :: proc(procedure: callers.Procedure, has_omissions: bool) -> int {
 	for parameter, i in procedure.parameters {
 		if parameter.is_variadic || has_omissions && parameter.field.default_value != nil {
 			return i - parameter.name_at
@@ -82,7 +83,7 @@ position_of_parameter :: proc(procedure: Procedure, has_omissions: bool) -> int 
 }
 
 @(private)
-write_declaration :: proc(plan: ^refactor.Plan, x: ^Extraction, file: ^syntax.File, procedure: Procedure, name: string, index: int) -> (declared: refactor.Declared) {
+write_declaration :: proc(plan: ^refactor.Plan, x: ^Extraction, file: ^syntax.File, procedure: callers.Procedure, name: string, index: int) -> (declared: refactor.Declared) {
 	code := file.text
 	list := signature_list(code, procedure.literal)
 	field_at := len(list.items) if index >= len(procedure.parameters) else procedure.parameters[index].field_at
@@ -116,7 +117,7 @@ replace_values :: proc(plan: ^refactor.Plan, x: ^Extraction, places: [][]^ast.No
 }
 
 @(private)
-write_default :: proc(plan: ^refactor.Plan, x: ^Extraction, file: ^syntax.File, procedure: Procedure, name: string) -> (declared: refactor.Declared) {
+write_default :: proc(plan: ^refactor.Plan, x: ^Extraction, file: ^syntax.File, procedure: callers.Procedure, name: string) -> (declared: refactor.Declared) {
 	code := file.text
 	list := signature_list(code, procedure.literal)
 	insertion := insertion_of(list, len(list.items), "\r\n" if strings.contains(code, "\r\n") else "\n")
@@ -189,7 +190,7 @@ plan_extraction :: proc(r: ^Refactoring, start, end: int, variant: Variant) -> (
 	for &parameter in r.signature {
 		parameter.name = strings.clone(parameter.name)
 	}
-	if !gather(r) {
+	if !callers.gather(r) {
 		return !request.is_cancelled(ctx)
 	}
 	x, again, _ := analyze(r.search, ctx.file, start, end)
@@ -224,7 +225,7 @@ plan_extraction :: proc(r: ^Refactoring, start, end: int, variant: Variant) -> (
 		return true
 	}
 	append(&r.watched, addition.name)
-	if !for_each_file(r, &addition, extract_in_file) {
+	if !callers.for_each_file(r, &addition, extract_in_file) {
 		return !request.is_cancelled(ctx)
 	}
 	if !r.has_skipped {
@@ -233,7 +234,7 @@ plan_extraction :: proc(r: ^Refactoring, start, end: int, variant: Variant) -> (
 	if r.only != nil {
 		return !request.is_cancelled(ctx)
 	}
-	watch_calls(r)
+	callers.watch_calls(r)
 	if r.reason == "" && !request.is_cancelled(ctx) {
 		refactor.check(&r.plan)
 	}
@@ -257,28 +258,28 @@ write_variants :: proc(r: ^Refactoring, x: ^Extraction, addition: Addition, plac
 			refactor.refusef(r, "%s cannot be read", site.path)
 			return
 		}
-		work, is_found := find_in_file(r, file)
+		work, is_found := callers.find_in_file(r, file)
 		if !is_found {
 			refactor.refusef(r, "a declaration in %s could not be read", site.path)
 			return
 		}
-		declaration: Found_Declaration
+		declaration: callers.Found_Declaration
 		for found in work.declarations {
 			if found.procedure.name.pos.offset == site.offset {
 				declaration = found
 			}
 		}
 		procedure := declaration.procedure
-		if problem, is_refused := declaration_problem(procedure, declaration.path).?; is_refused {
-			refuse_declaration(r, &work, site.offset, problem)
+		if problem, is_refused := callers.declaration_problem(procedure, declaration.path).?; is_refused {
+			callers.refuse_declaration(r, &work, site.offset, problem)
 			return
 		}
 		if !has_same_parameters(x.procedure, procedure) {
-			refuse_declaration(r, &work, site.offset, fmt.aprintf("another variant of '%s' has other parameters", procedure.name.name))
+			callers.refuse_declaration(r, &work, site.offset, fmt.aprintf("another variant of '%s' has other parameters", procedure.name.name))
 			return
 		}
 		if name, differs := parameter_of_another_type(x, file, procedure); differs {
-			refuse_declaration(r, &work, site.offset, fmt.aprintf("another variant of '%s' has another type for '%s'", procedure.name.name, name))
+			callers.refuse_declaration(r, &work, site.offset, fmt.aprintf("another variant of '%s' has another type for '%s'", procedure.name.name, name))
 			return
 		}
 		declared: refactor.Declared
@@ -297,7 +298,7 @@ write_variants :: proc(r: ^Refactoring, x: ^Extraction, addition: Addition, plac
 }
 
 @(private = "file")
-has_same_parameters :: proc(first, second: Procedure) -> bool {
+has_same_parameters :: proc(first, second: callers.Procedure) -> bool {
 	if len(first.parameters) != len(second.parameters) {
 		return false
 	}
@@ -314,7 +315,7 @@ has_same_parameters :: proc(first, second: Procedure) -> bool {
 }
 
 @(private = "file")
-parameter_of_another_type :: proc(x: ^Extraction, file: ^syntax.File, procedure: Procedure) -> (name: string, is_found: bool) {
+parameter_of_another_type :: proc(x: ^Extraction, file: ^syntax.File, procedure: callers.Procedure) -> (name: string, is_found: bool) {
 	for use in x.uses {
 		own := x.procedure.parameters[use.index]
 		if type_as_written(x.file, own.field) != type_as_written(file, procedure.parameters[use.index].field) {
@@ -336,7 +337,7 @@ type_as_written :: proc(file: ^syntax.File, field: ^ast.Field) -> string {
 }
 
 @(private = "file")
-extract_in_file :: proc(r: ^Refactoring, work: ^File_Work, addition: ^Addition) {
+extract_in_file :: proc(r: ^Refactoring, work: ^callers.File_Work, addition: ^Addition) {
 	scans := make(map[^ast.Node]^refactor.Scan)
 	calls := work.calls
 	if r.only != nil && addition.variant != .Default {
@@ -353,13 +354,13 @@ extract_in_file :: proc(r: ^Refactoring, work: ^File_Work, addition: ^Addition) 
 			}
 			continue
 		}
-		is_ours, is_read := read_call(r, work, call)
+		is_ours, is_read := callers.read_call(r, work, call)
 		if !is_read {
 			return
 		}
 		is_ours ||= call.is_known
 		if is_ours && work.file.path == r.search.ctx.file.path && addition.start <= call.call.pos.offset && call.call.end.offset <= addition.start + len(addition.value) {
-			refuse_declaration(r, work, call.call.pos.offset, "the expression calls the procedure itself")
+			callers.refuse_declaration(r, work, call.call.pos.offset, "the expression calls the procedure itself")
 			return
 		}
 		if is_ours && addition.variant != .Default && !is_received_as_text(r, work, call) {
@@ -375,8 +376,8 @@ extract_in_file :: proc(r: ^Refactoring, work: ^File_Work, addition: ^Addition) 
 MAX_ALIASES :: 16
 
 @(private = "file")
-with_calls_by_other_names :: proc(r: ^Refactoring, work: ^File_Work, addition: ^Addition) -> []Found_Call {
-	calls := make([dynamic]Found_Call)
+with_calls_by_other_names :: proc(r: ^Refactoring, work: ^callers.File_Work, addition: ^Addition) -> []callers.Found_Call {
+	calls := make([dynamic]callers.Found_Call)
 	append(&calls, ..work.calls)
 	copies_lines := strings.contains_rune(addition.value, '\n')
 	for use in addition.uses {
@@ -409,7 +410,7 @@ with_calls_by_other_names :: proc(r: ^Refactoring, work: ^File_Work, addition: ^
 }
 
 @(private = "file")
-calls_a_variant :: proc(r: ^Refactoring, work: ^File_Work, call: ^ast.Call_Expr) -> bool {
+calls_a_variant :: proc(r: ^Refactoring, work: ^callers.File_Work, call: ^ast.Call_Expr) -> bool {
 	resolved := sema.call_at(work.session, work.file, call.open.offset + 1)
 	if len(resolved.candidates) == 0 || resolved.group != nil && resolved.outcome != .Selected {
 		return false
@@ -439,13 +440,13 @@ can_move_the_column :: proc(r: ^Refactoring, call: ^ast.Call_Expr, addition: ^Ad
 }
 
 @(private = "file")
-lines_added_by :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call, addition: ^Addition) -> int {
+lines_added_by :: proc(r: ^Refactoring, work: ^callers.File_Work, call: callers.Found_Call, addition: ^Addition) -> int {
 	if !call.is_known && len(r.carriers) > 0 {
-		if is_ours, _ := read_call(r, work, call); !is_ours {
+		if is_ours, _ := callers.read_call(r, work, call); !is_ours {
 			return 0
 		}
 	}
-	arguments := read_arguments(work.session, work.file, call.call)
+	arguments := callers.read_arguments(work.session, work.file, call.call)
 	at, _, split := place_among(arguments, addition.index)
 	if split != nil {
 		return 0
@@ -466,7 +467,7 @@ lines_added_by :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call, addi
 }
 
 @(private = "file")
-place_among :: proc(arguments: []Argument, index: int) -> (at: int, is_named: bool, split: ^ast.Expr) {
+place_among :: proc(arguments: []callers.Argument, index: int) -> (at: int, is_named: bool, split: ^ast.Expr) {
 	at = len(arguments)
 	slots := 0
 	for argument, i in arguments {
@@ -488,12 +489,12 @@ place_among :: proc(arguments: []Argument, index: int) -> (at: int, is_named: bo
 }
 
 @(private = "file")
-argument_for :: proc(parameters: []Parameter, arguments: []Argument, index: int) -> (value: ^ast.Expr, is_one_of_several: bool) {
+argument_for :: proc(parameters: []callers.Parameter, arguments: []callers.Argument, index: int) -> (value: ^ast.Expr, is_one_of_several: bool) {
 	for argument in arguments {
 		if argument.name == "" && argument.count > 1 && argument.slot <= index && index < argument.slot + argument.count {
 			return nil, true
 		}
-		if parameter_of(parameters, argument) == index {
+		if callers.parameter_of(parameters, argument) == index {
 			value = argument.value
 		}
 	}
@@ -501,19 +502,19 @@ argument_for :: proc(parameters: []Parameter, arguments: []Argument, index: int)
 }
 
 @(private = "file")
-pass_value :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call, addition: ^Addition, scans: ^map[^ast.Node]^refactor.Scan) {
-	arguments := read_arguments(work.session, work.file, call.call)
+pass_value :: proc(r: ^Refactoring, work: ^callers.File_Work, call: callers.Found_Call, addition: ^Addition, scans: ^map[^ast.Node]^refactor.Scan) {
+	arguments := callers.read_arguments(work.session, work.file, call.call)
 	at, is_named, split := place_among(arguments, addition.index)
 	if split != nil {
 		value := syntax.source_of(work.file, split)
-		refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("the new argument would go between the values of '%s'", value))
+		callers.refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("the new argument would go between the values of '%s'", value))
 		return
 	}
 	code := work.file.text
 	insertion := insertion_of(call_list(code, call.call, arguments), at, "\r\n" if strings.contains(code, "\r\n") else "\n")
-	found := scan_of(work, call, scans)
+	found := callers.scan_of(work, call, scans)
 	if found == nil {
-		refuse_declaration(r, work, call.call.pos.offset, "the code around a call could not be read")
+		callers.refuse_declaration(r, work, call.call.pos.offset, "the code around a call could not be read")
 		return
 	}
 	reads := addition.reads
@@ -535,14 +536,14 @@ pass_value :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call, addition
 	for argument in arguments[at:] {
 		effects := refactor.effects_of(found, argument.value)
 		if effects.calls != "" {
-			refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("'%s' would be called after the value of '%s' is read", effects.calls, addition.value))
+			callers.refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("'%s' would be called after the value of '%s' is read", effects.calls, addition.value))
 			return
 		}
 	}
 }
 
 @(private = "file")
-write_value :: proc(r: ^Refactoring, written: ^refactor.Text, work: ^File_Work, call: Found_Call, arguments: []Argument, addition: ^Addition, found: ^refactor.Scan) -> (reads: bool, ok: bool) {
+write_value :: proc(r: ^Refactoring, written: ^refactor.Text, work: ^callers.File_Work, call: callers.Found_Call, arguments: []callers.Argument, addition: ^Addition, found: ^refactor.Scan) -> (reads: bool, ok: bool) {
 	declaring := r.search.ctx.file
 	source := usages.session_for(r.search, declaring)
 	resolved := sema.call_at(work.session, work.file, call.call.open.offset + 1)
@@ -554,7 +555,7 @@ write_value :: proc(r: ^Refactoring, written: ^refactor.Text, work: ^File_Work, 
 		from_file := work.file
 		replacement, is_one_of_several := argument_for(r.signature, arguments, use.index)
 		if is_one_of_several {
-			refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("the argument of '%s' is one of several values", parameter.name))
+			callers.refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("the argument of '%s' is one of several values", parameter.name))
 			return
 		}
 		is_default := replacement == nil
@@ -563,13 +564,13 @@ write_value :: proc(r: ^Refactoring, written: ^refactor.Text, work: ^File_Work, 
 			from_file = declaring
 		}
 		if replacement == nil {
-			refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("the argument of '%s' is unknown", parameter.name))
+			callers.refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("the argument of '%s' is unknown", parameter.name))
 			return
 		}
 		reads_memory := false
 		if is_default {
 			if is_directive_value(replacement) {
-				refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("the default of '%s' means something else outside of the call", parameter.name))
+				callers.refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("the default of '%s' means something else outside of the call", parameter.name))
 				return
 			}
 			operand, is_known := sema.operand_between(source, declaring, replacement.pos.offset, replacement.end.offset)
@@ -578,7 +579,7 @@ write_value :: proc(r: ^Refactoring, written: ^refactor.Text, work: ^File_Work, 
 			effects := refactor.effects_of(found, replacement)
 			if effects.calls != "" || effects.leaves != "" || effects.creates {
 				passed := syntax.source_of(work.file, replacement)
-				refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("'%s' would be evaluated twice", passed))
+				callers.refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("'%s' would be evaluated twice", passed))
 				return
 			}
 			reads_memory = refactor.may_be_changed(found, effects)
@@ -588,14 +589,14 @@ write_value :: proc(r: ^Refactoring, written: ^refactor.Text, work: ^File_Work, 
 			reads = true
 			for argument in arguments {
 				if other := refactor.effects_of(found, argument.value); other.calls != "" {
-					refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("'%s' may change what '%s' reads", other.calls, syntax.source_of(from_file, replacement)))
+					callers.refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("'%s' may change what '%s' reads", other.calls, syntax.source_of(from_file, replacement)))
 					return
 				}
 			}
 		}
 		prefix, suffix, problem := conversion(r, work, call, resolved, use.index, replacement, from_file)
 		if problem != "" {
-			refuse_declaration(r, work, call.call.pos.offset, problem)
+			callers.refuse_declaration(r, work, call.call.pos.offset, problem)
 			return
 		}
 		if reference, is_reference := replacement.derived.(^ast.Unary_Expr); is_reference && reference.op.kind == .And && len(use.path) > 1 {
@@ -607,12 +608,12 @@ write_value :: proc(r: ^Refactoring, written: ^refactor.Text, work: ^File_Work, 
 			}
 		}
 		if from_file == work.file && holds_a_call(work, replacement) {
-			refuse_declaration(r, work, call.call.pos.offset, "an argument that would be written twice calls the procedure itself")
+			callers.refuse_declaration(r, work, call.call.pos.offset, "an argument that would be written twice calls the procedure itself")
 			return
 		}
 		from, to := syntax.extent_of(replaced)
 		if failure, failed := refactor.copy_qualified(written, source, declaring, cursor, from, work.file, call.call.pos.offset).?; failed {
-			refuse_declaration(r, work, call.call.pos.offset, failure)
+			callers.refuse_declaration(r, work, call.call.pos.offset, failure)
 			return
 		}
 		start, end := syntax.extent_of(replacement)
@@ -626,21 +627,21 @@ write_value :: proc(r: ^Refactoring, written: ^refactor.Text, work: ^File_Work, 
 		if from_file == work.file {
 			refactor.copy_code(written, work.file, start, end)
 		} else if failure, failed := refactor.copy_qualified(written, source, declaring, start, end, work.file, call.call.pos.offset).?; failed {
-			refuse_declaration(r, work, call.call.pos.offset, failure)
+			callers.refuse_declaration(r, work, call.call.pos.offset, failure)
 			return
 		}
 		refactor.write(written, ")" if is_wrapped else suffix)
 		cursor = to
 	}
 	if failure, failed := refactor.copy_qualified(written, source, declaring, cursor, addition.start + len(addition.value), work.file, call.call.pos.offset).?; failed {
-		refuse_declaration(r, work, call.call.pos.offset, failure)
+		callers.refuse_declaration(r, work, call.call.pos.offset, failure)
 		return
 	}
 	return reads, true
 }
 
 @(private = "file")
-holds_a_call :: proc(work: ^File_Work, value: ^ast.Expr) -> bool {
+holds_a_call :: proc(work: ^callers.File_Work, value: ^ast.Expr) -> bool {
 	first, last := syntax.extent_of(value)
 	for call in work.calls {
 		if first <= call.call.pos.offset && call.call.end.offset <= last {
@@ -663,7 +664,7 @@ is_directive_value :: proc(value: ^ast.Expr) -> bool {
 }
 
 @(private = "file")
-conversion :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call, resolved: sema.Call, index: int, argument: ^ast.Expr, file: ^syntax.File) -> (prefix, suffix, problem: string) {
+conversion :: proc(r: ^Refactoring, work: ^callers.File_Work, call: callers.Found_Call, resolved: sema.Call, index: int, argument: ^ast.Expr, file: ^syntax.File) -> (prefix, suffix, problem: string) {
 	if len(resolved.candidates) == 0 {
 		return "", "", "the parameters of a call are unknown"
 	}
@@ -724,7 +725,7 @@ conversion :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call, resolved
 }
 
 @(private = "file")
-type_at_call :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call, type: ^sema.Type) -> (written: string, failure: string) {
+type_at_call :: proc(r: ^Refactoring, work: ^callers.File_Work, call: callers.Found_Call, type: ^sema.Type) -> (written: string, failure: string) {
 	text := refactor.begin_text(&r.plan, work.file, call.call.pos.offset, call.call.pos.offset)
 	if problem, failed := refactor.write_type(&text, work.session, work.file, type, call.call.pos.offset).?; failed {
 		return "", problem

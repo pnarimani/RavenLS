@@ -1,10 +1,9 @@
-package parameters
+package callers
 
-import "../../sema"
-import "../../syntax"
+import "../sema"
+import "../syntax"
 import "core:odin/ast"
 
-@(private)
 Argument :: struct {
 	node:        ^ast.Expr,
 	value:       ^ast.Expr,
@@ -13,7 +12,6 @@ Argument :: struct {
 	is_spread:   bool,
 }
 
-@(private)
 read_arguments :: proc(session: ^sema.Session, file: ^syntax.File, call: ^ast.Call_Expr) -> []Argument {
 	arguments := make([]Argument, len(call.args))
 	slot := 0
@@ -45,7 +43,6 @@ is_single_value :: proc(expression: ^ast.Expr) -> bool {
 	return false
 }
 
-@(private)
 parameter_of :: proc(parameters: []Parameter, argument: Argument) -> int {
 	if argument.name != "" {
 		for parameter, i in parameters {
@@ -61,17 +58,4 @@ parameter_of :: proc(parameters: []Parameter, argument: Argument) -> int {
 		}
 	}
 	return argument.slot if argument.slot < len(parameters) else -1
-}
-
-@(private)
-call_list :: proc(code: string, call: ^ast.Call_Expr, arguments: []Argument) -> List {
-	spans := make([]Span, len(arguments))
-	for argument, i in arguments {
-		start, end := syntax.extent_of(argument.node)
-		if argument.is_spread {
-			start = call.ellipsis.pos.offset
-		}
-		spans[i] = {start, end}
-	}
-	return {code, call.open.offset, call.close.offset, spans}
 }

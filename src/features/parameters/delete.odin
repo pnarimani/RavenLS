@@ -1,5 +1,6 @@
 package parameters
 
+import "../../callers"
 import "../../refactor"
 import "../../sema"
 import "../../syntax"
@@ -17,21 +18,21 @@ Deletion :: struct {
 @(private = "file")
 Removed :: struct {
 	value:   ^ast.Expr,
-	call:    Found_Call,
+	call:    callers.Found_Call,
 	found:   ^refactor.Scan,
 	is_kept: bool,
 }
 
 @(private = "file")
 Statement_Line :: struct {
-	call:  Found_Call,
+	call:  callers.Found_Call,
 	found: ^refactor.Scan,
 	kept:  [dynamic]^ast.Expr,
 	named: [dynamic]string,
 }
 
 @(private)
-uses_of_parameter :: proc(session: ^sema.Session, file: ^syntax.File, procedure: Procedure, at: int) -> (discards: []^ast.Node, problem: int, reason: string) {
+uses_of_parameter :: proc(session: ^sema.Session, file: ^syntax.File, procedure: callers.Procedure, at: int) -> (discards: []^ast.Node, problem: int, reason: string) {
 	parameter := procedure.parameters[at]
 	problem = procedure.name.pos.offset
 	if parameter.ident == nil {
@@ -41,7 +42,7 @@ uses_of_parameter :: proc(session: ^sema.Session, file: ^syntax.File, procedure:
 	if !is_scanned {
 		return nil, problem, "the procedure could not be read"
 	}
-	named := identifier_of(parameter.ident)
+	named := callers.identifier_of(parameter.ident)
 	if named == nil {
 		return nil, problem, "the name of the parameter cannot be read"
 	}
@@ -111,7 +112,7 @@ collect_poly_names :: proc(type: ^ast.Expr, offsets: ^[dynamic]int) {
 }
 
 @(private = "file")
-exposed_use :: proc(session: ^sema.Session, file: ^syntax.File, procedure: Procedure, declared: int) -> (offset: int, ok: bool) {
+exposed_use :: proc(session: ^sema.Session, file: ^syntax.File, procedure: callers.Procedure, declared: int) -> (offset: int, ok: bool) {
 	names, is_known := sema.names_of_declaration(session, file, procedure.declaration)
 	if !is_known {
 		return procedure.name.pos.offset, true
@@ -131,12 +132,12 @@ names_in_caller_expression :: proc(value: ^ast.Expr, name: string) -> bool {
 		return false
 	}
 	directive, is_directive := call.expr.derived.(^ast.Basic_Directive)
-	ident := identifier_of(call.args[0])
+	ident := callers.identifier_of(call.args[0])
 	return is_directive && directive.name == "caller_expression" && ident != nil && ident.name == name
 }
 
 @(private = "file")
-is_passed_to_itself :: proc(found: ^refactor.Scan, file: ^syntax.File, procedure: Procedure, at: int, path: []^ast.Node) -> bool {
+is_passed_to_itself :: proc(found: ^refactor.Scan, file: ^syntax.File, procedure: callers.Procedure, at: int, path: []^ast.Node) -> bool {
 	for i := len(path) - 1; i > 0; i -= 1 {
 		call, is_call := path[i - 1].derived.(^ast.Call_Expr)
 		if !is_call {
@@ -147,7 +148,7 @@ is_passed_to_itself :: proc(found: ^refactor.Scan, file: ^syntax.File, procedure
 			}
 			continue
 		}
-		callee := identifier_of(call.expr)
+		callee := callers.identifier_of(call.expr)
 		if callee == nil || callee.name != procedure.name.name || is_another_local(found, file, procedure, callee) {
 			continue
 		}
@@ -158,7 +159,7 @@ is_passed_to_itself :: proc(found: ^refactor.Scan, file: ^syntax.File, procedure
 			value := argument
 			is_deleted := index == at || procedure.parameters[at].is_variadic && index > at
 			if pair, is_pair := argument.derived.(^ast.Field_Value); is_pair {
-				field := identifier_of(pair.field)
+				field := callers.identifier_of(pair.field)
 				value = pair.value
 				is_deleted = field != nil && field.name == procedure.parameters[at].name
 			}
@@ -169,7 +170,7 @@ is_passed_to_itself :: proc(found: ^refactor.Scan, file: ^syntax.File, procedure
 }
 
 @(private = "file")
-is_another_local :: proc(found: ^refactor.Scan, file: ^syntax.File, procedure: Procedure, callee: ^ast.Ident) -> bool {
+is_another_local :: proc(found: ^refactor.Scan, file: ^syntax.File, procedure: callers.Procedure, callee: ^ast.Ident) -> bool {
 	name := refactor.name_at(found, callee.pos.offset)
 	if name == nil || !name.has_target || !name.is_local {
 		return false
@@ -202,15 +203,15 @@ discard_of :: proc(path: []^ast.Node) -> (statement: ^ast.Node, ok: bool) {
 
 @(private)
 plan_deletion :: proc(r: ^Refactoring, deletion: ^Deletion) {
-	if !for_each_file(r, deletion, delete_in_file) {
+	if !callers.for_each_file(r, deletion, delete_in_file) {
 		return
 	}
 	drop_unused_imports(r)
-	watch_calls(r)
+	callers.watch_calls(r)
 }
 
 @(private = "file")
-delete_in_file :: proc(r: ^Refactoring, work: ^File_Work, deletion: ^Deletion) {
+delete_in_file :: proc(r: ^Refactoring, work: ^callers.File_Work, deletion: ^Deletion) {
 	for declaration in work.declarations {
 		delete_from_signature(r, work, declaration, deletion)
 		if r.reason != "" {
@@ -225,7 +226,7 @@ delete_in_file :: proc(r: ^Refactoring, work: ^File_Work, deletion: ^Deletion) {
 		if is_dropped {
 			continue
 		}
-		is_ours, is_read := read_call(r, work, call, is_copied)
+		is_ours, is_read := callers.read_call(r, work, call, is_copied)
 		if !is_read {
 			return
 		}
@@ -233,7 +234,7 @@ delete_in_file :: proc(r: ^Refactoring, work: ^File_Work, deletion: ^Deletion) {
 			continue
 		}
 		if is_copied && is_in_literal(call, outer) {
-			refuse_declaration(r, work, call.call.pos.offset, "a removed argument that has to stay calls it inside a procedure literal")
+			callers.refuse_declaration(r, work, call.call.pos.offset, "a removed argument that has to stay calls it inside a procedure literal")
 			return
 		}
 		delete_from_call(r, work, call, deletion, &removed, &cuts, &scans)
@@ -281,7 +282,7 @@ is_part_of :: proc(cut: Span, value: ^ast.Expr) -> bool {
 }
 
 @(private = "file")
-is_in_literal :: proc(call: Found_Call, from: int) -> bool {
+is_in_literal :: proc(call: callers.Found_Call, from: int) -> bool {
 	for node in call.path[:call.at] {
 		if _, is_literal := node.derived.(^ast.Proc_Lit); is_literal && node.pos.offset >= from {
 			return true
@@ -306,20 +307,20 @@ is_unevaluated :: proc(found: ^refactor.Scan, ancestors: []^ast.Node) -> bool {
 }
 
 @(private = "file")
-delete_from_signature :: proc(r: ^Refactoring, work: ^File_Work, declaration: Found_Declaration, deletion: ^Deletion) {
+delete_from_signature :: proc(r: ^Refactoring, work: ^callers.File_Work, declaration: callers.Found_Declaration, deletion: ^Deletion) {
 	procedure := declaration.procedure
-	if problem, is_refused := declaration_problem(procedure, declaration.path).?; is_refused {
-		refuse_declaration(r, work, procedure.name.pos.offset, problem)
+	if problem, is_refused := callers.declaration_problem(procedure, declaration.path).?; is_refused {
+		callers.refuse_declaration(r, work, procedure.name.pos.offset, problem)
 		return
 	}
 	at := deletion.at
 	if at >= len(procedure.parameters) || procedure.parameters[at].name != deletion.name {
-		refuse_declaration(r, work, procedure.name.pos.offset, fmt.aprintf("another variant of '%s' has other parameters", procedure.name.name))
+		callers.refuse_declaration(r, work, procedure.name.pos.offset, fmt.aprintf("another variant of '%s' has other parameters", procedure.name.name))
 		return
 	}
 	discards, problem, reason := uses_of_parameter(work.session, work.file, procedure, at)
 	if reason != "" {
-		refuse_declaration(r, work, problem, reason)
+		callers.refuse_declaration(r, work, problem, reason)
 		return
 	}
 	code := work.file.text
@@ -348,17 +349,17 @@ delete_from_signature :: proc(r: ^Refactoring, work: ^File_Work, declaration: Fo
 }
 
 @(private = "file")
-delete_from_call :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call, deletion: ^Deletion, removed: ^[dynamic]Removed, cuts: ^[dynamic]Span, scans: ^map[^ast.Node]^refactor.Scan) {
-	arguments := read_arguments(work.session, work.file, call.call)
+delete_from_call :: proc(r: ^Refactoring, work: ^callers.File_Work, call: callers.Found_Call, deletion: ^Deletion, removed: ^[dynamic]Removed, cuts: ^[dynamic]Span, scans: ^map[^ast.Node]^refactor.Scan) {
+	arguments := callers.read_arguments(work.session, work.file, call.call)
 	parameters := r.signature
 	first, last := -1, -1
 	for argument, i in arguments {
-		is_deleted := parameter_of(parameters, argument) == deletion.at
+		is_deleted := callers.parameter_of(parameters, argument) == deletion.at
 		if argument.name == "" && argument.count > 1 {
 			covers := deletion.at < argument.slot + argument.count && (argument.slot <= deletion.at || parameters[deletion.at].is_variadic)
 			if covers {
 				value := syntax.source_of(work.file, argument.value)
-				refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("one of the values of '%s' is the argument of '%s'", value, deletion.name))
+				callers.refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("one of the values of '%s' is the argument of '%s'", value, deletion.name))
 				return
 			}
 			continue
@@ -373,16 +374,16 @@ delete_from_call :: proc(r: ^Refactoring, work: ^File_Work, call: Found_Call, de
 		return
 	}
 	for argument in arguments[first:last + 1] {
-		found := scan_of(work, call, scans)
+		found := callers.scan_of(work, call, scans)
 		if found == nil {
-			refuse_declaration(r, work, call.call.pos.offset, "the code around a call could not be read")
+			callers.refuse_declaration(r, work, call.call.pos.offset, "the code around a call could not be read")
 			return
 		}
 		is_kept := !is_unevaluated(found, call.path[:call.at]) && must_keep(found, argument.value)
 		if is_kept {
 			if reason := keeping_problem(found, call, argument.value); reason != "" {
 				value := syntax.source_of(work.file, argument.value)
-				refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("'%s' has effects and %s", value, reason))
+				callers.refuse_declaration(r, work, call.call.pos.offset, fmt.aprintf("'%s' has effects and %s", value, reason))
 				return
 			}
 		}
@@ -439,7 +440,7 @@ must_keep :: proc(found: ^refactor.Scan, value: ^ast.Expr) -> bool {
 }
 
 @(private = "file")
-keeping_problem :: proc(found: ^refactor.Scan, call: Found_Call, value: ^ast.Expr) -> string {
+keeping_problem :: proc(found: ^refactor.Scan, call: callers.Found_Call, value: ^ast.Expr) -> string {
 	#partial switch node in ast.unparen_expr(value).derived {
 	case ^ast.Comp_Lit:
 		if node.type == nil {
@@ -514,7 +515,7 @@ is_loud_before :: proc(found: ^refactor.Scan, statement: ^ast.Node, limit: int) 
 }
 
 @(private = "file")
-write_lines :: proc(r: ^Refactoring, work: ^File_Work, removed: []Removed, cuts: []Span) {
+write_lines :: proc(r: ^Refactoring, work: ^callers.File_Work, removed: []Removed, cuts: []Span) {
 	lines := make([dynamic]Statement_Line)
 	for item in removed {
 		if item.is_kept {
@@ -541,7 +542,7 @@ write_lines :: proc(r: ^Refactoring, work: ^File_Work, removed: []Removed, cuts:
 			text := work.file.text[name.start:name.end]
 			start, _ := syntax.extent_of(anchor.statement)
 			if reason != "" || anchor.is_file_level || name.target.offset >= start {
-				refuse_declaration(r, work, name.start, fmt.aprintf("'%s' would be declared but not used", text))
+				callers.refuse_declaration(r, work, name.start, fmt.aprintf("'%s' would be declared but not used", text))
 				return
 			}
 			line := line_for(&lines, item)
@@ -552,7 +553,7 @@ write_lines :: proc(r: ^Refactoring, work: ^File_Work, removed: []Removed, cuts:
 		anchor, _ := refactor.anchor_of(statement.call.path, statement.call.at)
 		line, reason := refactor.open_line(&r.plan, work.file, anchor)
 		if reason != "" {
-			refuse_declaration(r, work, statement.call.call.pos.offset, reason)
+			callers.refuse_declaration(r, work, statement.call.call.pos.offset, reason)
 			return
 		}
 		count := 0
