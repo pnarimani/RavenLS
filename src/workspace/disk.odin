@@ -13,7 +13,7 @@ Stamp :: struct {
 }
 
 @(private)
-RACY_STAMP_NANOS :: 3_000_000_000
+RACY_STAMP_NANOS :: 100_000_000
 
 @(private)
 read_clock :: proc() -> i64 {
@@ -22,7 +22,7 @@ read_clock :: proc() -> i64 {
 
 @(private)
 is_racy :: proc(stamp: Stamp, read_at: i64) -> bool {
-	return stamp.seconds * 1_000_000_000 + stamp.nanoseconds >= read_at - RACY_STAMP_NANOS
+	return abs(read_at - (stamp.seconds * 1_000_000_000 + stamp.nanoseconds)) <= RACY_STAMP_NANOS
 }
 
 canonical_path :: proc(path: string, allocator := context.allocator) -> string {

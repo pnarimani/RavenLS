@@ -859,3 +859,111 @@ walking_up_from_a_path_ends_at_the_root_of_its_drive :: proc(t: ^testing.T) {
 		previous = folder
 	}
 }
+
+@(test)
+the_odin_root_is_written_the_way_the_disk_spells_it :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project("=== odin/base/a.odin\npackage a\n=== odin/core/b.odin\npackage b\n")
+	directory := testkit.create_directory(files)
+	defer testkit.remove_directory(directory)
+	linked := testkit.path_in(directory, "linked")
+	testing.expect_value(t, testkit.create_link(testkit.path_in(directory, "odin"), linked), nil)
+	expected := workspace.canonical_path(testkit.path_in(directory, "odin"))
+	configured, _ := workspace.find_odin_root(linked, "")
+	testing.expect_value(t, configured, expected)
+	from_environment, _ := workspace.find_odin_root("", linked)
+	testing.expect_value(t, from_environment, expected)
+}
+
+@(test)
+an_unchanged_listing_of_a_fresh_folder_is_kept :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project("=== game/a.odin\npackage game\n")
+	directory := testkit.create_directory(files)
+	defer testkit.remove_directory(directory)
+	pool: arenas.Pool
+	arenas.init(&pool, workspace.LISTINGS_ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+	listings := workspace.create_listings(&pool, workspace.host_target(), nil)
+	defer workspace.release_listings(listings)
+	game := testkit.path_in(directory, "game")
+	first := workspace.package_files(listings, game)
+	second := workspace.package_files(listings, game)
+	testing.expect_value(t, len(second), 1)
+	testing.expect(t, raw_data(first) == raw_data(second), "the same files were listed into new memory")
+}
+
+@(test)
+a_file_rewritten_with_the_same_stamp_right_after_is_read_again :: proc(t: ^testing.T) {
+	expect_reread(t, 0, "package game\nX :: 2\n")
+}
+
+@(test)
+a_stamp_far_in_the_future_is_trusted_like_an_old_one :: proc(t: ^testing.T) {
+	expect_reread(t, time.Hour, "package game\nX :: 1\n")
+}
+
+@(private = "file")
+expect_reread :: proc(t: ^testing.T, ahead: time.Duration, expected: string, loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	directory := testkit.create_directory(nil)
+	defer testkit.remove_directory(directory)
+	path := testkit.path_in(directory, "a.odin")
+	pool: arenas.Pool
+	arenas.init(&pool, syntax.ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+	sources: workspace.Sources
+	workspace.init_sources(&sources, &pool)
+	defer workspace.destroy_sources(&sources)
+	stamp := time.time_add(time.now(), ahead)
+	testkit.write_file(directory, "a.odin", "package game\nX :: 1\n")
+	testing.expect_value(t, os.change_times(path, stamp, stamp), nil, loc = loc)
+	first := workspace.load_source(&sources, path)
+	defer syntax.release(first)
+	unchanged := workspace.load_source(&sources, path)
+	defer syntax.release(unchanged)
+	testing.expect_value(t, unchanged.id, first.id, loc = loc)
+	testkit.write_file(directory, "a.odin", "package game\nX :: 2\n")
+	testing.expect_value(t, os.change_times(path, stamp, stamp), nil, loc = loc)
+	second := workspace.load_source(&sources, path)
+	defer syntax.release(second)
+	testing.expect_value(t, second.text, expected, loc = loc)
+}
+
+@(test)
+a_package_whose_only_file_is_held_open_is_still_walked :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project("=== game/a.odin\npackage game\n")
+	directory := testkit.create_directory(files)
+	defer testkit.remove_directory(directory)
+	when ODIN_OS == .Windows {
+		lock, lock_error := testkit.make_unreadable(testkit.path_in(directory, "game/a.odin"))
+		testing.expect_value(t, lock_error, nil)
+		defer testkit.make_readable(lock)
+		settings := workspace.Settings{}
+		settings.roots = {directory}
+		walk: workspace.Package_Walk
+		workspace.begin_walk(&walk, &settings)
+		defer workspace.end_walk(&walk)
+		found: [dynamic]string
+		for {
+			folder, progress := workspace.next_package(&walk)
+			if progress != .Found {
+				break
+			}
+			append(&found, folder)
+		}
+		testing.expectf(t, slice.contains(found[:], testkit.path_in(directory, "game")), "the walk found %v", found[:])
+	}
+}
+
+@(test)
+walking_up_from_a_network_share_never_leaves_it :: proc(t: ^testing.T) {
+	when ODIN_OS == .Windows {
+		previous: string
+		for folder := `\\server\share\a\b`; folder != previous; folder = workspace.directory_of(folder) {
+			testing.expectf(t, os.is_absolute_path(folder), "%q is not an absolute path", folder)
+			previous = folder
+		}
+	}
+}

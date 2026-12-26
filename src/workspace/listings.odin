@@ -1,6 +1,7 @@
 package workspace
 
 import "../arenas"
+import "base:runtime"
 import "core:mem/virtual"
 import "core:os"
 import "core:slice"
@@ -92,11 +93,13 @@ package_files :: proc(listings: ^Listings, directory: string) -> []string {
 	}
 	stamp, _ := stamp_of(directory)
 	sync.guard(&listings.mutex)
-	if listing, is_known := listings.directories[directory]; is_known && listing.stamp == stamp && !listing.racy {
+	listing, is_known := listings.directories[directory]
+	if is_known && listing.stamp == stamp && !listing.racy {
 		return listing.files
 	}
 
-	context.allocator = virtual.arena_allocator(listings.arena)
+	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
+	context.allocator = context.temp_allocator
 	read_at := read_clock()
 	files := slice.to_dynamic(list_package_files(directory, listings.target))
 	for path in listings.open_paths {
@@ -107,6 +110,15 @@ package_files :: proc(listings: ^Listings, directory: string) -> []string {
 		}
 	}
 	slice.sort(files[:])
-	listings.directories[strings.clone(directory)] = {stamp, is_racy(stamp, read_at), files[:]}
-	return files[:]
+	context.allocator = virtual.arena_allocator(listings.arena)
+	kept := listing.files
+	if !is_known || !slice.equal(kept, files[:]) {
+		kept = make([]string, len(files))
+		for path, i in files {
+			kept[i] = strings.clone(path)
+		}
+	}
+	key := directory if is_known else strings.clone(directory)
+	listings.directories[key] = {stamp, is_racy(stamp, read_at), kept}
+	return kept
 }
