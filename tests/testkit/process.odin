@@ -134,7 +134,7 @@ start_with_environment :: proc(t: ^testing.T, environment: []string, source: str
 		absolute, _ := os.get_absolute_path(binary, context.allocator)
 		exports := make([dynamic]string, context.temp_allocator)
 		for entry in environment {
-			name, value, _ := strings.partition(entry, "=")
+			name, _, value := strings.partition(entry, "=")
 			append(&exports, fmt.tprintf("export %s='%s'", name, value))
 		}
 		write_file(directory, "ravenls", fmt.tprintf("#!/bin/sh\n%s\nexec /usr/bin/perl -e '$SIG{{PIPE}} = \"DEFAULT\"; exec @ARGV' '%s' %s\n", strings.join(exports[:], "\n", context.temp_allocator), absolute, suffix))
