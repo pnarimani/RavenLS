@@ -63,3 +63,11 @@ is_link :: proc(path: string) -> bool {
 	info, error := os.lstat(path, context.temp_allocator)
 	return error == nil && info.type == .Symlink
 }
+
+open_for_reading :: proc(path: string) -> (^os.File, os.Error) {
+	handle := windows.CreateFileW(long_path(path), windows.GENERIC_READ, windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE | windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, nil)
+	if handle == windows.INVALID_HANDLE_VALUE {
+		return nil, os.Platform_Error(windows.GetLastError())
+	}
+	return os.new_file(uintptr(handle), path), nil
+}

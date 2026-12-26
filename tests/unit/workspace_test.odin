@@ -967,3 +967,16 @@ walking_up_from_a_network_share_never_leaves_it :: proc(t: ^testing.T) {
 		}
 	}
 }
+
+@(test)
+a_file_being_read_can_still_be_renamed :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project("=== a.odin\npackage a\n")
+	directory := testkit.create_directory(files)
+	defer testkit.remove_directory(directory)
+	old, new := testkit.path_in(directory, "a.odin"), testkit.path_in(directory, "b.odin")
+	handle, open_error := workspace.open_for_reading(old)
+	testing.expect_value(t, open_error, nil)
+	defer os.close(handle)
+	testing.expect_value(t, os.rename(old, new), nil)
+}

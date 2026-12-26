@@ -53,7 +53,7 @@ canonical_path_of_change :: proc(directories: ^map[string]string, path: string, 
 }
 
 read_from_disk :: proc(pool: ^arenas.Pool, path, uri: string) -> ^syntax.File {
-	handle, open_error := os.open(path)
+	handle, open_error := open_for_reading(path)
 	if open_error != nil {
 		return nil
 	}
