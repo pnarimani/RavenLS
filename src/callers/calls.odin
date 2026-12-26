@@ -129,9 +129,16 @@ check_constants :: proc(r: ^Callers, plan: ^refactor.Plan, checked: refactor.Che
 			return visitor
 		},
 	}
+	offsets := make([dynamic]int, context.temp_allocator)
+	for offset in search.opens {
+		append(&offsets, offset)
+	}
+	slice.sort(offsets[:])
 	bodies := sema.bodies_in(checked.new_session, checked.new_file)
 	for declaration in syntax.tree(checked.new_file).decls {
-		syntax.walk_with_bodies(&visitor, checked.new_file, declaration, bodies)
+		if syntax.holds_any(declaration, offsets[:]) {
+			syntax.walk_with_bodies(&visitor, checked.new_file, declaration, bodies)
+		}
 	}
 }
 

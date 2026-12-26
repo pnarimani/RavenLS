@@ -564,3 +564,55 @@ main :: proc() {
 }
 `)
 }
+
+@(test)
+asking_about_the_pointer_itself_keeps_it :: proc(t: ^testing.T) {
+	expect_no_readonly_pointers(t, `
+package main
+
+Player :: struct {
+	health: int,
+	items:  [8]int,
+}
+
+sized :: proc(player: ^Player) -> int {
+	return size_of(player) + player.health
+}
+
+aligned :: proc(player: ^Player) -> int {
+	return align_of(type_of(player)) + player.health
+}
+
+named :: proc(player: ^Player) -> typeid {
+	_ = player.health
+	return typeid_of(type_of(player))
+}
+
+typed :: proc(player: ^Player) -> int {
+	other: type_of(player)
+	_ = other
+	return player.health
+}
+
+described :: proc(player: ^Player) -> int {
+	info := type_info_of(type_of(player))
+	return info.size + player.health
+}
+`)
+}
+
+@(test)
+asking_about_the_value_keeps_the_warning :: proc(t: ^testing.T) {
+	expect_readonly_pointers(t, `
+package main
+
+Player :: struct {
+	health: int,
+	items:  [8]int,
+}
+
+sized :: proc(<warning: passed as 'Player'|player: ^Player|>) -> int {
+	return size_of(player^) + size_of(player.health) + len(player.items)
+}
+`)
+}

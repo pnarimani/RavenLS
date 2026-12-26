@@ -1,6 +1,7 @@
 package syntax
 
 import "core:odin/ast"
+import "core:slice"
 
 path_at :: proc(file: ^File, offset: int, allocator := context.allocator, bodies := PARSE_AGAIN) -> []^ast.Node {
 	Search :: struct {
@@ -58,6 +59,12 @@ source_of :: proc(file: ^File, node: ^ast.Node) -> string {
 
 extent_of :: proc(node: ^ast.Node) -> (start, end: int) {
 	return first_offset(node), last_offset(node)
+}
+
+holds_any :: proc(node: ^ast.Node, sorted_offsets: []int) -> bool {
+	start, end := extent_of(node)
+	at, _ := slice.binary_search(sorted_offsets, start)
+	return at < len(sorted_offsets) && sorted_offsets[at] <= end
 }
 
 @(private = "file")

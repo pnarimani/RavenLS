@@ -412,8 +412,18 @@ find_in_file :: proc(r: ^Callers, file: ^syntax.File) -> (work: File_Work, ok: b
 			return visitor
 		},
 	}
+	offsets := make([dynamic]int, context.temp_allocator)
+	for offset in search.wanted {
+		append(&offsets, offset)
+	}
+	for offset in search.declared {
+		append(&offsets, offset)
+	}
+	slice.sort(offsets[:])
 	for declaration in syntax.tree(file).decls {
-		syntax.walk_with_bodies(&visitor, file, declaration, syntax.PARSE_AGAIN)
+		if search.takes_others || syntax.holds_any(declaration, offsets[:]) {
+			syntax.walk_with_bodies(&visitor, file, declaration, syntax.PARSE_AGAIN)
+		}
 	}
 	work = {file, usages.session_for(r.search, file), search.calls[:], search.other_calls[:], search.declarations[:]}
 	if len(search.declarations) != wanted_declarations {
