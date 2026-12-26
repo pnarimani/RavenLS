@@ -121,6 +121,12 @@ is_passed_by_reference :: proc(session: ^Session, symbol: ^Symbol) -> bool {
 	return ok && size > 2 * size_of(rawptr)
 }
 
+procedures_of :: proc(session: ^Session, group: ^Symbol, allocator := context.allocator) -> []^Symbol {
+	members := make([dynamic]^Symbol, allocator)
+	collect_members(program_of(session), group, &members, 0)
+	return members[:]
+}
+
 unroll_tail_type :: proc(session: ^Session) -> ^Type {
 	return intrinsics_type(program_of(session), "Unroll_Tail")
 }

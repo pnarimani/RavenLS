@@ -10,13 +10,15 @@ FEATURE := request.Feature {
 
 begin :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> Completer {
 	place := find_place(ctx.file, request.offset_at(ctx, params.position))
-	return {
+	c := Completer {
 		ctx        = ctx,
 		session    = &ctx.resolver,
 		place      = place,
 		pattern    = index.prepare_pattern(place.prefix),
 		candidates = make([dynamic]Candidate, context.temp_allocator),
 	}
+	c.restriction = restriction_of(&c)
+	return c
 }
 
 @(private)
