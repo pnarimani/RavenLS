@@ -1,5 +1,6 @@
 package bench
 
+import "../src/machine"
 import "../tests/testkit"
 import "base:runtime"
 import "core:testing"
@@ -69,4 +70,41 @@ samples_taken :: proc(sample_count: int, each: time.Duration) -> int {
 		record(&recorder, each)
 	}
 	return recorder.taken
+}
+
+@(private = "file")
+builds, tear_downs: int
+
+@(private = "file")
+counted_setup := Setup {
+	build = proc() {
+		builds += 1
+	},
+	tear_down = proc() {
+		tear_downs += 1
+	},
+}
+
+@(test)
+a_shared_setup_is_built_once_and_torn_down_after_the_run :: proc(t: ^testing.T) {
+	use_it :: proc(recorder: ^Recorder) {
+		use_setup(&counted_setup)
+		for next_sample(recorder) {
+			record(recorder, time.Microsecond)
+		}
+	}
+	both := []Benchmark{{"first", Latency{time.Second, 5, use_it}}, {"second", Latency{time.Second, 5, use_it}}}
+	_, _ = run_benchmarks(both, "")
+	testing.expect_value(t, builds, 1)
+	testing.expect_value(t, tear_downs, 1)
+	_, _ = run_benchmarks(both, "second")
+	testing.expect_value(t, builds, 2)
+	testing.expect_value(t, tear_downs, 2)
+}
+
+@(test)
+a_server_short_of_memory_leaves_the_others_alone :: proc(t: ^testing.T) {
+	low, plenty := low_memory_machine(), simulated_machine()
+	testing.expect_value(t, low.read(low.data).pressure, machine.Pressure.Low)
+	testing.expect_value(t, plenty.read(plenty.data).pressure, machine.Pressure.Plenty)
 }

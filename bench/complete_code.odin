@@ -122,9 +122,9 @@ complete_methods_first :: proc(recorder: ^Recorder) {
 }
 
 complete_with_low_memory :: proc(recorder: ^Recorder) {
-	simulated.pressure = .Low
-	defer simulated.pressure = .Plenty
-	complete_after_edit(recorder, mixed_methods())
+	editor := open_editor(is_low_memory = true)
+	defer close_editor(editor)
+	ask_after_edits(recorder, editor, mixed_methods())
 }
 
 @(private = "file")
@@ -159,7 +159,26 @@ Editor :: struct {
 }
 
 @(private = "file")
-open_editor :: proc(package_count := 0) -> ^Editor {
+shared_editor: ^Editor
+
+@(private = "file")
+EDITOR := Setup {
+	build = proc() {
+		shared_editor = open_editor()
+	},
+	tear_down = proc() {
+		close_editor(shared_editor)
+	},
+}
+
+@(private = "file")
+usual_editor :: proc() -> ^Editor {
+	use_setup(&EDITOR)
+	return shared_editor
+}
+
+@(private = "file")
+open_editor :: proc(package_count := 0, is_low_memory := false) -> ^Editor {
 	editor := new(Editor)
 	editor.directory = testkit.create_directory(nil)
 	write_packages(editor.directory, package_count)
@@ -174,7 +193,7 @@ open_editor :: proc(package_count := 0) -> ^Editor {
 		editor.answer = strings.clone(body, runtime.heap_allocator())
 		sync.post(&editor.answered)
 	}
-	editor.server = server.start({features.ALL, services.ALL, clamp(os.get_processor_core_count(), 2, 16), {editor, take_answer}, simulated_machine()})
+	editor.server = server.start({features.ALL, services.ALL, clamp(os.get_processor_core_count(), 2, 16), {editor, take_answer}, low_memory_machine() if is_low_memory else simulated_machine()})
 	capabilities: lsp.Client_Capabilities
 	capabilities.text_document.completion.completion_item = {
 		snippets          = true,
@@ -223,7 +242,9 @@ write_packages :: proc(directory: string, count: int) {
 
 @(private = "file")
 complete_among_many_packages :: proc(recorder: ^Recorder) {
-	complete_after_edit(recorder, {{"s", `"additionalTextEdits"`}, {"m", `"additionalTextEdits"`}, {"spl", `"strings.split"`}, {"split_li", `"strings.split_lines"`}}, 1_000)
+	editor := open_editor(1_000)
+	defer close_editor(editor)
+	ask_after_edits(recorder, editor, {{"s", `"additionalTextEdits"`}, {"m", `"additionalTextEdits"`}, {"spl", `"strings.split"`}, {"split_li", `"strings.split_lines"`}})
 }
 
 @(private = "file")
@@ -259,8 +280,7 @@ complete :: proc(editor: ^Editor) {
 
 @(private = "file")
 complete_code :: proc(recorder: ^Recorder, situations: []Typed) {
-	editor := open_editor()
-	defer close_editor(editor)
+	editor := usual_editor()
 	for i := 0; next_sample(recorder); i += 1 {
 		situation := situations[i % len(situations)]
 		type_code(editor, situation.code)
@@ -274,9 +294,12 @@ complete_code :: proc(recorder: ^Recorder, situations: []Typed) {
 }
 
 @(private = "file")
-complete_after_edit :: proc(recorder: ^Recorder, situations: []Typed, package_count := 0) {
-	editor := open_editor(package_count)
-	defer close_editor(editor)
+complete_after_edit :: proc(recorder: ^Recorder, situations: []Typed) {
+	ask_after_edits(recorder, usual_editor(), situations)
+}
+
+@(private = "file")
+ask_after_edits :: proc(recorder: ^Recorder, editor: ^Editor, situations: []Typed) {
 	for i := 0; next_sample(recorder); i += 1 {
 		situation := situations[i % len(situations)]
 		begin(recorder)

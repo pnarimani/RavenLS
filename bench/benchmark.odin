@@ -71,6 +71,7 @@ record :: proc(recorder: ^Recorder, elapsed: time.Duration) {
 
 run_benchmarks :: proc(benchmarks: []Benchmark, filter: string) -> (found, all_passed: bool) {
 	all_passed = true
+	defer close_setups()
 	for benchmark in benchmarks {
 		if !is_chosen(benchmark.name, filter) {
 			continue

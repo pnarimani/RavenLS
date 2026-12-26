@@ -1,9 +1,8 @@
 package bench
 
-import "base:runtime"
+import "../src/features"
 import "../src/features/definition"
 import "../src/lsp"
-import "../src/request"
 import "../src/sema"
 import "../src/server"
 import "../src/snapshot"
@@ -11,7 +10,6 @@ import "../src/syntax"
 import "../src/threads"
 import "../src/workspace"
 import "../tests/testkit"
-import "core:encoding/json"
 import "core:fmt"
 import "core:strings"
 import "core:sync"
@@ -26,7 +24,7 @@ INACTIVE_CODE :: Benchmark{"find the inactive code of 5,000 lines", Latency{10 *
 DEFINITION_AFTER_EDIT :: Benchmark{"edit to definition through the server", Latency{5 * time.Millisecond, 500, edit_to_definition}}
 RESOLVE_BASE_AND_CORE :: Benchmark{"memory to resolve base and core in turn", Memory{LOW_MEMORY, visit_base_and_core}}
 SEARCH_BASE_AND_CORE :: Benchmark{"memory of one request that reads base and core", Memory{LOW_MEMORY, search_base_and_core}}
-FIRST_DEFINITION :: Benchmark{"first definition after a file was opened", Latency{5 * time.Millisecond, 10, define_first}}
+FIRST_DEFINITION :: Benchmark{"first definition after a file was opened", Latency{5 * time.Millisecond, 5, define_first}}
 ANSWER_DEFINITIONS :: Benchmark{"memory of a server that finds definitions", Memory{LOW_MEMORY, answer_definitions}}
 LARGE_IMPORTS :: "\nimport rl \"vendor:raylib\"\nimport \"vendor:sdl3\"\nimport \"core:os\"\nimport \"core:net\"\n"
 
@@ -76,20 +74,21 @@ newest_%[0]d :: proc() {{
 }}
 `
 
-@(private = "file")
-Project :: struct {
+Code_Project :: struct {
 	directory: string,
 	code:      string,
 	resolver:  ^testkit.Resolver,
 }
 
-@(private = "file")
-create_project :: proc(more_imports := "", more_code := "", settings := "", others: []testkit.Project_File = nil) -> (project: Project) {
+create_code_project :: proc(more_imports := "", more_code := "", settings := "", others: []testkit.Project_File = nil, directory := "") -> (project: Code_Project) {
 	code := real_code()
 	first_import := strings.index(code, "\nimport ")
 	project.code = strings.concatenate({code[:first_import], LARGE_IMPORTS, more_imports, code[first_import:], LARGE_USES, more_code})
-	project.directory = testkit.create_directory(nil)
-	testkit.configure_odin_root(project.directory, ODIN_ROOT, settings)
+	project.directory = directory
+	if directory == "" {
+		project.directory = testkit.create_directory(nil)
+		testkit.configure_odin_root(project.directory, ODIN_ROOT, settings)
+	}
 	testkit.write_file(project.directory, "main.odin", project.code)
 	for other in others {
 		testkit.write_file(project.directory, other.path, other.source.text)
@@ -98,20 +97,20 @@ create_project :: proc(more_imports := "", more_code := "", settings := "", othe
 }
 
 @(private = "file")
-open_project :: proc() -> Project {
-	project := create_project()
+open_project :: proc() -> Code_Project {
+	project := create_code_project()
 	project.resolver = open_limited_resolver(project.directory)
 	return project
 }
 
 @(private = "file")
-close_project :: proc(project: Project) {
+close_project :: proc(project: Code_Project) {
 	testkit.close_resolver(project.resolver)
 	testkit.remove_directory(project.directory)
 }
 
 @(private = "file")
-main_file :: proc(project: Project) -> ^syntax.File {
+main_file :: proc(project: Code_Project) -> ^syntax.File {
 	return snapshot.hold_file(&project.resolver.files, testkit.path_in(project.resolver.directory, "main.odin"))
 }
 
@@ -158,7 +157,7 @@ list_members :: proc(recorder: ^Recorder) {
 }
 
 resolve_from_nothing :: proc(recorder: ^Recorder) {
-	project := create_project()
+	project := create_code_project()
 	defer testkit.remove_directory(project.directory)
 	cursor := strings.last_index(project.code, CURSOR_BEFORE)
 	for next_sample(recorder) {
@@ -173,7 +172,7 @@ resolve_from_nothing :: proc(recorder: ^Recorder) {
 }
 
 resolve_every_name :: proc(recorder: ^Recorder) {
-	project := create_project()
+	project := create_code_project()
 	defer testkit.remove_directory(project.directory)
 	for next_sample(recorder) {
 		project.resolver = open_limited_resolver(project.directory)
@@ -192,7 +191,7 @@ resolve_the_newest_syntax :: proc(recorder: ^Recorder) {
 	for i in 0 ..< 250 {
 		fmt.sbprintf(&code, NEWEST_SYNTAX, i)
 	}
-	project := create_project(more_code = strings.to_string(code))
+	project := create_code_project(more_code = strings.to_string(code))
 	defer testkit.remove_directory(project.directory)
 	for next_sample(recorder) {
 		project.resolver = open_limited_resolver(project.directory)
@@ -206,7 +205,7 @@ resolve_the_newest_syntax :: proc(recorder: ^Recorder) {
 }
 
 find_inactive_code :: proc(recorder: ^Recorder) {
-	project := create_project(more_code = CONDITIONAL_CODE)
+	project := create_code_project(more_code = CONDITIONAL_CODE)
 	project.resolver = open_limited_resolver(project.directory)
 	defer close_project(project)
 	for next_sample(recorder) {
@@ -217,63 +216,6 @@ find_inactive_code :: proc(recorder: ^Recorder) {
 		recorder.is_failed ||= len(spans) < 2
 		free_all(context.temp_allocator)
 	}
-}
-
-Answers :: struct {
-	arrived:  sync.Sema,
-	wanted:   string,
-	shortest: int,
-	count:    int,
-	keeps:    bool,
-	body:     string,
-}
-
-Conversation :: struct {
-	project: Project,
-	running: ^server.Server,
-	uri:     string,
-	answers: Answers,
-}
-
-begin_conversation :: proc(conversation: ^Conversation, features: []request.Feature, more_imports := "", more_code := "", settings := "", others: []testkit.Project_File = nil) -> bool {
-	receive :: proc(data: rawptr, body: string) {
-		answers := (^Answers)(data)
-		wanted := answers.wanted if answers.wanted != "" else ".odin"
-		is_wanted := len(body) >= answers.shortest && strings.contains(body, wanted)
-		if is_wanted && answers.keeps {
-			delete(answers.body, runtime.heap_allocator())
-			answers.body = strings.clone(body, runtime.heap_allocator())
-		}
-		sync.atomic_add(&answers.count, int(is_wanted))
-		sync.post(&answers.arrived)
-	}
-	project := create_project(more_imports, more_code, settings, others)
-	conversation.project = project
-	conversation.uri = strings.concatenate({"file://", testkit.path_in(project.directory, "main.odin")})
-	conversation.running = server.start({features, nil, 8, {&conversation.answers, receive}, simulated_machine()})
-	root := strings.concatenate({"file://", project.directory})
-	initialize := lsp.Initialize_Params{root_uri = root}
-	initialize.capabilities.text_document.code_action.data_support = true
-	initialize.capabilities.text_document.code_action.disabled_support = true
-	initialize.capabilities.text_document.code_action.resolve_support.properties = {"edit"}
-	initialize.capabilities.text_document.semantic_tokens = {
-		requests        = {range = json.Boolean(true), full = json.Boolean(true)},
-		token_types     = testkit.ALL_TOKEN_TYPES,
-		token_modifiers = testkit.ALL_TOKEN_MODIFIERS,
-	}
-	server.post(conversation.running, lsp.encode_request(i64(0), "initialize", initialize))
-	is_answered := wait_for_answer(conversation)
-	server.post(conversation.running, lsp.encode_notification("textDocument/didOpen", lsp.Did_Open_Params{{conversation.uri, "odin", 0, project.code}}))
-	return is_answered
-}
-
-end_conversation :: proc(conversation: ^Conversation) {
-	server.finish(conversation.running)
-	testkit.remove_directory(conversation.project.directory)
-}
-
-wait_for_answer :: proc(conversation: ^Conversation) -> bool {
-	return sync.wait_with_timeout(&conversation.answers.arrived, 30 * time.Second)
 }
 
 position_of :: proc(code: string, offset: int) -> lsp.Position {
@@ -290,7 +232,7 @@ ask_for_definition :: proc(conversation: ^Conversation, id: int, position: lsp.P
 define_first :: proc(recorder: ^Recorder) {
 	for next_sample(recorder) {
 		conversation := new(Conversation)
-		recorder.is_failed ||= !begin_conversation(conversation, {definition.FEATURE})
+		recorder.is_failed ||= !begin_conversation(conversation, {definition.FEATURE}, is_own = true)
 		cursor := position_of(conversation.project.code, strings.last_index(conversation.project.code, CURSOR_BEFORE))
 		cursor.character += 1
 		time.sleep(200 * time.Millisecond)
@@ -304,7 +246,7 @@ define_first :: proc(recorder: ^Recorder) {
 
 edit_to_definition :: proc(recorder: ^Recorder) {
 	conversation: Conversation
-	recorder.is_failed ||= !begin_conversation(&conversation, {definition.FEATURE})
+	recorder.is_failed ||= !begin_conversation(&conversation, features.ALL)
 	defer end_conversation(&conversation)
 	cursor := position_of(conversation.project.code, strings.last_index(conversation.project.code, CURSOR_BEFORE))
 	cursor.character += 1
@@ -347,17 +289,34 @@ answer_definitions :: proc() {
 	fmt.assertf(conversation.answers.count > QUESTION_COUNT / 4, "only %d definitions were found", conversation.answers.count)
 }
 
+@(private = "file")
+libraries: Code_Project
+
+@(private = "file")
+LIBRARIES := Setup {
+	build = proc() {
+		libraries = open_project()
+		resolve_libraries(libraries.resolver, restart)
+	},
+	tear_down = proc() {
+		close_project(libraries)
+	},
+}
+
+@(private = "file")
+resolved_libraries :: proc() -> ^testkit.Resolver {
+	use_setup(&LIBRARIES)
+	return libraries.resolver
+}
+
 resolve_in_a_large_cache :: proc(recorder: ^Recorder) {
-	project := open_project()
-	defer close_project(project)
-	resolver := project.resolver
-	resolve_libraries(resolver, restart)
-	names := sema.names_in(&resolver.session, main_file(project))
+	resolver := resolved_libraries()
+	names := sema.names_in(&resolver.session, main_file(libraries))
 	for i := 0; next_sample(recorder); i += 1 {
 		name := names[i * 7919 % len(names)]
 		begin(recorder)
 		restart(resolver)
-		symbol := sema.symbol_at(&resolver.session, main_file(project), name.start)
+		symbol := sema.symbol_at(&resolver.session, main_file(libraries), name.start)
 		end(recorder)
 		recorder.is_failed ||= name.symbol != nil && symbol == nil
 		free_all(context.temp_allocator)
@@ -384,9 +343,7 @@ ask_for_changes :: proc(waiting: ^Waiting) {
 
 wait_while_memory_is_given_back :: proc(recorder: ^Recorder) {
 	for next_sample(recorder) {
-		project := open_project()
-		resolver := project.resolver
-		resolve_libraries(resolver, restart)
+		resolver := resolved_libraries()
 		testkit.end_resolving(resolver)
 		before := workspace.loaded_memory(&resolver.sources)
 		sema.forget_programs(&resolver.cache)
@@ -401,28 +358,24 @@ wait_while_memory_is_given_back :: proc(recorder: ^Recorder) {
 		record(recorder, waiting.longest)
 		recorder.is_failed ||= workspace.loaded_memory(&resolver.sources) >= before
 		testkit.begin_resolving(resolver)
-		close_project(project)
+		close_setup(&LIBRARIES)
 		free_all(context.temp_allocator)
 	}
 }
 
 give_back_memory :: proc(recorder: ^Recorder) {
 	for next_sample(recorder) {
-		project := open_project()
-		resolver := project.resolver
-		resolve_libraries(resolver, restart)
+		resolver := resolved_libraries()
 		testkit.end_resolving(resolver)
 		before := sema.idle_memory(&resolver.cache)
-		simulated.pressure = .Low
 		begin(recorder)
-		limit_resolver(resolver)
+		limit_resolver(resolver, .Low)
 		sema.trim_cache(&resolver.cache)
 		workspace.trim_sources(&resolver.sources)
 		end(recorder)
-		simulated.pressure = .Plenty
 		recorder.is_failed ||= sema.idle_memory(&resolver.cache) >= before
 		testkit.begin_resolving(resolver)
-		close_project(project)
+		close_setup(&LIBRARIES)
 		free_all(context.temp_allocator)
 	}
 }

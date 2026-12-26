@@ -26,6 +26,7 @@ measure_memory :: proc(name: string) {
 			simulated.pressure = .Low
 			memory.run()
 			fmt.println(peak_memory())
+			close_setups()
 		}
 	}
 }

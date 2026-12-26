@@ -95,7 +95,7 @@ tsan-e2e: | bin
 	RAVENLS_BINARY=bin/ravenls-tsan ECHO_SERVER_BINARY=bin/echo-server-tsan $(ODIN) test tests/e2e $(TESTS) -out:bin/e2e-tsan
 
 bench-test: | bin
-	$(ODIN) test bench $(VET) -debug -define:ODIN_TEST_FANCY=false -out:bin/bench-test
+	$(ODIN) test bench $(VET) -debug -define:ODIN_TEST_FANCY=false -define:ODIN_TEST_THREADS=1 -out:bin/bench-test
 
 bench: | bin
 	$(ODIN) build bench $(VET) -o:speed -out:bin/bench
