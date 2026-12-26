@@ -1,5 +1,6 @@
 package completion
 
+import "../../request"
 import "../../sema"
 import "../../syntax"
 import "core:odin/ast"
@@ -50,13 +51,16 @@ find_receiver :: proc(c: ^Completer) -> ^ast.Expr {
 @(private = "file")
 offer_names_in_package :: proc(c: ^Completer, package_: ^sema.Package) {
 	for symbol in sema.names_in_package(c.session, package_, context.temp_allocator) {
-		if _, is_match := score_of(c, symbol.name); !is_match {
+		if _, is_match := score_of(c, symbol.name); !is_match || !request.is_symbol_available(c.ctx, symbol) {
 			continue
 		}
 		sema.type_of(c.session, symbol)
 		if fits_slot(c, symbol) && symbol.kind != .Library {
 			offer(c, {label = symbol.name, kind = kind_of(symbol), symbol = symbol}, bonus_of_type(c, symbol))
 		}
+	}
+	if package_ != nil {
+		offer_gated(c, package_.directory)
 	}
 }
 

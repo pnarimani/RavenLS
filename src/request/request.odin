@@ -45,6 +45,8 @@ Context :: struct {
 	drafts:       map[Draft_Of]index.Draft,
 	follows:      Follows,
 	branch:       Maybe(int),
+	cursor:       Maybe(int),
+	reach:        Reach,
 }
 
 Turn :: enum {
@@ -73,6 +75,7 @@ open_reading :: proc(ctx: ^Context, view: ^snapshot.View, cache: ^sema.Cache) {
 
 @(private)
 close_reading :: proc(ctx: ^Context) {
+	ctx.reach = {}
 	sema.end(&ctx.resolver)
 	snapshot.end_files(&ctx.files)
 	snapshot.release(ctx.view)
@@ -113,6 +116,8 @@ pause :: proc(ctx: ^Context) {
 	syntax.drop_holds(&ctx.holds)
 	snapshot.drop_files(&ctx.files)
 	ctx.drafts = nil
+	ctx.reach = {}
+	ctx.cursor = nil
 	ctx.needs_turn = false
 }
 

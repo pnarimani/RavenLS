@@ -35,16 +35,31 @@ compiles_here :: proc(ctx: ^Context, declaration: ^index.Declaration) -> bool {
 	return is_conditional && (configuration != ctx.view.settings.configuration_index || sema.is_declared_in(&ctx.resolver, declaration.pkg.directory, declaration.name))
 }
 
-is_package_compiled_here :: proc(ctx: ^Context, directory: string) -> bool {
-	configuration := configuration_of_file(ctx)
-	if configuration == 0 {
+@(private)
+is_package_compiled_here :: proc(ctx: ^Context, settings: ^workspace.Settings, directory: string) -> bool {
+	if settings.configuration_index == 0 {
 		return true
 	}
-	target := ctx.view.settings.configurations[configuration].target
-	for path in workspace.list_package_files(directory, target, context.temp_allocator) {
+	for path in workspace.list_package_files(directory, settings.target, context.temp_allocator) {
 		file := file_at(ctx, path)
-		if file != nil && workspace.belongs_to_target(os.base(path), syntax.tree(file).tags[:], target) {
+		if file != nil && workspace.belongs_to_target(os.base(path), syntax.tree(file).tags[:], settings.target) {
 			return true
+		}
+	}
+	return false
+}
+
+@(private)
+is_drafted_in :: proc(ctx: ^Context, settings: ^workspace.Settings, directory, name: string) -> bool {
+	for path in workspace.list_package_files(directory, settings.target, context.temp_allocator) {
+		draft, is_read := draft_here(ctx, settings, path, "")
+		if !is_read || !draft.is_active {
+			continue
+		}
+		for found in draft.declarations {
+			if found.name == name && .Untaken not_in found.flags {
+				return true
+			}
 		}
 	}
 	return false

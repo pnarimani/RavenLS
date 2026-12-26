@@ -61,11 +61,12 @@ offer_other_packages :: proc(c: ^Completer) {
 	for directory in c.imports.known {
 		append(&imported, directory)
 	}
-	query := index.Importable_Query{c.prefix, MAX_FOUND, kinds_for(c.slot), c.importers, imported[:], false}
-	found := index.search_importable(c.ctx.view.index, query, &c.ctx.cancellation, context.temp_allocator)
-	c.is_incomplete ||= len(found) == MAX_FOUND
+	source := request.candidates(c.ctx)
+	query := index.Importable_Query{c.prefix, MAX_FOUND, kinds_for(c.slot), c.importers, imported[:], source.with_untaken}
+	found := index.search_importable(source.index, query, &c.ctx.cancellation, context.temp_allocator)
+	c.is_incomplete ||= len(found) == MAX_FOUND || source.is_waiting
 	for &declaration in found {
-		if !request.compiles_here(c.ctx, &declaration) {
+		if !request.is_available(c.ctx, &declaration) {
 			continue
 		}
 		pkg := &declaration.pkg
@@ -155,8 +156,8 @@ deprecated_penalty :: proc(declaration: ^index.Declaration) -> i32 {
 
 @(private = "file")
 offer_packages :: proc(c: ^Completer) {
-	for &pkg in index.packages(c.ctx.view.index, c.prefix, context.temp_allocator) {
-		if !is_importable(c, &pkg) || !request.is_package_compiled_here(c.ctx, pkg.directory) {
+	for &pkg in index.packages(request.candidates(c.ctx).index, c.prefix, context.temp_allocator) {
+		if !is_importable(c, &pkg) || !request.is_package_available(c.ctx, pkg.directory) {
 			continue
 		}
 		access := access_to(c, &pkg)
@@ -177,7 +178,9 @@ offer_names_of_missing_package :: proc(c: ^Completer, operand: ^ast.Ident) {
 		return
 	}
 	find_imports(c)
-	found := index.packages(c.ctx.view.index, operand.name, context.temp_allocator)
+	source := request.candidates(c.ctx)
+	c.is_incomplete ||= source.is_waiting
+	found := index.packages(source.index, operand.name, context.temp_allocator)
 	for &pkg in found {
 		if name, is_imported := c.imports.known[pkg.directory]; is_imported && pkg.import_name == operand.name {
 			renaming := make([]lsp.Text_Edit, 1)
@@ -202,9 +205,10 @@ offer_declarations :: proc(c: ^Completer, pkg: ^index.Package, access: Access, e
 	kinds := kinds_for(c.purpose)
 	order := distance_of(access.source, pkg)
 	penalty := i32(OUT_OF_THE_WAY_PENALTY) if is_out_of_the_way(access) else 0
-	declarations := index.declarations_in_package(c.ctx.view.index, pkg.directory, context.temp_allocator)
+	source := request.candidates(c.ctx)
+	declarations := index.declarations_in_package(source.index, pkg.directory, context.temp_allocator, with_untaken = source.with_untaken)
 	for &declaration in declarations {
-		if declaration.kind not_in kinds || declaration.flags & UNUSABLE != {} || !request.compiles_here(c.ctx, &declaration) {
+		if declaration.kind not_in kinds || declaration.flags & UNUSABLE != {} || !request.is_available(c.ctx, &declaration) {
 			continue
 		}
 		offer(c, {
@@ -287,7 +291,7 @@ import_edit :: proc(c: ^Completer, needed: request.New_Import) -> []lsp.Text_Edi
 	return edits
 }
 
-@(private = "file")
+@(private)
 kind_of_declaration :: proc(kind: index.Kind) -> lsp.Completion_Item_Kind {
 	switch kind {
 	case .Procedure, .Procedure_Group:

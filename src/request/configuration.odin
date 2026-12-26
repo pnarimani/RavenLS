@@ -36,6 +36,9 @@ configuration_of_file :: proc(ctx: ^Context) -> int {
 
 @(private)
 follow_cursor :: proc(ctx: ^Context, position: lsp.Position) {
+	if ctx.file != nil {
+		ctx.cursor = offset_at(ctx, position)
+	}
 	if ctx.follows != .Cursor && ctx.follows != .Branch || ctx.file == nil || !strings.contains(ctx.file.text, "when") {
 		return
 	}

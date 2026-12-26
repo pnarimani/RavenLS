@@ -58,6 +58,7 @@ Method :: struct {
 	required:    []string,
 	is_known:    bool,
 	is_checked:  bool,
+	is_unseen:   bool,
 	score:       i32,
 	order:       i32,
 }
@@ -301,10 +302,12 @@ is_float :: proc(name: string) -> bool {
 
 @(private = "file")
 collect_matches :: proc(c: ^Completer, receiver: ^Receiver, form: string, methods: ^[dynamic]Method, seen: ^map[Declared]bool) {
-	query := index.Receiver_Query{type = form, from = c.ctx.file.path, pattern = &c.pattern}
-	for &match in index.procedures_accepting(c.ctx.view.index, query, &c.ctx.cancellation, context.temp_allocator) {
+	source := request.candidates(c.ctx)
+	c.is_incomplete ||= source.is_waiting
+	query := index.Receiver_Query{type = form, from = c.ctx.file.path, pattern = &c.pattern, with_untaken = source.with_untaken}
+	for &match in index.procedures_accepting(source.index, query, &c.ctx.cancellation, context.temp_allocator) {
 		declared := Declared{match.path, match.name_start}
-		if declared in seen || !is_offerable(c, receiver, &match.declaration) || !can_adjust(receiver, match.adjustment) || fails_beyond_the_checker(receiver, &match) || !request.compiles_here(c.ctx, &match.declaration) {
+		if declared in seen || !is_offerable(c, receiver, &match.declaration) || !can_adjust(receiver, match.adjustment) || fails_beyond_the_checker(receiver, &match) || !request.is_available(c.ctx, &match.declaration) {
 			continue
 		}
 		if receiver.needs_value && match.kind == .Procedure && gives_nothing(match.signature) {
@@ -320,6 +323,7 @@ collect_matches :: proc(c: ^Completer, receiver: ^Receiver, form: string, method
 			declaration = declaration,
 			adjustment  = match.adjustment,
 		}
+		method.is_unseen = source.with_untaken && match.flags & {.Gated, .Untaken} != {}
 		method.is_known = is_sure_to_compile(receiver, &match, form)
 		tier: Tier
 		method.score, method.order, tier = rank_of(c, receiver, &match)
@@ -573,7 +577,7 @@ collect_builtins :: proc(c: ^Completer, receiver: ^Receiver, methods: ^[dynamic]
 			continue
 		}
 		if declarations == nil {
-			declarations = index.declarations_in_package(c.ctx.view.index, receiver.builtin, context.temp_allocator)
+			declarations = index.declarations_in_package(request.candidates(c.ctx).index, receiver.builtin, context.temp_allocator)
 		}
 		for &declaration in declarations {
 			if declaration.name == name && declaration.kind == .Procedure {
@@ -659,7 +663,9 @@ offer_best :: proc(c: ^Completer, receiver: ^Receiver, methods: []Method) {
 		}
 		declaration := method.declaration
 		required := method.required
-		if !method.is_known {
+		if method.is_unseen {
+			required = required_after_first(declaration.signature)
+		} else if !method.is_known {
 			directory := declaration.pkg.directory
 			is_free := directory == receiver.current || directory in c.imports.known || declaration.name == c.prefix || sema.is_loaded(c.session, directory)
 			if !is_free {

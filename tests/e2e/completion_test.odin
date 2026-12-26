@@ -56,6 +56,16 @@ the_binary_adds_the_import_of_a_completed_name :: proc(t: ^testing.T) {
 }
 
 @(test)
+the_binary_offers_a_file_of_another_system_what_that_system_has :: proc(t: ^testing.T) {
+	suffix := "windows" if ODIN_OS != .Windows else "linux"
+	config := strings.concatenate({"\n=== other.odin\npackage game\n=== ravenls.json\n", testkit.odin_root_config(testkit.fixture_root(context.temp_allocator)), "\n=== lib/lib_", suffix, ".odin\npackage lib\n\nonly_there :: proc() {}\n"}, context.temp_allocator)
+	client := start_server(t, config)
+	defer stop_server(client)
+	source := strings.concatenate({"\n=== app/main_", suffix, ".odin\npackage app\n\nrun :: proc() {\n\tonly_th<|>\n}\n"}, context.temp_allocator)
+	wait_until_offered(client, source, "lib.only_there")
+}
+
+@(test)
 the_binary_turns_a_value_and_a_dot_into_a_call :: proc(t: ^testing.T) {
 	config := strings.concatenate({"\n=== other.odin\npackage game\n=== ravenls.json\n", testkit.odin_root_config(testkit.fixture_root(context.temp_allocator)), "\n"}, context.temp_allocator)
 	client := start_server(t, config)

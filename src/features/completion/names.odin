@@ -1,7 +1,9 @@
 package completion
 
 import "../../lsp"
+import "../../request"
 import "../../sema"
+import "../../workspace"
 
 @(private = "file")
 BONUS_OF_ORIGIN := [sema.Origin]i32 {
@@ -42,7 +44,7 @@ offer_names :: proc(c: ^Completer) {
 	find_visible_names(c)
 	for visible in c.visible {
 		symbol := visible.symbol
-		if _, is_match := score_of(c, symbol.name); !is_match || is_being_declared(c, symbol) {
+		if _, is_match := score_of(c, symbol.name); !is_match || is_being_declared(c, symbol) || !request.is_symbol_available(c.ctx, symbol, visible.origin == .Local) {
 			continue
 		}
 		sema.type_of(c.session, symbol)
@@ -50,6 +52,20 @@ offer_names :: proc(c: ^Completer) {
 			continue
 		}
 		offer(c, {label = symbol.name, kind = kind_of(symbol), symbol = symbol}, BONUS_OF_ORIGIN[visible.origin] + bonus_of_type(c, symbol))
+	}
+	offer_gated(c, workspace.directory_of(c.ctx.file.path), BONUS_OF_ORIGIN[.Package])
+}
+
+@(private)
+offer_gated :: proc(c: ^Completer, directory: string, bonus: i32 = 0) {
+	for &declaration in request.gated_declarations(c.ctx, directory, context.temp_allocator) {
+		is_offered := false
+		for candidate in c.candidates {
+			is_offered ||= candidate.label == declaration.name
+		}
+		if !is_offered {
+			offer(c, {label = declaration.name, kind = kind_of_declaration(declaration.kind), declaration = &declaration}, bonus)
+		}
 	}
 }
 

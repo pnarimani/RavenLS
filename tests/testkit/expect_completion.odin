@@ -41,6 +41,15 @@ expect_completions :: proc(target: Target, source: string, includes: []string = 
 	}
 }
 
+complete_once :: proc(client: ^Client, source: string, loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	session, ok := begin_session(client, parse_or_report(client.t, source, loc), loc)
+	defer end_session(session)
+	if ok {
+		request_completions(&session, loc)
+	}
+}
+
 expect_no_completions :: proc(target: Target, source: string, typed := "", loc := #caller_location) {
 	context.allocator = context.temp_allocator
 	t := tester_of(target)

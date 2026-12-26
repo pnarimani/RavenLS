@@ -54,6 +54,7 @@ reader_for :: proc(ctx: ^Context, configuration: int) -> ^Context {
 	reader := new(Context)
 	reader.shared = ctx.shared
 	reader.file = ctx.file
+	reader.cursor = ctx.cursor
 	open_reading(reader, snapshot.reconfigured(ctx.view, configuration), ctx.resolver.cache)
 	append(&ctx.readers, reader)
 	return reader

@@ -67,9 +67,10 @@ find_candidates :: proc(ctx: ^request.Context, name, field: string) -> []Candida
 	own_directory := workspace.directory_of(ctx.file.path)
 	importers := index.importers_of(ctx.view.index, own_directory, context.temp_allocator)
 	candidates := make([dynamic]Candidate)
-	for pkg in index.packages(ctx.view.index, name, context.temp_allocator) {
+	source := request.candidates(ctx)
+	for pkg in index.packages(source.index, name, context.temp_allocator) {
 		is_named := pkg.import_name == name || pkg.import_name == "" && pkg.name == name
-		if !is_named || !pkg.is_for_target || index.is_importer(importers, pkg.directory) || !request.is_package_compiled_here(ctx, pkg.directory) {
+		if !is_named || !pkg.is_for_target || index.is_importer(importers, pkg.directory) || !request.is_package_available(ctx, pkg.directory) {
 			continue
 		}
 		path := request.path_to_package(ctx, ctx.file, pkg) or_continue
@@ -81,8 +82,8 @@ find_candidates :: proc(ctx: ^request.Context, name, field: string) -> []Candida
 		})
 	}
 	if field != "" && len(candidates) > 1 {
-		for &declaration in index.exported(ctx.view.index, {name = field, from = ctx.file.path}, context.temp_allocator) {
-			if !request.compiles_here(ctx, &declaration) {
+		for &declaration in index.exported(source.index, {name = field, from = ctx.file.path, with_untaken = source.with_untaken}, context.temp_allocator) {
+			if !request.is_available(ctx, &declaration) {
 				continue
 			}
 			for &candidate in candidates {
