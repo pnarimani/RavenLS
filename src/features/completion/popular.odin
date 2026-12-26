@@ -53,6 +53,12 @@ is_scalar :: proc(form: string) -> bool {
 	return false
 }
 
+@(private = "file")
+is_of_library :: proc(form, ending: string) -> bool {
+	slashed, _ := strings.replace_all(form, "\\", "/", context.temp_allocator)
+	return strings.has_suffix(slashed, ending)
+}
+
 @(private)
 popular_names :: proc(form: string) -> []string {
 	value := strings.trim_left(form, "^")
@@ -63,7 +69,7 @@ popular_names :: proc(form: string) -> []string {
 		return STRINGS
 	case value == "cstring":
 		return CSTRINGS
-	case strings.has_suffix(value, `/core/strings".Builder`):
+	case is_of_library(value, `/core/strings".Builder`):
 		return BUILDERS
 	case strings.has_prefix(value, "[dynamic"):
 		return DYNAMIC_ARRAYS
