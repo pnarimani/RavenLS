@@ -31,10 +31,10 @@ change_document :: proc(client: ^Client, path, code: string) {
 		end_old -= 1
 		end_new -= 1
 	}
-	for start > 0 && !is_character_start(old_code, start) {
+	for start > 0 && !is_position(old_code, start) {
 		start -= 1
 	}
-	for end_old < len(old_code) && !is_character_start(old_code, end_old) {
+	for end_old < len(old_code) && !is_position(old_code, end_old) {
 		end_old += 1
 		end_new += 1
 	}
@@ -117,6 +117,10 @@ code_at :: proc(client: ^Client, path: string) -> string {
 }
 
 @(private = "file")
-is_character_start :: proc(code: string, offset: int) -> bool {
-	return offset == len(code) || code[offset] & 0xc0 != 0x80
+is_position :: proc(code: string, offset: int) -> bool {
+	if offset == len(code) {
+		return true
+	}
+	splits_line_break := offset > 0 && code[offset] == '\n' && code[offset - 1] == '\r'
+	return code[offset] & 0xc0 != 0x80 && !splits_line_break
 }
