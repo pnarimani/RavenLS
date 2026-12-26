@@ -29,6 +29,10 @@ Slot :: enum u8 {
 	Directive,
 	Attribute,
 	Text,
+	Unrolled_Loop,
+	Unroll_Count,
+	Unroll_Argument,
+	Unroll_Value,
 }
 
 @(private)
@@ -120,6 +124,9 @@ slot_after :: proc(code: ^Code, last: int) -> Slot {
 	if ends_import(code, last) {
 		return .None
 	}
+	if is_block(level.bracket) && ends_unroll(code, last) {
+		return .Unrolled_Loop
+	}
 	if ends_operand(code, last) {
 		return .Operator
 	}
@@ -149,7 +156,13 @@ slot_after :: proc(code: ^Code, last: int) -> Slot {
 	case .Close_Bracket:
 		return .Type
 	case .Eq:
-		return slot_of_attribute_value(code, last) if level.bracket == .Attribute else .Expression
+		#partial switch level.bracket {
+		case .Attribute:
+			return slot_of_attribute_value(code, last)
+		case .Directive_Call:
+			return .Unroll_Value if is_unroll_call(code, level.opening) else .Expression
+		}
+		return .Expression
 	case .Close_Paren, .Return, .Where, .In, .Not_In, .Or_Else, .Auto_Cast:
 		return .Expression
 	case .If, .When, .For, .Switch:
@@ -227,7 +240,12 @@ slot_of_part :: proc(code: ^Code, kind: tokenizer.Token_Kind) -> Slot {
 	switch level.bracket {
 	case .Call:
 		return .Argument
-	case .Directive_Call, .Group, .Index, .Count:
+	case .Directive_Call:
+		if !is_unroll_call(code, level.opening) {
+			return .Expression
+		}
+		return .Unroll_Count if kind == .Open_Paren else .Unroll_Argument
+	case .Group, .Index, .Count:
 		return .Expression
 	case .Cast, .Assertion, .Type, .Union, .Results:
 		return .Type
@@ -282,7 +300,7 @@ slot_after_directive :: proc(code: ^Code, last: int) -> Slot {
 		return .Type
 	case "force_inline", "force_no_inline", "must_tail":
 		return .Definition
-	case "partial", "unroll", "reverse", "no_bounds_check", "bounds_check", "no_type_assert", "type_assert":
+	case "partial", "reverse", "no_bounds_check", "bounds_check", "no_type_assert", "type_assert":
 		return .Statement if is_block(innermost(code).bracket) else .None
 	case "any_int", "no_alias", "no_capture", "c_vararg", "const", "by_ptr", "no_broadcast", "subtype":
 		return .Parameter if innermost(code).bracket == .Parameters else .Struct_Field

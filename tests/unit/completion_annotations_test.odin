@@ -80,7 +80,7 @@ directives_are_offered_where_they_can_stand :: proc(t: ^testing.T) {
 	expect_inside(t, "#par<|>", {"partial"}, {"assert"})
 	expect_inside(t, "x := #<|>", {"load", "config", "file", "directory", "line", "location", "defined", "force_inline"}, {"partial", "packed", "optional_ok"})
 	expect_inside(t, "x := len(#<|>)", {"load", "config"}, {"partial"})
-	expect_inside(t, "x: #<|>", {"soa", "simd", "type", "row_major"}, {"load", "partial"})
+	expect_inside(t, "x: #<|>", {"soa", "simd", "type", "row_major", "unroll", "reverse", "partial"}, {"load", "assert"})
 	expect_at_top(t, "Entity :: struct #<|> {}", {"packed", "raw_union", "align"}, {"no_nil", "load", "no_copy"})
 	expect_at_top(t, "Entity :: struct #packed #<|> {}", {"align"}, {"packed", "load"})
 	expect_at_top(t, "Entity :: struct #align(4) #<|> {}", {"packed"}, {"align"})

@@ -8,3 +8,7 @@ const manifest = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'packag
 test('breakpoints can be set in Odin files', () => {
 	assert.deepEqual(manifest.contributes.breakpoints, [{ language: 'odin' }]);
 });
+
+test('only the server completes Odin, not the words of a file', () => {
+	assert.equal(manifest.contributes.configurationDefaults['[odin]']['editor.wordBasedSuggestions'], 'off');
+});

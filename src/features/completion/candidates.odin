@@ -38,6 +38,7 @@ Completer :: struct {
 	purpose:       Slot,
 	expected:      ^sema.Type,
 	is_key:        bool,
+	restriction:   Restriction,
 	pattern:       index.Pattern,
 	candidates:    [dynamic]Candidate,
 	visible:       []sema.Visible_Name,
@@ -56,7 +57,7 @@ score_of :: proc(c: ^Completer, name: string) -> (score: i32, is_match: bool) {
 
 offer :: proc(c: ^Completer, candidate: Candidate, bonus: i32 = 0) {
 	score, is_match := score_of(c, candidate.filter if candidate.filter != "" else candidate.label)
-	if !is_match {
+	if !is_match || !admits(c, candidate) {
 		return
 	}
 	added := candidate
