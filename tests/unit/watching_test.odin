@@ -166,6 +166,25 @@ names_in_an_opened_half_typed_file_are_resolved_without_a_request :: proc(t: ^te
 }
 
 @(test)
+a_file_changed_before_its_names_were_looked_up_is_left_to_the_requests :: proc(t: ^testing.T) {
+	simulated := Simulated{.Plenty}
+	client := connect(t, CODE, options_for(&simulated))
+	defer testkit.disconnect(client)
+	id := testkit.send_request(client, "test/holdPackages", struct {}{})
+	sync.wait(&is_holding)
+	testkit.open_document(client, "main.odin", CODE)
+	time.sleep(50 * time.Millisecond)
+	testkit.change_document(client, "main.odin", strings.concatenate({CODE, "\nnext :: proc() {}\n"}, context.temp_allocator))
+	sync.post(&may_finish)
+	_, answered := testkit.wait_for_answer(client, id)
+	testing.expect(t, answered)
+	for _ in 0 ..< 50 {
+		testing.expect_value(t, memory_in(client).own_findings, 0)
+		time.sleep(2 * time.Millisecond)
+	}
+}
+
+@(test)
 nothing_is_loaded_ahead_while_memory_is_low :: proc(t: ^testing.T) {
 	simulated := Simulated{.Low}
 	client := open_code(t, &simulated)

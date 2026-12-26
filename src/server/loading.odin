@@ -37,6 +37,7 @@ Unloaded :: struct {
 @(private = "file")
 Unresolved :: struct {
 	path:          string,
+	file:          syntax.File_Id,
 	configuration: int,
 	declaration:   int,
 }
@@ -157,7 +158,7 @@ load_group :: proc(loading: ^Loading, started: time.Tick, stop: ^cancellation.To
 resolve_file :: proc(loading: ^Loading, session: ^sema.Session, view: ^snapshot.View, started: time.Tick) {
 	unresolved := &loading.files[loading.next_file]
 	file := snapshot.find_open_file(view, unresolved.path)
-	is_done := file == nil
+	is_done := file == nil || file.id != unresolved.file
 	if !is_done {
 		unresolved.declaration, is_done = sema.resolve_ahead(session, file, unresolved.declaration, time.tick_add(started, LONGEST_SLICE))
 	}
@@ -175,7 +176,7 @@ find_imports :: proc(loading: ^Loading, path: string) {
 	}
 	settings := loading.view.settings
 	configuration := configuration_reading(settings, file)
-	append(&loading.files, Unresolved{path = strings.clone(path), configuration = configuration})
+	append(&loading.files, Unresolved{path = strings.clone(path), file = file.id, configuration = configuration})
 	if directory, is_resolved := workspace.resolve_import(settings, "", "base:runtime", context.temp_allocator); is_resolved {
 		append(&loading.directories, Unloaded{strings.clone(directory), configuration})
 	}
