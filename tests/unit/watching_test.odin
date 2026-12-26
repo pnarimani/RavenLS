@@ -18,11 +18,25 @@ import "core:time"
 Memory_In_Use :: struct {
 	files, packages, file_budget, package_budget: int,
 	tables, table_memory: int,
+	own_findings: int,
 }
 
 @(private = "file")
 tell_memory :: proc(ctx: ^request.Context, params: struct {}) -> Memory_In_Use {
-	return {workspace.loaded_memory(ctx.view.sources), sema.idle_memory(ctx.resolver.cache), workspace.source_budget(ctx.view.sources), sema.room_in(ctx.resolver.cache), sema.remembered_tables(ctx.resolver.cache), sema.remembered_declarations(ctx.resolver.cache)}
+	return {workspace.loaded_memory(ctx.view.sources), sema.idle_memory(ctx.resolver.cache), workspace.source_budget(ctx.view.sources), sema.room_in(ctx.resolver.cache), sema.remembered_tables(ctx.resolver.cache), sema.remembered_declarations(ctx.resolver.cache), findings_in_own_packages(ctx.resolver.cache)}
+}
+
+@(private = "file")
+findings_in_own_packages :: proc(cache: ^sema.Cache) -> (count: int) {
+	sync.guard(&cache.mutex)
+	for program in cache.idle {
+		for _, package_ in program.packages {
+			if package_.is_loaded && !package_.is_library {
+				count += len(package_.memo)
+			}
+		}
+	}
+	return
 }
 
 @(private = "file")
@@ -126,6 +140,28 @@ packages_that_an_opened_file_imports_are_loaded_without_a_request :: proc(t: ^te
 	defer testkit.disconnect(client)
 	wait_for_memory(client, proc(memory: Memory_In_Use) -> bool {
 		return memory.files > 0 && memory.packages > 0
+	})
+}
+
+@(test)
+names_in_an_opened_file_are_resolved_without_a_request :: proc(t: ^testing.T) {
+	simulated := Simulated{.Plenty}
+	client := open_code(t, &simulated)
+	defer testkit.disconnect(client)
+	wait_for_memory(client, proc(memory: Memory_In_Use) -> bool {
+		return memory.own_findings > 0
+	})
+}
+
+@(test)
+names_in_an_opened_half_typed_file_are_resolved_without_a_request :: proc(t: ^testing.T) {
+	HALF_TYPED :: "package game\n\nimport \"core:strings\"\n\nmain :: proc() {\n\tparts := strings.split(\"\", \"\")\n\tparts.\n}\n\nnext ::\n"
+	simulated := Simulated{.Plenty}
+	client := connect(t, HALF_TYPED, options_for(&simulated))
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "main.odin", HALF_TYPED)
+	wait_for_memory(client, proc(memory: Memory_In_Use) -> bool {
+		return memory.own_findings > 0
 	})
 }
 

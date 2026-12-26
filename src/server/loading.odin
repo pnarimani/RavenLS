@@ -23,12 +23,21 @@ Loading :: struct {
 	paths:       [dynamic]string,
 	directories: [dynamic]Unloaded,
 	next:        int,
+	files:       [dynamic]Unresolved,
+	next_file:   int,
 }
 
 @(private = "file")
 Unloaded :: struct {
 	path:          string,
 	configuration: int,
+}
+
+@(private = "file")
+Unresolved :: struct {
+	path:          string,
+	configuration: int,
+	declaration:   int,
 }
 
 @(private)
@@ -50,6 +59,7 @@ load_ahead :: proc(server: ^Server) {
 	loading.server = server
 	loading.paths = state.opened
 	loading.directories = make([dynamic]Unloaded)
+	loading.files = make([dynamic]Unresolved)
 	state.opened = make([dynamic]string)
 	state.is_loading = true
 	submit_slice(loading)
@@ -83,8 +93,10 @@ load_slice :: proc(data: rawptr) {
 		delete(path)
 	}
 	clear(&loading.paths)
-	for loading.next < len(loading.directories) && time.tick_since(started) < LONGEST_SLICE {
-		load_group(loading, started, &stop)
+	for has_work(loading) && !cancellation.is_cancelled(&stop) && time.tick_since(started) < LONGEST_SLICE {
+		if !load_group(loading, started, &stop) {
+			break
+		}
 	}
 	snapshot.release(loading.view)
 	loading.view = nil
@@ -92,9 +104,15 @@ load_slice :: proc(data: rawptr) {
 }
 
 @(private = "file")
-load_group :: proc(loading: ^Loading, started: time.Tick, stop: ^cancellation.Token) {
+has_work :: proc(loading: ^Loading) -> bool {
+	return loading.next < len(loading.directories) || loading.next_file < len(loading.files)
+}
+
+@(private = "file")
+load_group :: proc(loading: ^Loading, started: time.Tick, stop: ^cancellation.Token) -> bool {
 	trace.zone("server: load group")
-	configuration := loading.directories[loading.next].configuration
+	is_resolving := loading.next == len(loading.directories)
+	configuration := loading.files[loading.next_file].configuration if is_resolving else loading.directories[loading.next].configuration
 	view := snapshot.reconfigured(loading.view, configuration) if configuration != 0 else snapshot.retain(loading.view)
 	defer snapshot.release(view)
 	files := snapshot.begin_files(view)
@@ -102,9 +120,30 @@ load_group :: proc(loading: ^Loading, started: time.Tick, stop: ^cancellation.To
 	session := new(sema.Session, context.temp_allocator)
 	session^ = sema.begin(&files, &loading.server.semantics, stop)
 	defer sema.end(session)
-	for loading.next < len(loading.directories) && loading.directories[loading.next].configuration == configuration && time.tick_since(started) < LONGEST_SLICE {
+	if !sema.take_ahead(session) {
+		return false
+	}
+	if is_resolving {
+		resolve_file(loading, session, view, started)
+		return true
+	}
+	for loading.next < len(loading.directories) && loading.directories[loading.next].configuration == configuration && !cancellation.is_cancelled(stop) && time.tick_since(started) < LONGEST_SLICE {
 		_ = sema.package_in(session, loading.directories[loading.next].path)
 		loading.next += 1
+	}
+	return true
+}
+
+@(private = "file")
+resolve_file :: proc(loading: ^Loading, session: ^sema.Session, view: ^snapshot.View, started: time.Tick) {
+	unresolved := &loading.files[loading.next_file]
+	file := snapshot.find_open_file(view, unresolved.path)
+	is_done := file == nil
+	if !is_done {
+		unresolved.declaration, is_done = sema.resolve_ahead(session, file, unresolved.declaration, time.tick_add(started, LONGEST_SLICE))
+	}
+	if is_done {
+		loading.next_file += 1
 	}
 }
 
@@ -117,6 +156,7 @@ find_imports :: proc(loading: ^Loading, path: string) {
 	}
 	settings := loading.view.settings
 	configuration := configuration_reading(settings, file)
+	append(&loading.files, Unresolved{path = strings.clone(path), configuration = configuration})
 	append(&loading.directories, Unloaded{strings.clone(os.dir(path)), configuration})
 	for import_path in syntax.written_imports(file, context.temp_allocator) {
 		if directory, is_resolved := workspace.resolve_import(settings, os.dir(path), import_path, context.temp_allocator); is_resolved {
@@ -140,7 +180,7 @@ configuration_reading :: proc(settings: ^workspace.Settings, file: ^syntax.File)
 continue_loading :: proc(data: rawptr, owner: ^service.Owner) {
 	loading := (^Loading)(data)
 	server := loading.server
-	if loading.next < len(loading.directories) && machine.limits_now(&server.machine).pressure == .Plenty {
+	if has_work(loading) && machine.limits_now(&server.machine).pressure == .Plenty {
 		submit_slice(loading)
 		return
 	}
@@ -163,5 +203,9 @@ discard_loading :: proc(data: rawptr) {
 		delete(directory.path)
 	}
 	delete(loading.directories)
+	for unresolved in loading.files {
+		delete(unresolved.path)
+	}
+	delete(loading.files)
 	free(loading)
 }
