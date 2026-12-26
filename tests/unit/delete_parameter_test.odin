@@ -936,3 +936,36 @@ package game
 f :: proc(#no_alias<|>: ^int, n: int) {}
 `, is_indexed = true)
 }
+
+@(test)
+delete_parameter_keeps_an_import_that_nobody_used_before :: proc(t: ^testing.T) {
+	expect_refactoring(t, DELETE_PARAMETER, `
+=== shared/limits.odin
+ package shared
+
+ LIMIT :: 10
+=== game/damage.odin
+ package game
+
+-damage :: proc(base: int, <|>limit: int) -> int {
++damage :: proc(base: int) -> int {
+ 	return base
+ }
+=== other/other.odin
+ package other
+
+ X :: 1
+=== main.odin
+ package main
+
+ import "game"
+ import "other"
+-import "shared"
+
+ main :: proc() {
+-	_ = game.damage(1,
+-		shared.LIMIT)
++	_ = game.damage(1)
+ }
+`, is_indexed = true)
+}

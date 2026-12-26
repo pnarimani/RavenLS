@@ -6,6 +6,7 @@ import "../../syntax"
 import "../../text"
 import "../../usages"
 import "core:slice"
+import "core:strings"
 
 @(private)
 drop_unused_imports :: proc(r: ^Refactoring) {
@@ -23,12 +24,13 @@ drop_unused_imports :: proc(r: ^Refactoring) {
 			continue
 		}
 		imported := syntax.list_imports(file)
-		if len(imported) == 0 {
+		touched := named_near_edits(&r.plan, file, imported)
+		if len(touched) == 0 {
 			continue
 		}
-		before := request.unused_imports(file.text, file.path, imported)
+		before := request.unused_imports(file.text, file.path, touched)
 		changed := refactor.new_text_of(&r.plan, file)
-		after := request.unused_imports(changed, file.path, imported)
+		after := request.unused_imports(changed, file.path, touched)
 		unwanted := make([dynamic]syntax.Import)
 		for found in after {
 			if !slice.contains(names_of(before), request.import_name_of(found)) {
@@ -44,6 +46,29 @@ drop_unused_imports :: proc(r: ^Refactoring) {
 			refactor.replace(&r.plan, file, start, end, edit.new_text)
 		}
 	}
+}
+
+@(private = "file")
+named_near_edits :: proc(plan: ^refactor.Plan, file: ^syntax.File, imported: []syntax.Import) -> []syntax.Import {
+	named := make([dynamic]syntax.Import)
+	edits := plan.by_path[file.path]
+	if edits == nil {
+		return nil
+	}
+	next: for candidate in imported {
+		name := request.import_name_of(candidate)
+		for edit in edits.edits {
+			first := max(text.line_at(file.lines, edit.start) - 1, 0)
+			last := min(text.line_at(file.lines, edit.end) + 1, len(file.lines) - 1)
+			from, _ := text.line_span(file.text, file.lines, first)
+			_, to := text.line_span(file.text, file.lines, last)
+			if strings.contains(file.text[from:to], name) {
+				append(&named, candidate)
+				continue next
+			}
+		}
+	}
+	return named[:]
 }
 
 @(private = "file")
