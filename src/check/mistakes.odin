@@ -5,11 +5,15 @@ import "../compiler"
 import "../coroutines"
 import "../index"
 import "../lsp"
+import "../pointer_parameters"
+import "../request"
+import "../usages"
 import "../sema"
 import "../snapshot"
 import "../syntax"
 import "../workspace"
 import "core:fmt"
+import "core:mem/virtual"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -114,7 +118,8 @@ find_mistakes :: proc(job: ^Job) {
 
 @(private = "file")
 add_search :: proc(job: ^Job, searches: ^[dynamic]Search, directory: string, is_named: bool) {
-	if coroutines.can_reach(job.reach, directory) && !coroutines.is_library(job.reach, directory) {
+	may_pause := job.settings.warns_about_coroutines && coroutines.can_reach(job.reach, directory) && !coroutines.is_library(job.reach, directory)
+	if may_pause || is_named && job.settings.warns_readonly_pointers {
 		append(searches, Search{job, directory, is_named})
 	}
 }
@@ -180,6 +185,39 @@ search_files :: proc(job: ^Job, view: ^snapshot.View, directory: string, paths: 
 
 @(private = "file")
 search_file :: proc(job: ^Job, files: ^snapshot.Request_Files, file: ^syntax.File, knowledge: ^coroutines.Knowledge) {
+	if job.settings.warns_about_coroutines {
+		search_coroutines(job, files, file, knowledge)
+	}
+	if job.settings.warns_readonly_pointers && file.path in job.selected {
+		search_pointers(job, files.view, file.path)
+	}
+}
+
+@(private = "file")
+search_pointers :: proc(job: ^Job, view: ^snapshot.View, path: string) {
+	arena: virtual.Arena
+	defer virtual.arena_destroy(&arena)
+	context.allocator = virtual.arena_allocator(&arena)
+	client: lsp.Client
+	providers: request.Providers
+	shared: request.Shared
+	ctx: request.Context
+	request.begin(&ctx, &shared, &client, snapshot.retain(view), &job.semantics, &providers)
+	defer request.end(&ctx)
+	file := request.file_at(&ctx, path)
+	if file == nil {
+		return
+	}
+	search: usages.Search
+	usages.begin(&search, &ctx)
+	defer usages.end(&search)
+	for finding in pointer_parameters.find(&search, file, stop = &job.interruption.stop) {
+		add_finding(job, &job.found, {location_in(file, finding.start), location_in(file, finding.end), .Warning, finding.message, nil})
+	}
+}
+
+@(private = "file")
+search_coroutines :: proc(job: ^Job, files: ^snapshot.Request_Files, file: ^syntax.File, knowledge: ^coroutines.Knowledge) {
 	session := new(sema.Session)
 	session^ = sema.begin(files, &job.semantics, &job.interruption.stop)
 	defer sema.end(session)

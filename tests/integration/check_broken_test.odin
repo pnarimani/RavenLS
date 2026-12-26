@@ -252,17 +252,26 @@ a_named_file_that_cannot_be_read_is_not_blamed_on_the_target :: proc(t: ^testing
 }
 
 @(test)
-a_failed_check_only_mentions_coroutines_if_they_were_looked_for :: proc(t: ^testing.T) {
+a_failed_check_only_mentions_what_was_looked_for :: proc(t: ^testing.T) {
 	when ODIN_OS != .Windows {
 		TOO_OLD :: "failed: This Odin compiler is too old to report its errors"
-		for warns in ([]bool{true, false}) {
-			project := testkit.open_checked_project(t, fmt.tprintf("\n=== game/ravenls.json\n{{\"odin_root\": \"../compiler\", \"warn_about_coroutines\": %v}}\n=== game/game.odin\npackage game\n", warns))
+		Looked_For :: struct {
+			coroutines, pointers: bool,
+			searched:             string,
+		}
+		cases := []Looked_For {
+			{true, true, ", so only mistakes with coroutines and read-only pointer parameters were looked for"},
+			{true, false, ", so only mistakes with coroutines were looked for"},
+			{false, true, ", so only read-only pointer parameters were looked for"},
+			{false, false, ""},
+		}
+		for looked in cases {
+			project := testkit.open_checked_project(t, fmt.tprintf("\n=== game/ravenls.json\n{{\"odin_root\": \"../compiler\", \"warn_about_coroutines\": %v, \"warn_readonly_pointers\": %v}}\n=== game/game.odin\npackage game\n", looked.coroutines, looked.pointers))
 			defer testkit.close_checked_project(project)
 			testkit.create_compiler(project.directory, "exit 0")
-			searched := ", so only mistakes with coroutines were looked for" if warns else ""
 			answer := testkit.run_check(project, nil, "game")
 			testing.expect_value(t, answer.exit_code, 2)
-			testing.expect_value(t, answer.messages, fmt.tprintf("%s%s. Please update Odin.\n", TOO_OLD, searched))
+			testing.expect_value(t, answer.messages, fmt.tprintf("%s%s. Please update Odin.\n", TOO_OLD, looked.searched))
 		}
 	}
 }

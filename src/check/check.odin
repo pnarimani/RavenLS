@@ -183,7 +183,7 @@ examine :: proc(job: ^Job, worker_count: int) {
 	defer snapshot.release(job.view)
 
 	compiling := threads.start(job, compile)
-	if job.settings.warns_about_coroutines {
+	if job.settings.warns_about_coroutines || job.settings.warns_readonly_pointers {
 		look_for_mistakes(job, listings, worker_count)
 	}
 	threads.join(compiling)

@@ -240,5 +240,13 @@ failure_text :: proc(job: ^Job, failure: compiler.Failure, detail := "") -> stri
 
 @(private = "file")
 searched_instead :: proc(job: ^Job) -> string {
-	return ", so only mistakes with coroutines were looked for" if job.settings.warns_about_coroutines else ""
+	switch {
+	case job.settings.warns_about_coroutines && job.settings.warns_readonly_pointers:
+		return ", so only mistakes with coroutines and read-only pointer parameters were looked for"
+	case job.settings.warns_about_coroutines:
+		return ", so only mistakes with coroutines were looked for"
+	case job.settings.warns_readonly_pointers:
+		return ", so only read-only pointer parameters were looked for"
+	}
+	return ""
 }
