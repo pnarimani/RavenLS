@@ -175,6 +175,8 @@ a_file_changed_before_its_names_were_looked_up_is_left_to_the_requests :: proc(t
 	testkit.open_document(client, "main.odin", CODE)
 	time.sleep(50 * time.Millisecond)
 	testkit.change_document(client, "main.odin", strings.concatenate({CODE, "\nnext :: proc() {}\n"}, context.temp_allocator))
+	_ = memory_in(client)
+	time.sleep(3 * sema.AHEAD_PATIENCE)
 	sync.post(&may_finish)
 	_, answered := testkit.wait_for_answer(client, id)
 	testing.expect(t, answered)
