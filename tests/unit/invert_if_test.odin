@@ -1581,7 +1581,7 @@ when ODIN_OS == OTHER_OS {
 	}
 }
 `, "OTHER_OS", other_os, context.temp_allocator)
-	expect_refused_refactoring(t, INVERT, "cannot tell what 'scope' calls", source)
+	expect_refused_refactoring(t, INVERT, "a 'defer' in the body would run after the result", source)
 }
 
 @(test)

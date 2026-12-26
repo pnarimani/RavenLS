@@ -75,6 +75,10 @@ write_completion_item :: proc(output: ^strings.Builder, item: Completion_Item) -
 	if provider, is_tagged := item.provider.?; is_tagged {
 		strings.write_string(output, `,"data":{"provider":`)
 		strings.write_int(output, provider)
+		if item.configuration != 0 {
+			strings.write_string(output, `,"configuration":`)
+			strings.write_int(output, item.configuration)
+		}
 		write_data(output, item.data) or_return
 		strings.write_byte(output, '}')
 	} else {

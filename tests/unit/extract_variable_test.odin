@@ -889,7 +889,7 @@ log :: proc(a, b: int) {}
 extract_variable_is_refused_when_a_name_is_unknown :: proc(t: ^testing.T) {
 	other_os := ".Linux" if ODIN_OS == .Windows else ".Windows"
 	other_name := "linux" if ODIN_OS == .Windows else "windows"
-	source, _ := strings.replace_all(`
+	run, _ := strings.replace_all(`
 === game/run.odin
 package game
 
@@ -900,15 +900,16 @@ run :: proc() {
 }
 
 negate :: proc(value: bool) -> bool { return !value }
-=== game/lock_OTHER_NAME.odin
+`, "OTHER_OS", other_os, context.temp_allocator)
+	lock, _ := strings.replace_all(`=== game/lock_OTHER_NAME.odin
 package game
 
 @(deferred_none = unlock)
 lock :: proc() -> bool { return true }
 unlock :: proc() {}
-`, "OTHER_OS", other_os, context.temp_allocator)
-	source, _ = strings.replace_all(source, "OTHER_NAME", other_name, context.temp_allocator)
-	expect_refused_refactoring(t, EXTRACT, "'lock' is unknown here", source)
+`, "OTHER_NAME", other_name, context.temp_allocator)
+	expect_refused_refactoring(t, EXTRACT, "'lock' runs something at the end of the block around it", strings.concatenate({run, lock}, context.temp_allocator))
+	expect_refused_refactoring(t, EXTRACT, "'lock' is unknown here", run)
 }
 
 @(test)

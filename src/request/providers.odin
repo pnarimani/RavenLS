@@ -79,10 +79,10 @@ collect_providers :: proc(features: []Feature, allocator := context.allocator) -
 		}
 	}
 	if len(providers.completion) > 0 {
-		providers.methods[COMPLETION] = method(COMPLETION, complete)
+		providers.methods[COMPLETION] = method(COMPLETION, complete, follows = .Cursor)
 	}
 	if len(providers.code_actions) > 0 {
-		providers.methods[CODE_ACTION] = method(CODE_ACTION, offer_code_actions)
+		providers.methods[CODE_ACTION] = method(CODE_ACTION, offer_code_actions, follows = .Branch)
 	}
 	if len(providers.commands) > 0 {
 		providers.methods[EXECUTE_COMMAND] = {name = EXECUTE_COMMAND, stale = .Answer, run = execute_command}
@@ -179,6 +179,7 @@ complete :: proc(ctx: ^Context, params: lsp.Completion_Params) -> (merged: lsp.C
 			if is_resolvable {
 				for &item in items[first:] {
 					item.provider = i
+					item.configuration = ctx.view.settings.configuration_index
 				}
 			}
 			merged.is_incomplete ||= list.is_incomplete
@@ -192,28 +193,49 @@ complete :: proc(ctx: ^Context, params: lsp.Completion_Params) -> (merged: lsp.C
 
 @(private = "file")
 offer_code_actions :: proc(ctx: ^Context, params: lsp.Code_Action_Params) -> []lsp.Code_Action {
-	merged := make([dynamic]lsp.Code_Action)
 	outcome: Outcome
+	offers := offers_of(ctx, params, &outcome)
+	also := make([dynamic]int)
+	if !ctx.needs_turn {
+		for reader in also_taking(ctx) {
+			other: Outcome
+			offers = agreed(ctx, offers, offers_of(reader, params, &other), build_of(reader))
+			append(&also, reader.view.settings.configuration_index)
+		}
+	}
+	if is_cancelled(ctx) {
+		return nil
+	}
+	report_if_all_failed(ctx, outcome)
 	is_resolvable := CODE_ACTION_RESOLVE in ctx.providers.methods
+	merged := make([dynamic]lsp.Code_Action)
+	for offered in offers {
+		action := offered.action
+		if is_resolvable {
+			action.data = tag(action.data, offered.provider, ctx.view.settings.configuration_index, also[:])
+		}
+		if is_code_action_wanted(action.kind, params.ctx.only) {
+			append(&merged, action)
+		}
+	}
+	return merged[:]
+}
+
+@(private = "file")
+offers_of :: proc(ctx: ^Context, params: lsp.Code_Action_Params, outcome: ^Outcome) -> []Offered {
+	offers := make([dynamic]Offered)
 	for provider, i in ctx.providers.code_actions {
 		actions := provider.offer(ctx, params)
 		if is_cancelled(ctx) {
 			return nil
 		}
-		if !succeeded(ctx, &outcome) {
-			continue
-		}
-		for &action in actions {
-			if is_resolvable {
-				action.data = tag(action.data, i)
-			}
-			if is_code_action_wanted(action.kind, params.ctx.only) {
-				append(&merged, action)
+		if succeeded(ctx, outcome) {
+			for action in actions {
+				append(&offers, Offered{action, i})
 			}
 		}
 	}
-	report_if_all_failed(ctx, outcome)
-	return merged[:]
+	return offers[:]
 }
 
 @(private = "file")

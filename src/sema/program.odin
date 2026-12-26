@@ -335,7 +335,34 @@ take_surplus_program :: proc(cache: ^Cache, running: ^Program, running_memory, b
 		total += idle.idle_memory
 	}
 	is_full := len(cache.idle) > cache.max_idle || total > budget && memory_of_programs(cache, running) > budget
-	return pop_front(&cache.idle) if is_full else nil
+	if !is_full {
+		return nil
+	}
+	i := least_wanted(cache.idle[:])
+	surplus := cache.idle[i]
+	ordered_remove(&cache.idle, i)
+	return surplus
+}
+
+@(private = "file")
+least_wanted :: proc(idle: []^Program) -> int {
+	newest_of_active := -1
+	for c, i in idle {
+		if c.settings.configuration_index == 0 {
+			newest_of_active = i
+		}
+	}
+	for c, i in idle {
+		if c.settings.configuration_index == 0 && i != newest_of_active {
+			return i
+		}
+	}
+	for c, i in idle {
+		if c.settings.configuration_index != 0 {
+			return i
+		}
+	}
+	return 0
 }
 
 @(private = "file")

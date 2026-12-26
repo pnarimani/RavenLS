@@ -3,7 +3,6 @@ package sema
 import "../syntax"
 import "core:odin/ast"
 
-@(private)
 Span :: struct {
 	start, end: int,
 }

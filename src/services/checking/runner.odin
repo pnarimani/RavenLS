@@ -18,15 +18,16 @@ PREPARATION_TIME :: 3 * time.Millisecond
 
 @(private)
 Runner :: struct {
-	checking:       ^Checking,
-	graph:          compiler.Graph,
-	overlay:        Overlay,
-	tool:           compiler.Compiler,
-	uses_overlay:   bool,
-	shown_failures: bit_set[compiler.Failure],
+	checking:           ^Checking,
+	graph:              compiler.Graph,
+	overlay:            Overlay,
+	tool:               compiler.Compiler,
+	uses_overlay:       bool,
+	shown_failures:     bit_set[compiler.Failure],
+	shown_for_profiles: bit_set[compiler.Failure],
 }
 
-@(private = "file")
+@(private)
 Progress :: enum {
 	Done,
 	Interrupted,
@@ -85,6 +86,7 @@ take_request :: proc(checking: ^Checking) -> (request: Request, ok: bool) {
 	for &slot in checking.slots {
 		compiler.allow_process(&slot)
 	}
+	compiler.allow_process(&checking.elsewhere_slot)
 	return request, true
 }
 
@@ -124,7 +126,7 @@ run_request :: proc(runner: ^Runner, request: Request) -> Progress {
 		if len(checks) == 0 {
 			post_event(checking, {kind = .Settled, newest_seen = newest_open_file(request.view)})
 			if runner.graph.is_complete {
-				return .Done
+				return check_elsewhere(runner, view)
 			}
 			if !compiler.complete_graph(&runner.graph, view, &checking.has_news) {
 				return .Interrupted
@@ -165,6 +167,7 @@ adopt_settings :: proc(runner: ^Runner, view: ^snapshot.View) {
 		compiler.want_directory(&runner.graph, view, directory)
 	}
 	runner.shown_failures = {}
+	runner.shown_for_profiles = {}
 	runner.tool.stamp = {}
 	if ignored := compiler.ignored_flags(view.settings, context.temp_allocator); len(ignored) > 0 {
 		show_failure(runner, .Ignored_Flags, strings.join(ignored, ", ", context.temp_allocator))

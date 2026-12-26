@@ -284,3 +284,9 @@ offset_of_offers_the_fields_of_its_type :: proc(t: ^testing.T) {
 	expect_completions(t, with_types("x := offset_of(<|>"), {"Entity"}, {"health"})
 	expect_completions(t, with_types("x := size_of(Entity, <|>"), {"zone"}, {"health"})
 }
+
+@(test)
+variants_without_a_type_are_left_out_of_cases :: proc(t: ^testing.T) {
+	expect_completions(t, "package game\n\nShape :: union { Nope, int }\n\nmain :: proc() {\n\tshape: Shape\n\tswitch value in shape {\n\tcase <|>\n\t}\n}\n", {"int"})
+	expect_completions(t, "package game\n\nShape :: union { ^Nope, ^int }\n\nmain :: proc() {\n\tshape: Shape\n\tswitch value in shape {\n\tcase <|>\n\t}\n}\n", {"^int"}, {"^unknown"})
+}

@@ -113,3 +113,12 @@ json_options_are_offered_only_after_the_name_of_the_key :: proc(t: ^testing.T) {
 	expect_completions(t, "package game\n\nEntity :: struct {\n\tname: string `json:\"name,omit<|>empty\"`\n}\n", {"omitempty"})
 	expect_completions(t, "package game\n\nEntity :: struct {\n\tname: string \"json:\\\"name,<|>\\\"\"\n}\n", {"omitempty"})
 }
+
+@(test)
+field_tags_offer_nothing_past_text_that_is_no_tag :: proc(t: ^testing.T) {
+	expect_no_completions(t, "package game\n\nEntity :: struct {\n\tname: string `json:x fm<|>`\n}\n")
+	expect_no_completions(t, "package game\n\nEntity :: struct {\n\tname: string \"json:x fm<|>\"\n}\n")
+	expect_no_completions(t, "package game\n\nEntity :: struct {\n\tname: string `a\"fm<|>`\n}\n")
+	expect_no_completions(t, "package game\n\nEntity :: struct {\n\tname: string \"a\\nfm<|>\"\n}\n")
+	expect_no_completions(t, "package game\n\nEntity :: struct {\n\tname: string `json:\"a\"\nfm<|>`\n}\n")
+}

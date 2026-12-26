@@ -64,10 +64,14 @@ fail_to_offer :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> 
 
 @(private = "file")
 connect_providers :: proc(t: ^testing.T, features: []request.Feature) -> ^testkit.Client {
+	return connect_providers_to(t, "package game\n", features)
+}
+
+connect_providers_to :: proc(t: ^testing.T, source: string, features: []request.Feature) -> ^testkit.Client {
 	options := testkit.default_options()
 	options.features = features
 	options.services = nil
-	return connect(t, "package game\n", options)
+	return connect(t, source, options)
 }
 
 @(private = "file")

@@ -20,6 +20,7 @@ Listings :: struct {
 	lone_file:       Lone_File,
 	mutex:           sync.Mutex,
 	directories:     map[string]Listing,
+	siblings:        [dynamic]^Listings,
 	arena:           ^virtual.Arena,
 	pool:            ^arenas.Pool,
 	reference_count: int,
@@ -48,6 +49,7 @@ create_listings :: proc(pool: ^arenas.Pool, target: Target, open_paths: []string
 	}
 	listings.lone_file = {strings.clone(lone_file.directory), strings.clone(lone_file.path)}
 	listings.directories = make(map[string]Listing)
+	listings.siblings = make([dynamic]^Listings)
 	listings.arena = arena
 	listings.pool = pool
 	listings.reference_count = 1
@@ -61,8 +63,27 @@ retain_listings :: proc(listings: ^Listings) -> ^Listings {
 
 release_listings :: proc(listings: ^Listings) {
 	if sync.atomic_sub(&listings.reference_count, 1) == 1 {
+		for sibling in listings.siblings {
+			release_listings(sibling)
+		}
 		arenas.release(listings.pool, listings.arena)
 	}
+}
+
+listings_for :: proc(listings: ^Listings, target: Target) -> ^Listings {
+	if listings.target == target {
+		return listings
+	}
+	sync.guard(&listings.mutex)
+	for sibling in listings.siblings {
+		if sibling.target == target {
+			return sibling
+		}
+	}
+	sibling := create_listings(listings.pool, target, listings.open_paths)
+	context.allocator = virtual.arena_allocator(listings.arena)
+	append(&listings.siblings, sibling)
+	return sibling
 }
 
 package_files :: proc(listings: ^Listings, directory: string) -> []string {

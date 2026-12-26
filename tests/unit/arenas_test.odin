@@ -99,3 +99,14 @@ the_tree_of_a_large_file_stays_mapped_for_its_next_version :: proc(t: ^testing.T
 	testing.expect(t, used > 8 << 20)
 	testing.expect(t, arenas.IS_QUARANTINING || next.curr_block != nil && next.curr_block.committed >= used)
 }
+
+when .Thread not_in ODIN_SANITIZER_FLAGS {
+	@(test)
+	destroying_a_pool_with_an_arena_still_out_is_a_failure :: proc(t: ^testing.T) {
+		pool: arenas.Pool
+		arenas.init(&pool, {reserve = 1 << 20, max_free = 1}, context.temp_allocator)
+		arenas.acquire(&pool)
+		testing.expect_assert_message(t, arenas.NEVER_RELEASED)
+		arenas.destroy(&pool)
+	}
+}

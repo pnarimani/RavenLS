@@ -79,7 +79,7 @@ begin_edited :: proc(search: ^Search, ctx: ^request.Context, texts: Edited_Texts
 	search.texts.edits = {ctx.view.sources, texts.data, texts.create}
 	view.open_files = open_files[:]
 	view.sources = search.texts
-	search.edited = create_world(&view, ctx.view.settings.target, ctx)
+	search.edited = create_world(&view, ctx.view.settings.configuration_index, ctx)
 	search.view = &search.edited.view
 	search.files = &search.edited.files
 	search.resolver = &search.edited.session

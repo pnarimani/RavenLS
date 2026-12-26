@@ -139,6 +139,9 @@ grey_file :: proc(checking: ^Checking, wanted: Wanted, path: string) {
 		inactive.file = file.id
 	}
 	message := fmt.aprintf("not compiled for %s", view.settings.target.name, allocator = allocator_of(result))
+	if view.settings.project_count > 1 {
+		message = strings.clone("no profile compiles this", allocator_of(result))
+	}
 	post_event(checking, {kind = .Greyed, path = strings.clone(path, allocator_of(result)), result = result, inactive = inactive, message = message})
 }
 

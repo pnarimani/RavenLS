@@ -38,9 +38,12 @@ Settings :: struct {
 	roots:                  []string,
 	odin_root:              string,
 	collections:            []Collection,
-	target:                 Target,
-	defines:                []Define,
-	check_flags:            []string,
+	using configuration:    Configuration,
+	configurations:         []Configuration,
+	project_count:          int,
+	variants:               []^Settings,
+	owner:                  ^Settings,
+	configuration_index:    int,
 	style:                  format.Style,
 	excluded:               []string,
 	hints:                  Inlay_Hints,
@@ -61,6 +64,8 @@ Config_File :: struct {
 	target:                string,
 	defines:               map[string]json.Value,
 	check_flags:           []string,
+	profiles:              map[string]Profile_Config,
+	default_profile:       string,
 	format:                Format_Config,
 	exclude:               []string,
 	inlay_hints:           Inlay_Hints_Config,
@@ -118,7 +123,7 @@ load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
 	settings.collections = list_collections(settings.odin_root, config_directory, config.collections)
 	settings.defines = list_defines(config.defines, &problems)
 	settings.check_flags = config.check_flags
-	settings.target.subtarget = subtarget_of(settings)
+	set_up_configurations(settings, config.profiles, config.default_profile, &problems)
 	settings.style = read_style(config.format, &problems)
 	settings.excluded = list_excluded(config_directory, config.exclude)
 	settings.hints = read_hints(config.inlay_hints)
@@ -126,6 +131,7 @@ load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
 	settings.warns_about_coroutines = config.warn_about_coroutines
 	settings.check_delay = read_check_delay(config.check_delay, &problems)
 	settings.problems = problems[:]
+	create_variants(settings)
 	return settings
 }
 
@@ -160,13 +166,15 @@ read_delay :: proc(name: string, value: json.Value, problems: ^[dynamic]string) 
 }
 
 retain_settings :: proc(settings: ^Settings) -> ^Settings {
-	sync.atomic_add(&settings.reference_count, 1)
+	owner := settings.owner if settings.owner != nil else settings
+	sync.atomic_add(&owner.reference_count, 1)
 	return settings
 }
 
 release_settings :: proc(settings: ^Settings) {
-	if sync.atomic_sub(&settings.reference_count, 1) == 1 {
-		arenas.release(settings.pool, settings.arena)
+	owner := settings.owner if settings.owner != nil else settings
+	if sync.atomic_sub(&owner.reference_count, 1) == 1 {
+		arenas.release(owner.pool, owner.arena)
 	}
 }
 
@@ -302,7 +310,7 @@ list_excluded :: proc(config_directory: string, configured: []string) -> []strin
 	return excluded
 }
 
-@(private = "file")
+@(private)
 list_defines :: proc(configured: map[string]json.Value, problems: ^[dynamic]string) -> []Define {
 	defines := make([dynamic]Define)
 	for name, value in configured {

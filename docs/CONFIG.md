@@ -4,7 +4,7 @@ RavenLS reads `ravenls.json` from the folder that you open in the editor. The fi
 
 ## Sample
 
-This contains every setting. Copy only what you need: `odin_root`, `collections`, `target`, `defines`, `check_flags` and `exclude` are examples, and the rest are the defaults.
+This contains every setting. Copy only what you need: `odin_root`, `collections`, `target`, `defines`, `check_flags`, `exclude`, `profiles` and `default_profile` are examples, and the rest are the defaults.
 
 ```json5
 {
@@ -21,6 +21,11 @@ This contains every setting. Copy only what you need: `odin_root`, `collections`
 	},
 	"check_flags": ["-vet", "-strict-style"],
 	"exclude": ["build", "vendored/old"],
+	"profiles": {
+		"game": {"target": "windows_amd64"},
+		"editor": {"defines": {"EDITOR": true}, "check_flags": ["-debug"]}
+	},
+	"default_profile": "editor",
 
 	// Editor
 	"inlay_hints": {
@@ -68,11 +73,34 @@ You rarely have to write `collections` by hand: if an import names an unknown co
 
 Flags that would change what is checked or how it is reported are ignored with a message: `-help`, `-json-errors`, `-overlay`, `-no-entry-point`, `-file`, `-workspace`, `-target`, `-error-pos-style`, `-show-*`, `-export-*`, and `-collection` for `base`, `core` and `vendor`. Use `target` instead of `-target`.
 
+## Profiles
+
+A project that is built in several ways names each way in `profiles`. RavenLS reads your code as the active profile builds it, and turns to the others for code that the active one does not compile.
+
+| Setting | Meaning | Default |
+| --- | --- | --- |
+| `profiles` | Profiles by name. Each can set `target`, `defines` and `check_flags` | None |
+| `default_profile` | The active profile | None: the settings outside of `profiles` are active |
+
+A profile starts from the `target`, `defines` and `check_flags` outside of `profiles`. Its `target` replaces that one, its `defines` replace values of the same name, and its `check_flags` are added to the others.
+
+Code is read with the first of these that compiles it:
+
+1. The active profile.
+2. The other profiles, in the order of their names.
+3. Other targets, such as `windows_amd64`, `linux_amd64`, `darwin_arm64` and `js_wasm32`, with the defines and flags of the active profile.
+
+With profiles:
+
+- Only code that no profile compiles is greyed out.
+- Compiler errors from other profiles that compile an open file are listed with the profile's name, such as `[windows]`. They arrive after the active profile's errors.
+- Rename checks every profile, and a change is refused if it could change the meaning of code in one of them.
+
 ## Editor
 
 | Setting | Meaning | Default |
 | --- | --- | --- |
-| `grey_inactive_code` | Grey out `when` branches that are not taken and files that the target leaves out | `true` |
+| `grey_inactive_code` | Grey out `when` branches that are not taken and files that the target leaves out; with `profiles`, only what none of them compiles | `true` |
 | `warn_about_coroutines` | Warn about mistakes with coroutines, see [COROUTINES.md](COROUTINES.md). Only code that uses a coroutine library is checked | `true` |
 | `check_delay` | Milliseconds between the last edit and the start of the compiler, which finds the errors: 0 to 5000. Either one number, or an object with `plugged_in`, `battery` or both. A shorter delay shows errors sooner, but uses more power | 50 while the computer is plugged in, 150 on battery |
 

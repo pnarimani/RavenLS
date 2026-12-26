@@ -45,7 +45,15 @@ hold_packages :: proc(ctx: ^request.Context, params: struct {}) -> bool {
 }
 
 @(private = "file")
-METHODS := []request.Method{request.method("test/memory", tell_memory), request.method("test/searchMemory", search_and_tell_memory), request.method("test/holdPackages", hold_packages)}
+is_read_for_windows :: proc(ctx: ^request.Context, params: struct {}) -> bool {
+	configuration, _ := workspace.configuration_for(ctx.view.settings, "window_windows.odin", nil)
+	request.reconfigure(ctx, configuration)
+	directory, _ := workspace.resolve_import(ctx.view.settings, "", "vendor:raylib", context.temp_allocator)
+	return sema.is_loaded(&ctx.resolver, directory)
+}
+
+@(private = "file")
+METHODS := []request.Method{request.method("test/readForWindows", is_read_for_windows), request.method("test/memory", tell_memory), request.method("test/searchMemory", search_and_tell_memory), request.method("test/holdPackages", hold_packages)}
 
 @(private = "file")
 Simulated :: struct {
@@ -215,4 +223,21 @@ edits_leave_no_declarations_of_earlier_versions_behind :: proc(t: ^testing.T) {
 	}
 	after := memory_in(client)
 	testing.expectf(t, after.tables <= before.tables + 1, "%d edits turned %d tables into %d, from %d to %d bytes", EDITS, before.tables, after.tables, before.table_memory, after.table_memory)
+}
+
+@(test)
+packages_of_a_file_for_another_system_are_loaded_the_way_it_is_built :: proc(t: ^testing.T) {
+	simulated := Simulated{.Plenty}
+	options := options_for(&simulated)
+	options.settings = `"target": "darwin_arm64"`
+	client := connect(t, "=== window_windows.odin\npackage game\n", options)
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "window_windows.odin", "package game\n\nimport \"vendor:raylib\"\n\ntitle :: proc() -> raylib.Color { return {} }\n")
+	started := time.tick_now()
+	is_loaded := false
+	for !is_loaded && time.tick_since(started) < 20 * time.Second {
+		is_loaded, _ = testkit.request_result(client, "test/readForWindows", struct {}{}, bool)
+		time.sleep(2 * time.Millisecond)
+	}
+	testing.expect(t, is_loaded)
 }

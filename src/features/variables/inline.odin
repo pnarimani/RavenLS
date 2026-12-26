@@ -35,7 +35,6 @@ offer_inline :: proc(ctx: ^request.Context, search: ^usages.Search, start, end: 
 	if !is_found {
 		return
 	}
-	defer syntax.release(found.file)
 	plan: refactor.Plan
 	refactor.begin(&plan, search)
 	found.plan = &plan
@@ -72,7 +71,6 @@ plan_inlining :: proc(plan: ^refactor.Plan, start, end: int) {
 		refactor.refuse(plan, "there is nothing to inline here")
 		return
 	}
-	defer syntax.release(found.file)
 	found.plan = plan
 	if reason, failed := declaration_problem(&found).?; failed {
 		refactor.refuse(plan, reason)
@@ -121,7 +119,7 @@ inlining_at :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int)
 			found.is_local = true
 		}
 	}
-	found.file = syntax.retain(site.file)
+	found.file = request.keep(search.ctx, site.file)
 	return found, true
 }
 
