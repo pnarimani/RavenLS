@@ -98,7 +98,7 @@ add_range :: proc(file: ^Project_File, range: Marked_Range) {
 	file.source.ranges = slice.concatenate([][]Marked_Range{file.source.ranges, {range}})
 }
 
-@(private = "file")
+@(private)
 are_same_ranges :: proc(expected, actual: []Marked_Range) -> bool {
 	order :: proc(a, b: Marked_Range) -> bool {
 		if a.start != b.start {

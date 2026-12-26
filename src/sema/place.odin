@@ -49,6 +49,10 @@ holding_of :: proc(session: ^Session, file: ^syntax.File, parent, child: ^ast.No
 	return .Elsewhere
 }
 
+field_passes_pointer :: proc(session: ^Session, type: ^Type, name: string) -> bool {
+	return passes_pointer(program_of(session), type, name)
+}
+
 @(private = "file")
 has_own_fields :: proc(type: ^Type) -> bool {
 	base := base_type(type)
