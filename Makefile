@@ -19,7 +19,7 @@ define check_test_names
 	done)
 endef
 
-.PHONY: all debug release spall bench-spall trace-report check-references unit integration e2e test libraries asan asan-probe asan-unit asan-integration asan-e2e tsan tsan-unit tsan-integration tsan-e2e bench bench-test semantics editors canned-server nvim-test vscode-test vsix jetbrains-test jetbrains-zip clean
+.PHONY: all debug release spall bench-spall trace-report check-references unit integration e2e test libraries asan asan-probe asan-unit asan-integration asan-e2e tsan tsan-unit tsan-integration tsan-e2e bench bench-parts bench-test semantics editors canned-server nvim-test vscode-test vsix jetbrains-test jetbrains-zip clean
 
 all: debug test asan tsan bench
 
@@ -31,8 +31,10 @@ bin:
 debug: | bin
 	$(ODIN) build src $(VET) -debug -out:bin/ravenls-debug
 
-release: | bin
-	$(ODIN) build src $(VET) -o:speed -out:bin/ravenls
+release: bin/ravenls
+
+bin/ravenls: $(shell find src) $(shell command -v $(ODIN)) Makefile | bin
+	$(ODIN) build src $(VET) -o:speed -out:$@
 
 spall: | bin
 	$(ODIN) build src $(VET) -o:speed -define:SPALL=true -out:bin/ravenls-spall
@@ -97,7 +99,11 @@ tsan-e2e: | bin
 bench-test: | bin
 	$(ODIN) test bench $(VET) -debug -define:ODIN_TEST_FANCY=false -define:ODIN_TEST_THREADS=1 -out:bin/bench-test
 
-bench: | bin
+bench: release
+	$(ODIN) build bench/session $(VET) -o:minimal -out:bin/session
+	bin/session '$(ONLY)'
+
+bench-parts: | bin
 	$(ODIN) build bench $(VET) -o:speed -out:bin/bench
 	bin/bench '$(ONLY)'
 
