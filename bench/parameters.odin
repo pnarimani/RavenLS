@@ -25,6 +25,13 @@ CALLS_PER_FILE :: 20
 tester: testing.T
 
 @(private = "file")
+shipped_options :: proc() -> testkit.Options {
+	options := testkit.default_options()
+	options.reader = simulated_machine()
+	return options
+}
+
+@(private = "file")
 range_of_marked :: proc(client: ^testkit.Client, code, before, marked: string) -> lsp.Range {
 	start := strings.index(code, before)
 	fmt.assertf(start >= 0, "the code does not contain %q", before)
@@ -51,7 +58,7 @@ CALLS := Setup {
 	build = proc() {
 		calls_directory = testkit.create_directory(nil)
 		testkit.configure_odin_root(calls_directory, ODIN_ROOT)
-		calls_editor = testkit.start_server_in(&tester, calls_directory, testkit.default_options())
+		calls_editor = testkit.start_server_in(&tester, calls_directory, shipped_options())
 	},
 	tear_down = proc() {
 		testkit.disconnect(calls_editor)
@@ -168,7 +175,7 @@ change :: proc(client: ^testkit.Client, declaration, before, marked, title: stri
 
 @(private = "file")
 start_indexed_editor :: proc(directory: string) -> ^testkit.Client {
-	client := testkit.start_server_in(&tester, directory, testkit.default_options())
+	client := testkit.start_server_in(&tester, directory, shipped_options())
 	testkit.open_document(client, "shared/shared.odin", testkit.read_file(directory, "shared/shared.odin"))
 	params := lsp.Code_Action_Params{text_document = {testkit.uri_in(client, "shared/shared.odin")}}
 	declaration := testkit.code_at(client, "shared/shared.odin")
