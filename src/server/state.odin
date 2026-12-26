@@ -389,8 +389,10 @@ load_settings :: proc(server: ^Server) -> ^workspace.Settings {
 			append(&aliases, folder)
 		}
 	}
+	settings := workspace.load_settings(&server.messages, roots)
+	append(&aliases, ..settings.aliases)
 	workspace.use_aliases(&server.sources, aliases[:])
-	return workspace.load_settings(&server.messages, roots)
+	return settings
 }
 
 @(private = "file")

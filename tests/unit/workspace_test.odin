@@ -228,9 +228,9 @@ the_configured_root_wins_over_the_environment :: proc(t: ^testing.T) {
 	defer testkit.remove_directory(custom)
 
 	configured, _ := workspace.find_odin_root(custom, ODIN_ROOT)
-	testing.expect_value(t, configured, custom)
+	testing.expect_value(t, configured.canonical, custom)
 	from_environment, _ := workspace.find_odin_root("", custom)
-	testing.expect_value(t, from_environment, custom)
+	testing.expect_value(t, from_environment.canonical, custom)
 }
 
 @(test)
@@ -727,7 +727,7 @@ an_environment_that_points_nowhere_is_ignored :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	root, problem := workspace.find_odin_root("", "/no/such/odin")
 	testing.expect_value(t, problem, "")
-	testing.expect(t, os.is_directory(join(root, "core", "fmt")), root)
+	testing.expect(t, os.is_directory(join(root.canonical, "core", "fmt")), root.canonical)
 }
 
 @(test)
@@ -982,9 +982,9 @@ the_odin_root_is_written_the_way_the_disk_spells_it :: proc(t: ^testing.T) {
 	testing.expect_value(t, testkit.create_link(testkit.path_in(directory, "odin"), linked), nil)
 	expected := workspace.canonical_path(testkit.path_in(directory, "odin"))
 	configured, _ := workspace.find_odin_root(linked, "")
-	testing.expect_value(t, configured, expected)
+	testing.expect_value(t, configured.canonical, expected)
 	from_environment, _ := workspace.find_odin_root("", linked)
-	testing.expect_value(t, from_environment, expected)
+	testing.expect_value(t, from_environment.canonical, expected)
 }
 
 @(test)

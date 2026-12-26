@@ -7,6 +7,7 @@ import "../../src/syntax"
 import "../../src/workspace"
 import "../testkit"
 import "core:encoding/json"
+import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:testing"
@@ -170,6 +171,36 @@ a_definition_on_a_replaced_drive_names_the_file_as_the_editor_does :: proc(t: ^t
 		expected := testkit.uri_in(client, "other.odin")
 		testing.expectf(client.t, strings.contains(answer.result, expected), "%s is not in %s", expected, answer.result)
 	})
+}
+
+@(test)
+libraries_on_a_replaced_drive_keep_the_name_of_the_drive :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	libraries, _ := testkit.parse_project("\n=== odin/base/runtime/runtime.odin\npackage runtime\n=== odin/core/tools/tools.odin\npackage tools\n\ntotal :: 1\n=== kit/kit.odin\npackage kit\n\ncount :: 2\n")
+	elsewhere := testkit.create_directory(libraries)
+	defer testkit.remove_directory(elsewhere)
+	root, is_mapped := testkit.map_drive(elsewhere)
+	if !testing.expect(t, is_mapped, "no drive letter is free") {
+		return
+	}
+	defer testkit.unmap_drive(root)
+	source := "package game\n\nimport \"core:tools\"\nimport kit \"kit:.\"\n\nx := tools.total\ny := kit.count\n"
+	files, _ := testkit.parse_project(strings.concatenate({"\n=== main.odin\n", source}))
+	directory := testkit.create_directory(files)
+	defer testkit.remove_directory(directory)
+	testkit.configure_odin_root(directory, strings.concatenate({root, "odin"}), fmt.tprintf(`"collections": {{"kit": %q}}`, strings.concatenate({root, "kit"})))
+	client := testkit.start_server_in(t, directory, testkit.default_options())
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "main.odin", source)
+	for c in ([]struct {
+		line: u32,
+		path: string,
+	}{{5, "odin\\core\\tools\\tools.odin"}, {6, "kit\\kit.odin"}}) {
+		params := lsp.Text_Document_Position_Params{text_document = {testkit.uri_in(client, "main.odin")}, position = {c.line, 12}}
+		answer, _ := testkit.wait_for_answer(client, testkit.send_request(client, "textDocument/definition", params))
+		expected := workspace.uri_from_path(strings.concatenate({root, c.path}))
+		testing.expectf(t, strings.contains(answer.result, expected), "%s is not in %s", expected, answer.result)
+	}
 }
 
 @(test)
