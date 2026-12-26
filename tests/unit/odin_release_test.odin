@@ -276,3 +276,21 @@ main :: proc() {
 an_unroll_is_offered_its_named_argument :: proc(t: ^testing.T) {
 	expect_completions(t, "package game\n\nmain :: proc() {\n\t#unroll(4, <|>) for x in 0 ..< 8 {}\n}\n", {"tail"})
 }
+
+@(test)
+the_newest_syntax_is_formatted_like_the_old :: proc(t: ^testing.T) {
+	expect_formatting(t, `
+ package game
+ 
+ main :: proc(values: []int) {
+-#unroll( 4,tail=.Loop )for &v,i,lane in values {
+-v=i+lane
+-}
+-f:proc "com"(x:type_of(values))
++	#unroll(4, tail=.Loop) for &v, i, lane in values {
++		v = i+lane
++	}
++	f: proc "com" (x: type_of(values))
+ }
+`)
+}
