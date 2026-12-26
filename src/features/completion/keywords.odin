@@ -153,7 +153,7 @@ offer_word :: proc(c: ^Completer, name: string) {
 	offer(c, {label = name, kind = .Keyword}, STATEMENT_BONUS)
 }
 
-@(private = "file")
+@(private)
 is_line_done :: proc(c: ^Completer) -> bool {
 	rest := c.text[c.end:]
 	line_end := strings.index_byte(rest, '\n')

@@ -34,6 +34,14 @@ looped :: proc(code: string) -> string {
 }
 
 @(test)
+a_labelled_loop_is_offered_its_directives :: proc(t: ^testing.T) {
+	expect_completions(t, looped("outer: #<|>"), {"unroll", "reverse", "partial", "simd"}, {"assert"})
+	expect_first_completions(t, looped("outer: #<|>"), {"type", "soa", "simd"})
+	expect_completions(t, looped("outer: #unr<|> for x in arr {}"), {"unroll"})
+	expect_completions(t, looped("outer: #unroll <|>"), {"for"}, {"if", "count"})
+}
+
+@(test)
 only_a_loop_follows_an_unroll :: proc(t: ^testing.T) {
 	for code in ([]string{"#unroll <|>", "#unroll fo<|>", "#unroll(2) <|>", "#unroll(2) fo<|>", "#unroll(WIDTH, tail = .None) <|>"}) {
 		expect_completions(t, looped(code), {"for"}, {"if", "return", "count", "arr", "in", "or_else", "when"})
@@ -60,4 +68,50 @@ the_loop_after_an_unroll_is_inserted_whole :: proc(t: ^testing.T) {
 +}
  }
 `)
+}
+
+@(test)
+an_unroll_is_inserted_with_its_loop :: proc(t: ^testing.T) {
+	editor := testkit.start_editor(t, {snippets = true})
+	defer testkit.stop_server(editor)
+	expect_completion_edit(editor, "unroll", `
+ package game
+ 
+ main :: proc() {
+-	#unro<|>
++	#unroll for $1 in $2 {
++	$0
++}
+ }
+`)
+	other := testkit.start_editor(t, {snippets = true})
+	defer testkit.stop_server(other)
+	expect_completion_edit(other, "unroll(N)", `
+ package game
+ 
+ main :: proc() {
+-	#unro<|>
++	#unroll(${1:4}) for $2 in $3 {
++	$0
++}
+ }
+`)
+}
+
+@(test)
+an_unroll_stays_a_word_if_its_loop_is_there :: proc(t: ^testing.T) {
+	editor := testkit.start_editor(t, {snippets = true})
+	defer testkit.stop_server(editor)
+	expect_completion_edit(editor, "unroll", `
+ package game
+ 
+ main :: proc() {
+-	#unro<|> for x in ([2]int{}) {}
++	#unroll for x in ([2]int{}) {}
+ }
+`)
+	expect_completions(t, looped("#unro<|>"), {"unroll"}, {"unroll(N)"})
+	other := testkit.start_editor(t, {snippets = true})
+	defer testkit.stop_server(other)
+	expect_completions(other, looped("#unro<|> for x in arr {}"), {"unroll"}, {"unroll(N)"})
 }
