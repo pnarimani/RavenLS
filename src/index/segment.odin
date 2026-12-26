@@ -92,6 +92,8 @@ Segment :: struct {
 	receiver_filter: []u64,
 	links:           []Keyed_Symbol,
 	link_filter:     []u64,
+	restricted:      []Keyed_Symbol,
+	restricted_filter: []u64,
 	promotions:      []Promotion,
 	package_keys:    []u64,
 	imports:         []Keyed_File,
@@ -173,6 +175,7 @@ create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
 	receivers := make([dynamic]Keyed_Symbol, 0, symbol_count, context.temp_allocator)
 	links := make([dynamic]Keyed_Symbol, context.temp_allocator)
 	promotions := make([dynamic]Promotion, context.temp_allocator)
+	restricted := make([dynamic]Keyed_Symbol, context.temp_allocator)
 	entry = 0
 	for draft, i in drafts {
 		first_entry := entry
@@ -191,6 +194,9 @@ create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
 				flags      = declaration.flags,
 				kind       = declaration.kind,
 			}
+			if .Restricted in declaration.flags {
+				append(&restricted, Keyed_Symbol{key_of_name(draft.place.directory, declaration.name), segment.entries[entry]})
+			}
 			if declaration.type != "" && declaration.kind == .Procedure {
 				append(&receivers, Keyed_Symbol{shape_key(declaration.type), segment.entries[entry]})
 			}
@@ -208,6 +214,7 @@ create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
 	}
 	sort_by_key(receivers[:])
 	sort_by_key(links[:])
+	sort_by_key(restricted[:])
 	slice.sort_by(promotions[:], proc(a, b: Promotion) -> bool {
 		return a.owner < b.owner
 	})
@@ -215,6 +222,8 @@ create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
 	segment.receiver_filter = filter_of_keys(receivers[:], allocator)
 	segment.links = slice.clone(links[:], allocator)
 	segment.link_filter = filter_of_keys(links[:], allocator)
+	segment.restricted = slice.clone(restricted[:], allocator)
+	segment.restricted_filter = filter_of_keys(restricted[:], allocator)
 	segment.promotions = slice.clone(promotions[:], allocator)
 	segment.files_by_path = sort_files(&strings_seen, segment.files, allocator)
 	segment.characters = slice.clone(strings_seen.characters[:], allocator)

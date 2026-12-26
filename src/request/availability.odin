@@ -222,7 +222,7 @@ exists_in :: proc(ctx: ^Context, settings: ^workspace.Settings, directory, name:
 	if !is_ready {
 		return is_drafted_in(ctx, settings, directory, name)
 	}
-	for &declaration in index.declarations_named(found, directory, name, context.temp_allocator) {
+	for &declaration in index.restricted_declarations_named(found, directory, name, context.temp_allocator) {
 		if is_declared_for(ctx, &declaration, settings) {
 			return true
 		}

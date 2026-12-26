@@ -239,3 +239,13 @@ only_what_some_system_could_lack_is_marked_as_restricted :: proc(t: ^testing.T) 
 	}
 }
 
+@(test)
+a_declaration_that_some_system_could_lack_is_found_by_its_name :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	indexed := start_index(t, "package game\n\nplain :: 1\nwhen ODIN_OS == .Linux { placed :: 1 } else { placed :: 2 }\n")
+	defer stop_index(indexed)
+	testing.expect_value(t, len(index.restricted_declarations_named(indexed.snapshot, at(WORKSPACE), "placed")), 1)
+	testing.expect_value(t, len(index.restricted_declarations_named(indexed.snapshot, at(WORKSPACE), "plain")), 0)
+	testing.expect_value(t, len(index.restricted_declarations_named(indexed.snapshot, at(WORKSPACE), "absent")), 0)
+}
+

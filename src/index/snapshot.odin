@@ -69,6 +69,21 @@ declarations_named :: proc(snapshot: ^Snapshot, directory, name: string, allocat
 	return found[:]
 }
 
+restricted_declarations_named :: proc(snapshot: ^Snapshot, directory, name: string, allocator := context.allocator) -> []Declaration {
+	found := make([dynamic]Declaration, allocator)
+	key := key_of_name(directory, name)
+	for part in snapshot.parts {
+		segment := part.segment
+		for row in rows_with_key(segment.restricted, segment.restricted_filter, key) {
+			symbol := segment.symbols[row.symbol]
+			if !is_hidden(part, symbol.file) && text_of(segment, segment.names[symbol.name]) == name && directory_of(segment, symbol) == directory {
+				append(&found, declaration_of(segment, row.symbol))
+			}
+		}
+	}
+	return found[:]
+}
+
 source_length :: proc(snapshot: ^Snapshot, directory: string) -> (length: int) {
 	for part in snapshot.parts {
 		segment := part.segment
