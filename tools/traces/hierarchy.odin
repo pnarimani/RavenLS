@@ -23,6 +23,7 @@ Hierarchy :: struct {
 	using root:  Node,
 	frame_count: int,
 	duration:    i64,
+	durations:   [dynamic]i64,
 }
 
 @(private = "file")
@@ -35,6 +36,7 @@ Placed :: struct {
 add_frame :: proc(hierarchy: ^Hierarchy, trace: Trace, frame: Frame) {
 	hierarchy.frame_count += 1
 	hierarchy.duration += frame.end - frame.start
+	append(&hierarchy.durations, frame.end - frame.start)
 	if frame.thread >= 0 {
 		add_zones_below(hierarchy, trace.threads[frame.thread], frame)
 	}
@@ -159,6 +161,12 @@ find_child :: proc(parent: ^Node, name: string) -> ^Node {
 }
 
 @(private)
+sort_all_times :: proc(hierarchy: ^Hierarchy) {
+	slice.sort(hierarchy.durations[:])
+	sort_times(hierarchy)
+}
+
+@(private = "file")
 sort_times :: proc(node: ^Node) {
 	slice.sort(node.per_frame[:])
 	for child in node.children {

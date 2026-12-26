@@ -203,8 +203,8 @@ report :: proc(builder: ^strings.Builder, options: Options) -> (problem: string)
 		}
 	}
 	strings.write_string(builder, "\n")
-	sort_times(&mine)
-	sort_times(&theirs)
+	sort_all_times(&mine)
+	sort_all_times(&theirs)
 	table: Table
 	switch {
 	case options.against != "":

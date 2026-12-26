@@ -185,7 +185,7 @@ is_large :: proc(node: ^Node, hierarchy: ^Hierarchy, least: f64) -> bool {
 	if is_count(node) || part(node.total, hierarchy.duration) >= least {
 		return true
 	}
-	return part(time_at(node, hierarchy.frame_count, 99) * i64(hierarchy.frame_count), hierarchy.duration) >= least
+	return part(time_at(node, hierarchy.frame_count, 99), percentile(hierarchy.durations[:], 99)) >= least
 }
 
 @(private = "file")

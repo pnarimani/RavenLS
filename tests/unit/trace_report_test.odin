@@ -243,6 +243,20 @@ small_zones_are_summed_up_unless_asked_for :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_rare_zone_is_small_when_it_is_small_for_a_slow_frame :: proc(t: ^testing.T) {
+	recording := new_recording()
+	add_thread(&recording, 1, "main", {
+		{1000, "sample", ""}, {2000, "", ""},
+		{3000, "sample", ""}, {4000, "", ""},
+		{5000, "sample", ""}, {5000, "rare", ""}, {5050, "", ""}, {6000, "large", ""}, {9000, "", ""}, {15_000, "", ""},
+	})
+	output := report_on(t, recording)
+	expect_row(t, output, "  large", "0.000 3.000 1.000 1.000 0.3")
+	expect_text_in(t, output, "1 smaller zone")
+	expect_no_text_in(t, output, "rare")
+}
+
+@(test)
 a_trace_that_was_cut_off_is_read_as_far_as_it_goes :: proc(t: ^testing.T) {
 	whole := two_samples()
 	for size in 0 ..< len(whole.bytes) {
