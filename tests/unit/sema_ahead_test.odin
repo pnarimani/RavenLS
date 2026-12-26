@@ -5,6 +5,7 @@ import "../../src/sema"
 import "../../src/snapshot"
 import "../../src/syntax"
 import "../testkit"
+import "core:strings"
 import "core:sync"
 import "core:testing"
 import "core:thread"
@@ -49,7 +50,7 @@ open_ahead :: proc(source := AHEAD_PROJECT) -> (resolver: ^testkit.Resolver, fil
 
 @(private = "file")
 close_ahead :: proc(resolver: ^testkit.Resolver) {
-	directory := resolver.directory
+	directory := strings.clone(resolver.directory, context.temp_allocator)
 	defer testkit.remove_directory(directory)
 	testkit.close_resolver(resolver)
 }
