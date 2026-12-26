@@ -229,7 +229,7 @@ parameter_index :: proc(body: ^Body, symbol: ^sema.Symbol) -> (index: int, ok: b
 write_effect :: proc(body: ^Body, target: ^ast.Node, extra: int, kind: Write) -> Effect {
 	holder, hops := place_of(body, target)
 	hops += extra
-	if hops == 0 && is_context(target) {
+	if extra == 0 && is_context(target) {
 		return {}
 	}
 	if holder == nil {
