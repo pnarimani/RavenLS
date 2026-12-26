@@ -201,7 +201,8 @@ import_path_of :: proc(settings: ^Settings, directory: string, allocator := cont
 	if best.name == "" {
 		return ""
 	}
-	folder, _ := strings.replace_all(strings.trim_left(directory[len(best.path):], `/\`), `\`, "/", context.temp_allocator)
+	rest, _ := inside_of(directory, best.path)
+	folder, _ := strings.replace_all(rest, `\`, "/", context.temp_allocator)
 	return strings.concatenate({best.name, ":", folder if folder != "" else "."}, allocator)
 }
 
@@ -223,7 +224,8 @@ is_library :: proc(settings: ^Settings, directory: string) -> bool {
 }
 
 is_inside :: proc(path, directory: string) -> bool {
-	return directory != "" && strings.has_prefix(path, directory) && (len(path) == len(directory) || is_slash(path[len(directory)]))
+	_, ok := inside_of(path, directory)
+	return ok
 }
 
 find_odin_root :: proc(configured, environment: string, allocator := context.allocator) -> (root: string, problem: string) {

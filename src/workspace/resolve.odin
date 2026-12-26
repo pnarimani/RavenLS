@@ -13,14 +13,25 @@ resolve_path :: proc(settings: ^Settings, directory, path: string, allocator := 
 
 directory_of :: proc(path: string) -> string {
 	folder, _ := os.split_path(path)
-	if folder == "" && os.is_absolute_path(path) {
-		return path
+	return path if folder == "" && os.is_absolute_path(path) else folder
+}
+
+folder_name_of :: proc(directory: string) -> string {
+	return directory[last_separator(directory) + 1:]
+}
+
+inside_of :: proc(path, directory: string) -> (rest: string, ok: bool) {
+	if directory == "" || !strings.has_prefix(path, directory) {
+		return "", false
 	}
-	trimmed := strings.trim_right(folder, `/\`)
-	if trimmed == "" || (ODIN_OS == .Windows && len(trimmed) == 2 && trimmed[1] == ':') {
-		return folder
+	rest = path[len(directory):]
+	if rest == "" || is_slash(directory[len(directory) - 1]) {
+		return rest, true
 	}
-	return trimmed
+	if !is_slash(rest[0]) {
+		return "", false
+	}
+	return rest[1:], true
 }
 
 exists :: proc(path: string) -> bool {

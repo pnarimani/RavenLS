@@ -2,6 +2,7 @@ package unit_tests
 
 import "../../src/arenas"
 import "../../src/cancellation"
+import "../../src/index"
 import "../../src/machine"
 import "../../src/services/checking"
 import "../../src/snapshot"
@@ -829,6 +830,79 @@ a_path_is_inside_a_folder_whichever_separator_it_uses :: proc(t: ^testing.T) {
 	testing.expect(t, workspace.is_inside("/project/game/main.odin", "/project/game"), "a POSIX path inside a POSIX folder")
 	testing.expect(t, !workspace.is_inside(`C:\project\game2\main.odin`, `C:\project\game`), "a sibling that starts the same way")
 	testing.expect(t, !workspace.is_inside(`C:\project\gamer`, `C:\project\game`), "a name that only starts the same way")
+}
+
+@(test)
+a_root_ends_in_a_separator_and_holds_everything_below_it :: proc(t: ^testing.T) {
+	for c in ([][2]string{{`D:\`, `D:\game\main.odin`}, {`D:\`, `D:\`}, {`\\server\share\`, `\\server\share\game`}, {"/", "/game"}}) {
+		testing.expectf(t, workspace.is_inside(c[1], c[0]), "%q is not inside %q", c[1], c[0])
+	}
+	testing.expect(t, !workspace.is_inside(`D:\`, `D:\game`), "a root inside its own folder")
+}
+
+@(private = "file")
+ROOT :: `C:\` when ODIN_OS == .Windows else "/"
+
+@(test)
+the_folder_of_a_file_in_a_root_is_that_root :: proc(t: ^testing.T) {
+	when ODIN_OS == .Windows {
+		cases := [][2]string{{`D:\main.odin`, `D:\`}, {`D:\game\main.odin`, `D:\game`}, {`\\server\share\main.odin`, `\\server\share\`}, {`\\server\share\`, `\\server\share\`}}
+	} else {
+		cases := [][2]string{{"/main.odin", "/"}, {"/game/main.odin", "/game"}, {"/", "/"}}
+	}
+	for c in cases {
+		testing.expect_value(t, workspace.directory_of(c[0]), c[1])
+		testing.expect_value(t, workspace.directory_of(c[0]), os.dir(c[0]))
+	}
+}
+
+@(test)
+looking_for_excluded_folders_ends_at_a_network_share :: proc(t: ^testing.T) {
+	when ODIN_OS == .Windows {
+		testing.set_fail_timeout(t, 10 * time.Second)
+		for root in ([]string{`\\server\share\`, `\\server\share`}) {
+			testing.expect(t, workspace.is_excluded({"lib"}, root, `\\server\share\lib\inner`))
+			testing.expect(t, !workspace.is_excluded({"build"}, root, `\\server\share\lib\inner`))
+		}
+	}
+}
+
+@(test)
+the_disk_spells_a_network_share_like_any_other_root :: proc(t: ^testing.T) {
+	when ODIN_OS == .Windows {
+		context.allocator = context.temp_allocator
+		share :: `\\localhost\C$`
+		if os.is_directory(share) {
+			testing.expect_value(t, workspace.canonical_path(share), share + `\`)
+			testing.expect_value(t, workspace.canonical_path(share + `\Windows`), share + `\Windows`)
+		}
+	}
+}
+
+@(test)
+an_unsaved_file_in_a_root_belongs_to_its_package :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	pool: arenas.Pool
+	arenas.init(&pool, workspace.LISTINGS_ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+	unsaved := join(ROOT, "ravenls_unsaved.odin")
+	listings := workspace.create_listings(&pool, workspace.host_target(), {unsaved})
+	defer workspace.release_listings(listings)
+	files := workspace.package_files(listings, workspace.directory_of(unsaved))
+	testing.expectf(t, slice.contains(files, unsaved), "%q is not in %v", unsaved, files)
+}
+
+@(test)
+a_collection_can_be_a_root :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	settings := workspace.Settings{}
+	settings.collections = {{"kit", ROOT}}
+	testing.expect_value(t, workspace.import_path_of(&settings, join(ROOT, "ui")), "kit:ui")
+	testing.expect_value(t, workspace.import_path_of(&settings, ROOT), "kit:.")
+	testing.expect(t, workspace.is_library(&settings, join(ROOT, "ui")))
+	inside, is_inside := index.path_inside(ROOT, join(join(ROOT, "ui"), "text"))
+	testing.expect(t, is_inside)
+	testing.expect_value(t, inside, "ui/text")
 }
 
 @(test)

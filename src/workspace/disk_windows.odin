@@ -53,7 +53,9 @@ long_path :: proc(path: string) -> windows.wstring {
 @(private = "file")
 without_device_prefix :: proc(text: string, allocator: runtime.Allocator) -> string {
 	if strings.has_prefix(text, `\\?\UNC\`) {
-		return strings.concatenate({`\\`, text[len(`\\?\UNC\`):]}, allocator)
+		share := text[len(`\\?\UNC\`):]
+		is_root := strings.count(share, `\`) == 1
+		return strings.concatenate({`\\`, share, `\` if is_root else ""}, allocator)
 	}
 	return strings.clone(strings.trim_prefix(text, `\\?\`), allocator)
 }

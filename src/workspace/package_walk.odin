@@ -113,10 +113,12 @@ survey_collections_outside :: proc(settings: ^Settings, stop: ^cancellation.Toke
 }
 
 is_excluded :: proc(excluded: []string, root, directory: string) -> bool {
-	for folder := directory; len(folder) > len(root); folder = os.dir(folder) {
-		if is_excluded_folder(excluded, os.base(folder), folder) {
+	previous: string
+	for folder := directory; len(folder) > len(root) && folder != previous; folder = directory_of(folder) {
+		if is_excluded_folder(excluded, folder_name_of(folder), folder) {
 			return true
 		}
+		previous = folder
 	}
 	return false
 }

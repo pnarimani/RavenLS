@@ -1,6 +1,7 @@
 package unit_tests
 
 import "../../src/index"
+import "../../src/syntax"
 import "core:fmt"
 import "core:testing"
 
@@ -78,6 +79,21 @@ names_of :: proc(declarations: []index.Declaration) -> []string {
 		names[i] = declaration.name
 	}
 	return names
+}
+
+@(test)
+a_package_in_a_root_sees_its_private_names :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	root :: `C:\` when ODIN_OS == .Windows else "/"
+	indexed := start_index(t, "=== main.odin\npackage main\n")
+	defer stop_index(indexed)
+	file := syntax.create(&indexed.sources, root + "main.odin", 1, "package main\n\n@(private) hidden :: 1\n")
+	defer syntax.release(file)
+	segment := index.create_segment(&indexed.indexes, {index.draft_file(file, {directory = root, is_in_workspace = true}, &indexed.settings, context.temp_allocator)})
+	snapshot := index.create(&indexed.indexes, {segment})
+	defer index.release(snapshot)
+	index.release_segment(segment)
+	expect_lines(t, names_of(index.exported(snapshot, {name = "hidden", from = root + "other.odin"})), {"hidden"})
 }
 
 @(test)

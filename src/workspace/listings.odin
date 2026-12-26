@@ -103,9 +103,7 @@ package_files :: proc(listings: ^Listings, directory: string) -> []string {
 	read_at := read_clock()
 	files := slice.to_dynamic(list_package_files(directory, listings.target))
 	for path in listings.open_paths {
-		folder, name := os.split_path(path)
-		is_inside := strings.trim_right(folder, `/\`) == directory
-		if is_inside && is_package_file(name, listings.target) && !slice.contains(files[:], path) {
+		if directory_of(path) == directory && is_package_file(os.base(path), listings.target) && !slice.contains(files[:], path) {
 			append(&files, path)
 		}
 	}

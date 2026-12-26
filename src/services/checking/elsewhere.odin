@@ -48,7 +48,7 @@ check_elsewhere :: proc(runner: ^Runner, view: ^snapshot.View) -> Progress {
 	}
 	files := make([]compiler.File_Problems, len(found.files), allocator_of(combined))
 	for file, i in found.files {
-		files[i] = {file, compiler.is_library(settings, os.dir(file.path)), found.problems[file.path][:]}
+		files[i] = {file, workspace.is_library(settings, os.dir(file.path)), found.problems[file.path][:]}
 	}
 	combined.files = files
 	post_event(runner.checking, {kind = .Checked_Elsewhere, result = combined})
@@ -128,7 +128,7 @@ checks_of :: proc(runner: ^Runner, view: ^snapshot.View) -> []compiler.Check {
 			continue
 		}
 		directory := os.dir(file.path)
-		if compiler.is_library(view.settings, directory) || !workspace.is_package_file(os.base(file.path), target) {
+		if workspace.is_library(view.settings, directory) || !workspace.is_package_file(os.base(file.path), target) {
 			continue
 		}
 		if !compiler.read_header(file.text, target, project = workspace.project_name_of(directory)).is_included {
