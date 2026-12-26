@@ -289,8 +289,6 @@ ends_in_open_branch :: proc(statement: ^ast.Stmt) -> bool {
 		return ends_in_open_branch(node.body)
 	case ^ast.Range_Stmt:
 		return ends_in_open_branch(node.body)
-	case ^ast.Unroll_Range_Stmt:
-		return ends_in_open_branch(node.body)
 	case ^ast.Defer_Stmt:
 		return ends_in_open_branch(node.stmt)
 	}

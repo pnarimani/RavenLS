@@ -93,8 +93,6 @@ is_bound_by_value :: proc(symbol: ^sema.Symbol) -> bool {
 	#partial switch node in symbol.node.derived {
 	case ^ast.Range_Stmt:
 		return symbol.index < len(node.vals) && !is_address(node.vals[symbol.index])
-	case ^ast.Unroll_Range_Stmt:
-		return true
 	case ^ast.Type_Switch_Stmt:
 		tag, is_tag := node.tag.derived.(^ast.Assign_Stmt)
 		return is_tag && len(tag.lhs) > 0 && !is_address(tag.lhs[0])

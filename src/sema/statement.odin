@@ -407,23 +407,14 @@ visit_statement :: proc(v: ^Visit, scope: ^Scope, statement: ^ast.Stmt) {
 		visit_expression(v, scope, node.cond)
 		visit_when(v, scope, node)
 	case ^ast.For_Stmt:
+		visit_unroll_arguments(v, scope, node.unroll_args)
 		inner := visit_header(v, scope, node, node.label, node.init)
 		visit_expression(v, inner, node.cond, basic(.Bool))
 		visit_statement(v, inner, node.post)
 		visit_statement(v, inner, node.body)
 	case ^ast.Range_Stmt:
+		visit_unroll_arguments(v, scope, node.unroll_args)
 		visit_loop(v, scope, node, node.label, node.init, node.vals, node.expr, node.body)
-	case ^ast.Unroll_Range_Stmt:
-		values := make([dynamic]^ast.Expr, 0, 2, context.temp_allocator)
-		for value in ([]^ast.Expr{node.val0, node.val1}) {
-			if value != nil {
-				append(&values, value)
-			}
-		}
-		for argument in node.args {
-			visit_expression(v, scope, argument)
-		}
-		visit_loop(v, scope, node, node.label, nil, values[:], node.expr, node.body)
 	case ^ast.Switch_Stmt:
 		inner := visit_header(v, scope, node, node.label, node.init)
 		visit_expression(v, inner, node.cond)
@@ -449,6 +440,20 @@ visit_statement :: proc(v: ^Visit, scope: ^Scope, statement: ^ast.Stmt) {
 		if node.body != nil {
 			visit_statements(v, scope, statements_of(node.body))
 		}
+	}
+}
+
+@(private = "file")
+visit_unroll_arguments :: proc(v: ^Visit, scope: ^Scope, arguments: []^ast.Expr) {
+	for argument in arguments {
+		pair, is_named := node_as(argument, ^ast.Field_Value)
+		if !is_named {
+			visit_expression(v, scope, argument)
+			continue
+		}
+		ident := ident_of(pair.field) or_else nil
+		expected := intrinsics_type(v.c, "Unroll_Tail") if ident != nil && ident.name == "tail" else nil
+		visit_expression(v, scope, pair.value, expected)
 	}
 }
 

@@ -466,7 +466,7 @@ scan_escape :: proc(t: ^Tokenizer) -> bool {
 		n -= 1
 	}
 
-	if x > max || 0xd800 <= x && x <= 0xdfff {
+	if x > max {
 		token_error(t, offset, "escape sequence is an invalid Unicode code point")
 		return false
 	}
@@ -511,6 +511,19 @@ scan_number :: proc(t: ^Tokenizer, seen_decimal_point: bool) -> (Token_Kind, str
 			advance_rune(t)
 		}
 	}
+	is_valid_digits :: proc(s: string, base: int) -> bool {
+		digit_count := 0
+		for c in s {
+			if c == '_' {
+				continue
+			}
+			if digit_val(c) >= base {
+				return false
+			}
+			digit_count += 1
+		}
+		return digit_count > 0
+	}
 	scan_exponent :: proc(t: ^Tokenizer, kind: ^Token_Kind) {
 		if t.ch == 'e' || t.ch == 'E' {
 			kind^ = .Float
@@ -518,10 +531,10 @@ scan_number :: proc(t: ^Tokenizer, seen_decimal_point: bool) -> (Token_Kind, str
 			if t.ch == '-' || t.ch == '+' {
 				advance_rune(t)
 			}
-			if digit_val(t.ch) < 10 {
-				scan_mantissa(t, 10)
-			} else {
-				token_error(t, t.offset, "illegal floating-point exponent")
+			start := t.offset
+			scan_mantissa(t, 16)
+			if !is_valid_digits(t.src[start:t.offset], 10) {
+				token_error(t, start, "illegal floating-point exponent")
 			}
 		}
 
@@ -555,11 +568,26 @@ scan_number :: proc(t: ^Tokenizer, seen_decimal_point: bool) -> (Token_Kind, str
 	} else {
 		if t.ch == '0' {
 			int_base :: proc(t: ^Tokenizer, kind: ^Token_Kind, base: int, msg: string) {
-				prev := t.offset
 				advance_rune(t)
-				scan_mantissa(t, base)
-				if t.offset - prev <= 1 {
+				start := t.offset
+				scan_mantissa(t, 16)
+				if start == t.offset {
 					kind^ = .Invalid
+					token_error(t, t.offset, msg)
+					return
+				}
+
+				digits := t.src[start:t.offset]
+				ok := is_valid_digits(digits, base)
+				if base == 10 {
+					for c, i in digits {
+						if c == 'e' || c == 'E' {
+							ok = is_valid_digits(digits[:i], 10) && is_valid_digits(digits[i+1:], 10)
+							break
+						}
+					}
+				}
+				if !ok {
 					token_error(t, t.offset, msg)
 				}
 			}
@@ -870,7 +898,7 @@ scan :: proc(t: ^Tokenizer) -> Token {
 		case .Ident, .Context, .Typeid, .Break, .Continue, .Fallthrough, .Return,
 		     .Integer, .Float, .Imag, .Rune, .String, .Undef,
 		     .Question, .Pointer, .Close_Paren, .Close_Bracket, .Close_Brace,
-		     .Increment, .Decrement, .Or_Return, .Or_Break, .Or_Continue:
+		     .Increment, .Decrement, .Not, .Or_Return, .Or_Break, .Or_Continue:
 
 			t.insert_semicolon = true
 		case:

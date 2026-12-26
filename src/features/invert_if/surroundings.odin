@@ -111,7 +111,7 @@ is_before_an_else :: proc(path: []^ast.Node) -> bool {
 			if !parent.uses_do {
 				return false
 			}
-		case ^ast.For_Stmt, ^ast.Range_Stmt, ^ast.Unroll_Range_Stmt, ^ast.Defer_Stmt:
+		case ^ast.For_Stmt, ^ast.Range_Stmt, ^ast.Defer_Stmt:
 		case:
 			return false
 		}
