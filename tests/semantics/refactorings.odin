@@ -288,7 +288,7 @@ apply_action :: proc(run: ^Run, path: string, range: lsp.Range, kind: string, ti
 		return
 	}
 	step = {path = path, before = make(map[string]string)}
-	if command, has_command := action.command.?; has_command && len(command.arguments) == 1 {
+	if command, has_command := resolved.command.?; has_command && len(command.arguments) == 1 {
 		step.position = position_of(command.arguments[0])
 	}
 	for uri, edits in edit.changes {

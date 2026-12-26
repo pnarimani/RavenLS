@@ -11,13 +11,15 @@ FEATURE := request.Feature {
 
 begin :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> Completer {
 	place := find_place(ctx.file, request.offset_at(ctx, params.position))
-	return {
+	c := Completer {
 		ctx        = ctx,
 		session    = &ctx.resolver,
 		place      = place,
 		pattern    = index.prepare_pattern(place.prefix),
 		candidates = make([dynamic]Candidate, context.temp_allocator),
 	}
+	c.restriction = restriction_of(&c)
+	return c
 }
 
 @(private)
@@ -49,7 +51,6 @@ complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> lsp.Co
 		}
 	case .Statement, .Expression, .Definition, .Type, .Procedure_Name:
 		offer_names(&c)
-		offer_unroll_parameters(&c)
 	case .Foreign:
 		offer_libraries(&c)
 	case .Break, .Continue:
@@ -62,6 +63,12 @@ complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> lsp.Co
 		offer_attributes(&c)
 	case .Directive:
 		offer_directives(&c)
+	case .Unroll_Count:
+		offer_unroll_counts(&c)
+	case .Unroll_Argument:
+		offer_unroll_tail(&c)
+	case .Unroll_Value:
+		offer_unroll_values(&c)
 	case .Text:
 		offer_texts(&c, params.ctx.trigger_kind == .Trigger_Character)
 	}

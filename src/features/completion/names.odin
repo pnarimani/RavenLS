@@ -51,7 +51,7 @@ offer_names :: proc(c: ^Completer) {
 		if !fits_slot(c, symbol) {
 			continue
 		}
-		offer(c, {label = symbol.name, kind = kind_of(symbol), symbol = symbol}, BONUS_OF_ORIGIN[visible.origin] + bonus_of_type(c, symbol))
+		offer(c, {label = symbol.name, kind = kind_of(symbol), symbol = symbol}, BONUS_OF_ORIGIN[visible.origin] + bonus_of_type(c, symbol) + bonus_of_loop(c, visible))
 	}
 }
 
