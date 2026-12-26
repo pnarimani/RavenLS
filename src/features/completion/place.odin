@@ -31,6 +31,8 @@ Slot :: enum u8 {
 	Text,
 	Unrolled_Loop,
 	Unroll_Count,
+	Unroll_Argument,
+	Unroll_Value,
 }
 
 @(private)
@@ -154,7 +156,13 @@ slot_after :: proc(code: ^Code, last: int) -> Slot {
 	case .Close_Bracket:
 		return .Type
 	case .Eq:
-		return slot_of_attribute_value(code, last) if level.bracket == .Attribute else .Expression
+		#partial switch level.bracket {
+		case .Attribute:
+			return slot_of_attribute_value(code, last)
+		case .Directive_Call:
+			return .Unroll_Value if is_unroll_call(code, level.opening) else .Expression
+		}
+		return .Expression
 	case .Close_Paren, .Return, .Where, .In, .Not_In, .Or_Else, .Auto_Cast:
 		return .Expression
 	case .If, .When, .For, .Switch:
@@ -233,7 +241,10 @@ slot_of_part :: proc(code: ^Code, kind: tokenizer.Token_Kind) -> Slot {
 	case .Call:
 		return .Argument
 	case .Directive_Call:
-		return .Unroll_Count if kind == .Open_Paren && is_unroll_call(code, level.opening) else .Expression
+		if !is_unroll_call(code, level.opening) {
+			return .Expression
+		}
+		return .Unroll_Count if kind == .Open_Paren else .Unroll_Argument
 	case .Group, .Index, .Count:
 		return .Expression
 	case .Cast, .Assertion, .Type, .Union, .Results:

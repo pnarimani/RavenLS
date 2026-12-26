@@ -79,6 +79,24 @@ an_unroll_count_is_a_constant_that_fits :: proc(t: ^testing.T) {
 }
 
 @(test)
+only_the_tail_follows_an_unroll_count :: proc(t: ^testing.T) {
+	refused := []string{"count", "arr", "items", "table", "text", "WIDTH", "TYPED", "main", "Color"}
+	expect_completions(t, looped("#unroll(3, <|>) for x in items {}"), {"tail"}, refused)
+	expect_completions(t, looped("#unroll(WIDTH, t<|>) for x in 0 ..< count {}"), {"tail"}, refused)
+	expect_completions(t, looped("#unroll(3, t<|>"), {"tail"}, refused)
+	expect_no_completions(t, looped("#unroll(3, tail = .Loop, <|>) for x in items {}"))
+}
+
+@(test)
+a_tail_is_one_of_its_values :: proc(t: ^testing.T) {
+	HEADER :: "package game\n\nimport \"base:intrinsics\"\n\nREST :: intrinsics.Unroll_Tail.Loop\nWIDTH :: 4\n\nmain :: proc(items: []int) {\n\tcount := 4\n\t"
+	for code in ([]string{"#unroll(3, tail = <|>) for x in items {}", "#unroll(3, tail = <|>"}) {
+		source := strings.concatenate({HEADER, code, "\n}\n"}, context.temp_allocator)
+		expect_completions(t, source, {".Loop", ".Unrolled", ".None", "REST"}, {"WIDTH", "count", "items", "main", "intrinsics", "tail"})
+	}
+}
+
+@(test)
 a_loop_with_three_parts_is_unrolled_once :: proc(t: ^testing.T) {
 	for loop in ([]string{"for i := 0; i < count; i += 1 {}", "for ; count > 0; {}", "for count > 0 {}", "for {}"}) {
 		code := strings.concatenate({"#unroll(<|>) ", loop}, context.temp_allocator)

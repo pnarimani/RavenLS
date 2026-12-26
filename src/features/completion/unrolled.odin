@@ -73,6 +73,38 @@ offer_unroll_counts :: proc(c: ^Completer) {
 	}
 }
 
+@(private)
+offer_unroll_tail :: proc(c: ^Completer) {
+	for i in innermost(c).opening + 1 ..< len(c.lexemes) {
+		if text_of(c, c.lexemes[i]) == "tail" {
+			return
+		}
+	}
+	offer(c, {label = "tail", insert = named_value(c, "tail"), kind = .Field})
+}
+
+@(private)
+offer_unroll_values :: proc(c: ^Completer) {
+	if text_of(c, c.lexemes[len(c.lexemes) - 2]) != "tail" {
+		return
+	}
+	c.expected = sema.unroll_tail_type(c.session)
+	if c.expected == nil {
+		return
+	}
+	offer_expected_values(c, c.start)
+	find_visible_names(c)
+	for visible in c.visible {
+		symbol := visible.symbol
+		if _, is_match := score_of(c, symbol.name); !is_match || symbol.kind != .Constant {
+			continue
+		}
+		if sema.type_of(c.session, symbol) != nil && sema.agreement_of(c.session, symbol, c.expected) == .Same {
+			offer(c, {label = symbol.name, kind = kind_of(symbol), symbol = symbol})
+		}
+	}
+}
+
 @(private = "file")
 is_count :: proc(c: ^Completer, symbol: ^sema.Symbol) -> bool {
 	base := sema.base_type(sema.type_of(c.session, symbol))

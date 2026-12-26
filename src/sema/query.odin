@@ -121,6 +121,10 @@ is_passed_by_reference :: proc(session: ^Session, symbol: ^Symbol) -> bool {
 	return ok && size > 2 * size_of(rawptr)
 }
 
+unroll_tail_type :: proc(session: ^Session) -> ^Type {
+	return intrinsics_type(program_of(session), "Unroll_Tail")
+}
+
 expected_type_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> ^Type {
 	place, is_found := visit_place(session, file, offset)
 	if !is_found {
