@@ -100,6 +100,24 @@ is_parsed :: proc(file: ^File) -> bool {
 	return sync.atomic_load_explicit(&file.parsed.done, .Acquire)
 }
 
+header_tags :: proc(code: string, allocator := context.allocator) -> []tokenizer.Token {
+	scanner: parser.Tokenizer
+	parser.init_tokenizer(&scanner, code, "", nil)
+	tags := make([dynamic]tokenizer.Token, allocator)
+	if scanner.ch <= 0 {
+		return tags[:]
+	}
+	for {
+		token := parser.scan(&scanner)
+		#partial switch token.kind {
+		case .File_Tag:
+			append(&tags, token)
+		case .Package, .EOF:
+			return tags[:]
+		}
+	}
+}
+
 tree :: proc(file: ^File) -> ^ast.File {
 	sync.once_do(&file.parsed, parse, file)
 	return &file.parsed_tree

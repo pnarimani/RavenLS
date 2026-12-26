@@ -9,6 +9,7 @@ import "core:mem/virtual"
 import "core:odin/ast"
 import "core:reflect"
 import "core:strings"
+import "core:slice"
 import "core:testing"
 import "core:thread"
 
@@ -619,3 +620,23 @@ has_statement_of_two_names :: proc(file: ^syntax.File, offset: int) -> bool {
 	}
 	return search.found
 }
+
+@(test)
+the_tags_of_a_file_are_read_without_parsing_it :: proc(t: ^testing.T) {
+	cases := []struct {code: string, tags: []string} {
+		{"#+build windows\npackage game\n", {"#+build windows"}},
+		{"// about\n#+build linux, darwin\n\n/* more */\n#+private\npackage game\n#+build windows\n", {"#+build linux, darwin", "#+private"}},
+		{"package game\n", {}},
+		{"#+build windows\n", {"#+build windows"}},
+		{"\"open\n#+build windows\n", {"#+build windows"}},
+		{"", {}},
+	}
+	for c in cases {
+		found := make([dynamic]string, context.temp_allocator)
+		for tag in syntax.header_tags(c.code, context.temp_allocator) {
+			append(&found, tag.text)
+		}
+		testing.expectf(t, slice.equal(found[:], c.tags), "%q: %v", c.code, found[:])
+	}
+}
+
