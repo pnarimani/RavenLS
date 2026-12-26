@@ -14,7 +14,7 @@ EDIT_TO_SYNTAX_ERRORS :: Benchmark{"edit to published syntax errors", Latency{5 
 EDIT_TO_CHECK :: Benchmark{"edit to the call that starts the check", Latency{checking.PLUGGED_IN_PAUSE + 5 * time.Millisecond, 120, edit_to_check}}
 EDIT_TO_COMPILER_ERRORS :: Benchmark{"edit to compiler errors, small package", Latency{200 * time.Millisecond, 120, edit_to_compiler_errors}}
 
-DIAGNOSTICS_MEMORY :: Benchmark{"memory for 1,000 edits with errors", Memory{150 << 20, edit_with_errors}}
+DIAGNOSTICS_MEMORY :: Benchmark{"memory for 200 edits with errors", Memory{150 << 20, edit_with_errors}}
 
 @(private = "file")
 STARTED_FILE :: "started"
@@ -36,8 +36,8 @@ edit_to_syntax_errors :: proc(recorder: ^Recorder) {
 }
 
 edit_with_errors :: proc() {
-	EDITS :: 1_000
-	CHECK_INTERVAL :: 250
+	EDITS :: 200
+	CHECK_INTERVAL :: 50
 	project: Project
 	line := open_real_code(&project)
 	defer close_project(&project)

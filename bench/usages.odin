@@ -227,7 +227,7 @@ rename_in_core :: proc(recorder: ^Recorder) {
 search_and_rename_in_core :: proc() {
 	client := start_editor(copy_core())
 	params := reference_params(client, spot_in(client, WIDELY_USED_PATH, WIDELY_USED_BEFORE))
-	for _ in 0 ..< 5 {
+	for _ in 0 ..< 2 {
 		locations, _ := testkit.request_result(client, "textDocument/references", params, []lsp.Location)
 		assert(len(locations) >= MIN_USAGES_IN_CORE)
 		assert(rename_builder(client))

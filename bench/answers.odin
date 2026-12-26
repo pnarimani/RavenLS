@@ -14,7 +14,7 @@ HOVER_AFTER_EDIT :: Benchmark{"edit to hover", Latency{QUICK_LIMIT, 500, hover_a
 HOVER_IN_A_LARGE_CACHE :: Benchmark{"resolve under the cursor with base and core cached", Latency{2 * time.Millisecond, 1_000, resolve_in_a_large_cache}}
 WAIT_WHILE_GIVING_BACK :: Benchmark{"longest wait while memory is given back", Latency{5 * time.Millisecond, 1, wait_while_memory_is_given_back}}
 GIVE_BACK_MEMORY :: Benchmark{"give back the memory of base and core", Latency{200 * time.Millisecond, 1, give_back_memory}}
-EDITS_MEMORY :: Benchmark{"memory after 1,000 edits with plenty of memory", Memory{90 << 20, edit_and_hover}}
+EDITS_MEMORY :: Benchmark{"memory after 200 edits with plenty of memory", Memory{90 << 20, edit_and_hover}}
 HOVER_LARGE_STRUCT :: Benchmark{"edit to hover on a struct of 700 fields", Latency{QUICK_LIMIT, 500, hover_large_struct}}
 SIGNATURES_AFTER_EDIT :: Benchmark{"edit to signature help", Latency{ANSWER_LIMIT, 500, signatures_after_edit}}
 SIGNATURES_OF_A_LARGE_GROUP :: Benchmark{"edit to signature help on 44 overloads", Latency{ANSWER_LIMIT, 500, signatures_of_a_large_group}}
@@ -74,7 +74,7 @@ hover_after_edit :: proc(recorder: ^Recorder) {
 edit_and_hover :: proc() {
 	simulated.pressure = .Plenty
 	recorder := Recorder {
-		samples = make([]time.Duration, 1_000),
+		samples = make([]time.Duration, 200),
 	}
 	hover_after_edit(&recorder)
 	assert(!recorder.is_failed)

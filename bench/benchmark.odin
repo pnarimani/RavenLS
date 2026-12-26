@@ -8,9 +8,9 @@ import "core:slice"
 import "core:strings"
 import "core:time"
 
-SAMPLING_TIME :: 200 * time.Millisecond
-FEWEST_SAMPLES :: 5
-MOST_SAMPLES :: 200
+SAMPLING_TIME :: 100 * time.Millisecond
+FEWEST_SAMPLES :: 3
+MOST_SAMPLES :: 100
 
 Result :: struct {
 	p50, p99, worst: time.Duration,

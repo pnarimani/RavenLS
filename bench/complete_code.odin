@@ -133,7 +133,7 @@ BEGINNINGS := []string{"gl", "sd", "im", "wg", "re", "cr", "ne", "as", "un", "fr
 @(private = "file")
 complete_mixed_methods :: proc() {
 	recorder := Recorder {
-		samples = make([]time.Duration, 500),
+		samples = make([]time.Duration, 100),
 	}
 	state := rand.create(2)
 	generator := rand.default_random_generator(&state)

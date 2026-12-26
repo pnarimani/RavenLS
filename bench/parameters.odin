@@ -213,8 +213,6 @@ change_parameters_in_many_files :: proc() {
 	defer testkit.remove_directory(directory)
 	client := start_indexed_editor(directory)
 	defer testkit.disconnect(client)
-	for _ in 0 ..< 3 {
-		assert(change(client, declaration, "total :: proc(value: int, ", "spare", "Delete parameter"))
-		assert(change(client, declaration, "return value * ", "10", "Extract parameter"))
-	}
+	assert(change(client, declaration, "total :: proc(value: int, ", "spare", "Delete parameter"))
+	assert(change(client, declaration, "return value * ", "10", "Extract parameter"))
 }

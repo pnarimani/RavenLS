@@ -47,7 +47,7 @@ The most memory that any benchmark needs while memory is low is 257 MB, for reso
 
 `make bench` runs everything. `make bench ONLY='hover|members'` runs the benchmarks whose name contains one of these words. Speed is measured on a simulated computer with plenty of memory, and size on one with little.
 
-Each benchmark runs once, and every call counts, including the first: nothing is rehearsed, because an editor asks only once or twice. It takes up to 200 samples or 0.2 s of them, and a request is sent at most twice for the same text. With 100 samples or fewer, the 99th percentile is the slowest one.
+Each benchmark runs once, and every call counts, including the first: nothing is rehearsed, because an editor asks only once or twice. It takes up to 100 samples or 0.1 s of them, and at least 3, and a request is sent at most twice for the same text. With 100 samples or fewer, the 99th percentile is the slowest one.
 
 Benchmarks that only ask share a server, which keeps its caches from one to the next, as the server of a long session does. First requests and computers short of memory get a server of their own.
 

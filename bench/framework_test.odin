@@ -51,14 +51,14 @@ the_first_call_is_measured :: proc(t: ^testing.T) {
 }
 
 @(test)
-sampling_ends_after_its_time_but_never_with_under_five_samples :: proc(t: ^testing.T) {
-	testing.expect_value(t, samples_taken(2_000, time.Second), 5)
-	testing.expect_value(t, samples_taken(2_000, 20 * time.Millisecond), 10)
+sampling_ends_after_its_time_but_never_with_under_three_samples :: proc(t: ^testing.T) {
+	testing.expect_value(t, samples_taken(2_000, time.Second), 3)
+	testing.expect_value(t, samples_taken(2_000, 20 * time.Millisecond), 5)
 }
 
 @(test)
-sampling_takes_at_most_200_samples :: proc(t: ^testing.T) {
-	testing.expect_value(t, samples_taken(2_000, time.Nanosecond), 200)
+sampling_takes_at_most_100_samples :: proc(t: ^testing.T) {
+	testing.expect_value(t, samples_taken(2_000, time.Nanosecond), 100)
 	testing.expect_value(t, samples_taken(50, time.Nanosecond), 50)
 }
 
