@@ -39,6 +39,9 @@ Cache :: struct {
 	step_limit:       int,
 	library_interval: time.Duration,
 	clock:            int,
+	lent:             int,
+	ahead:            Ahead,
+	returned:         sync.Cond,
 }
 
 @(private)
@@ -136,6 +139,11 @@ pop_idle :: proc(cache: ^Cache, settings: ^workspace.Settings) -> ^Program {
 	trace.begin("sema: lock cache")
 	sync.guard(&cache.mutex)
 	trace.end()
+	return pop_idle_locked(cache, settings)
+}
+
+@(private)
+pop_idle_locked :: proc(cache: ^Cache, settings: ^workspace.Settings) -> ^Program {
 	#reverse for c, i in cache.idle {
 		if settings == nil || c.settings == settings {
 			ordered_remove(&cache.idle, i)
@@ -149,7 +157,7 @@ pop_idle :: proc(cache: ^Cache, settings: ^workspace.Settings) -> ^Program {
 take_program :: proc(cache: ^Cache, session: ^Session) -> ^Program {
 	trace.zone("sema: take program")
 	settings := session.files.view.settings
-	c := pop_idle(cache, settings)
+	c := borrow_program(cache, settings)
 	if c == nil {
 		c = create_program(&cache.programs, settings, cache.allocator)
 	}
@@ -166,8 +174,10 @@ return_program :: proc(cache: ^Cache, c: ^Program, budget: int) {
 	}
 	forget_unused_packages(c, budget)
 	shared := budget_of(c.session)
+	token := c.session.token
 	c.session = nil
 	keep_idle(cache, c)
+	note_returned(cache, token)
 	forget_surplus_programs(cache, budget = shared)
 	if room_in(cache) < shared {
 		trim_cache(cache)
