@@ -39,32 +39,55 @@ exists :: proc(path: string) -> bool {
 	return is_there
 }
 
-relative_path :: proc(from, to: string, allocator := context.allocator) -> string {
-	shared := 0
-	for i in 0 ..= min(len(from), len(to)) {
-		is_end_of_from := i == len(from) || is_slash(from[i])
-		is_end_of_to := i == len(to) || is_slash(to[i])
-		if is_end_of_from && is_end_of_to {
+relative_path :: proc(from, to: string, allocator := context.allocator) -> (relative: string, ok: bool) {
+	volume := volume_of(from)
+	if !strings.equal_fold(volume, volume_of(to)) {
+		return "", false
+	}
+	start, target := strings.trim_right(from, `/\`), strings.trim_right(to, `/\`)
+	shared := len(volume)
+	for i in shared ..= min(len(start), len(target)) {
+		is_end_of_start := i == len(start) || is_slash(start[i])
+		is_end_of_target := i == len(target) || is_slash(target[i])
+		if is_end_of_start && is_end_of_target {
 			shared = i
 		}
-		if i == len(from) || i == len(to) || from[i] != to[i] {
+		if i == len(start) || i == len(target) || start[i] != target[i] {
 			break
 		}
 	}
 	path := strings.builder_make(allocator)
-	for i in shared ..< len(from) {
-		if is_slash(from[i]) {
+	for i in shared ..< len(start) {
+		if is_slash(start[i]) {
 			strings.write_string(&path, "../")
 		}
 	}
-	for i in shared ..< len(to) {
-		if !is_slash(to[i]) {
-			strings.write_byte(&path, to[i])
+	for i in shared ..< len(target) {
+		if !is_slash(target[i]) {
+			strings.write_byte(&path, target[i])
 		} else if i > shared {
 			strings.write_byte(&path, '/')
 		}
 	}
-	return strings.trim_right(strings.to_string(path), "/")
+	return strings.trim_right(strings.to_string(path), "/"), true
+}
+
+@(private)
+volume_of :: proc(path: string) -> string {
+	when ODIN_OS == .Windows {
+		if len(path) >= 2 && path[1] == ':' {
+			return path[:2]
+		}
+		if len(path) >= 2 && is_slash(path[0]) && is_slash(path[1]) {
+			server := strings.index_any(path[2:], `/\`)
+			if server < 0 {
+				return path
+			}
+			share := strings.index_any(path[2 + server + 1:], `/\`)
+			return path if share < 0 else path[:2 + server + 1 + share]
+		}
+	}
+	return ""
 }
 
 @(private)

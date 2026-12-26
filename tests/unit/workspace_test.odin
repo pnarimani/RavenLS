@@ -880,6 +880,44 @@ the_disk_spells_a_network_share_like_any_other_root :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_relative_path_leads_from_any_folder_to_any_other_on_its_drive :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	Case :: struct {
+		from, to, relative: string,
+		is_reachable:       bool,
+	}
+	when ODIN_OS == .Windows {
+		cases := []Case{
+			{`D:\`, `D:\libs\kit`, "libs/kit", true},
+			{`D:\`, `D:\`, "", true},
+			{`D:\game`, `D:\`, "..", true},
+			{`D:\game`, `D:\libs\kit`, "../libs/kit", true},
+			{`D:\game\ui`, `D:\game`, "..", true},
+			{`D:\game`, `D:\game2`, "../game2", true},
+			{`d:\game`, `D:\libs`, "../libs", true},
+			{`\\server\share\`, `\\server\share\libs\kit`, "libs/kit", true},
+			{`\\server\share\game`, `\\server\share\libs`, "../libs", true},
+			{`C:\work`, `D:\game\main.odin`, "", false},
+			{`\\server\share\game`, `\\server\other\game`, "", false},
+			{`C:\work`, `\\server\share\game`, "", false},
+		}
+	} else {
+		cases := []Case{
+			{"/", "/libs/kit", "libs/kit", true},
+			{"/", "/", "", true},
+			{"/game", "/", "..", true},
+			{"/game", "/libs/kit", "../libs/kit", true},
+			{"/game", "/game2", "../game2", true},
+			{"/:game", "/x:libs", "../x:libs", true},
+		}
+	}
+	for c in cases {
+		relative, is_reachable := workspace.relative_path(c.from, c.to)
+		testing.expectf(t, relative == c.relative && is_reachable == c.is_reachable, "from %q to %q: got %q, %v", c.from, c.to, relative, is_reachable)
+	}
+}
+
+@(test)
 an_unsaved_file_in_a_root_belongs_to_its_package :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	pool: arenas.Pool

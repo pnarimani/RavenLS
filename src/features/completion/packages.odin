@@ -74,6 +74,9 @@ offer_other_packages :: proc(c: ^Completer) {
 			access = access_to(c, pkg)
 			accesses[pkg.directory] = access
 		}
+		if access.name == "" {
+			continue
+		}
 		bonus := i32(SAME_TYPE_BONUS) if expected != "" && gives_type(&declaration, expected) else 0
 		offer(c, {
 			label       = strings.concatenate({access.name, ".", declaration.name}),
@@ -230,11 +233,11 @@ find_visible :: proc(c: ^Completer, name: string) -> ^sema.Symbol {
 access_to :: proc(c: ^Completer, pkg: ^index.Package) -> (access: Access) {
 	name, is_imported := c.imports.known[pkg.directory]
 	if is_imported {
-		return {name, request.path_to_package(c.ctx, c.ctx.file, pkg^), {}}
+		source, _ := request.path_to_package(c.ctx, c.ctx.file, pkg^)
+		return {name, source, {}}
 	}
-	access.name, access.needed = request.name_new_import(c.ctx, c.ctx.file, &c.imports, pkg^)
-	access.source = access.needed.path
-	return
+	new_name, needed, is_reachable := request.name_new_import(c.ctx, c.ctx.file, &c.imports, pkg^)
+	return {new_name, needed.path, needed} if is_reachable else {}
 }
 
 @(private)

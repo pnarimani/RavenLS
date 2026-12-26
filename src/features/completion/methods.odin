@@ -706,6 +706,9 @@ offer_method :: proc(c: ^Completer, receiver: ^Receiver, method: ^Method, requir
 		candidate.detail = "builtin"
 	case:
 		access := access_to(c, &declaration.pkg)
+		if access.name == "" {
+			return
+		}
 		qualifier = strings.concatenate({access.name, "."})
 		candidate.needed = access.needed
 		candidate.detail = access.source

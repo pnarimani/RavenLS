@@ -795,7 +795,6 @@ a_fake_method_is_labelled_with_its_signature :: proc(t: ^testing.T) {
 	expect_completion_item(client, source, "yell", {kind = .Function, detail = "proc(text: string, times := 1) -> string", label_detail = "(text: string, times := 1) -> string", documentation = "Says it loudly."})
 }
 
-@(private = "file")
 wait_for_symbol :: proc(client: ^testkit.Client, name: string) {
 	for _ in 0 ..< 1000 {
 		if found, _ := testkit.request_result(client, "test/findSymbols", index_methods.Text_Params{name}, []index_methods.Found_Symbol); len(found) > 0 {

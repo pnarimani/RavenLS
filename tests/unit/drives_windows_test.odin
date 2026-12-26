@@ -95,6 +95,29 @@ main :: proc() {
 `, {"(game.Shape)"})
 }
 
+@(test)
+a_package_on_another_drive_is_not_offered_for_import :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	drive := testkit.unused_drive()
+	testing.expect(t, drive != "", "no drive letter is free")
+	other := testkit.unused_drive(rune(drive[0]))
+	testing.expect(t, other != "", "only one drive letter is free")
+	client := testkit.start_server_in(t, drive, testkit.default_options())
+	defer testkit.disconnect(client)
+	added := lsp.Did_Change_Workspace_Folders_Params{}
+	added.event.added = {{workspace.uri_from_path(other), "other"}}
+	testkit.notify(client, "workspace/didChangeWorkspaceFolders", added)
+	testkit.notify(client, "textDocument/didOpen", lsp.Did_Open_Params{{workspace.uri_from_path(strings.concatenate({other, "kit\\kit.odin"})), "odin", 1, "package kit\n\nquux_far :: proc() {}\n\nPaint :: struct {}\n\nquux_far_call :: proc(text: string) {}\n"}})
+	testkit.open_document(client, "near/near.odin", "package near\n\nquux_near :: proc() {}\n\nquux_near_call :: proc(text: string) {}\n")
+	wait_for_symbol(client, "quux_near")
+	wait_for_symbol(client, "quux_far")
+	expect_completions(client, "=== code.odin\npackage game\n\nmain :: proc() {\n\tquux_<|>\n}\n", {"near.quux_near"}, {"kit.quux_far", ".quux_far"})
+	expect_completions(client, "=== import.odin\npackage game\n\nimport \"<|>\"\n", {"near"}, {"", "kit", strings.concatenate({"../", other[:2], "/kit"})})
+	expect_completions(client, "=== member.odin\npackage game\n\ncall :: proc(text: string) {\n\ttext.quux_<|>\n}\n", {"quux_near_call"}, {"quux_far_call"})
+	testkit.expect_offered_fixes(client, "=== near.odin\npackage game\n\nnear_by :: proc() {\n\tne<|>ar.quux_near()\n}\n", "Import", {`> Import "near"`})
+	testkit.expect_offered_fixes(client, "=== far.odin\npackage game\n\nfar_away :: proc() {\n\tk<|>it.quux_far()\n}\n", "Import", nil)
+}
+
 @(private = "file")
 on_a_drive :: proc(t: ^testing.T, source: string, use: proc(client: ^testkit.Client)) {
 	context.allocator = context.temp_allocator

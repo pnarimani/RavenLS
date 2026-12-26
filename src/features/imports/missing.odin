@@ -72,8 +72,9 @@ find_candidates :: proc(ctx: ^request.Context, name, field: string) -> []Candida
 		if !is_named || !pkg.is_for_target || index.is_importer(importers, pkg.directory) || !request.is_package_compiled_here(ctx, pkg.directory) {
 			continue
 		}
+		path := request.path_to_package(ctx, ctx.file, pkg) or_continue
 		append(&candidates, Candidate{
-			path            = request.path_to_package(ctx, ctx.file, pkg),
+			path            = path,
 			alias           = name if pkg.import_name == "" else "",
 			directory       = pkg.directory,
 			is_in_workspace = pkg.is_in_workspace,
