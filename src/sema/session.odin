@@ -31,9 +31,9 @@ end_within :: proc(session: ^Session, budget: int) {
 	if session.program != nil {
 		return_program(session.cache, session.program, min(budget, budget_of(session)))
 		session.program = nil
-		session.kept = nil
 		snapshot.forget_trusted_files(session.files)
 	}
+	session.kept = nil
 }
 
 @(private)

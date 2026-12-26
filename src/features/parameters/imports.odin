@@ -24,7 +24,7 @@ drop_unused_imports :: proc(r: ^Refactoring) {
 			continue
 		}
 		imported := syntax.list_imports(file)
-		touched := named_near_edits(&r.plan, file, imported)
+		touched := named_in_replaced_code(&r.plan, file, imported)
 		if len(touched) == 0 {
 			continue
 		}
@@ -49,7 +49,7 @@ drop_unused_imports :: proc(r: ^Refactoring) {
 }
 
 @(private = "file")
-named_near_edits :: proc(plan: ^refactor.Plan, file: ^syntax.File, imported: []syntax.Import) -> []syntax.Import {
+named_in_replaced_code :: proc(plan: ^refactor.Plan, file: ^syntax.File, imported: []syntax.Import) -> []syntax.Import {
 	named := make([dynamic]syntax.Import)
 	edits := plan.by_path[file.path]
 	if edits == nil {
@@ -58,17 +58,39 @@ named_near_edits :: proc(plan: ^refactor.Plan, file: ^syntax.File, imported: []s
 	next: for candidate in imported {
 		name := request.import_name_of(candidate)
 		for edit in edits.edits {
-			first := max(text.line_at(file.lines, edit.start) - 1, 0)
-			last := min(text.line_at(file.lines, edit.end) + 1, len(file.lines) - 1)
-			from, _ := text.line_span(file.text, file.lines, first)
-			_, to := text.line_span(file.text, file.lines, last)
-			if strings.contains(file.text[from:to], name) {
+			if has_word(file.text[edit.start:edit.end], name) {
 				append(&named, candidate)
 				continue next
 			}
 		}
 	}
 	return named[:]
+}
+
+@(private = "file")
+has_word :: proc(code, word: string) -> bool {
+	for start := 0; start < len(code); {
+		at := strings.index(code[start:], word)
+		if at < 0 {
+			return false
+		}
+		found := start + at
+		end := found + len(word)
+		if (found == 0 || !is_word_byte(code[found - 1])) && (end == len(code) || !is_word_byte(code[end])) {
+			return true
+		}
+		start = found + 1
+	}
+	return false
+}
+
+@(private = "file")
+is_word_byte :: proc(byte: u8) -> bool {
+	switch byte {
+	case 'a' ..= 'z', 'A' ..= 'Z', '0' ..= '9', '_':
+		return true
+	}
+	return false
 }
 
 @(private = "file")
