@@ -14,8 +14,9 @@ Session :: struct {
 
 @(private = "file")
 Kept :: struct {
-	file:   syntax.File_Id,
-	offset: int,
+	type:       typeid,
+	file:       syntax.File_Id,
+	start, end: int,
 }
 
 begin :: proc(files: ^snapshot.Request_Files, cache: ^Cache, token: ^cancellation.Token) -> Session {
@@ -46,12 +47,12 @@ program_of :: proc(session: ^Session) -> ^Program {
 	return session.program
 }
 
-kept_at :: proc(session: ^Session, file: ^syntax.File, offset: int) -> rawptr {
-	return session.kept[{file.id, offset}]
+kept_at :: proc(session: ^Session, $T: typeid, file: ^syntax.File, start: int, end := 0) -> ^T {
+	return (^T)(session.kept[{typeid_of(T), file.id, start, end}])
 }
 
-keep_at :: proc(session: ^Session, file: ^syntax.File, offset: int, value: rawptr) {
-	session.kept[{file.id, offset}] = value
+keep_at :: proc(session: ^Session, value: ^$T, file: ^syntax.File, start: int, end := 0) {
+	session.kept[{typeid_of(T), file.id, start, end}] = value
 }
 
 is_cut_off :: proc(session: ^Session) -> bool {

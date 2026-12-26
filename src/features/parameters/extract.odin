@@ -30,8 +30,16 @@ Addition :: struct {
 	variant: Variant,
 }
 
+@(private = "file")
+Occurrences :: struct {
+	places: [][]^ast.Node,
+}
+
 @(private)
 occurrences_of :: proc(x: ^Extraction) -> [][]^ast.Node {
+	if kept := sema.kept_at(x.session, Occurrences, x.file, x.start, x.end); kept != nil {
+		return kept.places
+	}
 	matches := refactor.equal_values(x.found, x.value)
 	inside := make([dynamic][]^ast.Node)
 	for path in matches {
@@ -41,6 +49,9 @@ occurrences_of :: proc(x: ^Extraction) -> [][]^ast.Node {
 		if can_be_replaced(x, path) {
 			append(&inside, path)
 		}
+	}
+	if !sema.is_cut_off(x.session) {
+		sema.keep_at(x.session, new_clone(Occurrences{inside[:]}), x.file, x.start, x.end)
 	}
 	return inside[:]
 }

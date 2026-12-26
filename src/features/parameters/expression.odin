@@ -66,7 +66,30 @@ analyze :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int) -> 
 	}
 	x.value = ast.unparen_expr(node)
 	x.start, x.end = syntax.extent_of(node)
-	x.session = usages.session_for(search, file)
+	session := usages.session_for(search, file)
+	if kept := sema.kept_at(session, Analysis, file, start, end); kept != nil {
+		x = kept.extraction
+		x.search, x.session = search, session
+		return x, kept.reason, kept.is_offered
+	}
+	x.session = session
+	reason, is_offered = analyze_value(&x, literal_at)
+	if !sema.is_cut_off(session) {
+		sema.keep_at(session, new_clone(Analysis{x, reason, is_offered}), file, start, end)
+	}
+	return
+}
+
+@(private = "file")
+Analysis :: struct {
+	extraction: Extraction,
+	reason:     refactor.Reason,
+	is_offered: bool,
+}
+
+@(private = "file")
+analyze_value :: proc(x: ^Extraction, literal_at: int) -> (reason: refactor.Reason, is_offered: bool) {
+	file := x.file
 	operand := sema.operand_between(x.session, file, x.value.pos.offset, x.value.end.offset) or_return
 	#partial switch operand.mode {
 	case .Invalid, .Type, .Builtin, .Group, .Import, .Label, .No_Value:
@@ -78,7 +101,7 @@ analyze :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int) -> 
 	}
 	procedure, declared_at, is_named := procedure_at(x.path, literal_at)
 	if !is_named {
-		return x, "the procedure around it has no name", true
+		return "the procedure around it has no name", true
 	}
 	x.procedure = procedure
 	x.declared_at = x.path[:declared_at + 1]
@@ -87,10 +110,10 @@ analyze :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int) -> 
 	}
 	is_offered = true
 	if count > 1 {
-		return x, "the expression has several values", true
+		return "the expression has several values", true
 	}
 	if problem := declaration_problem(x.procedure, x.declared_at); problem != nil {
-		return x, problem, true
+		return problem, true
 	}
 	x.found = refactor.scan(x.session, file, x.value.pos.offset) or_return
 	if reason = refactor.use_of_value(x.found, x.path); reason != nil {
@@ -98,16 +121,16 @@ analyze :: proc(search: ^usages.Search, file: ^syntax.File, start, end: int) -> 
 	}
 	x.effects = refactor.effects_of(x.found, x.value)
 	x.is_constant = operand.mode == .Constant
-	if reason = names_problem(&x); reason != nil {
+	if reason = names_problem(x); reason != nil {
 		return
 	}
-	if reason = place_problem(&x, x.path); reason != nil {
+	if reason = place_problem(x, x.path); reason != nil {
 		return
 	}
-	if reason = evaluation_problem(&x, x.path); reason != nil {
+	if reason = evaluation_problem(x, x.path); reason != nil {
 		return
 	}
-	x.type, x.type_name, reason = type_of_value(&x)
+	x.type, x.type_name, reason = type_of_value(x)
 	return
 }
 
