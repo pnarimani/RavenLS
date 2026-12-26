@@ -29,6 +29,32 @@ EDIT_TO_MIXED_METHODS :: Benchmark{"edit to fake methods with 0 to 3 letters on 
 FIRST_METHODS :: Benchmark{"first fake methods of a server", Latency{FIRST_LIMIT, 10, complete_methods_first}}
 METHODS_WITH_LOW_MEMORY :: Benchmark{"edit to fake methods while memory is low", Latency{20 * time.Millisecond, 1_000, complete_with_low_memory}}
 METHODS_MEMORY :: Benchmark{"memory of a server that completes fake methods", Memory{LOW_MEMORY, complete_mixed_methods}}
+OTHER_SYSTEM_ONE_LETTER :: Benchmark{"edit to auto import in a file of another system", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, ONE_LETTER, OTHER_SYSTEM)}}}
+OTHER_SYSTEM_METHODS :: Benchmark{"edit to fake methods in a file of another system", Latency{METHODS_LIMIT, 1_000, proc(recorder: ^Recorder) {complete_after_edit(recorder, METHODS, OTHER_SYSTEM)}}}
+TWO_SYSTEMS_ONE_LETTER :: Benchmark{"edit to auto import in a file two systems share", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, ONE_LETTER, TWO_SYSTEMS)}}}
+TWO_SYSTEMS_METHODS :: Benchmark{"edit to fake methods in a file two systems share", Latency{METHODS_LIMIT, 1_000, proc(recorder: ^Recorder) {complete_after_edit(recorder, METHODS, TWO_SYSTEMS)}}}
+DEBUG_BRANCH_ONE_LETTER :: Benchmark{"edit to auto import in a debug branch", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, ONE_LETTER, DEBUG_BRANCH)}}}
+DEBUG_BRANCH_METHODS :: Benchmark{"edit to fake methods in a debug branch", Latency{METHODS_LIMIT, 1_000, proc(recorder: ^Recorder) {complete_after_edit(recorder, METHODS, DEBUG_BRANCH)}}}
+FIRST_IN_ANOTHER_SYSTEM :: Benchmark{"first auto import in a file of another system", Latency{FIRST_LIMIT, 10, complete_first_in_another_system}}
+OTHER_SYSTEMS_MEMORY :: Benchmark{"memory of a server that completes for two systems", Memory{LOW_MEMORY, complete_for_another_system}}
+
+@(private = "file")
+Place :: struct {
+	package_count: int,
+	settings:      string,
+	file:          string,
+	branch:        string,
+	only_there:    Typed,
+}
+
+@(private = "file")
+HERE :: Place{file = "main.odin"}
+@(private = "file")
+OTHER_SYSTEM :: Place{settings = `"target": "darwin_arm64"`, file = "main_windows.odin", only_there = {"GetModuleHand", `GetModuleHandleW"`}}
+@(private = "file")
+TWO_SYSTEMS :: Place{settings = `"target": "darwin_arm64", "profiles": {"windows": {"target": "windows_amd64"}}`, file = "main.odin"}
+@(private = "file")
+DEBUG_BRANCH :: Place{file = "main.odin", branch = "when ODIN_DEBUG"}
 
 @(private = "file")
 REQUEST_LIMIT :: 5 * time.Millisecond
@@ -144,6 +170,7 @@ Editor :: struct {
 	directory: string,
 	uri:       string,
 	line:      u32,
+	indent:    u32,
 	version:   int,
 	typed:     int,
 	last_id:   i64,
@@ -152,11 +179,11 @@ Editor :: struct {
 }
 
 @(private = "file")
-open_editor :: proc(package_count := 0) -> ^Editor {
+open_editor :: proc(place := HERE) -> ^Editor {
 	editor := new(Editor)
 	editor.directory = testkit.create_directory(nil)
-	write_packages(editor.directory, package_count)
-	testkit.configure_odin_root(editor.directory, ODIN_ROOT)
+	write_packages(editor.directory, place.package_count)
+	testkit.configure_odin_root(editor.directory, ODIN_ROOT, place.settings)
 	take_answer :: proc(data: rawptr, body: string) {
 		beginning := body[:min(len(body), 64)]
 		if !strings.contains(beginning, `"id"`) || strings.contains(beginning, `"method"`) {
@@ -179,11 +206,18 @@ open_editor :: proc(package_count := 0) -> ^Editor {
 	code := real_code()
 	first_import := strings.index(code, "\nimport ")
 	code = strings.concatenate({code[:first_import], LARGE_IMPORTS, code[first_import:], LARGE_USES})
-	place := strings.index(code, TYPED_AFTER) + len(TYPED_AFTER)
-	code = strings.concatenate({code[:place], "\t\n", code[place:]})
-	testkit.write_file(editor.directory, "main.odin", code)
-	editor.uri = workspace.uri_from_path(testkit.path_in(editor.directory, "main.odin"))
-	editor.line = u32(strings.count(code[:place], "\n"))
+	after := strings.index(code, TYPED_AFTER) + len(TYPED_AFTER)
+	opened, closed := "", ""
+	editor.indent = 1
+	if place.branch != "" {
+		opened, closed = fmt.tprintf("\t%s {{\n", place.branch), "\t}\n"
+		editor.indent = 2
+	}
+	typed_line := strings.concatenate({opened, strings.repeat("\t", int(editor.indent)), "\n", closed})
+	code = strings.concatenate({code[:after], typed_line, code[after:]})
+	testkit.write_file(editor.directory, place.file, code)
+	editor.uri = workspace.uri_from_path(testkit.path_in(editor.directory, place.file))
+	editor.line = u32(strings.count(code[:after], "\n") + strings.count(opened, "\n"))
 	server.post(editor.server, lsp.encode_notification("textDocument/didOpen", lsp.Did_Open_Params{{editor.uri, "odin", 0, code}}))
 	type_code(editor, "InitWin")
 	for {
@@ -192,6 +226,18 @@ open_editor :: proc(package_count := 0) -> ^Editor {
 			break
 		}
 		time.sleep(5 * time.Millisecond)
+	}
+	if place.only_there.code != "" {
+		type_code(editor, place.only_there.code)
+		for {
+			complete(editor)
+			if strings.contains(editor.answer, place.only_there.expected) {
+				break
+			}
+			time.sleep(5 * time.Millisecond)
+		}
+	} else if place.settings != "" {
+		time.sleep(time.Second)
 	}
 	return editor
 }
@@ -216,7 +262,36 @@ write_packages :: proc(directory: string, count: int) {
 
 @(private = "file")
 complete_among_many_packages :: proc(recorder: ^Recorder) {
-	complete_after_edit(recorder, {{"s", `"additionalTextEdits"`}, {"m", `"additionalTextEdits"`}, {"spl", `"strings.split"`}, {"split_li", `"strings.split_lines"`}}, 1_000)
+	complete_after_edit(recorder, {{"s", `"additionalTextEdits"`}, {"m", `"additionalTextEdits"`}, {"spl", `"strings.split"`}, {"split_li", `"strings.split_lines"`}}, {file = "main.odin", package_count = 1_000})
+}
+
+@(private = "file")
+complete_first_in_another_system :: proc(recorder: ^Recorder) {
+	recorder.skipped = WARMUP_COUNT
+	for i := 0; next_sample(recorder); i += 1 {
+		editor := open_editor({settings = OTHER_SYSTEM.settings, file = OTHER_SYSTEM.file})
+		situation := ONE_LETTER[i % len(ONE_LETTER)]
+		begin(recorder)
+		type_code(editor, situation.code)
+		complete(editor)
+		end(recorder)
+		recorder.is_failed ||= !strings.contains(editor.answer, situation.expected)
+		close_editor(editor)
+		free_all(context.temp_allocator)
+	}
+}
+
+@(private = "file")
+complete_for_another_system :: proc() {
+	recorder := Recorder {
+		samples = make([]time.Duration, 100),
+	}
+	situations := make([dynamic]Typed)
+	for group in ([][]Typed{ONE_LETTER, THREE_LETTERS, METHODS}) {
+		append(&situations, ..group)
+	}
+	complete_after_edit(&recorder, situations[:], OTHER_SYSTEM)
+	assert(!recorder.is_failed)
 }
 
 @(private = "file")
@@ -235,7 +310,7 @@ ask :: proc(editor: ^Editor, method: string, params: any) {
 @(private = "file")
 type_code :: proc(editor: ^Editor, code: string) {
 	editor.version += 1
-	change := lsp.Content_Change{lsp.Range{{editor.line, 1}, {editor.line, u32(1 + editor.typed)}}, code}
+	change := lsp.Content_Change{lsp.Range{{editor.line, editor.indent}, {editor.line, editor.indent + u32(editor.typed)}}, code}
 	editor.typed = len(code)
 	server.post(editor.server, lsp.encode_notification("textDocument/didChange", lsp.Did_Change_Params{{editor.uri, editor.version}, {change}}, context.temp_allocator))
 }
@@ -244,7 +319,7 @@ type_code :: proc(editor: ^Editor, code: string) {
 complete :: proc(editor: ^Editor) {
 	params := lsp.Completion_Params {
 		text_document = {editor.uri},
-		position      = {editor.line, u32(1 + editor.typed)},
+		position      = {editor.line, editor.indent + u32(editor.typed)},
 	}
 	params.ctx.trigger_kind = .Invoked
 	ask(editor, "textDocument/completion", params)
@@ -270,8 +345,8 @@ complete_code :: proc(recorder: ^Recorder, situations: []Typed) {
 }
 
 @(private = "file")
-complete_after_edit :: proc(recorder: ^Recorder, situations: []Typed, package_count := 0) {
-	editor := open_editor(package_count)
+complete_after_edit :: proc(recorder: ^Recorder, situations: []Typed, place := HERE) {
+	editor := open_editor(place)
 	defer close_editor(editor)
 	if recorder.is_timed {
 		for situation in situations {
