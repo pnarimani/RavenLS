@@ -47,6 +47,7 @@ complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> lsp.Co
 		}
 	case .Statement, .Expression, .Definition, .Type, .Procedure_Name:
 		offer_names(&c)
+		offer_unroll_parameters(&c)
 	case .Foreign:
 		offer_libraries(&c)
 	case .Break, .Continue:

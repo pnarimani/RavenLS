@@ -196,6 +196,27 @@ offer_fields_to_measure :: proc(c: ^Completer) -> (is_measuring: bool) {
 }
 
 @(private)
+offer_unroll_parameters :: proc(c: ^Completer) {
+	level := innermost(c)
+	if level.bracket != .Directive_Call || level.opening == 0 || text_of(c, c.lexemes[level.opening - 1]) != "unroll" {
+		return
+	}
+	for i := level.opening + 1; i < len(c.lexemes); i += 1 {
+		if text_of(c, c.lexemes[i]) == "tail" && c.lexemes[i].start < c.start {
+			return
+		}
+	}
+	previous := len(c.lexemes) - 1
+	for previous > level.opening && c.lexemes[previous].start >= c.start {
+		previous -= 1
+	}
+	switch text_of(c, c.lexemes[previous]) {
+	case "(", ",":
+		offer(c, {label = "tail", insert = named_value(c, "tail"), kind = .Field}, FIELD_BONUS)
+	}
+}
+
+@(private)
 offer_fields :: proc(c: ^Completer) -> (are_values_excluded: bool) {
 	literal := enclosing_literal(c)
 	if literal == nil {

@@ -231,3 +231,48 @@ main :: proc(h: Holder, a: Alias(int), n: Node) {
 }
 `)
 }
+
+@(test)
+subtypes_convert_through_a_chain_of_fields :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+Base :: struct { id: int }
+Middle :: struct { #subtype base: Base }
+Held :: struct { #subtype held: ^Middle }
+Leaf :: struct { #subtype middle: Middle }
+
+of_base :: proc(b: Base) -> f32 { return 0 }
+of_int :: proc(i: int) -> string { return "" }
+pick :: proc{of_base, of_int}
+
+main :: proc(leaf: Leaf, held: Held) {
+	a := <type: f32|pick(leaf)|>
+	b := <type: f32|pick(held)|>
+}
+`)
+}
+
+@(test)
+literals_and_addresses_are_polymorphic_defaults :: proc(t: ^testing.T) {
+	expect_resolution(t, `
+package game
+
+Box :: struct { value: int }
+
+made :: proc($T: typeid, v: T = {}) -> T { return v }
+pointed :: proc(v: ^Box = &Box{}) -> ^Box { return v }
+taken :: proc(v := &[2]int{1, 2}) -> [2]int { return v^ }
+
+main :: proc() {
+	_ = <type: Box|made(Box)|>
+	_ = <type: ^Box|pointed()|>
+	_ = <type: [2]int|taken()|>
+}
+`)
+}
+
+@(test)
+an_unroll_is_offered_its_named_argument :: proc(t: ^testing.T) {
+	expect_completions(t, "package game\n\nmain :: proc() {\n\t#unroll(4, <|>) for x in 0 ..< 8 {}\n}\n", {"tail"})
+}
