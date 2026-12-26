@@ -210,8 +210,7 @@ offer_unroll_parameters :: proc(c: ^Completer) {
 	for previous > level.opening && c.lexemes[previous].start >= c.start {
 		previous -= 1
 	}
-	switch text_of(c, c.lexemes[previous]) {
-	case "(", ",":
+	if text_of(c, c.lexemes[previous]) == "," {
 		offer(c, {label = "tail", insert = named_value(c, "tail"), kind = .Field}, FIELD_BONUS)
 	}
 }

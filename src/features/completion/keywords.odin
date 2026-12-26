@@ -119,7 +119,7 @@ offer_keywords :: proc(c: ^Completer) {
 		if innermost(c).bracket == .Top && !has_libraries(c) {
 			offer_words(c, IMPORT)
 		}
-	case .None, .Procedure_Name, .Break, .Continue, .Member, .Method, .Selector, .Directive, .Attribute, .Text:
+	case .None, .Unroll_Count, .Procedure_Name, .Break, .Continue, .Member, .Method, .Selector, .Directive, .Attribute, .Text:
 	}
 }
 

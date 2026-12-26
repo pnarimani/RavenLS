@@ -71,6 +71,24 @@ the_loop_after_an_unroll_is_inserted_whole :: proc(t: ^testing.T) {
 }
 
 @(test)
+an_unroll_count_is_a_constant_that_fits :: proc(t: ^testing.T) {
+	refused := []string{"HUGE", "NOTHING", "HALF", "NAME", "SHADE", "Color", "count", "arr", "items", "tail", "main"}
+	expect_completions(t, looped("#unroll(<|>) for x in items {}"), {"WIDTH", "TYPED"}, refused)
+	expect_completions(t, looped("#unroll(WI<|>) for x in items {}"), {"WIDTH"}, refused)
+	expect_completions(t, looped("#unroll(<|>"), {"WIDTH"}, refused)
+}
+
+@(test)
+a_loop_with_three_parts_is_unrolled_once :: proc(t: ^testing.T) {
+	for loop in ([]string{"for i := 0; i < count; i += 1 {}", "for ; count > 0; {}", "for count > 0 {}", "for {}"}) {
+		code := strings.concatenate({"#unroll(<|>) ", loop}, context.temp_allocator)
+		expect_completions(t, looped(code), {"1"}, {"WIDTH", "TYPED", "count", "tail"})
+	}
+	expect_completions(t, looped("#unroll(<|>) for x in Color {}"), {"WIDTH"}, {"1"})
+	expect_completions(t, looped("#unroll(<|>) for x in ([2]int{}) {}"), {"WIDTH"}, {"1"})
+}
+
+@(test)
 an_unroll_is_inserted_with_its_loop :: proc(t: ^testing.T) {
 	editor := testkit.start_editor(t, {snippets = true})
 	defer testkit.stop_server(editor)

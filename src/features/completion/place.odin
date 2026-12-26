@@ -30,6 +30,7 @@ Slot :: enum u8 {
 	Attribute,
 	Text,
 	Unrolled_Loop,
+	Unroll_Count,
 }
 
 @(private)
@@ -231,7 +232,9 @@ slot_of_part :: proc(code: ^Code, kind: tokenizer.Token_Kind) -> Slot {
 	switch level.bracket {
 	case .Call:
 		return .Argument
-	case .Directive_Call, .Group, .Index, .Count:
+	case .Directive_Call:
+		return .Unroll_Count if kind == .Open_Paren && is_unroll_call(code, level.opening) else .Expression
+	case .Group, .Index, .Count:
 		return .Expression
 	case .Cast, .Assertion, .Type, .Union, .Results:
 		return .Type

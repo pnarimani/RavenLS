@@ -60,6 +60,8 @@ complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> lsp.Co
 		offer_attributes(&c)
 	case .Directive:
 		offer_directives(&c)
+	case .Unroll_Count:
+		offer_unroll_counts(&c)
 	case .Text:
 		offer_texts(&c, params.ctx.trigger_kind == .Trigger_Character)
 	}
