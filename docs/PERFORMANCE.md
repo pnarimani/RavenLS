@@ -46,3 +46,20 @@ The most memory that any benchmark needs while memory is low is 257 MB, for reso
 ## Measuring
 
 `make bench` runs everything. `make bench ONLY='hover|members'` runs the benchmarks whose name contains one of these words, which takes about two seconds each. Speed is measured on a simulated computer with plenty of memory, and size on one with little.
+
+## Tracing
+
+A trace shows where the time goes. It is written by separate programs, so the normal ones carry none of it, and opens in [Spall](https://gravitymoth.com/spall/).
+
+| Command | What it creates |
+| --- | --- |
+| `make spall` | `bin/ravenls-spall`, the server and `ravenls check` with tracing |
+| `make bench-spall` | `bin/bench-spall`, the benchmarks with tracing |
+
+- To trace the server, [tell your editor](EDITORS.md) to run `bin/ravenls-spall`, work for a moment and close the editor. The end of the trace is written when the server exits, and is lost if the server is killed.
+- To trace a benchmark, name it: `bin/bench-spall 'edit to members'`. Everything between the start and the end of one measurement is inside a `sample`. Traces of all benchmarks at once are very large.
+- `RAVENLS_TRACE=<file>` chooses the file and replaces what was in it. Otherwise it is `ravenls-<process>.spall` in the temporary directory. The program says where when it starts.
+
+In a trace, `idle` is a thread without work. Names that end in `µs` are waits that began on another thread, and other zones without a length are counts: the number is in their details. Ignore samples that contain `Spall Trace Buffer Flush`, which is the trace itself being written. Tracing costs some time, so compare zones with each other, and use `make bench` for the limits.
+
+Zones are added with `trace.zone("area: what", detail)` from [`src/trace`](../src/trace/trace.odin). Give one only to work that takes about a microsecond or more, and count smaller work with `trace.note`.

@@ -1,6 +1,7 @@
 package bench
 
 import "../src/threads"
+import "../src/trace"
 import "core:fmt"
 import "core:os"
 import "core:slice"
@@ -54,11 +55,14 @@ next_sample :: proc(recorder: ^Recorder) -> bool {
 }
 
 begin :: proc(recorder: ^Recorder) {
+	trace.begin("sample")
 	recorder.started = time.tick_now()
 }
 
 end :: proc(recorder: ^Recorder) {
-	record(recorder, time.tick_since(recorder.started))
+	elapsed := time.tick_since(recorder.started)
+	trace.end()
+	record(recorder, elapsed)
 }
 
 record :: proc(recorder: ^Recorder, elapsed: time.Duration) {
@@ -78,6 +82,7 @@ run_benchmarks :: proc(benchmarks: []Benchmark, filter: string) -> (found, all_p
 			continue
 		}
 		found = true
+		trace.zone(benchmark.name)
 		passed: bool
 		switch kind in benchmark.kind {
 		case Latency:
@@ -164,8 +169,10 @@ main :: proc() {
 		return
 	}
 	filter := os.args[1] if len(os.args) > 1 else ""
+	trace.start()
 	threads.set_urgency(.Interactive)
 	found, all_passed := run_benchmarks(ALL, filter)
+	trace.finish()
 	if !found {
 		fmt.eprintfln("no benchmark is called %q", filter)
 	}
