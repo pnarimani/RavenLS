@@ -1560,7 +1560,8 @@ update :: proc() {
 +	os.exit(1)
  }
 `)
-	expect_refused_refactoring(t, INVERT, "cannot tell what 'scope' calls", `
+	other_os := ".Linux" if ODIN_OS == .Windows else ".Windows"
+	source, _ := strings.replace_all(`
 === game/game.odin
 package game
 
@@ -1569,7 +1570,7 @@ finish :: proc(p: ^int) {}
 @(deferred_in = finish)
 scope :: proc(p: ^int) {}
 
-when ODIN_OS == .Windows {
+when ODIN_OS == OTHER_OS {
 	inside :: proc() -> int {
 		n := 1
 		i<|>f n == 1 {
@@ -1579,7 +1580,8 @@ when ODIN_OS == .Windows {
 		return n
 	}
 }
-`)
+`, "OTHER_OS", other_os, context.temp_allocator)
+	expect_refused_refactoring(t, INVERT, "cannot tell what 'scope' calls", source)
 }
 
 @(test)
