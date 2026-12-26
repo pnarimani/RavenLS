@@ -36,26 +36,27 @@ Check_Delay :: struct {
 
 Settings :: struct {
 	roots:                  []string,
-	odin_root:              string,
-	collections:            []Collection,
-	aliases:                []Root_Alias,
+	odin_root:               string,
+	collections:             []Collection,
+	aliases:                 []Root_Alias,
 	using configuration:    Configuration,
-	configurations:         []Configuration,
-	project_count:          int,
-	variants:               []^Settings,
-	owner:                  ^Settings,
-	configuration_index:    int,
-	style:                  format.Style,
-	excluded:               []string,
-	hints:                  Inlay_Hints,
-	greys_inactive:         bool,
-	warns_about_coroutines: bool,
-	check_delay:            Check_Delay,
-	problems:               []string,
-	is_readable:            bool,
-	arena:                  ^virtual.Arena,
-	pool:                   ^arenas.Pool,
-	reference_count:        int,
+	configurations:          []Configuration,
+	project_count:           int,
+	variants:                []^Settings,
+	owner:                   ^Settings,
+	configuration_index:     int,
+	style:                   format.Style,
+	excluded:                []string,
+	hints:                   Inlay_Hints,
+	greys_inactive:          bool,
+	warns_about_coroutines:  bool,
+	warns_readonly_pointers: bool,
+	check_delay:             Check_Delay,
+	problems:                []string,
+	is_readable:             bool,
+	arena:                   ^virtual.Arena,
+	pool:                    ^arenas.Pool,
+	reference_count:         int,
 }
 
 @(private)
@@ -72,6 +73,7 @@ Config_File :: struct {
 	inlay_hints:           Inlay_Hints_Config,
 	grey_inactive_code:    bool,
 	warn_about_coroutines: bool,
+	warn_readonly_pointers: bool,
 	check_delay:           json.Value,
 }
 
@@ -80,8 +82,9 @@ LONGEST_CHECK_DELAY :: 5_000
 
 @(private = "file")
 DEFAULT_CONFIG :: Config_File {
-	grey_inactive_code    = true,
-	warn_about_coroutines = true,
+	grey_inactive_code     = true,
+	warn_about_coroutines  = true,
+	warn_readonly_pointers = true,
 }
 
 load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
@@ -133,6 +136,7 @@ load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
 	settings.hints = read_hints(config.inlay_hints)
 	settings.greys_inactive = config.grey_inactive_code
 	settings.warns_about_coroutines = config.warn_about_coroutines
+	settings.warns_readonly_pointers = config.warn_readonly_pointers
 	settings.check_delay = read_check_delay(config.check_delay, &problems)
 	settings.problems = problems[:]
 	create_variants(settings)

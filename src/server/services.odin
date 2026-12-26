@@ -2,6 +2,10 @@ package server
 
 import "../cancellation"
 import "../coroutines"
+import "../pointer_parameters"
+import "core:mem/virtual"
+import "../request"
+import "../usages"
 import "../index"
 import "../lsp"
 import "../sema"
@@ -36,7 +40,7 @@ init_host :: proc(server: ^Server) {
 		index_pool = &server.indexes,
 		machine = &server.machine,
 		server = server,
-		procedures = {coroutine_problems = find_coroutine_problems, inactive_code = find_inactive_code, submit = submit_background_work, submit_urgent = submit_urgent_work, notify = notify_client, request = request_of_client, post_to_owner = post_call},
+		procedures = {warnings = find_warnings, inactive_code = find_inactive_code, submit = submit_background_work, submit_urgent = submit_urgent_work, notify = notify_client, request = request_of_client, post_to_owner = post_call},
 	}
 }
 
@@ -131,7 +135,7 @@ tell_index_changed :: proc(server: ^Server) {
 }
 
 @(private = "file")
-find_coroutine_problems :: proc(host: ^service.Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator: runtime.Allocator) -> (found: service.Coroutine_Problems) {
+find_warnings :: proc(host: ^service.Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator: runtime.Allocator) -> (found: service.Warnings) {
 	server := (^Server)(host.server)
 	context.allocator = context.temp_allocator
 	files := snapshot.begin_files(view)
@@ -141,28 +145,42 @@ find_coroutine_problems :: proc(host: ^service.Host, view: ^snapshot.View, path:
 		return
 	}
 	found.file = file.id
+	problems := make([dynamic]service.Warning, allocator)
+	if view.settings.warns_about_coroutines {
+		add_coroutine_mistakes(server, &files, view, file, stop, host.client.encoding, &problems, allocator)
+	}
+	if view.settings.warns_readonly_pointers {
+		add_readonly_pointers(server, view, path, stop, &problems, allocator)
+	}
+	if cancellation.is_cancelled(stop) {
+		return {}
+	}
+	found.problems = problems[:]
+	return
+}
+
+@(private = "file")
+add_coroutine_mistakes :: proc(server: ^Server, files: ^snapshot.Request_Files, view: ^snapshot.View, file: ^syntax.File, stop: ^cancellation.Token, encoding: text.Encoding, problems: ^[dynamic]service.Warning, allocator: runtime.Allocator) {
 	reach := coroutines.reach_of(view.index)
 	if len(reach.libraries) == 0 {
 		return
 	}
 	session := new(sema.Session)
-	session^ = sema.begin(&files, &server.semantics, stop)
+	session^ = sema.begin(files, &server.semantics, stop)
 	defer sema.end(session)
 	findings := coroutines.find(session, file, reach)
 	if cancellation.is_cancelled(stop) {
-		return {}
+		return
 	}
-	found.problems = make([]service.Coroutine_Problem, len(findings), allocator)
-	for finding, i in findings {
-		problem := &found.problems[i]
-		problem^ = {
+	for finding in findings {
+		problem := service.Warning {
 			span    = {finding.start, finding.end},
 			message = strings.clone(finding.message, allocator),
 			is_hint = finding.is_hint,
-			causes  = make([]service.Coroutine_Cause, len(finding.causes), allocator),
+			causes  = make([]service.Warning_Cause, len(finding.causes), allocator),
 		}
 		for cause, k in finding.causes {
-			holder := snapshot.hold_file(&files, cause.path)
+			holder := snapshot.hold_file(files, cause.path)
 			if holder == nil {
 				continue
 			}
@@ -170,12 +188,33 @@ find_coroutine_problems :: proc(host: ^service.Host, view: ^snapshot.View, path:
 				span     = {cause.start, cause.end},
 				path     = strings.clone(cause.path, allocator),
 				version  = holder.id,
-				location = {strings.clone(holder.uri, allocator), text.range_at(holder.text, holder.lines, cause.start, cause.end, host.client.encoding)},
+				location = {strings.clone(holder.uri, allocator), text.range_at(holder.text, holder.lines, cause.start, cause.end, encoding)},
 				message  = strings.clone(cause.message, allocator),
 			}
 		}
+		append(problems, problem)
 	}
-	return
+}
+
+@(private = "file")
+add_readonly_pointers :: proc(server: ^Server, view: ^snapshot.View, path: string, stop: ^cancellation.Token, problems: ^[dynamic]service.Warning, allocator: runtime.Allocator) {
+	arena: virtual.Arena
+	defer virtual.arena_destroy(&arena)
+	context.allocator = virtual.arena_allocator(&arena)
+	shared: request.Shared
+	ctx: request.Context
+	request.begin(&ctx, &shared, &server.state.client, snapshot.retain(view), &server.semantics, &server.providers)
+	defer request.end(&ctx)
+	file := request.file_at(&ctx, path)
+	if file == nil {
+		return
+	}
+	search: usages.Search
+	usages.begin(&search, &ctx)
+	defer usages.end(&search)
+	for finding in pointer_parameters.find(&search, file, stop = stop) {
+		append(problems, service.Warning{span = {finding.start, finding.end}, message = strings.clone(finding.message, allocator)})
+	}
 }
 
 @(private = "file")

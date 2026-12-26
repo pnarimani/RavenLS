@@ -206,7 +206,7 @@ file_changed :: proc(data: rawptr, owner: ^service.Owner, path: string) {
 
 @(private)
 index_changed :: proc(data: rawptr, owner: ^service.Owner) {
-	follow_coroutines((^Checking)(data), service.current_view(owner))
+	follow_warnings((^Checking)(data), service.current_view(owner))
 }
 
 @(private = "file")
@@ -330,7 +330,7 @@ Event :: struct {
 	keeps_library: bool,
 	newest_seen:   syntax.File_Id,
 	inactive:      service.Inactive_Code,
-	coroutines:    service.Coroutine_Problems,
+	warnings:      service.Warnings,
 	message:       string,
 }
 
@@ -424,7 +424,7 @@ handle_event :: proc(board: ^Board, event: Event) {
 	case .Greyed:
 		grey_out(board, event.path, event.inactive, event.message)
 	case .Followed:
-		warn_about_coroutines(board, event.path, event.coroutines)
+		show_warnings(board, event.path, event.warnings)
 	}
 }
 

@@ -96,7 +96,7 @@ start_greyed_editor :: proc(tags := []lsp.Diagnostic_Tag{.Unnecessary}) -> ^Grey
 		allocator = context.allocator,
 		server = editor,
 		procedures = {
-			coroutine_problems = proc(host: ^service.Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator: runtime.Allocator) -> service.Coroutine_Problems {
+			warnings = proc(host: ^service.Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator: runtime.Allocator) -> service.Warnings {
 				editor := (^Greyed_Editor)(host.server)
 				sync.guard(&editor.mutex)
 				append(&editor.followed, strings.clone(path[workspace.last_separator(path) + 1:]))

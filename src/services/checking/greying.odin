@@ -5,6 +5,7 @@ import "../../service"
 import "../../snapshot"
 import "../../syntax"
 import "../../threads"
+import "../../workspace"
 import "core:fmt"
 import "core:slice"
 import "core:strings"
@@ -25,7 +26,7 @@ Greying :: struct {
 @(private)
 Part :: enum u8 {
 	Inactive_Code,
-	Coroutines,
+	Warnings,
 }
 
 @(private)
@@ -45,10 +46,15 @@ grey_open_files :: proc(checking: ^Checking, view: ^snapshot.View) {
 	want_open_files(checking, view, time.tick_now(), understood_parts(checking))
 }
 
+@(private = "file")
+gives_warnings :: proc(settings: ^workspace.Settings) -> bool {
+	return settings.warns_about_coroutines || settings.warns_readonly_pointers
+}
+
 @(private)
-follow_coroutines :: proc(checking: ^Checking, view: ^snapshot.View) {
-	if view.settings.warns_about_coroutines {
-		want_open_files(checking, view, time.tick_add(time.tick_now(), GREYING_PAUSE), {.Coroutines})
+follow_warnings :: proc(checking: ^Checking, view: ^snapshot.View) {
+	if gives_warnings(view.settings) {
+		want_open_files(checking, view, time.tick_add(time.tick_now(), GREYING_PAUSE), {.Warnings})
 	}
 }
 
@@ -75,12 +81,12 @@ grey_typed_file :: proc(checking: ^Checking, view: ^snapshot.View, path: string)
 @(private = "file")
 understood_parts :: proc(checking: ^Checking) -> Parts {
 	understood := checking.host.client.capabilities.text_document.publish_diagnostics.tag_support.value_set
-	return {.Inactive_Code, .Coroutines} if slice.contains(understood, lsp.Diagnostic_Tag.Unnecessary) else {.Coroutines}
+	return {.Inactive_Code, .Warnings} if slice.contains(understood, lsp.Diagnostic_Tag.Unnecessary) else {.Warnings}
 }
 
 @(private = "file")
 is_urgent :: proc(wanted: Wanted) -> bool {
-	return !wanted.was_typed && wanted.parts != {.Coroutines}
+	return !wanted.was_typed && wanted.parts != {.Warnings}
 }
 
 @(private = "file")
@@ -115,8 +121,8 @@ run_greying :: proc(checking: ^Checking) {
 		if .Inactive_Code in wanted.parts {
 			grey_file(checking, wanted, path)
 		}
-		if .Coroutines in wanted.parts {
-			check_coroutines(checking, view, path)
+		if .Warnings in wanted.parts {
+			check_warnings(checking, view, path)
 		}
 		snapshot.release(view)
 		delete(path)
@@ -146,15 +152,15 @@ grey_file :: proc(checking: ^Checking, wanted: Wanted, path: string) {
 }
 
 @(private = "file")
-check_coroutines :: proc(checking: ^Checking, view: ^snapshot.View, path: string) {
+check_warnings :: proc(checking: ^Checking, view: ^snapshot.View, path: string) {
 	result := begin_result(checking)
-	found: service.Coroutine_Problems
-	if view.settings.warns_about_coroutines {
-		found = service.coroutine_problems(checking.host, view, path, &checking.stop, allocator_of(result))
+	found: service.Warnings
+	if gives_warnings(view.settings) {
+		found = service.warnings(checking.host, view, path, &checking.stop, allocator_of(result))
 	} else if file := snapshot.find_open_file(view, path); file != nil {
 		found.file = file.id
 	}
-	post_event(checking, {kind = .Followed, path = strings.clone(path, allocator_of(result)), result = result, coroutines = found})
+	post_event(checking, {kind = .Followed, path = strings.clone(path, allocator_of(result)), result = result, warnings = found})
 }
 
 @(private = "file")

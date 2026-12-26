@@ -1,5 +1,6 @@
 package pointer_parameters
 
+import "../cancellation"
 import "../sema"
 import "../syntax"
 import "../usages"
@@ -17,7 +18,7 @@ Finding :: struct {
 	parameter:  int,
 }
 
-find :: proc(search: ^usages.Search, file: ^syntax.File, start := 0, end := max(int)) -> []Finding {
+find :: proc(search: ^usages.Search, file: ^syntax.File, start := 0, end := max(int), stop: ^cancellation.Token = nil) -> []Finding {
 	if workspace.is_library(search.view.settings, os.dir(file.path)) {
 		return nil
 	}
@@ -25,6 +26,9 @@ find :: proc(search: ^usages.Search, file: ^syntax.File, start := 0, end := max(
 	findings := make([dynamic]Finding, 0, len(candidates))
 	fixed := make(map[int]bool)
 	for candidate in candidates {
+		if stop != nil && cancellation.is_cancelled(stop) {
+			return nil
+		}
 		is_fixed, is_known := fixed[candidate.procedure]
 		if !is_known {
 			is_fixed = is_used_as_value(search, file, candidate.procedure)

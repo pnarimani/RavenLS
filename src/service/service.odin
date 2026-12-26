@@ -41,7 +41,7 @@ Inactive_Code :: struct {
 	lingering: []Span,
 }
 
-Coroutine_Cause :: struct {
+Warning_Cause :: struct {
 	using span: Span,
 	path:       string,
 	version:    syntax.File_Id,
@@ -49,20 +49,20 @@ Coroutine_Cause :: struct {
 	message:    string,
 }
 
-Coroutine_Problem :: struct {
+Warning :: struct {
 	using span: Span,
 	message:    string,
 	is_hint:    bool,
-	causes:     []Coroutine_Cause,
+	causes:     []Warning_Cause,
 }
 
-Coroutine_Problems :: struct {
+Warnings :: struct {
 	file:     syntax.File_Id,
-	problems: []Coroutine_Problem,
+	problems: []Warning,
 }
 
 Host_Procedures :: struct {
-	coroutine_problems: proc(host: ^Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator: runtime.Allocator) -> Coroutine_Problems,
+	warnings: proc(host: ^Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator: runtime.Allocator) -> Warnings,
 	inactive_code:      proc(host: ^Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator: runtime.Allocator) -> Inactive_Code,
 	submit:             proc(host: ^Host, run: proc(data: rawptr, stop: ^cancellation.Token), data: rawptr, discard: proc(data: rawptr)),
 	submit_urgent:      proc(host: ^Host, run: proc(data: rawptr, stop: ^cancellation.Token), data: rawptr, discard: proc(data: rawptr), urgency: threads.Urgency),
@@ -85,11 +85,11 @@ inactive_code :: proc(host: ^Host, view: ^snapshot.View, path: string, stop: ^ca
 	return host.procedures.inactive_code(host, view, path, stop, allocator)
 }
 
-coroutine_problems :: proc(host: ^Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator := context.allocator) -> Coroutine_Problems {
-	if host.procedures.coroutine_problems == nil {
+warnings :: proc(host: ^Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator := context.allocator) -> Warnings {
+	if host.procedures.warnings == nil {
 		return {}
 	}
-	return host.procedures.coroutine_problems(host, view, path, stop, allocator)
+	return host.procedures.warnings(host, view, path, stop, allocator)
 }
 
 submit :: proc(host: ^Host, run: proc(data: ^$T, stop: ^cancellation.Token), data: ^T, discard: proc(data: ^T), urgency := threads.Urgency.Background) {

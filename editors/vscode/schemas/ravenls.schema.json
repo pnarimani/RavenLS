@@ -84,6 +84,11 @@
 			"description": "Warn about mistakes with coroutines, such as a defer that is skipped if the coroutine is stopped while it is paused. On unless set to false.",
 			"default": true
 		},
+		"warn_readonly_pointers": {
+			"type": "boolean",
+			"description": "Warn about pointer parameters that the procedure only reads, which can be passed by value. On unless set to false.",
+			"default": true
+		},
 		"check_delay": {
 			"description": "Milliseconds between the last edit and the start of the compiler, which finds the errors: one number, or one for each source of power. Unless set, 50 while the computer is plugged in and 150 on battery.",
 			"oneOf": [

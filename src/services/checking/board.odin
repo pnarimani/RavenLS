@@ -59,7 +59,7 @@ Entry :: struct {
 	found:          Problem_List,
 	elsewhere:      Problem_List,
 	greyed:         Problem_List,
-	coroutines:     Problem_List,
+	warnings:       Problem_List,
 	is_unconfirmed: bool,
 	shows_problems: bool,
 	published:      u64,
@@ -100,7 +100,7 @@ show_document :: proc(board: ^Board, file: ^syntax.File) {
 		carry_over(&entry.found.items, previous.text, file.text)
 		carry_over(&entry.elsewhere.items, previous.text, file.text)
 		carry_over(&expected, previous.text, file.text)
-		carry_over(&entry.coroutines.items, previous.text, file.text)
+		carry_over(&entry.warnings.items, previous.text, file.text)
 		stretch_over(&entry.greyed.items, previous.text, file.text)
 		move_related(board, previous, file)
 	}
@@ -128,7 +128,7 @@ close_document :: proc(board: ^Board, path: string) {
 	}
 	replace_list(board, &entry.parsed, begin_list(board))
 	replace_list(board, &entry.greyed, begin_list(board))
-	replace_list(board, &entry.coroutines, begin_list(board))
+	replace_list(board, &entry.warnings, begin_list(board))
 	entry.is_open = false
 	entry.is_unconfirmed = false
 	publish_entry(board, entry)
@@ -160,7 +160,7 @@ grey_out :: proc(board: ^Board, path: string, inactive: service.Inactive_Code, m
 	}
 }
 
-warn_about_coroutines :: proc(board: ^Board, path: string, found: service.Coroutine_Problems) {
+show_warnings :: proc(board: ^Board, path: string, found: service.Warnings) {
 	entry := board.entries[path]
 	if entry == nil || !entry.is_open || entry.file.id != found.file {
 		return
@@ -176,8 +176,8 @@ warn_about_coroutines :: proc(board: ^Board, path: string, found: service.Corout
 		severity := lsp.Diagnostic_Severity.Hint if problem.is_hint else .Warning
 		add_problem(&warned, {start = problem.start, end = problem.end, severity = severity, message = problem.message, related = related[:]})
 	}
-	is_unchanged := same_problems(warned.items[:], entry.coroutines.items[:]) && same_causes(warned.items[:], entry.coroutines.items[:])
-	replace_list(board, &entry.coroutines, warned)
+	is_unchanged := same_problems(warned.items[:], entry.warnings.items[:]) && same_causes(warned.items[:], entry.warnings.items[:])
+	replace_list(board, &entry.warnings, warned)
 	if !is_unchanged {
 		publish_entry(board, entry)
 	}
@@ -441,7 +441,7 @@ entry_for :: proc(board: ^Board, file: ^syntax.File) -> ^Entry {
 	entry.found = begin_list(board)
 	entry.elsewhere = begin_list(board)
 	entry.greyed = begin_list(board)
-	entry.coroutines = begin_list(board)
+	entry.warnings = begin_list(board)
 	board.entries[entry.path] = entry
 	return entry
 }
@@ -452,7 +452,7 @@ destroy_entry :: proc(board: ^Board, entry: ^Entry) {
 	arenas.release(&board.pool, entry.found.arena)
 	arenas.release(&board.pool, entry.elsewhere.arena)
 	arenas.release(&board.pool, entry.greyed.arena)
-	arenas.release(&board.pool, entry.coroutines.arena)
+	arenas.release(&board.pool, entry.warnings.arena)
 	syntax.release(entry.file)
 	delete(entry.path, board.allocator)
 	free(entry, board.allocator)
@@ -470,7 +470,7 @@ replace_file :: proc(entry: ^Entry, file: ^syntax.File) {
 move_to :: proc(entry: ^Entry, file: ^syntax.File) {
 	carry_over(&entry.found.items, entry.file.text, file.text)
 	carry_over(&entry.elsewhere.items, entry.file.text, file.text)
-	carry_over(&entry.coroutines.items, entry.file.text, file.text)
+	carry_over(&entry.warnings.items, entry.file.text, file.text)
 	replace_file(entry, file)
 }
 
@@ -585,7 +585,7 @@ same_problems :: proc(a, b: []compiler.Problem) -> bool {
 move_related :: proc(board: ^Board, old, new: ^syntax.File) {
 	edits := edits_between(old.text, new.text)
 	for _, entry in board.entries {
-		for problems in ([][]compiler.Problem{entry.found.items[:], entry.elsewhere.items[:], entry.coroutines.items[:]}) {
+		for problems in ([][]compiler.Problem{entry.found.items[:], entry.elsewhere.items[:], entry.warnings.items[:]}) {
 			for &problem in problems {
 				move_places(&problem, edits, old, new)
 			}
@@ -652,7 +652,7 @@ visible_problems :: proc(entry: ^Entry) -> []compiler.Problem {
 			append(&shown, problem)
 		}
 	}
-	append(&shown, ..entry.coroutines.items[:])
+	append(&shown, ..entry.warnings.items[:])
 	append(&shown, ..entry.greyed.items[:])
 	slice.stable_sort_by(shown[:], proc(a, b: compiler.Problem) -> bool {
 		return a.start < b.start

@@ -219,16 +219,16 @@ closing_a_document_ends_the_greying :: proc(t: ^testing.T) {
 }
 
 @(private = "file")
-warn :: proc(trial: ^Board_Trial, source: string, causes: []service.Coroutine_Cause = nil, file_id := Maybe(syntax.File_Id){}) {
+warn :: proc(trial: ^Board_Trial, source: string, causes: []service.Warning_Cause = nil, file_id := Maybe(syntax.File_Id){}) {
 	context.allocator = context.temp_allocator
 	marked, problem := testkit.parse_markers(source)
 	testing.expect_value(trial.t, problem, "")
-	problems := make([dynamic]service.Coroutine_Problem)
+	problems := make([dynamic]service.Warning)
 	for range in marked.ranges {
-		append(&problems, service.Coroutine_Problem{{range.start, range.end}, range.message, range.label == "hint", causes})
+		append(&problems, service.Warning{{range.start, range.end}, range.message, range.label == "hint", causes})
 	}
 	path := "/game/main.odin"
-	checking.warn_about_coroutines(&trial.board, path, {file_id.? or_else trial.current[path].id, problems[:]})
+	checking.show_warnings(&trial.board, path, {file_id.? or_else trial.current[path].id, problems[:]})
 }
 
 @(test)
@@ -262,7 +262,7 @@ the_place_of_the_pause_is_shown_with_the_warning :: proc(t: ^testing.T) {
 	type_version(&trial, 1, code)
 	file := trial.current["/game/main.odin"]
 	at := strings.index(code, "wait()")
-	causes := []service.Coroutine_Cause{{{at, at + 6}, file.path, file.id, {uri = file.uri}, "can pause here"}}
+	causes := []service.Warning_Cause{{{at, at + 6}, file.path, file.id, {uri = file.uri}, "can pause here"}}
 	warn(&trial, "package game\n<warning: skipped|defer a()|>\nwait()\n", causes)
 	testing.expect_value(t, len(trial.published), 1)
 	related := trial.last.diagnostics[0].related_information
