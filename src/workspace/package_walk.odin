@@ -137,10 +137,9 @@ visit_folder :: proc(walk: ^Package_Walk, directory: string) -> (holds_code: boo
 		if strings.has_prefix(entry.name, ".") {
 			continue
 		}
-		#partial switch type_of_entry(directory, entry) {
-		case .Regular:
+		if is_file_entry(directory, entry) {
 			holds_code ||= strings.has_suffix(entry.name, ".odin")
-		case .Directory:
+		} else if type_of_entry(directory, entry) == .Directory {
 			path := path_of_entry(directory, entry, context.temp_allocator)
 			is_skipped := is_excluded_folder(walk.excluded, entry.name, path)
 			append(&walk.skipped if is_skipped else &walk.waiting, strings.clone(path, walk.allocator))
