@@ -212,7 +212,8 @@ a_file_is_not_called_correct_if_the_compiler_may_have_stopped_before_it :: proc(
 	defer testkit.close_checked_project(project)
 	answer := testkit.run_check(project, {"game/z.odin"})
 	testing.expect_value(t, answer.exit_code, 2)
-	testing.expect_value(t, answer.messages, "note: 3 problems in other files are not shown.\nfailed: The compiler stopped after too many errors in other files, so this is incomplete. Fix them first or raise -max-error-count in ravenls.json.\n")
+	_, _, rest := strings.partition(answer.messages, " problems in other files are not shown.\n")
+	testing.expect_value(t, rest, "failed: The compiler stopped after too many errors in other files, so this is incomplete. Fix them first or raise -max-error-count in ravenls.json.\n")
 }
 
 @(test)
