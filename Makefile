@@ -19,7 +19,7 @@ define check_test_names
 	done)
 endef
 
-.PHONY: all debug release check-references unit integration e2e test libraries asan asan-probe asan-unit asan-integration asan-e2e tsan tsan-unit tsan-integration tsan-e2e bench semantics editors canned-server nvim-test vscode-test vsix jetbrains-test jetbrains-zip clean
+.PHONY: all debug release spall bench-spall check-references unit integration e2e test libraries asan asan-probe asan-unit asan-integration asan-e2e tsan tsan-unit tsan-integration tsan-e2e bench semantics editors canned-server nvim-test vscode-test vsix jetbrains-test jetbrains-zip clean
 
 all: debug test asan tsan bench
 
@@ -33,6 +33,12 @@ debug: | bin
 
 release: | bin
 	$(ODIN) build src $(VET) -o:speed -out:bin/ravenls
+
+spall: | bin
+	$(ODIN) build src $(VET) -o:speed -define:SPALL=true -out:bin/ravenls-spall
+
+bench-spall: | bin
+	$(ODIN) build bench $(VET) -o:speed -define:SPALL=true -out:bin/bench-spall
 
 check-references:
 	@! grep -rnE 'syntax\.retain\(' src/features src/refactor src/request src/usages || { echo "code that answers a request takes no references: use request.keep or request.adopt"; exit 1; }

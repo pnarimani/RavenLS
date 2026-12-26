@@ -6,6 +6,7 @@ import "check"
 import "features"
 import "server"
 import "services"
+import "trace"
 
 main :: proc() {
 	if len(os.args) > 1 && os.args[1] == "--version" {
@@ -13,9 +14,15 @@ main :: proc() {
 		return
 	}
 	if len(os.args) > 1 && os.args[1] == "check" {
-		os.exit(check_project(os.args[2:]))
+		trace.start()
+		exit_code := check_project(os.args[2:])
+		trace.finish()
+		os.exit(exit_code)
 	}
-	os.exit(server.run_stdio(features.ALL, services.ALL))
+	trace.start()
+	exit_code := server.run_stdio(features.ALL, services.ALL)
+	trace.finish()
+	os.exit(exit_code)
 }
 
 @(private = "file")
