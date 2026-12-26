@@ -6,6 +6,7 @@ import "../testkit"
 import "core:encoding/json"
 import "core:fmt"
 import format "core:odin/tool-format"
+import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:testing"
@@ -33,7 +34,7 @@ read_problems :: proc(t: ^testing.T, source: testkit.Marked_Source, more_lines: 
 	problems := make([]compiler.Problem, len(report.errors))
 	files := compiler.Code_Lookup {
 		find = proc(data: rawptr, path: string) -> (code: string, ok: bool) {
-			return "package game\n\nheal :: proc() {}\n", path == "/game/größe (1)/player.odin"
+			return "package game\n\nheal :: proc() {}\n", testkit.slashed(path, context.temp_allocator) == "/game/größe (1)/player.odin"
 		},
 	}
 	for reported, i in report.errors {
@@ -111,7 +112,7 @@ other_places_become_related_locations :: proc(t: ^testing.T) {
 	if testing.expect_value(t, len(problems[0].related), 2) {
 		code := "package game\n\nheal :: proc() {}\n"
 		for related in problems[0].related {
-			testing.expect_value(t, related.path, "/game/größe (1)/player.odin")
+			testing.expect_value(t, testkit.slashed(related.path, context.temp_allocator), "/game/größe (1)/player.odin")
 			testing.expect_value(t, code[related.start:related.end], "heal")
 		}
 		testing.expect_value(t, problems[0].related[0].message, "here")
@@ -171,7 +172,7 @@ the_callers_of_a_generic_procedure_become_related_locations :: proc(t: ^testing.
 	testing.expect_value(t, problems[0].message, "Operator '+' is not allowed\ninstantiated as 'add($T=string)'\n\t/game/gone.odin(3:1) instantiated as 'add($T=string)'")
 	if testing.expect_value(t, len(problems[0].related), 1) {
 		related := problems[0].related[0]
-		testing.expect_value(t, related.path, "/game/größe (1)/player.odin")
+		testing.expect_value(t, testkit.slashed(related.path, context.temp_allocator), "/game/größe (1)/player.odin")
 		testing.expect_value(t, related.message, "instantiated as 'add($T=string)'")
 		code := "package game\n\nheal :: proc() {}\n"
 		testing.expect_value(t, code[related.start:related.end], "heal")
@@ -204,4 +205,15 @@ a <error: Not allowed|+|> b
 pla<error: Unexpected|y|>er
 names<error: Not a map|[|>0]
 `)
+}
+
+@(test)
+reported_paths_are_written_the_way_this_system_writes_them :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	source, malformed := testkit.parse_markers("<error: Redeclaration|name|>")
+	testing.expect_value(t, malformed, "")
+	report, ok := compiler.read_report(compiler_output("/game/main.odin", source))
+	testing.expect(t, ok, "the report is unreadable")
+	expected, _ := os.clean_path("/game/main.odin", context.temp_allocator)
+	testing.expect_value(t, report.errors[0].pos.file, expected)
 }
