@@ -16,6 +16,7 @@ Finding :: struct {
 	name:       string,
 	procedure:  int,
 	parameter:  int,
+	index:      int,
 }
 
 find :: proc(search: ^usages.Search, file: ^syntax.File, start := 0, end := max(int), stop: ^cancellation.Token = nil) -> []Finding {
@@ -24,17 +25,17 @@ find :: proc(search: ^usages.Search, file: ^syntax.File, start := 0, end := max(
 	}
 	candidates := candidates_in(usages.session_for(search, file), file, start, end)
 	findings := make([dynamic]Finding, 0, len(candidates))
-	fixed := make(map[int]bool)
+	given := make(map[int]Given)
 	for candidate in candidates {
 		if stop != nil && cancellation.is_cancelled(stop) {
 			return nil
 		}
-		is_fixed, is_known := fixed[candidate.procedure]
+		outside, is_known := given[candidate.procedure]
 		if !is_known {
-			is_fixed = is_used_as_value(search, file, candidate.procedure)
-			fixed[candidate.procedure] = is_fixed
+			outside = given_from_outside(search, file, candidate.procedure)
+			given[candidate.procedure] = outside
 		}
-		if !is_fixed {
+		if !outside.is_fixed && !slice.contains(outside.needed, candidate.index) {
 			append(&findings, candidate)
 		}
 	}
@@ -122,7 +123,7 @@ named_procedure :: proc(stack: []^ast.Node, literal: ^ast.Proc_Lit) -> (declarat
 	return
 }
 
-@(private = "file")
+@(private)
 keeps_its_own_signature :: proc(declaration: ^ast.Value_Decl, literal: ^ast.Proc_Lit) -> bool {
 	if literal.body == nil || literal.type == nil || literal.type.params == nil {
 		return false
@@ -154,7 +155,9 @@ has_syntax_error :: proc(file: ^syntax.File, declaration: ^ast.Value_Decl) -> bo
 
 @(private = "file")
 judge :: proc(search: ^Candidates, declaration: ^ast.Value_Decl, literal: ^ast.Proc_Lit, procedure: ^ast.Ident) {
+	index := -1
 	for field in literal.type.params.list {
+		index += len(field.names)
 		if field.type == nil || field.default_value != nil || .Using in field.flags {
 			continue
 		}
@@ -162,7 +165,7 @@ judge :: proc(search: ^Candidates, declaration: ^ast.Value_Decl, literal: ^ast.P
 		if !is_pointer || pointer.elem == nil || declares_a_type(pointer.elem) {
 			continue
 		}
-		for expression in field.names {
+		for expression, i in field.names {
 			name, is_named := expression.derived.(^ast.Ident)
 			if !is_named || name.name == "_" || name.pos.offset > search.end || field.type.end.offset < search.start {
 				continue
@@ -181,6 +184,7 @@ judge :: proc(search: ^Candidates, declaration: ^ast.Value_Decl, literal: ^ast.P
 				name      = name.name,
 				procedure = procedure.pos.offset,
 				parameter = name.pos.offset,
+				index     = index - len(field.names) + 1 + i,
 			})
 		}
 	}

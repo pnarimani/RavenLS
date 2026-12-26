@@ -24,6 +24,7 @@ Writing to something that the value only points to, such as `node.next.value = 1
 
 - The procedure is used as a value, such as a callback, so its signature is given.
 - The signature is fixed from outside: foreign procedures, `"c"` and other conventions, and attributes such as `@(export)` or `@(test)`.
+- Another variant of the procedure, in a `when` branch or a file for another platform, needs the pointer or is not written out as a procedure.
 - The type cannot be passed by value usefully: `rawptr`, `[^]T`, `^$T`, structs without fields and `#no_copy` structs.
 - The parameter has a default value or `using`, or the code is in a library.
 - Something is unknown, such as a name or a type in half-typed code.

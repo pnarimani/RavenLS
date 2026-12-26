@@ -601,3 +601,91 @@ shadowed :: proc(<warning: passed as 'Player'|player: ^Player|>) {
 }
 `)
 }
+
+@(test)
+a_variant_that_needs_the_pointer_keeps_it_for_every_variant :: proc(t: ^testing.T) {
+	expect_no_readonly_pointers(t, `
+package main
+
+File :: struct {
+	size: int,
+}
+
+when ODIN_OS == .Windows {
+	flush :: proc(file: ^File) {
+		file.size = 0
+	}
+} else {
+	flush :: proc(other: ^File) {}
+}
+`)
+	expect_readonly_pointers(t, `
+package main
+
+File :: struct {
+	size: int,
+}
+
+when ODIN_OS == .Windows {
+	flush :: proc(<warning: passed as 'File'|file: ^File|>) {}
+} else {
+	flush :: proc(<warning: passed as 'File'|file: ^File|>) {}
+}
+`)
+}
+
+@(test)
+variants_in_other_files_and_shapes_are_compared_too :: proc(t: ^testing.T) {
+	expect_no_readonly_pointers(t, `
+=== io_linux.odin
+package main
+
+flush :: proc(<|>file: ^File) {}
+=== io_windows.odin
+package main
+
+flush :: proc(file: ^File) {
+	file.size = 0
+}
+=== main.odin
+package main
+
+File :: struct {
+	size: int,
+}
+`)
+	expect_no_readonly_pointers(t, `
+package main
+
+File :: struct {
+	size: int,
+}
+
+when ODIN_OS == .Windows {
+	flush :: proc(file: ^File) {}
+} else {
+	foreign import libc "system:c"
+
+	foreign libc {
+		flush :: proc(file: ^File) ---
+	}
+}
+`)
+	expect_no_readonly_pointers(t, `
+package main
+
+File :: struct {
+	size: int,
+}
+
+reset :: proc(file: ^File) {
+	file.size = 0
+}
+
+when ODIN_OS == .Windows {
+	flush :: proc(file: ^File) {}
+} else {
+	flush :: reset
+}
+`)
+}
