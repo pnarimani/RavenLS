@@ -118,6 +118,12 @@ code_of :: proc(document: ^Document) -> string {
 	return text.content(document.buffer)
 }
 
+offset_of :: proc(document: ^Document, place: Place) -> int {
+	start := strings.index(code_of(document), place.code)
+	fmt.assertf(start >= 0, "%s has no %q", place.path, place.code)
+	return start + strings.index(place.code, place.name)
+}
+
 position_in :: proc(document: ^Document, offset: int) -> lsp.Position {
 	return text.position_at(code_of(document), document.buffer.lines[:], offset, .Utf16)
 }

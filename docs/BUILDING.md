@@ -46,9 +46,11 @@ The Neovim configuration needs no build.
 | `make test` | Unit, integration and end-to-end tests |
 | `make unit ONLY=unit_tests.some_test` | One test. `integration` and `e2e` work the same way |
 | `make asan`, `make tsan` | The tests with the address or thread sanitizer |
-| `make bench` | [What a user of RavenLS waits for](PERFORMANCE.md#measuring), in about half a minute. Fails when a limit is missed |
+| `make bench` | Works in the code of RavenLS as somebody in an editor would, and fails when an answer takes too long. Close other programs first |
 | `make bench ONLY='type\|search'` | Only the parts whose name contains one of these |
 | `make all` | A debug build and all of the above |
+| `make spall` | `bin/ravenls-spall`, a server that writes a trace for [Spall](https://gravitymoth.com/spall/). `RAVENLS_BINARY=bin/ravenls-spall bin/bench type` traces a part of the benchmark |
+| `make trace-report` | `bin/trace-report`, which shows such a trace as text. `--help` explains it |
 | `make libraries` | Formats all of `base`, `core` and `vendor` and checks the result |
 | `make semantics` | Compares what names mean to RavenLS and to the compiler |
 | `make editors` | Builds the plugins and tests the server in all three editors |

@@ -2,24 +2,14 @@
 
 RavenLS is a language server for Odin, written in Odin. [docs/BUILDING.md](docs/BUILDING.md) has the build and test commands.
 
-## Performance targets
+## Performance
 
-Speed comes first, and memory follows the computer. The targets are per server process, and one server runs for each open project.
+Speed comes first, and memory follows the computer. One server runs for each open project.
 
-| What | Target |
-|---|---|
-| Re-parse a 5,000-line file after a keystroke | under 2 ms |
-| Completion, hover, go to definition | under 5 ms, fake methods under 8 ms |
-| First request after start | under 10 ms |
-| Any of these while memory is low | under 20 ms |
-| Compiler errors after an edit, small package | under 200 ms while plugged in and 300 ms on battery, including the pause after typing |
-| Library index ready after start | under 200 ms |
-| Workspace symbol search | under 10 ms |
-| Caches with plenty of memory | an eighth of the computer's memory, at least 512 MB and at most 4 GB; files may take twice their share during a large search |
-| Memory while it is low | under 300 MB |
-| Memory while it is critical | the index, open files and what requests use right now |
-
-`make bench` fails if a limit is missed. It works on a fixed commit of this repository with the real server, as somebody in an editor would. A new feature that people wait for needs an action in `bench`.
+- `make bench` fails if a limit is missed. It uses the real server as somebody in an editor would, on a fixed commit of this repository.
+- The limits are in [bench/limits.odin](bench/limits.odin) and nowhere else. Never write them, or results, into documents.
+- Every action is measured at the slowest places in our code, which are in [bench/places.odin](bench/places.odin). Look for them again when `PROJECT` there changes.
+- A new feature that people wait for needs an action in `bench`.
 
 ## Architecture
 

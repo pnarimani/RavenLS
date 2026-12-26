@@ -1,7 +1,6 @@
 package bench
 
 import "../src/lsp"
-import "../src/machine"
 import "../src/threads"
 import "../src/workspace"
 import "core:fmt"
@@ -9,39 +8,16 @@ import "core:os"
 import "core:strings"
 import "core:time"
 
-FIRST_REQUEST :: 10 * time.Millisecond
-QUICK :: 5 * time.Millisecond
-MEMBERS :: 8 * time.Millisecond
-HELPFUL :: 10 * time.Millisecond
-WHOLE_FILE :: 20 * time.Millisecond
-LARGE_PACKAGE :: 500 * time.Millisecond
-LOW_MEMORY :: 20 * time.Millisecond
-MOST_WHILE_LOW :: 300 << 20
-STARTS :: 5
+TIMES :: 5
 BUSY_CORES :: 2.0
 LISTENING :: 150 * time.Millisecond
 LISTENED :: 3
 
-PROJECT :: "be9d4cebda8ba53b8dc51e574dcb908ae41ac418"
+READ, TYPE, TYPE_ELSEWHERE :: "read code", "type code", "type code for another platform"
+MISTAKES, SYMBOLS, FORMAT :: "make mistakes", "search for symbols", "format"
 
-FILES := []string {
-	"src/syntax/parser/parser.odin",
-	"src/sema/call.odin",
-	"src/features/completion/methods.odin",
-	"src/workspace/settings.odin",
-	"src/server/documents.odin",
-	"src/format/columns.odin",
-	"src/compiler/graph.odin",
-	"src/refactor/plan.odin",
-}
-
-DECLARATIONS := []Declaration {
-	{"src/syntax/file.odin", "File", 100},
-	{"src/syntax/file.odin", "tree", 40},
-	{"src/request/request.odin", "Context", 60},
-	{"src/trace/trace.odin", "zone", 60},
-	{"src/workspace/settings.odin", "Settings", 25},
-}
+@(private = "file")
+PARTS_OF_WORK := []string{READ, TYPE, TYPE_ELSEWHERE, MISTAKES, SYMBOLS, FORMAT}
 
 Run :: struct {
 	binary, directory, chosen: string,
@@ -69,11 +45,14 @@ main :: proc() {
 	if begins("open a project") {
 		open_projects()
 	}
-	if is_any_chosen({"type", "read", "make mistakes", "search", "format"}) {
+	if begins("search the project for the first time") {
+		search_at_first()
+	}
+	if is_any_chosen(PARTS_OF_WORK) {
 		editor := start_editor(run.binary, "plenty", run.directory)
 		wait_for_index(editor)
 		work(editor)
-		show_memory("the most memory it took", most_memory_of(editor.server.process), memory_for_plenty())
+		show_memory("the most memory it took", most_memory_of(editor.server.process), most_while_plenty())
 		close_editor(editor)
 	}
 	if begins("work while memory is low") {
@@ -178,28 +157,19 @@ show_memory :: proc(name: string, taken, limit: int) {
 }
 
 @(private = "file")
-memory_for_plenty :: proc() -> int {
-	total := machine.THIS.read(nil).total_memory
-	return clamp(total / 8, machine.LEAST_FOR_CACHES, machine.MOST_FOR_CACHES)
-}
-
-@(private = "file")
 new_action :: proc(name: string, limit: time.Duration) -> ^Action {
 	return new_clone(Action{name = name, limit = limit})
 }
 
-keep_example :: proc(action: ^Action, place, wanted: string, reply: Reply) {
-	if action.example == "" {
-		action.example = fmt.aprintf("%q in %q: %s", wanted, place, reply.body[:min(len(reply.body), 200)])
-	}
-}
-
 @(private = "file")
 wait_for_index :: proc(editor: ^Editor) -> (arrived: time.Tick) {
+	document := open_document(editor, RARELY_USED.path)
+	defer close_document(document)
+	params := lsp.Rename_Params{{document.uri}, position_in(document, offset_of(document, RARELY_USED)), "renamed"}
 	for {
-		reply, ok := wait_for_reply(editor.server, ask(editor.server, "workspace/symbol", lsp.Workspace_Symbol_Params{"Semantic_Tokens_Delta"}))
+		reply, ok := wait_for_reply(editor.server, ask(editor.server, "textDocument/rename", params))
 		fmt.assertf(ok, "the index was never ready")
-		if strings.contains(reply.body, `"name":"Semantic_Tokens_Delta"`) {
+		if is_answered(reply) {
 			return reply.arrived
 		}
 		time.sleep(time.Millisecond)
@@ -208,21 +178,21 @@ wait_for_index :: proc(editor: ^Editor) -> (arrived: time.Tick) {
 
 @(private = "file")
 open_projects :: proc() {
-	coloured := new_action("start the server, until the open file is coloured", 100 * time.Millisecond)
+	coloured := new_action("start the server, until the open file is coloured", START)
 	hover := new_action("hover at once in the new window", FIRST_REQUEST)
-	indexed := new_action("start the server, until every symbol can be found", 200 * time.Millisecond)
-	for _ in 0 ..< STARTS {
+	indexed := new_action("start the server, until everything can be renamed", INDEX)
+	for _ in 0 ..< TIMES {
 		editor := start_editor(run.binary, "plenty", run.directory)
 		server := editor.server
-		document := open_document(editor, FILES[0])
-		name := names_in(code_of(document), 1, context.temp_allocator)[0]
+		place := DEFINED[0]
+		document := open_document(editor, place.path)
 		asked := time.tick_now()
-		hover_id := ask_at(document, "textDocument/hover", name.offset)
+		hover_id := ask_for_hover(document, offset_of(document, place))
 		colours_id := ask_for_colours(document)
 		hovered, _ := wait_for_reply(server, hover_id)
-		record(hover, elapsed_since(hovered, asked), is_filled(hovered))
+		record_answer(hover, elapsed_since(hovered, asked), is_filled(hovered), place, hovered)
 		colours, _ := wait_for_reply(server, colours_id)
-		record(coloured, elapsed_since(colours, server.started), is_filled(colours))
+		record_answer(coloured, elapsed_since(colours, server.started), is_filled(colours), place, colours)
 		record(indexed, time.tick_diff(server.started, wait_for_index(editor)), true)
 		close_document(document)
 		close_editor(editor)
@@ -232,45 +202,50 @@ open_projects :: proc() {
 }
 
 @(private = "file")
-work :: proc(editor: ^Editor) {
-	if begins("read code") {
-		reading := Reading {
-			open       = new_action("open a file, until it is coloured", WHOLE_FILE),
-			hover      = new_action("hover over a name", QUICK),
-			definition = new_action("find the definition of a name", QUICK),
-			jump       = new_action("go to a definition, until that file is coloured", 15 * time.Millisecond),
-			cursor     = new_action("move the cursor, until the light bulb shows", HELPFUL),
+search_at_first :: proc() {
+	find := new_action("find every use of our most used type", SEARCH)
+	rename := new_action("rename it everywhere", SEARCH)
+	for _ in 0 ..< TIMES {
+		for action in ([]^Action{find, rename}) {
+			editor := start_editor(run.binary, "plenty", run.directory)
+			wait_for_index(editor)
+			find_uses(editor, action, MOST_USED, "" if action == find else "Renamed_File")
+			close_editor(editor)
 		}
-		read_files(editor, reading, FILES, 15)
-		show(reading.open, reading.hover, reading.definition, reading.jump, reading.cursor)
 	}
-	if begins("type code") {
-		typing := new_typing(QUICK, MEMBERS, HELPFUL, WHOLE_FILE)
-		type_statements(editor, typing, FILES[:4], 3)
-		show(typing.names, typing.members, typing.parameters, typing.colours, typing.bulb)
+	show(find, rename)
+}
+
+@(private = "file")
+work :: proc(editor: ^Editor) {
+	if begins(READ) {
+		open := new_action("open our largest file, until it is coloured", WHOLE_FILE)
+		jump := new_action("go to a definition in a large library file", JUMP)
+		open_files(editor, open, LARGEST_FILE, TIMES)
+		go_to_definitions(editor, jump, IN_LARGE_LIBRARY, TIMES)
+		show(open, jump)
+		ask_questions(editor, QUICK, HELPFUL, TIMES)
 	}
-	if begins("make mistakes") {
-		is_plugged_in := machine.THIS.read(nil).power != .Battery
-		limit := 200 * time.Millisecond if is_plugged_in else 300 * time.Millisecond
-		shown := new_action("a mistake in a small package, until it is underlined", limit)
-		gone := new_action("its correction, until the underline is gone", limit)
-		make_mistakes(editor, shown, gone, "src/features/hover/hover.odin", 5)
-		shown_in_large := new_action("a mistake in our largest package, until underlined", LARGE_PACKAGE)
-		gone_in_large := new_action("its correction, until the underline is gone", LARGE_PACKAGE)
-		make_mistakes(editor, shown_in_large, gone_in_large, "src/sema/call.odin", 5)
-		show(shown, gone, shown_in_large, gone_in_large)
+	if begins(TYPE) {
+		type_statements(editor, TYPED, QUICK, MEMBERS, HELPFUL, WHOLE_FILE)
 	}
-	if begins("search") {
-		symbols := new_action("search for a symbol, letter by letter", HELPFUL)
-		search_symbols(editor, symbols, {"parse_file", "Settings", "limits_for"})
-		find := new_action("find every use of a name", time.Second)
-		rename := new_action("rename it everywhere", time.Second)
-		find_and_rename(editor, find, rename, DECLARATIONS)
-		show(symbols, find, rename)
+	if begins(TYPE_ELSEWHERE) {
+		type_statements(editor, TYPED_FOR_ANOTHER_PLATFORM, QUICK, MEMBERS, HELPFUL, WHOLE_FILE)
 	}
-	if begins("format") {
-		tidied := new_action("format an untidy file", HELPFUL)
-		format_untidy_files(editor, tidied, FILES)
+	if begins(MISTAKES) {
+		shown := new_action("a mistake in our largest package, until underlined", MISTAKE)
+		gone := new_action("its correction, until the underline is gone", MISTAKE)
+		make_mistakes(editor, shown, gone, MISTAKEN, TIMES)
+		show(shown, gone)
+	}
+	if begins(SYMBOLS) {
+		symbols := new_action("type two letters that many symbols contain", HELPFUL)
+		search_symbols(editor, symbols, SEARCHED, TIMES)
+		show(symbols)
+	}
+	if begins(FORMAT) {
+		tidied := new_action("format our largest file without its indentation", HELPFUL)
+		format_files(editor, tidied, LARGEST_FILE, TIMES)
 		show(tidied)
 	}
 }
@@ -279,28 +254,37 @@ work :: proc(editor: ^Editor) {
 work_with_low_memory :: proc() {
 	editor := start_editor(run.binary, "low", run.directory)
 	wait_for_index(editor)
-	typing := new_typing(LOW_MEMORY, LOW_MEMORY, LOW_MEMORY, LOW_MEMORY)
-	reading := Reading {
-		hover      = new_action("hover over a name", LOW_MEMORY),
-		definition = new_action("find the definition of a name", LOW_MEMORY),
-		cursor     = new_action("move the cursor, until the light bulb shows", LOW_MEMORY),
-	}
-	find := new_action("find every use of a name", time.Second)
-	read_files(editor, reading, FILES, 5)
-	type_statements(editor, typing, FILES[:1], 3)
-	find_and_rename(editor, find, nil, DECLARATIONS[:2])
-	show(reading.hover, reading.definition, reading.cursor, typing.names, typing.members, find)
+	find := new_action("find every use of our most used type", SEARCH)
+	find_uses(editor, find, MOST_USED)
+	show(find)
+	ask_questions(editor, LOW_MEMORY, LOW_MEMORY, TIMES)
+	type_statements(editor, TYPED[:2], LOW_MEMORY, LOW_MEMORY, LOW_MEMORY, LOW_MEMORY)
 	show_memory("the most memory it took", most_memory_of(editor.server.process), MOST_WHILE_LOW)
 	close_editor(editor)
 }
 
 @(private = "file")
-new_typing :: proc(names, members, helpful, whole_file: time.Duration) -> Typing {
-	return {
+ask_questions :: proc(editor: ^Editor, quick, helpful: time.Duration, times: int) {
+	hover := new_action("edit, then hover over a name", quick)
+	definition := new_action("edit, then find the definition of a name", quick)
+	bulb := new_action("edit, until the light bulb shows", helpful)
+	ask_after_edits(editor, hover, ask_for_hover, HOVERED, times)
+	ask_after_edits(editor, definition, ask_for_definition, DEFINED, times)
+	ask_after_edits(editor, bulb, ask_for_light_bulb, LIT, times)
+	show(hover, definition, bulb)
+}
+
+@(private = "file")
+type_statements :: proc(editor: ^Editor, statements: []Place, names, members, helpful, whole_file: time.Duration) {
+	typing := Typing {
 		names      = new_action("type a name, until it is offered", names),
 		members    = new_action("type a member after a dot, until it is offered", members),
 		parameters = new_action("type ( or a comma, until the parameters show", helpful),
 		colours    = new_action("finish a word, until the colours are right", whole_file),
 		bulb       = new_action("finish a word, until the light bulb shows", helpful),
 	}
+	for statement in statements {
+		type_statement(editor, typing, statement)
+	}
+	show(typing.names, typing.members, typing.parameters, typing.colours, typing.bulb)
 }

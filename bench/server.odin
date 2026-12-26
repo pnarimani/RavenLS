@@ -113,8 +113,8 @@ tell :: proc(server: ^Server, method: string, params: any) {
 	send(server, lsp.encode_notification(method, params, context.temp_allocator))
 }
 
-wait_for_reply :: proc(server: ^Server, id: i64) -> (reply: Reply, ok: bool) {
-	deadline := time.tick_add(time.tick_now(), LONGEST_WAIT)
+wait_for_reply :: proc(server: ^Server, id: i64, timeout := LONGEST_WAIT) -> (reply: Reply, ok: bool) {
+	deadline := time.tick_add(time.tick_now(), timeout)
 	sync.guard(&server.mutex)
 	for {
 		reply = server.replies[id]

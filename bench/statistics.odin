@@ -34,6 +34,13 @@ record :: proc(action: ^Action, elapsed: time.Duration, is_right: bool) {
 	}
 }
 
+record_answer :: proc(action: ^Action, elapsed: time.Duration, is_right: bool, place: Place, reply: Reply) {
+	if !is_right && action.example == "" {
+		action.example = fmt.aprintf("%q in %q of %s: %s", place.name, place.code, place.path, reply.body[:min(len(reply.body), 200)])
+	}
+	record(action, elapsed, is_right)
+}
+
 summarize :: proc(action: Action) -> (summary: Summary) {
 	asked := len(action.samples) + action.wrong
 	if len(action.samples) == 0 || action.wrong * 100 > asked * MOST_WRONG_PERCENT {

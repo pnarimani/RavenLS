@@ -1,14 +1,20 @@
 package bench
 
+import "core:odin/tokenizer"
 import "core:strings"
 import "core:time"
 
 BETWEEN_KEYS :: 20 * time.Millisecond
-AFTER_A_WORD :: 60 * time.Millisecond
+QUICK_TYPIST :: 60 * time.Millisecond
 LETTERS_THAT_SAY_ENOUGH :: 3
 
 Typing :: struct {
 	members, names, parameters, colours, bulb: ^Action,
+}
+
+@(private = "file")
+Span :: struct {
+	start, end: int,
 }
 
 @(private = "file")
@@ -20,36 +26,29 @@ Expected :: struct {
 	typed:  int,
 }
 
-type_statements :: proc(editor: ^Editor, typing: Typing, paths: []string, count: int) {
-	for path in paths {
-		document := open_document(editor, path)
-		colours, _ := wait_for_reply(editor.server, ask_for_colours(document))
-		remember_colours(document, colours)
-		wait_for_everything(editor.server)
-		for statement in statements_in(code_of(document), count, context.allocator) {
-			type_statement(document, typing, statement)
-			wait_for_everything(editor.server)
-			free_all(context.temp_allocator)
-		}
-		close_document(document)
-	}
-}
-
-@(private = "file")
-type_statement :: proc(document: ^Document, typing: Typing, statement: Span) {
-	server := document.editor.server
-	line := strings.clone(code_of(document)[statement.start:statement.end], context.temp_allocator)
+type_statement :: proc(editor: ^Editor, typing: Typing, statement: Place) {
+	server := editor.server
+	document := open_document(editor, statement.path)
+	defer close_document(document)
+	start := offset_of(document, statement)
+	line := statement.code
+	colours, _ := wait_for_reply(server, ask_for_colours(document))
+	remember_colours(document, colours)
+	wait_for_everything(server)
 	words := offered_words(line, context.temp_allocator)
 	expected := make([dynamic]Expected, context.temp_allocator)
-	replace(document, statement.start, statement.end, "")
+	replace(document, start, start + len(line), "")
 
 	popup: i64
 	next := time.tick_now()
 	for i in 0 ..< len(line) {
 		wait_until(next)
-		next = time.tick_add(next, BETWEEN_KEYS if is_letter(line[i]) else AFTER_A_WORD)
+		if popup != 0 {
+			_, _ = wait_for_reply(server, popup, QUICK_TYPIST - BETWEEN_KEYS)
+		}
+		next = time.tick_add(time.tick_now(), BETWEEN_KEYS if is_letter(line[i]) else QUICK_TYPIST)
 		letter := line[i]
-		offset := statement.start + i
+		offset := start + i
 		key := time.tick_now()
 		replace(document, offset, offset, line[i:i + 1])
 		if is_letter(letter) {
@@ -107,11 +106,10 @@ type_statement :: proc(document: ^Document, typing: Typing, statement: Span) {
 		if each.action == typing.colours {
 			remember_colours(document, reply)
 		}
-		if !is_right {
-			keep_example(each.action, line, each.wanted, reply)
-		}
-		record(each.action, elapsed_since(reply, each.key), is_right)
+		record_answer(each.action, elapsed_since(reply, each.key), is_right, {statement.path, line, each.wanted}, reply)
 	}
+	wait_for_everything(server)
+	free_all(context.temp_allocator)
 }
 
 @(private = "file")
@@ -162,5 +160,50 @@ wait_until :: proc(moment: time.Tick) {
 			return
 		}
 		time.sleep(remaining)
+	}
+}
+
+@(private = "file")
+offered_words :: proc(line: string, allocator := context.allocator) -> []Span {
+	tokens := tokens_of(line)
+	declared_until := 0
+	depth := 0
+	for token in tokens {
+		#partial switch token.kind {
+		case .Open_Paren, .Open_Bracket:
+			depth += 1
+		case .Close_Paren, .Close_Bracket:
+			depth -= 1
+		case .Colon:
+			if depth == 0 {
+				declared_until = token.pos.offset
+			}
+		}
+	}
+	words := make([dynamic]Span, allocator)
+	for token in tokens {
+		if token.kind != .Ident || token.pos.offset < declared_until {
+			continue
+		}
+		switch token.text {
+		case "_", "nil", "true", "false":
+		case:
+			append(&words, Span{token.pos.offset, token.pos.offset + len(token.text)})
+		}
+	}
+	return words[:]
+}
+
+@(private = "file")
+tokens_of :: proc(code: string) -> []tokenizer.Token {
+	scanner: tokenizer.Tokenizer
+	tokenizer.init(&scanner, code, "", proc(pos: tokenizer.Pos, format: string, arguments: ..any) {})
+	tokens := make([dynamic]tokenizer.Token, context.temp_allocator)
+	for {
+		token := tokenizer.scan(&scanner)
+		if token.kind == .EOF {
+			return tokens[:]
+		}
+		append(&tokens, token)
 	}
 }
