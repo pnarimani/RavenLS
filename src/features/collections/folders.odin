@@ -67,8 +67,7 @@ find_folders :: proc(ctx: ^request.Context, name, inside: string, is_library: bo
 		}
 	}
 
-	offered := fitting[:] if len(fitting) > 0 else others[:]
-	return offered
+	return fitting[:] if len(fitting) > 0 else others[:]
 }
 
 @(private = "file")

@@ -44,8 +44,9 @@ type_in_code :: proc(c: ^Completer, type: ^sema.Type) -> string {
 		}
 		find_visible_names(c)
 		package_name := workspace.folder_name_of(symbol.package_.directory)
-		if site, is_known := sema.package_site(c.session, symbol.package_); package_name == "" && is_known {
-			package_name = site.file.text[site.start:site.end]
+		if package_name == "" {
+			site := sema.package_site(c.session, symbol.package_) or_else {}
+			package_name = site.file.text[site.start:site.end] if site.file != nil else ""
 		}
 		for visible in c.visible {
 			if visible.symbol.kind == .Import && visible.symbol.imported == symbol.package_ {
