@@ -7,6 +7,10 @@ Unreadable_File :: struct {
 	path: string,
 }
 
+make_writable :: proc(path: string) -> os.Error {
+	return os.chmod(path, {.Read_User, .Write_User})
+}
+
 make_unreadable :: proc(path: string) -> (lock: Unreadable_File, err: os.Error) {
 	return {path = path}, os.chmod(path, {})
 }

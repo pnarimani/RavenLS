@@ -8,6 +8,13 @@ Unreadable_File :: struct {
 	handle: windows.HANDLE,
 }
 
+make_writable :: proc(path: string) -> os.Error {
+	if !windows.SetFileAttributesW(windows.utf8_to_wstring(path), windows.FILE_ATTRIBUTE_NORMAL) {
+		return os.Platform_Error(windows.GetLastError())
+	}
+	return nil
+}
+
 make_unreadable :: proc(path: string) -> (lock: Unreadable_File, err: os.Error) {
 	handle := windows.CreateFileW(windows.utf8_to_wstring(path), windows.GENERIC_READ, 0, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, nil)
 	if handle == windows.INVALID_HANDLE_VALUE {

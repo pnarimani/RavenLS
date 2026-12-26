@@ -50,13 +50,16 @@ locate_config :: proc(roots: []string, file_path: string, allocator := context.a
 }
 
 @(private = "file")
-LONGEST_WAIT_TO_REPLACE :: time.Second
+LONGEST_WAIT_TO_REPLACE :: 250 * time.Millisecond
 
 write_config :: proc(path, content: string) -> (problem: string) {
 	target := canonical_path(path, context.temp_allocator)
 	permissions: Maybe(os.Permissions)
 	if info, error := os.stat(target, context.temp_allocator); error == nil {
-		if .Write_User not_in info.mode {
+		if info.type == .Directory {
+			return "a folder has this name"
+		}
+		if is_read_only(target, info) {
 			return "the file is read-only"
 		}
 		permissions = info.mode
@@ -91,7 +94,8 @@ replace_file :: proc(source, target: string) -> os.Error {
 	started := time.tick_now()
 	for {
 		error := os.rename(source, target)
-		if error == nil || time.tick_since(started) > LONGEST_WAIT_TO_REPLACE {
+		may_be_held_open := ODIN_OS == .Windows && error == .Permission_Denied
+		if !may_be_held_open || time.tick_since(started) > LONGEST_WAIT_TO_REPLACE {
 			return error
 		}
 		time.sleep(time.Millisecond)

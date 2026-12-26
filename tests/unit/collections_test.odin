@@ -483,20 +483,18 @@ a_linked_settings_file_stays_a_link_and_keeps_its_permissions :: proc(t: ^testin
 
 @(test)
 a_settings_file_that_cannot_be_written_is_reported :: proc(t: ^testing.T) {
-	when ODIN_OS != .Windows {
-		context.allocator = context.temp_allocator
-		client := command_client(t, project(KIT_UI, UI_PACKAGE))
-		defer testkit.disconnect(client)
-		config := folder_in(client, workspace.CONFIG_NAME)
-		before := settings_of(client)
-		testing.expect_value(t, os.chmod(config, {.Read_User}), nil)
-		answer, _ := testkit.wait_for_answer(client, run_add(client, "kit", folder_in(client, "libs/kit")))
-		testing.expect_value(t, answer.error, "")
-		message, shown := testkit.wait_for_call(client, .Notification, "window/showMessage", SETTINGS_MESSAGE_WAIT)
-		testing.expectf(t, shown && strings.contains(message.params, "ravenls.json"), "got %q", message.params)
-		testing.expect_value(t, settings_of(client), before)
-		testing.expect_value(t, os.chmod(config, {.Read_User, .Write_User}), nil)
-	}
+	context.allocator = context.temp_allocator
+	client := command_client(t, project(KIT_UI, UI_PACKAGE))
+	defer testkit.disconnect(client)
+	config := folder_in(client, workspace.CONFIG_NAME)
+	before := settings_of(client)
+	testing.expect_value(t, os.chmod(config, {.Read_User}), nil)
+	answer, _ := testkit.wait_for_answer(client, run_add(client, "kit", folder_in(client, "libs/kit")))
+	testing.expect_value(t, answer.error, "")
+	message, shown := testkit.wait_for_call(client, .Notification, "window/showMessage", SETTINGS_MESSAGE_WAIT)
+	testing.expectf(t, shown && strings.contains(message.params, "ravenls.json could not be written: the file is read-only"), "got %q", message.params)
+	testing.expect_value(t, settings_of(client), before)
+	testing.expect_value(t, testkit.make_writable(config), nil)
 }
 
 @(test)
@@ -694,7 +692,7 @@ a_failed_write_leaves_no_temporary_file :: proc(t: ^testing.T) {
 	defer testkit.remove_directory(directory)
 	target := testkit.path_in(directory, workspace.CONFIG_NAME)
 	testing.expect_value(t, os.make_directory_all(testkit.path_in(target, "inside")), nil)
-	testing.expect(t, workspace.write_config(target, "{}") != "")
+	testing.expect_value(t, workspace.write_config(target, "{}"), "a folder has this name")
 	entries, _ := os.read_all_directory_by_path(directory, context.temp_allocator)
 	testing.expect_value(t, len(entries), 1)
 }

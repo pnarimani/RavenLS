@@ -66,6 +66,12 @@ is_link :: proc(path: string) -> bool {
 	return error == nil && info.type == .Symlink
 }
 
+@(private)
+is_read_only :: proc(path: string, _: os.File_Info) -> bool {
+	attributes := windows.GetFileAttributesW(long_path(path))
+	return attributes != windows.INVALID_FILE_ATTRIBUTES && attributes & windows.FILE_ATTRIBUTE_READONLY != 0
+}
+
 open_for_reading :: proc(path: string) -> (^os.File, os.Error) {
 	handle := windows.CreateFileW(long_path(path), windows.GENERIC_READ, windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE | windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, nil)
 	if handle == windows.INVALID_HANDLE_VALUE {

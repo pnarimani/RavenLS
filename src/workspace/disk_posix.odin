@@ -35,6 +35,11 @@ is_link :: proc(path: string) -> bool {
 	return posix.lstat(name, &status) == .OK && posix.S_ISLNK(status.st_mode)
 }
 
+@(private)
+is_read_only :: proc(_: string, info: os.File_Info) -> bool {
+	return .Write_User not_in info.mode
+}
+
 open_for_reading :: proc(path: string) -> (^os.File, os.Error) {
 	return os.open(path)
 }
