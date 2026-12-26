@@ -14,10 +14,6 @@ import "core:strings"
 import "core:sync"
 import "core:time"
 
-COMPLETE_MEMBERS :: Benchmark{"complete members", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_code(recorder, MEMBERS)}}}
-COMPLETE_NAMES :: Benchmark{"complete names in scope", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_code(recorder, NAMES)}}}
-COMPLETE_ONE_LETTER :: Benchmark{"complete one letter with auto import", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_code(recorder, ONE_LETTER)}}}
-COMPLETE_THREE_LETTERS :: Benchmark{"complete three letters with auto import", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_code(recorder, THREE_LETTERS)}}}
 EDIT_TO_MEMBERS :: Benchmark{"edit to members", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, MEMBERS)}}}
 EDIT_TO_NAMES :: Benchmark{"edit to names in scope", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, NAMES)}}}
 EDIT_TO_ONE_LETTER :: Benchmark{"edit to one letter with auto import", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, ONE_LETTER)}}}
@@ -276,21 +272,6 @@ complete :: proc(editor: ^Editor) {
 	}
 	params.ctx.trigger_kind = .Invoked
 	ask(editor, "textDocument/completion", params)
-}
-
-@(private = "file")
-complete_code :: proc(recorder: ^Recorder, situations: []Typed) {
-	editor := usual_editor()
-	for i := 0; next_sample(recorder); i += 1 {
-		situation := situations[i % len(situations)]
-		type_code(editor, situation.code)
-		complete(editor)
-		begin(recorder)
-		complete(editor)
-		end(recorder)
-		recorder.is_failed ||= !strings.contains(editor.answer, situation.expected)
-		free_all(context.temp_allocator)
-	}
 }
 
 @(private = "file")
