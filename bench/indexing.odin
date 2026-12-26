@@ -170,10 +170,10 @@ find_fake_methods :: proc(recorder: ^Recorder) {
 
 update_index :: proc(recorder: ^Recorder) {
 	use_setup(&SESSION)
-	code := real_code()
+	code := strings.concatenate({real_code(), "\nonly_in_the_opened_file :: 1\n"})
 	uri := strings.concatenate({session.uri, "/parser.odin"})
 	server.post(session.server, lsp.encode_notification("textDocument/didOpen", lsp.Did_Open_Params{{uri, "odin", 0, code}}))
-	wait_for_name("Parser")
+	wait_for_name("only_in_the_opened_file")
 	line := u32(strings.count(code, "\n"))
 	for version := 1; next_sample(recorder); version += 1 {
 		name := fmt.tprintf("typed_%d", version)
