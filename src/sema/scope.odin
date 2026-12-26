@@ -145,6 +145,25 @@ is_in_constant :: proc(scope: ^Scope, offset: int) -> bool {
 }
 
 @(private)
+leaves_procedure :: proc(scope, inner: ^Scope, offset: int) -> bool {
+	#partial switch scope.kind {
+	case .Signature:
+		if inner != nil && inner.kind != .Record && inner.kind != .Signature {
+			return true
+		}
+		return scope.parent != nil && scope.parent.kind == .Record
+	case .Block:
+		return inner != nil && inner.kind == .Signature && is_in_constant(scope, offset)
+	}
+	return false
+}
+
+@(private)
+encloses_signature :: proc(scope, inner: ^Scope) -> bool {
+	return scope.kind == .Signature && inner != nil && inner.kind == .Signature
+}
+
+@(private)
 is_global :: proc(c: ^Program, scope: ^Scope, used: Used_Members) -> bool {
 	if used.expression == nil {
 		return false
@@ -162,14 +181,15 @@ find_name :: proc(c: ^Program, start: ^Scope, name: string, offset: int) -> ^Sym
 		return nil
 	}
 	is_outside, sees_all := false, false
-	for scope := start; scope != nil; scope = scope.parent {
+	inner: ^Scope
+	for scope := start; scope != nil; inner, scope = scope, scope.parent {
 		if scope.kind == .File {
 			return find_from_file(c, scope.file, name)
 		}
-		if found := find_in_scope(c, scope, name, -1 if sees_all else offset, is_outside); found != nil {
+		if found := find_in_scope(c, scope, name, -1 if sees_all else offset, is_outside || encloses_signature(scope, inner)); found != nil {
 			return found
 		}
-		is_outside ||= scope.kind == .Signature
+		is_outside ||= leaves_procedure(scope, inner, offset)
 		sees_all = scope.kind == .Attributes
 	}
 	return nil
