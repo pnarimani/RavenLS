@@ -65,8 +65,8 @@ X :=
 	defer testkit.close_checked_project(project)
 	answer := testkit.run_check(project, nil, "game")
 	testing.expect_value(t, answer.exit_code, 1)
-	testing.expect(t, strings.contains(answer.output, "libs/bad/bad.odin:"))
-	testing.expect(t, strings.contains(answer.output, "two/two.odin:3:6: error: Undeclared name: missing\n"))
+	testing.expect(t, strings.contains(testkit.slashed(answer.output, context.temp_allocator), "libs/bad/bad.odin:"))
+	testing.expect(t, strings.contains(testkit.slashed(answer.output, context.temp_allocator), "two/two.odin:3:6: error: Undeclared name: missing\n"))
 }
 
 @(test)
@@ -91,7 +91,7 @@ y := missing
 		answer := testkit.run_check(project, nil, "game")
 		testing.expect_value(t, answer.exit_code, 1)
 		testing.expect(t, strings.contains(answer.output, "outside/broken.odin:"))
-		testing.expect(t, strings.contains(answer.output, "two/two.odin:3:6: error: Undeclared name: missing\n"))
+		testing.expect(t, strings.contains(testkit.slashed(answer.output, context.temp_allocator), "two/two.odin:3:6: error: Undeclared name: missing\n"))
 	}
 }
 

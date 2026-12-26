@@ -102,7 +102,7 @@ use :: proc() {
 	testkit.expect_check(project, {folder = "game", output = "No problems in 1 file\n", messages = "note: 1 problem in other files is not shown.\n"})
 	answer := testkit.run_check(project, {"old"}, "game")
 	testing.expect_value(t, answer.exit_code, 1)
-	testing.expect(t, strings.contains(answer.output, "libs/lib.odin:4:"))
+	testing.expect(t, strings.contains(testkit.slashed(answer.output, context.temp_allocator), "libs/lib.odin:4:"))
 }
 
 @(test)
@@ -218,7 +218,7 @@ X := missing
 		answer := testkit.run_check(project, arguments, "game")
 		testing.expect_value(t, answer.exit_code, 1)
 		testing.expect_value(t, answer.messages, "")
-		testing.expect(t, strings.contains(answer.output, "lib/lib.odin:3:6: error: Undeclared name: missing\n"))
+		testing.expect(t, strings.contains(testkit.slashed(answer.output, context.temp_allocator), "lib/lib.odin:3:6: error: Undeclared name: missing\n"))
 	}
 }
 

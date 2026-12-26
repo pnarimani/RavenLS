@@ -73,7 +73,7 @@ collect_packages :: proc(search: ^Package_Search, directory, name: string) {
 	allocator := search.packages.allocator
 	files := make([dynamic]Package_File, allocator)
 	for entry in entries {
-		if strings.has_suffix(entry.name, ".odin") && !strings.has_prefix(entry.name, ".") && type_of_entry(directory, entry) == .Regular {
+		if strings.has_suffix(entry.name, ".odin") && !strings.has_prefix(entry.name, ".") && is_file_entry(directory, entry) {
 			append(&files, Package_File{path_of_entry(directory, entry, allocator), int(entry.size)})
 		}
 	}
