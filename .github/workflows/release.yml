@@ -50,6 +50,10 @@ jobs:
           curl -fsSL --retry 3 https://download.jetbrains.com/idea/idea-2026.1.tar.gz | tar -xz --strip-components=1 -C "$RUNNER_TEMP/idea"
           echo "IDEA=$RUNNER_TEMP/idea" >> "$GITHUB_ENV"
       - run: DOWNLOAD=1 .github/run.sh make jetbrains-zip PREBUILT=1
+        env:
+          CERTIFICATE_CHAIN: ${{ secrets.CERTIFICATE_CHAIN }}
+          PRIVATE_KEY: ${{ secrets.PRIVATE_KEY }}
+          PRIVATE_KEY_PASSWORD: ${{ secrets.PRIVATE_KEY_PASSWORD }}
       - run: editors/tests/package_test.sh
       - name: Draft the release
         env:

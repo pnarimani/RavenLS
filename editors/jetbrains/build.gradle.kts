@@ -159,6 +159,9 @@ tasks {
 			if (suite.parent == null) println("${result.successfulTestCount} of ${result.testCount} tests passed")
 		}))
 	}
+	named("verifyPluginSignature") {
+		dependsOn("signPlugin")
+	}
 	register("testAll") {
 		dependsOn(withType<Test>())
 	}
