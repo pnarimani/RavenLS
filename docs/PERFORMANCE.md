@@ -49,7 +49,7 @@ The most memory that any benchmark needs while memory is low is 257 MB, for reso
 
 Each benchmark runs once, and every call counts, including the first: nothing is rehearsed, because an editor asks only once or twice. It takes up to 100 samples or 0.1 s of them, and at least 3, and a request is sent at most twice for the same text. With 100 samples or fewer, the 99th percentile is the slowest one.
 
-Benchmarks that only ask share a server, which keeps its caches from one to the next, as the server of a long session does. First requests and computers short of memory get a server of their own.
+Benchmarks that only ask share a server, which keeps its caches from one to the next, as the server of a long session does. First requests, completion and computers short of memory get a server of their own.
 
 ## Tracing
 

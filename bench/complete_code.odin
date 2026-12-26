@@ -155,25 +155,6 @@ Editor :: struct {
 }
 
 @(private = "file")
-shared_editor: ^Editor
-
-@(private = "file")
-EDITOR := Setup {
-	build = proc() {
-		shared_editor = open_editor()
-	},
-	tear_down = proc() {
-		close_editor(shared_editor)
-	},
-}
-
-@(private = "file")
-usual_editor :: proc() -> ^Editor {
-	use_setup(&EDITOR)
-	return shared_editor
-}
-
-@(private = "file")
 open_editor :: proc(package_count := 0, is_low_memory := false) -> ^Editor {
 	editor := new(Editor)
 	editor.directory = testkit.create_directory(nil)
@@ -276,7 +257,9 @@ complete :: proc(editor: ^Editor) {
 
 @(private = "file")
 complete_after_edit :: proc(recorder: ^Recorder, situations: []Typed) {
-	ask_after_edits(recorder, usual_editor(), situations)
+	editor := open_editor()
+	defer close_editor(editor)
+	ask_after_edits(recorder, editor, situations)
 }
 
 @(private = "file")
