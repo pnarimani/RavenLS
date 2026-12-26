@@ -2,6 +2,7 @@ package unit_tests
 
 import "../../src/index"
 import "../../src/workspace"
+import "../testkit"
 import "core:slice"
 import "core:strings"
 import "core:testing"
@@ -59,7 +60,7 @@ start_project :: proc(t: ^testing.T) -> ^Indexed {
 	context.allocator = context.temp_allocator
 	settings := index_settings()
 	collections := slice.to_dynamic(settings.collections, context.temp_allocator)
-	append(&collections, workspace.Collection{"eng", strings.concatenate({WORKSPACE, "/game"}, context.temp_allocator)})
+	append(&collections, workspace.Collection{"eng", at(strings.concatenate({WORKSPACE, "/game"}, context.temp_allocator))})
 	settings.collections = collections[:]
 	return start_index(t, PROJECT, settings)
 }
@@ -155,12 +156,12 @@ files_that_import_a_package_include_those_of_other_targets_and_broken_ones :: pr
 	importing := index.files_importing(indexed.snapshot, game.directory)
 	found := make([dynamic]string)
 	for path in importing {
-		append(&found, strings.trim_prefix(path, WORKSPACE))
+		append(&found, testkit.slashed(strings.trim_prefix(path, at(WORKSPACE))))
 	}
 	slice.sort(found[:])
 	expect_lines(t, found[:], {"/broken/broken.odin", "/mid/mid.odin", "/mid/windows.odin"})
 	_, helper := place_in_index("helper/a.odin")
-	testing.expect(t, WORKSPACE + "/broken/open.odin" in index.files_importing(indexed.snapshot, helper.directory))
+	testing.expect(t, at(strings.concatenate({WORKSPACE, "/broken/open.odin"}, context.temp_allocator)) in index.files_importing(indexed.snapshot, helper.directory))
 	reaching := index.packages_reaching(indexed.snapshot, game.directory)
 	expect_folders(t, reaching, {"app", "broken", "far", "game", "mid"})
 	expect_folders(t, index.packages_imported_by(indexed.snapshot, reaching), {"app", "broken", "far", "game", "helper", "mid"})

@@ -2,6 +2,7 @@ package unit_tests
 
 import "../../src/arenas"
 import "../../src/cancellation"
+import "../../src/index"
 import "../../src/machine"
 import "../../src/services/checking"
 import "../../src/snapshot"
@@ -97,7 +98,7 @@ package main
 	testing.expect(t, engine_known)
 	testing.expect_value(t, engine, join(project.directory, "libs", "engine", "render"))
 	shared, _ := workspace.resolve_import(settings, "/anywhere", "shared:tools")
-	testing.expect_value(t, shared, join("/opt/odin/shared", "tools"))
+	testing.expect_value(t, shared, at(join("/opt/odin/shared", "tools")))
 }
 
 @(test)
@@ -109,7 +110,7 @@ imports_without_a_collection_are_relative_to_their_file :: proc(t: ^testing.T) {
 
 	directory, known := workspace.resolve_import(project.settings, join("/games", "chess", "src"), "../engine")
 	testing.expect(t, known)
-	testing.expect_value(t, directory, join("/games", "chess", "engine"))
+	testing.expect_value(t, directory, at(join("/games", "chess", "engine")))
 	_, unknown := workspace.resolve_import(project.settings, "/games", "missing:thing")
 	testing.expect(t, !unknown)
 }
@@ -168,7 +169,7 @@ mistakes_in_the_configuration_are_explained :: proc(t: ^testing.T) {
 		project: Project
 		open_project(t, &project, strings.concatenate({"\n=== ravenls.json\n", c.config, "\n"}))
 		defer close_project(&project)
-		found := len(project.settings.problems) == 1 && strings.contains(project.settings.problems[0], c.problem)
+		found := len(project.settings.problems) == 1 && strings.contains(testkit.slashed(project.settings.problems[0]), testkit.slashed(c.problem))
 		testing.expectf(t, found, "%s: expected a problem about %q, got %q", c.config, c.problem, project.settings.problems)
 	}
 }
@@ -227,9 +228,9 @@ the_configured_root_wins_over_the_environment :: proc(t: ^testing.T) {
 	defer testkit.remove_directory(custom)
 
 	configured, _ := workspace.find_odin_root(custom, ODIN_ROOT)
-	testing.expect_value(t, configured, custom)
+	testing.expect_value(t, configured.canonical, custom)
 	from_environment, _ := workspace.find_odin_root("", custom)
-	testing.expect_value(t, from_environment, custom)
+	testing.expect_value(t, from_environment.canonical, custom)
 }
 
 @(test)
@@ -559,9 +560,9 @@ linked_directories_are_followed_without_going_in_circles :: proc(t: ^testing.T) 
 	library, _ := testkit.parse_project("\n=== render.odin\npackage render\n")
 	elsewhere := testkit.create_directory(library)
 	defer testkit.remove_directory(elsewhere)
-	testing.expect(t, os.symlink(elsewhere, join(directory, "render")) == nil)
-	testing.expect(t, os.symlink(directory, join(directory, "game", "loop")) == nil)
-	testing.expect(t, os.symlink(join(elsewhere, "render.odin"), join(directory, "game", "shared.odin")) == nil)
+	testing.expect(t, testkit.create_link(elsewhere, join(directory, "render")) == nil)
+	testing.expect(t, testkit.create_link(directory, join(directory, "game", "loop")) == nil)
+	testing.expect(t, testkit.create_link(join(elsewhere, "render.odin"), join(directory, "game", "shared.odin")) == nil)
 
 	expected := []workspace.Package{{"", directory}, {"game", join(directory, "game")}, {"render", elsewhere}}
 	packages := workspace.list_packages(directory)
@@ -612,7 +613,7 @@ package zoo
 			break
 		}
 		if progress == .Found {
-			append(&names, strings.trim_prefix(directory, project.directory))
+			append(&names, testkit.slashed(strings.trim_prefix(directory, project.directory), context.temp_allocator))
 			testkit.write_file(project.directory, "app/late/late.odin", "package late\n")
 		}
 		cancellation.cancel(&stop)
@@ -726,7 +727,7 @@ an_environment_that_points_nowhere_is_ignored :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	root, problem := workspace.find_odin_root("", "/no/such/odin")
 	testing.expect_value(t, problem, "")
-	testing.expect(t, os.is_directory(join(root, "core", "fmt")), root)
+	testing.expect(t, os.is_directory(join(root.canonical, "core", "fmt")), root.canonical)
 }
 
 @(test)
@@ -795,7 +796,7 @@ a_survey_lists_the_files_and_sizes_of_every_package_at_once :: proc(t: ^testing.
 	found := make([dynamic]string)
 	for pkg in workspace.survey_packages(directory) {
 		for file in pkg.files {
-			append(&found, fmt.tprintf("%s %s %d", pkg.name, strings.trim_prefix(file.path, directory), file.size))
+			append(&found, fmt.tprintf("%s %s %d", pkg.name, testkit.slashed(strings.trim_prefix(file.path, directory)), file.size))
 		}
 	}
 	expect_lines(t, found[:], {
@@ -814,11 +815,298 @@ many_changed_paths_are_resolved_like_single_ones :: proc(t: ^testing.T) {
 	defer testkit.remove_directory(elsewhere)
 	testkit.write_file(directory, "main.odin", "package main\n")
 	testkit.write_file(elsewhere, "shared.odin", "package shared\n")
-	testing.expect_value(t, os.symlink(join(elsewhere, "shared.odin"), join(directory, "linked.odin")), nil)
-	testing.expect_value(t, os.symlink(elsewhere, join(directory, "folder")), nil)
+	testing.expect_value(t, testkit.create_link(join(elsewhere, "shared.odin"), join(directory, "linked.odin")), nil)
+	testing.expect_value(t, testkit.create_link(elsewhere, join(directory, "folder")), nil)
 	directories := make(map[string]string)
 	for name in ([]string{"main.odin", "linked.odin", "folder", "folder/shared.odin", "folder/missing.odin", "gone/missing.odin", "main.odin"}) {
 		path := join(directory, name)
 		testing.expect_value(t, workspace.canonical_path_of_change(&directories, path), workspace.canonical_path(path))
 	}
+}
+
+@(test)
+a_path_is_inside_a_folder_whichever_separator_it_uses :: proc(t: ^testing.T) {
+	testing.expect(t, workspace.is_inside(`C:\project\game\main.odin`, `C:\project\game`), "a Windows path inside a Windows folder")
+	testing.expect(t, workspace.is_inside("/project/game/main.odin", "/project/game"), "a POSIX path inside a POSIX folder")
+	testing.expect(t, !workspace.is_inside(`C:\project\game2\main.odin`, `C:\project\game`), "a sibling that starts the same way")
+	testing.expect(t, !workspace.is_inside(`C:\project\gamer`, `C:\project\game`), "a name that only starts the same way")
+}
+
+@(test)
+a_root_ends_in_a_separator_and_holds_everything_below_it :: proc(t: ^testing.T) {
+	for c in ([][2]string{{`D:\`, `D:\game\main.odin`}, {`D:\`, `D:\`}, {`\\server\share\`, `\\server\share\game`}, {"/", "/game"}}) {
+		testing.expectf(t, workspace.is_inside(c[1], c[0]), "%q is not inside %q", c[1], c[0])
+	}
+	testing.expect(t, !workspace.is_inside(`D:\`, `D:\game`), "a root inside its own folder")
+}
+
+@(private = "file")
+ROOT :: `C:\` when ODIN_OS == .Windows else "/"
+
+@(test)
+the_folder_of_a_file_in_a_root_is_that_root :: proc(t: ^testing.T) {
+	when ODIN_OS == .Windows {
+		cases := [][2]string{{`D:\main.odin`, `D:\`}, {`D:\game\main.odin`, `D:\game`}, {`\\server\share\main.odin`, `\\server\share\`}, {`\\server\share\`, `\\server\share\`}}
+	} else {
+		cases := [][2]string{{"/main.odin", "/"}, {"/game/main.odin", "/game"}, {"/", "/"}}
+	}
+	for c in cases {
+		testing.expect_value(t, workspace.directory_of(c[0]), c[1])
+		testing.expect_value(t, workspace.directory_of(c[0]), os.dir(c[0]))
+	}
+}
+
+@(test)
+looking_for_excluded_folders_ends_at_a_network_share :: proc(t: ^testing.T) {
+	when ODIN_OS == .Windows {
+		testing.set_fail_timeout(t, 10 * time.Second)
+		for root in ([]string{`\\server\share\`, `\\server\share`}) {
+			testing.expect(t, workspace.is_excluded({"lib"}, root, `\\server\share\lib\inner`))
+			testing.expect(t, !workspace.is_excluded({"build"}, root, `\\server\share\lib\inner`))
+		}
+	}
+}
+
+@(test)
+the_disk_spells_a_network_share_like_any_other_root :: proc(t: ^testing.T) {
+	when ODIN_OS == .Windows {
+		context.allocator = context.temp_allocator
+		share :: `\\localhost\C$`
+		if os.is_directory(share) {
+			testing.expect_value(t, workspace.canonical_path(share), share + `\`)
+			testing.expect_value(t, workspace.canonical_path(share + `\Windows`), share + `\Windows`)
+		}
+	}
+}
+
+@(test)
+a_relative_path_leads_from_any_folder_to_any_other_on_its_drive :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	Case :: struct {
+		from, to, relative: string,
+		is_reachable:       bool,
+	}
+	when ODIN_OS == .Windows {
+		cases := []Case{
+			{`D:\`, `D:\libs\kit`, "libs/kit", true},
+			{`D:\`, `D:\`, "", true},
+			{`D:\game`, `D:\`, "..", true},
+			{`D:\game`, `D:\libs\kit`, "../libs/kit", true},
+			{`D:\game\ui`, `D:\game`, "..", true},
+			{`D:\game`, `D:\game2`, "../game2", true},
+			{`d:\game`, `D:\libs`, "../libs", true},
+			{`\\server\share\`, `\\server\share\libs\kit`, "libs/kit", true},
+			{`\\server\share\game`, `\\server\share\libs`, "../libs", true},
+			{`C:\work`, `D:\game\main.odin`, "", false},
+			{`\\server\share\game`, `\\server\other\game`, "", false},
+			{`C:\work`, `\\server\share\game`, "", false},
+		}
+	} else {
+		cases := []Case{
+			{"/", "/libs/kit", "libs/kit", true},
+			{"/", "/", "", true},
+			{"/game", "/", "..", true},
+			{"/game", "/libs/kit", "../libs/kit", true},
+			{"/game", "/game2", "../game2", true},
+			{"/:game", "/x:libs", "../x:libs", true},
+		}
+	}
+	for c in cases {
+		relative, is_reachable := workspace.relative_path(c.from, c.to)
+		testing.expectf(t, relative == c.relative && is_reachable == c.is_reachable, "from %q to %q: got %q, %v", c.from, c.to, relative, is_reachable)
+	}
+}
+
+@(test)
+an_unsaved_file_in_a_root_belongs_to_its_package :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	pool: arenas.Pool
+	arenas.init(&pool, workspace.LISTINGS_ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+	unsaved := join(ROOT, "ravenls_unsaved.odin")
+	listings := workspace.create_listings(&pool, workspace.host_target(), {unsaved})
+	defer workspace.release_listings(listings)
+	files := workspace.package_files(listings, workspace.directory_of(unsaved))
+	testing.expectf(t, slice.contains(files, unsaved), "%q is not in %v", unsaved, files)
+}
+
+@(test)
+a_collection_can_be_a_root :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	settings := workspace.Settings{}
+	settings.collections = {{"kit", ROOT}}
+	testing.expect_value(t, workspace.import_path_of(&settings, join(ROOT, "ui")), "kit:ui")
+	testing.expect_value(t, workspace.import_path_of(&settings, ROOT), "kit:.")
+	testing.expect(t, workspace.is_library(&settings, join(ROOT, "ui")))
+	inside, is_inside := index.path_inside(ROOT, join(join(ROOT, "ui"), "text"))
+	testing.expect(t, is_inside)
+	testing.expect_value(t, inside, "ui/text")
+}
+
+@(test)
+a_link_stands_for_the_folder_or_file_it_points_to :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	directory := testkit.create_directory(nil)
+	defer testkit.remove_directory(directory)
+	folder := testkit.path_in(directory, "real")
+	testing.expect_value(t, os.make_directory(folder), nil)
+	testkit.write_file(directory, "real/main.odin", "package real\n")
+	folder_link := testkit.path_in(directory, "link")
+	testing.expect_value(t, testkit.create_link(folder, folder_link), nil)
+	testing.expect_value(t, workspace.canonical_path(folder_link), workspace.canonical_path(folder))
+	file_link := testkit.path_in(directory, "main.odin")
+	testing.expect_value(t, testkit.create_link(testkit.path_in(folder, "main.odin"), file_link), nil)
+	testing.expect_value(t, workspace.canonical_path(file_link), workspace.canonical_path(testkit.path_in(folder, "main.odin")))
+}
+
+@(test)
+walking_up_from_a_path_ends_at_the_root_of_its_drive :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	directory := testkit.create_directory(nil)
+	defer testkit.remove_directory(directory)
+	start := workspace.canonical_path(directory)
+	previous: string
+	for folder := start; folder != previous; folder = workspace.directory_of(folder) {
+		testing.expectf(t, os.is_absolute_path(folder), "%q is not an absolute path", folder)
+		previous = folder
+	}
+}
+
+@(test)
+the_odin_root_is_written_the_way_the_disk_spells_it :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project("=== odin/base/a.odin\npackage a\n=== odin/core/b.odin\npackage b\n")
+	directory := testkit.create_directory(files)
+	defer testkit.remove_directory(directory)
+	linked := testkit.path_in(directory, "linked")
+	testing.expect_value(t, testkit.create_link(testkit.path_in(directory, "odin"), linked), nil)
+	expected := workspace.canonical_path(testkit.path_in(directory, "odin"))
+	configured, _ := workspace.find_odin_root(linked, "")
+	testing.expect_value(t, configured.canonical, expected)
+	from_environment, _ := workspace.find_odin_root("", linked)
+	testing.expect_value(t, from_environment.canonical, expected)
+}
+
+@(test)
+an_unchanged_listing_of_a_fresh_folder_is_kept :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project("=== game/a.odin\npackage game\n")
+	directory := testkit.create_directory(files)
+	defer testkit.remove_directory(directory)
+	pool: arenas.Pool
+	arenas.init(&pool, workspace.LISTINGS_ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+	listings := workspace.create_listings(&pool, workspace.host_target(), nil)
+	defer workspace.release_listings(listings)
+	game := testkit.path_in(directory, "game")
+	first := workspace.package_files(listings, game)
+	second := workspace.package_files(listings, game)
+	testing.expect_value(t, len(second), 1)
+	testing.expect(t, raw_data(first) == raw_data(second), "the same files were listed into new memory")
+}
+
+@(test)
+a_file_rewritten_with_the_same_stamp_right_after_is_read_again :: proc(t: ^testing.T) {
+	expect_reread(t, 0, "package game\nX :: 2\n")
+}
+
+@(test)
+a_stamp_far_in_the_future_is_trusted_like_an_old_one :: proc(t: ^testing.T) {
+	expect_reread(t, time.Hour, "package game\nX :: 1\n")
+}
+
+@(private = "file")
+expect_reread :: proc(t: ^testing.T, ahead: time.Duration, expected: string, loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	directory := testkit.create_directory(nil)
+	defer testkit.remove_directory(directory)
+	path := testkit.path_in(directory, "a.odin")
+	pool: arenas.Pool
+	arenas.init(&pool, syntax.ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+	sources: workspace.Sources
+	workspace.init_sources(&sources, &pool)
+	defer workspace.destroy_sources(&sources)
+	stamp := time.time_add(time.now(), ahead)
+	testkit.write_file(directory, "a.odin", "package game\nX :: 1\n")
+	testing.expect_value(t, os.change_times(path, stamp, stamp), nil, loc = loc)
+	first := workspace.load_source(&sources, path)
+	defer syntax.release(first)
+	unchanged := workspace.load_source(&sources, path)
+	defer syntax.release(unchanged)
+	testing.expect_value(t, unchanged.id, first.id, loc = loc)
+	testkit.write_file(directory, "a.odin", "package game\nX :: 2\n")
+	testing.expect_value(t, os.change_times(path, stamp, stamp), nil, loc = loc)
+	second := workspace.load_source(&sources, path)
+	defer syntax.release(second)
+	testing.expect_value(t, second.text, expected, loc = loc)
+}
+
+@(test)
+a_package_whose_only_file_is_held_open_is_still_walked :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project("=== game/a.odin\npackage game\n")
+	directory := testkit.create_directory(files)
+	defer testkit.remove_directory(directory)
+	when ODIN_OS == .Windows {
+		lock, lock_error := testkit.make_unreadable(testkit.path_in(directory, "game/a.odin"))
+		testing.expect_value(t, lock_error, nil)
+		defer testkit.make_readable(lock)
+		settings := workspace.Settings{}
+		settings.roots = {directory}
+		walk: workspace.Package_Walk
+		workspace.begin_walk(&walk, &settings)
+		defer workspace.end_walk(&walk)
+		found: [dynamic]string
+		for {
+			folder, progress := workspace.next_package(&walk)
+			if progress != .Found {
+				break
+			}
+			append(&found, folder)
+		}
+		testing.expectf(t, slice.contains(found[:], testkit.path_in(directory, "game")), "the walk found %v", found[:])
+	}
+}
+
+@(test)
+walking_up_from_a_network_share_never_leaves_it :: proc(t: ^testing.T) {
+	when ODIN_OS == .Windows {
+		previous: string
+		for folder := `\\server\share\a\b`; folder != previous; folder = workspace.directory_of(folder) {
+			testing.expectf(t, os.is_absolute_path(folder), "%q is not an absolute path", folder)
+			previous = folder
+		}
+	}
+}
+
+@(test)
+a_file_being_read_can_still_be_renamed :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project("=== a.odin\npackage a\n")
+	directory := testkit.create_directory(files)
+	defer testkit.remove_directory(directory)
+	old, new := testkit.path_in(directory, "a.odin"), testkit.path_in(directory, "b.odin")
+	handle, open_error := workspace.open_for_reading(old)
+	testing.expect_value(t, open_error, nil)
+	defer os.close(handle)
+	testing.expect_value(t, os.rename(old, new), nil)
+}
+
+@(test)
+a_config_that_is_briefly_held_open_is_still_replaced :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project("=== ravenls.json\n{}\n")
+	directory := testkit.create_directory(files)
+	defer testkit.remove_directory(directory)
+	path := testkit.path_in(directory, "ravenls.json")
+	handle, open_error := os.open(path)
+	testing.expect_value(t, open_error, nil)
+	reader := thread.create_and_start_with_data(handle, proc(data: rawptr) {
+		time.sleep(50 * time.Millisecond)
+		os.close((^os.File)(data))
+	})
+	defer thread.destroy(reader)
+	testing.expect_value(t, workspace.write_config(path, "{\"collections\": {}}\n"), "")
+	thread.join(reader)
 }

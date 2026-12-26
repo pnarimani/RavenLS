@@ -3,6 +3,7 @@ package compiler
 import "../lsp"
 import "core:encoding/json"
 import format "core:odin/tool-format"
+import "core:os"
 import "core:slice"
 import "core:strconv"
 import "core:strings"
@@ -29,7 +30,20 @@ read_report :: proc(output: string, allocator := context.allocator) -> (report: 
 		start += line_end + 1
 	}
 	error := json.unmarshal_string(output[start:], &report, allocator = allocator)
+	for &reported in report.errors {
+		if reported.pos.file != "" {
+			written := reported.pos.file
+			reported.pos.file = native_path(written, allocator)
+			delete(written, allocator)
+		}
+	}
 	return report, error == nil
+}
+
+@(private = "file")
+native_path :: proc(path: string, allocator := context.allocator) -> string {
+	cleaned, _ := os.clean_path(path, allocator)
+	return cleaned
 }
 
 problem_from :: proc(reported: format.Diagnostic, code: string, files: Code_Lookup, allocator := context.allocator) -> (problem: Problem) {
@@ -158,7 +172,7 @@ related_place :: proc(line: string, files: Code_Lookup) -> (related: Related, ok
 	if !has_line || !has_column {
 		return
 	}
-	related.path = location[:bracket]
+	related.path = native_path(location[:bracket], context.temp_allocator)
 	code := files.find(files.data, related.path) or_return
 	related.message = description
 	related.is_call_site = is_call_site

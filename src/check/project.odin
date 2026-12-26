@@ -165,7 +165,8 @@ shown_path :: proc(job: ^Job, path: string) -> string {
 	if !workspace.is_inside(path, job.selection.project) {
 		return path
 	}
-	return workspace.relative_path(job.selection.current, path, job.allocator)
+	relative, is_reachable := workspace.relative_path(job.selection.current, path, job.allocator)
+	return relative if is_reachable else path
 }
 
 @(private = "file")

@@ -99,13 +99,13 @@ start_greyed_editor :: proc(tags := []lsp.Diagnostic_Tag{.Unnecessary}) -> ^Grey
 			coroutine_problems = proc(host: ^service.Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator: runtime.Allocator) -> service.Coroutine_Problems {
 				editor := (^Greyed_Editor)(host.server)
 				sync.guard(&editor.mutex)
-				append(&editor.followed, strings.clone(path[strings.last_index_byte(path, '/') + 1:]))
+				append(&editor.followed, strings.clone(path[workspace.last_separator(path) + 1:]))
 				return {}
 			},
 			inactive_code = proc(host: ^service.Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator: runtime.Allocator) -> service.Inactive_Code {
 				editor := (^Greyed_Editor)(host.server)
 				sync.guard(&editor.mutex)
-				append(&editor.asked, strings.clone(path[strings.last_index_byte(path, '/') + 1:]))
+				append(&editor.asked, strings.clone(path[workspace.last_separator(path) + 1:]))
 				return {}
 			},
 			notify = proc(host: ^service.Host, method: string, params: any) {},

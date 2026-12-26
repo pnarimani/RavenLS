@@ -51,6 +51,7 @@ limit_sources :: proc(sources: ^Sources, budget: int) {
 Source :: struct {
 	file:   ^syntax.File,
 	stamp:  Stamp,
+	racy:   bool,
 	memory: int,
 	older:  ^Source,
 	newer:  ^Source,
@@ -133,6 +134,7 @@ load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
 		}
 		renames = sources.renames
 	}
+	read_at := read_clock()
 	file := read_from_disk(sources.pool, path, uri_in_editor(sources, path, context.temp_allocator))
 	if file == nil {
 		return nil
@@ -149,11 +151,19 @@ load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
 		syntax.release(file)
 		return syntax.retain(winner)
 	}
+	if known := sources.files[path]; known != nil && known.racy && known.file.text == file.text {
+		unlink(sources, known)
+		link_as_newest(sources, known)
+		known.stamp = stamp
+		known.racy = is_racy(stamp, read_at)
+		syntax.release(file)
+		return syntax.retain(known.file)
+	}
 	if path in sources.files {
 		record_change(sources, path)
 	}
 	remove_source(sources, path)
-	keep_source(sources, file, stamp, &surplus)
+	keep_source(sources, file, stamp, is_racy(stamp, read_at), &surplus)
 	return syntax.retain(file)
 }
 
@@ -173,15 +183,16 @@ load_edited :: proc(sources: ^Sources, path: string) -> ^syntax.File {
 	surplus: Surplus
 	defer release_surplus(&surplus)
 	sync.guard(&sources.mutex)
-	keep_source(sources, file, {}, &surplus)
+	keep_source(sources, file, {}, false, &surplus)
 	return syntax.retain(file)
 }
 
 @(private = "file")
-keep_source :: proc(sources: ^Sources, file: ^syntax.File, stamp: Stamp, surplus: ^Surplus) {
+keep_source :: proc(sources: ^Sources, file: ^syntax.File, stamp: Stamp, racy: bool, surplus: ^Surplus) {
 	source := new(Source, sources.files.allocator)
 	source.file = file
 	source.stamp = stamp
+	source.racy = racy
 	sources.files[file.path] = source
 	link_as_newest(sources, source)
 	measure_source(sources, source)
@@ -252,8 +263,7 @@ loaded_memory :: proc(sources: ^Sources) -> int {
 uri_in_editor :: proc(sources: ^Sources, path: string, allocator := context.allocator) -> string {
 	sync.guard(&sources.mutex)
 	for alias in sources.aliases {
-		if strings.has_prefix(path, alias.canonical) && (len(path) == len(alias.canonical) || path[len(alias.canonical)] == '/') {
-			given := strings.concatenate({alias.given, path[len(alias.canonical):]}, context.temp_allocator)
+		if given, is_moved := move_path(path, alias.canonical, alias.given, context.temp_allocator); is_moved {
 			return uri_from_path(given, allocator)
 		}
 	}
@@ -277,11 +287,18 @@ directory_in_editor :: proc(sources: ^Sources, settings: ^Settings, file: ^synta
 with_canonical_root :: proc(sources: ^Sources, path: string, allocator := context.allocator) -> string {
 	sync.guard(&sources.mutex)
 	for alias in sources.aliases {
-		if is_inside(path, alias.given) {
-			return strings.concatenate({alias.canonical, path[len(alias.given):]}, allocator)
+		if canonical, is_moved := move_path(path, alias.given, alias.canonical, allocator); is_moved {
+			return canonical
 		}
 	}
 	return path
+}
+
+@(private = "file")
+move_path :: proc(path, from, to: string, allocator := context.allocator) -> (moved: string, ok: bool) {
+	rest := inside_of(path, from) or_return
+	needs_separator := rest != "" && !is_slash(to[len(to) - 1])
+	return strings.concatenate({to, os.Path_Separator_String if needs_separator else "", rest}, allocator), true
 }
 
 @(private = "file")
@@ -298,7 +315,7 @@ record_change :: proc(sources: ^Sources, path: string) {
 @(private = "file")
 find_current :: proc(sources: ^Sources, path: string, stamp: Stamp) -> ^syntax.File {
 	source := sources.files[path]
-	if source == nil || source.stamp != stamp {
+	if source == nil || source.stamp != stamp || source.racy {
 		return nil
 	}
 	unlink(sources, source)

@@ -15,6 +15,9 @@ File_Imports :: struct {
 	wanted: [dynamic]request.New_Import,
 }
 
+@(private = "file")
+NOT_IMPORTABLE :: "the package of a name here cannot be imported"
+
 package_alias :: proc(plan: ^Plan, file: ^syntax.File, directory: string) -> (alias: string, reason: Reason) {
 	ctx := plan.search.ctx
 	imports := imports_of_file(plan, file)
@@ -26,13 +29,16 @@ package_alias :: proc(plan: ^Plan, file: ^syntax.File, directory: string) -> (al
 	}
 	pkg, is_indexed := index.find_package(ctx.view.index, directory)
 	if !is_indexed {
-		return "", "the package of a name here cannot be imported"
+		return "", NOT_IMPORTABLE
 	}
 	importers := index.importers_of(ctx.view.index, workspace.directory_of(file.path), context.temp_allocator)
 	if index.is_importer(importers, directory) {
 		return "", "importing the package would be a cycle"
 	}
-	name, needed := request.name_new_import(ctx, file, &imports.names, pkg)
+	name, needed, is_reachable := request.name_new_import(ctx, file, &imports.names, pkg)
+	if !is_reachable {
+		return "", NOT_IMPORTABLE
+	}
 	imports.names.taken[name] = true
 	imports.names.known[strings.clone(directory)] = name
 	append(&imports.wanted, needed)

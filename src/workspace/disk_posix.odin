@@ -1,6 +1,7 @@
 #+build darwin, linux, freebsd, openbsd, netbsd
 package workspace
 
+import "core:os"
 import "core:strings"
 import "core:sys/posix"
 
@@ -32,4 +33,13 @@ is_link :: proc(path: string) -> bool {
 	status: posix.stat_t
 	name := strings.clone_to_cstring(path, context.temp_allocator)
 	return posix.lstat(name, &status) == .OK && posix.S_ISLNK(status.st_mode)
+}
+
+@(private)
+is_read_only :: proc(_: string, info: os.File_Info) -> bool {
+	return .Write_User not_in info.mode
+}
+
+open_for_reading :: proc(path: string) -> (^os.File, os.Error) {
+	return os.open(path)
 }

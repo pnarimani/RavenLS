@@ -219,20 +219,6 @@ find_file :: proc(node: ^Node, path: string) -> ^Code_File {
 	return nil
 }
 
-is_library :: proc(settings: ^workspace.Settings, directory: string) -> bool {
-	for root in settings.roots {
-		if is_inside(directory, root) {
-			return false
-		}
-	}
-	for collection in settings.collections {
-		if is_inside(directory, collection.path) {
-			return true
-		}
-	}
-	return settings.odin_root != "" && is_inside(directory, settings.odin_root)
-}
-
 @(private = "file")
 FINGERPRINT_OF_NOTHING :: 1
 
@@ -340,11 +326,6 @@ breaks_the_check :: proc(file: Code_File) -> bool {
 }
 
 @(private = "file")
-is_inside :: proc(directory, root: string) -> bool {
-	return root != "" && strings.has_prefix(directory, root) && (len(directory) == len(root) || directory[len(root)] == '/' || directory[len(root)] == '\\' || strings.has_suffix(root, "/"))
-}
-
-@(private = "file")
 node_at :: proc(graph: ^Graph, view: ^snapshot.View, directory: string) -> ^Node {
 	if node, is_known := graph.nodes[directory]; is_known {
 		return node
@@ -353,7 +334,7 @@ node_at :: proc(graph: ^Graph, view: ^snapshot.View, directory: string) -> ^Node
 	node.directory = strings.clone(directory, graph.allocator)
 	node.files = make([dynamic]Code_File, graph.allocator)
 	node.importers = make([dynamic]^Node, graph.allocator)
-	node.is_library = is_library(view.settings, directory)
+	node.is_library = workspace.is_library(view.settings, directory)
 	graph.nodes[node.directory] = node
 	return node
 }

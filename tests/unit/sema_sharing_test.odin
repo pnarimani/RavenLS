@@ -359,12 +359,13 @@ an_unreadable_file_does_not_make_its_package_load_again :: proc(t: ^testing.T) {
 	defer close_shared(shared)
 	secret := testkit.path_in(shared.resolver.directory, "a_secret.odin")
 	testkit.write_file(shared.resolver.directory, "a_secret.odin", "package game\n\nSECRET :: 1\n")
-	testing.expect_value(t, os.chmod(secret, {}), nil)
+	lock, lock_error := testkit.make_unreadable(secret)
+	testing.expect_value(t, lock_error, nil)
 	session := &shared.resolver.session
 	symbol_named(shared, session, "", "main")
 	restart(shared)
 	testing.expect(t, len(sema.package_in(session, shared.resolver.directory).memo) > 0, "the package was loaded again")
-	testing.expect_value(t, os.chmod(secret, os.Permissions_Read_Write_All), nil)
+	testing.expect_value(t, testkit.make_readable(lock), nil)
 	restart(shared)
 	testing.expect(t, symbol_named(shared, session, "", "SECRET") != nil)
 }

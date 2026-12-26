@@ -87,7 +87,7 @@ collect_problems :: proc(reading: Reading, covered: []string, report: format.Dia
 				append(&changed, file.path)
 			}
 		}
-		is_foreign := is_library(view.settings, os.dir(file.path))
+		is_foreign := workspace.is_library(view.settings, os.dir(file.path))
 		if is_foreign && reported.type == "warning" {
 			continue
 		}
@@ -121,7 +121,7 @@ collect_problems :: proc(reading: Reading, covered: []string, report: format.Dia
 
 	collected.files = make([]File_Problems, len(order), allocator)
 	for file, i in order {
-		collected.files[i] = {syntax.retain(file), is_library(view.settings, os.dir(file.path)), grouped[file][:]}
+		collected.files[i] = {syntax.retain(file), workspace.is_library(view.settings, os.dir(file.path)), grouped[file][:]}
 	}
 	collected.broken = broken[:]
 	return

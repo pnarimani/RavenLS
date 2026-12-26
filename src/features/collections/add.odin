@@ -32,7 +32,11 @@ add_collection :: proc(ctx: ^request.Context, addition: Addition) -> Maybe(bool)
 		report(ctx, fmt.aprintf("there is no %s that can be changed", workspace.CONFIG_NAME))
 		return nil
 	}
-	relative := workspace.relative_path(config.directory, folder)
+	relative, is_reachable := workspace.relative_path(config.directory, folder)
+	if !is_reachable {
+		report(ctx, fmt.aprintf("%s is on another drive than %s", folder, config.path))
+		return nil
+	}
 	edited, outcome := workspace.add_collection(config.content, addition.name, relative if relative != "" else ".")
 	switch outcome {
 	case .Unreadable:

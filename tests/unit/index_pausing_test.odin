@@ -32,7 +32,7 @@ package fmt
 expect_pausing :: proc(t: ^testing.T, indexed: ^Indexed, expected: []string, loc := #caller_location) {
 	found := index.pausing_packages(indexed.snapshot, context.temp_allocator)
 	for &directory in found {
-		directory = strings.trim_prefix(directory, WORKSPACE + "/")
+		directory = strings.trim_left(strings.trim_prefix(directory, at(WORKSPACE)), `\/`)
 	}
 	slice.sort(found)
 	expect_lines(t, found, expected, loc)

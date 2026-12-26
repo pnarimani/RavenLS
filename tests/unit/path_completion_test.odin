@@ -48,7 +48,12 @@ expect_paths :: proc(t: ^testing.T, code: string, includes: []string = nil, excl
 
 @(test)
 an_import_offers_collections_and_packages_of_the_workspace :: proc(t: ^testing.T) {
-	expect_paths(t, `import "<|>"`, {"core:", "base:", "vendor:", "engine:", "player", "player/skins", "../shapes"}, {"../only_windows", "../notes", ".", "../engine/render", "core:strings", "system:"})
+	excluded := make([dynamic]string, context.temp_allocator)
+	append(&excluded, "../notes", ".", "../engine/render", "core:strings", "system:")
+	if ODIN_OS != .Windows {
+		append(&excluded, "../only_windows")
+	}
+	expect_paths(t, `import "<|>"`, {"core:", "base:", "vendor:", "engine:", "player", "player/skins", "../shapes"}, excluded[:])
 	expect_paths(t, `import "../<|>"`, {"../shapes", "../engine/render"}, {"core:", "player", "../game", "../game/player"})
 	expect_paths(t, `import "pl<|>"`, {"player"}, {"core:", "../shapes"})
 	expect_paths(t, `import "./<|>"`, {"player", "player/skins"}, {"../shapes", "core:", "./player"})
@@ -138,7 +143,13 @@ accepting_a_path_replaces_what_was_typed :: proc(t: ^testing.T) {
 folders_of_the_disk_are_offered_as_they_can_be_written :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	files, _ := testkit.parse_project("\n=== a/one.txt\n=== b -> a\n=== two.txt -> a/one.txt\n=== three.txt\n")
-	for name in ([]string{"say \"hi\".txt", "back\\slash.txt", "tick`.txt", "tab\t.txt", "sp ace é.txt"}) {
+	names := []string{"say \"hi\".txt", "back\\slash.txt", "tick`.txt", "tab\t.txt", "sp ace é.txt"}
+	excluded := []string{"two.txt/", "say \"hi\".txt", "back\\slash.txt", "tick`.txt", "tab\t.txt"}
+	when ODIN_OS == .Windows {
+		names = {"tick`.txt", "sp ace é.txt"}
+		excluded = {"two.txt/", "tick`.txt"}
+	}
+	for name in names {
 		files = slice.concatenate([][]testkit.Project_File{files, {{path = name}}})
 	}
 	directory := testkit.create_directory(files)
@@ -146,7 +157,7 @@ folders_of_the_disk_are_offered_as_they_can_be_written :: proc(t: ^testing.T) {
 	client := testkit.connect_in_process(t, nil, testkit.default_options(), directory)
 	defer testkit.disconnect(client)
 	testkit.initialize(client, testkit.default_options())
-	expect_completions(client, "=== main.odin\npackage game\n\nTEXT :: #load(\"<|>\")\n", {"a/", "b/", "two.txt", "three.txt", "sp ace é.txt"}, {"two.txt/", "say \"hi\".txt", "back\\slash.txt", "tick`.txt", "tab\t.txt"})
+	expect_completions(client, "=== main.odin\npackage game\n\nTEXT :: #load(\"<|>\")\n", {"a/", "b/", "two.txt", "three.txt", "sp ace é.txt"}, excluded)
 	expect_completions(client, "=== more.odin\npackage game\n\nTEXT :: #load(\"b/<|>\")\n", {"one.txt"}, nil)
 }
 

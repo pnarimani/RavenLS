@@ -405,7 +405,7 @@ the_package_that_declares_the_name_is_offered_first :: proc(t: ^testing.T) {
 	expect_import_offers(client, "game/b.odin", "strings.shout", {"../other/strings", "core:strings"})
 	expect_import_offers(client, "game/c.odin", "strings.nothing", {"../other/strings", "core:strings"})
 	expect_import_offers(client, "game/d.odin", "json.Value", {"core:encoding/json"})
-	expect_import_offers(client, "game/e.odin", "only_windows.x", {})
+	expect_import_offers(client, "game/e.odin", "only_windows.x", []string{"../only_windows"} if ODIN_OS == .Windows else nil)
 	expect_import_offers(client, "game/f.odin", "nowhere.x", {})
 	expect_import_offers(client, "game/g.odin", "game.x", {})
 }

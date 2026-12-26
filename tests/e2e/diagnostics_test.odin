@@ -2,6 +2,7 @@ package e2e_tests
 
 import "../testkit"
 import "core:fmt"
+import "core:slice"
 import "core:strings"
 import "core:testing"
 
@@ -104,9 +105,27 @@ main :: proc() { game.heal("five") }
 `)
 }
 
+@(private = "file")
+missing_compiler_path :: proc() -> []string {
+	when ODIN_OS == .Windows {
+		return slice.clone([]string{`PATH=C:\nowhere`}, context.temp_allocator)
+	} else {
+		return slice.clone([]string{"PATH=/nowhere"}, context.temp_allocator)
+	}
+}
+
+@(private = "file")
+missing_temporary_directory :: proc() -> []string {
+	when ODIN_OS == .Windows {
+		return slice.clone([]string{`TEMP=C:\nowhere`, `TMP=C:\nowhere`}, context.temp_allocator)
+	} else {
+		return slice.clone([]string{"TMPDIR=/nowhere"}, context.temp_allocator)
+	}
+}
+
 @(test)
 a_missing_compiler_is_mentioned_once :: proc(t: ^testing.T) {
-	client := testkit.start_with_environment(t, "PATH=/nowhere", `
+	client := testkit.start_with_environment(t, missing_compiler_path(), `
 === main.odin
 package game
 === ravenls.json
@@ -130,7 +149,7 @@ package base
 
 @(test)
 without_a_temporary_directory_saved_code_is_checked :: proc(t: ^testing.T) {
-	client := testkit.start_with_environment(t, "TMPDIR=/nowhere", `
+	client := testkit.start_with_environment(t, missing_temporary_directory(), `
 package game
 
 score: int = 1

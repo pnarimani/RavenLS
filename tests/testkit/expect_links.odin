@@ -24,7 +24,7 @@ expect_links :: proc(target: Target, source: string, settings := "", is_open := 
 	}
 	lines := text.line_starts(code.text)
 	ranges := make([]Marked_Range, len(links))
-	libraries := workspace.canonical_path(fixture_root())
+	libraries := slashed(workspace.canonical_path(fixture_root(), context.temp_allocator), context.temp_allocator)
 	for link, i in links {
 		path := document_path(client, link.target)
 		if strings.has_prefix(path, libraries) {

@@ -49,7 +49,14 @@ is_read_for_windows :: proc(ctx: ^request.Context, params: struct {}) -> bool {
 	configuration, _ := workspace.configuration_for(ctx.view.settings, "window_windows.odin", nil)
 	request.reconfigure(ctx, configuration)
 	directory, _ := workspace.resolve_import(ctx.view.settings, "", "vendor:raylib", context.temp_allocator)
-	return sema.is_loaded(&ctx.resolver, directory)
+	cache := ctx.resolver.cache
+	sync.guard(&cache.mutex)
+	for program in cache.idle {
+		if package_, is_known := program.packages[directory]; is_known && package_.is_loaded && program.settings == ctx.view.settings {
+			return true
+		}
+	}
+	return false
 }
 
 @(private = "file")

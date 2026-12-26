@@ -309,7 +309,7 @@ can_affect_code :: proc(server: ^Server, path: string) -> bool {
 		return true
 	}
 	for root in server.state.settings.roots {
-		if strings.has_prefix(path, root) && (strings.contains(path[len(root):], "/.") || strings.contains(path[len(root):], `\.`)) {
+		if inside, is_inside := workspace.inside_of(path, root); is_inside && (strings.has_prefix(inside, ".") || strings.contains(inside, "/.") || strings.contains(inside, `\.`)) {
 			return false
 		}
 	}
@@ -389,8 +389,10 @@ load_settings :: proc(server: ^Server) -> ^workspace.Settings {
 			append(&aliases, folder)
 		}
 	}
+	settings := workspace.load_settings(&server.messages, roots)
+	append(&aliases, ..settings.aliases)
 	workspace.use_aliases(&server.sources, aliases[:])
-	return workspace.load_settings(&server.messages, roots)
+	return settings
 }
 
 @(private = "file")

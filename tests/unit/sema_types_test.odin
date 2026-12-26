@@ -1,5 +1,6 @@
 package unit_tests
 
+import "core:strings"
 import "core:testing"
 
 @(test)
@@ -504,7 +505,8 @@ main :: proc(table: ^Table, window: ^Window) {
 
 @(test)
 methods_are_found_by_receiver_in_every_file_of_the_package :: proc(t: ^testing.T) {
-	expect_resolution(t, `
+	other_target := "linux, js" if ODIN_OS == .Windows else "windows, js"
+	source, _ := strings.replace_all(`
 === main.odin
 package game
 
@@ -523,7 +525,7 @@ main :: proc(window: ^Window, menu: ^Menu) {
 	<type: f32|window->width()|>
 }
 === title_elsewhere.odin
-#+build windows, js
+#+build OTHER_TARGET
 package game
 
 @(objc_type = Window, objc_name = "title")
@@ -536,7 +538,8 @@ package game
 
 @(objc_type = Window, objc_name = "width")
 Window_width :: proc(self: ^Window) -> f32 { return 0 }
-`)
+`, "OTHER_TARGET", other_target, context.temp_allocator)
+	expect_resolution(t, source)
 }
 
 @(test)

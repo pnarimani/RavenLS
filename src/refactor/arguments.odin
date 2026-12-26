@@ -2,6 +2,7 @@ package refactor
 
 import "../sema"
 import "../syntax"
+import "../workspace"
 import "core:odin/ast"
 import "core:strings"
 
@@ -192,8 +193,9 @@ is_declared_in :: proc(session: ^sema.Session, file: ^syntax.File, callee: ^ast.
 	for import_path in import_paths {
 		collection, _, folder := strings.partition(import_path, ":")
 		root := sema.collection_folder(session, collection)
-		if root != "" && strings.has_prefix(directory, root) {
-			if rest := directory[len(root):]; strings.has_prefix(rest, "/") && rest[1:] == folder {
+		if rest, is_inside := workspace.inside_of(directory, root); is_inside {
+			inside, _ := strings.replace_all(rest, `\`, "/", context.temp_allocator)
+			if inside == folder && inside != "" {
 				return true
 			}
 		}

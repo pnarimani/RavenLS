@@ -12,7 +12,7 @@ the_installed_compiler_tells_where_odin_lives :: proc(t: ^testing.T) {
 	root, problem := workspace.find_odin_root("", "")
 	testing.expect_value(t, problem, "")
 	expected, _ := os.clean_path(ODIN_ROOT, context.allocator)
-	testing.expect_value(t, root, expected)
+	testing.expect_value(t, root.canonical, expected)
 }
 
 @(test)

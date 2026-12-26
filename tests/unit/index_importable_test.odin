@@ -20,7 +20,7 @@ expect_importable :: proc(t: ^testing.T, source: string, search: Search, expecte
 	context.allocator = context.temp_allocator
 	indexed := start_index(t, source, loc = loc)
 	defer stop_index(indexed)
-	from := strings.concatenate({WORKSPACE, "/", search.from if search.from != "" else "game"})
+	from := at(strings.concatenate({WORKSPACE, "/", search.from if search.from != "" else "game"}))
 	imported := make([dynamic]string)
 	for path in search.imported {
 		_, place := place_in_index(path)

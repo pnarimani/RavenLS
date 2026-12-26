@@ -57,6 +57,8 @@ find_folders :: proc(ctx: ^request.Context, name, inside: string, is_library: bo
 		if target == own_directory || is_package && directory == own_directory {
 			continue
 		}
+		relative := workspace.relative_path(config_directory, candidate.path) or_continue
+		candidate.relative = relative if relative != "" else "."
 		candidate.has_target = workspace.exists(target) if is_library else is_package
 		if candidate.has_target {
 			append(&fitting, candidate)
@@ -65,12 +67,7 @@ find_folders :: proc(ctx: ^request.Context, name, inside: string, is_library: bo
 		}
 	}
 
-	offered := fitting[:] if len(fitting) > 0 else others[:]
-	for &folder in offered {
-		relative := workspace.relative_path(config_directory, folder.path)
-		folder.relative = relative if relative != "" else "."
-	}
-	return offered
+	return fitting[:] if len(fitting) > 0 else others[:]
 }
 
 @(private = "file")

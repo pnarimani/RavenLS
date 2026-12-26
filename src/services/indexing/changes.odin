@@ -105,10 +105,10 @@ read_changes :: proc(job: ^Update_Job, stop: ^cancellation.Token) {
 		case file != nil:
 			change(&reading, path)
 			if os.is_absolute_path(path) {
-				add_draft(&reading, file, place_of(job, path, directory_of(path)) or_else index.Place{directory = directory_of(path), is_in_workspace = true, is_outside = true})
+				add_draft(&reading, file, place_of(job, path, workspace.directory_of(path)) or_else index.Place{directory = workspace.directory_of(path), is_in_workspace = true, is_outside = true})
 			}
 		case strings.has_suffix(path, ".odin"):
-			read_again(&reading, path, directory_of(path))
+			read_again(&reading, path, workspace.directory_of(path))
 		case:
 			append(&directories, path)
 		}
@@ -159,7 +159,7 @@ add_draft :: proc(reading: ^Change_Reading, file: ^syntax.File, place: index.Pla
 @(private = "file")
 read_again :: proc(reading: ^Change_Reading, path, directory: string) {
 	change(reading, path)
-	name := path[len(directory_of(path)):]
+	name := path[len(workspace.directory_of(path)):]
 	place, is_indexed := place_of(reading.job, path, directory)
 	if !is_indexed || strings.has_prefix(strings.trim_left(name, `/\`), ".") {
 		return
@@ -252,9 +252,4 @@ place_of :: proc(job: ^Update_Job, path, directory: string) -> (place: index.Pla
 		place.is_in_workspace ||= is_inside && !workspace.is_excluded(job.settings.excluded, root, directory)
 	}
 	return place, place.import_path != "" || place.is_in_workspace
-}
-
-@(private)
-directory_of :: proc(path: string) -> string {
-	return path[:max(0, strings.last_index_any(path, `/\`))]
 }

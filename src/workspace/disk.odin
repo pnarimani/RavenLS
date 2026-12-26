@@ -3,12 +3,26 @@ package workspace
 import "../arenas"
 import "../syntax"
 import "core:os"
+import "core:time"
 
 Stamp :: struct {
 	size:        i64,
 	seconds:     i64,
 	nanoseconds: i64,
 	inode:       u64,
+}
+
+@(private)
+RACY_STAMP_NANOS :: 100_000_000
+
+@(private)
+read_clock :: proc() -> i64 {
+	return time.time_to_unix_nano(time.now())
+}
+
+@(private)
+is_racy :: proc(stamp: Stamp, read_at: i64) -> bool {
+	return abs(read_at - (stamp.seconds * 1_000_000_000 + stamp.nanoseconds)) <= RACY_STAMP_NANOS
 }
 
 canonical_path :: proc(path: string, allocator := context.allocator) -> string {
@@ -39,7 +53,7 @@ canonical_path_of_change :: proc(directories: ^map[string]string, path: string, 
 }
 
 read_from_disk :: proc(pool: ^arenas.Pool, path, uri: string) -> ^syntax.File {
-	handle, open_error := os.open(path)
+	handle, open_error := open_for_reading(path)
 	if open_error != nil {
 		return nil
 	}

@@ -365,7 +365,7 @@ compare_meanings :: proc(run: ^Run, path, before: string, edits: []lsp.Text_Edit
 	for meaning in meant {
 		start := moved(spans[:], meaning.start) or_continue
 		target := meaning.target
-		if strings.has_suffix(meaning.path, path) {
+		if strings.has_suffix(testkit.slashed(meaning.path, context.temp_allocator), testkit.slashed(path, context.temp_allocator)) {
 			target = moved(spans[:], meaning.target) or_continue
 		}
 		found, is_found := now[start]

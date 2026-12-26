@@ -401,7 +401,9 @@ fake_methods_follow_the_names_that_libraries_use :: proc(t: ^testing.T) {
 		{`"ROOT/core/strings".Builder`, "core:mem.free", false},
 	}
 	for c in cases {
-		type, _ := strings.replace_all(c.type, "ROOT", workspace.canonical_path(ODIN_ROOT, context.temp_allocator), context.temp_allocator)
+		rooted, _ := strings.replace_all(c.type, "ROOT", workspace.canonical_path(ODIN_ROOT, context.temp_allocator), context.temp_allocator)
+		separator := [1]u8{os.Path_Separator}
+		type, _ := strings.replace_all(rooted, "/", string(separator[:]), context.temp_allocator)
 		is_offered := false
 		for found in find(client, "test/findMethods", type) {
 			is_offered ||= fmt.tprintf("%s.%s", found.import_of, found.name) == c.method

@@ -602,20 +602,11 @@ heal :: proc() {}
 
 @(test)
 unusual_paths_and_characters_do_not_shift_errors :: proc(t: ^testing.T) {
-	client := open_checked(t, `
-=== größe & länge/my "file" 1.odin
-package game
-
-/* 🙂 */ größe: int = "zwölf 🙂"
-`, encodings = {"utf-16"})
+	file := `größe & länge/my "file" 1.odin` when ODIN_OS != .Windows else `größe & länge/my 'file' 1.odin`
+	client := open_checked(t, fmt.tprintf("\n=== %s\npackage game\n\n/* 🙂 */ größe: int = \"zwölf 🙂\"\n", file), encodings = {"utf-16"})
 	defer testkit.disconnect(client)
 	testing.expect_value(t, client.capabilities.position_encoding, "utf-16")
-	expect_diagnostics(client, `
-=== größe & länge/my "file" 1.odin
-package game
-
-/* 🙂 */ größe: int = <error: Cannot convert|"zwölf 🙂"|>
-`)
+	expect_diagnostics(client, fmt.tprintf("\n=== %s\npackage game\n\n/* 🙂 */ größe: int = <error: Cannot convert|\"zwölf 🙂\"|>\n", file))
 }
 
 @(test)

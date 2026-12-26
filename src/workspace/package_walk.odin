@@ -113,10 +113,12 @@ survey_collections_outside :: proc(settings: ^Settings, stop: ^cancellation.Toke
 }
 
 is_excluded :: proc(excluded: []string, root, directory: string) -> bool {
-	for folder := directory; len(folder) > len(root); folder = os.dir(folder) {
-		if is_excluded_folder(excluded, os.base(folder), folder) {
+	previous: string
+	for folder := directory; len(folder) > len(root) && folder != previous; folder = directory_of(folder) {
+		if is_excluded_folder(excluded, folder_name_of(folder), folder) {
 			return true
 		}
+		previous = folder
 	}
 	return false
 }
@@ -137,10 +139,9 @@ visit_folder :: proc(walk: ^Package_Walk, directory: string) -> (holds_code: boo
 		if strings.has_prefix(entry.name, ".") {
 			continue
 		}
-		#partial switch type_of_entry(directory, entry) {
-		case .Regular:
+		if is_file_entry(directory, entry) {
 			holds_code ||= strings.has_suffix(entry.name, ".odin")
-		case .Directory:
+		} else if type_of_entry(directory, entry) == .Directory {
 			path := path_of_entry(directory, entry, context.temp_allocator)
 			is_skipped := is_excluded_folder(walk.excluded, entry.name, path)
 			append(&walk.skipped if is_skipped else &walk.waiting, strings.clone(path, walk.allocator))

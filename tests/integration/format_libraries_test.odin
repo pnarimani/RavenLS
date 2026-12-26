@@ -509,7 +509,7 @@ with_other_gaps :: proc(code: string, keeps_indentation := false) -> string {
 	result := strings.builder_make(0, len(code) * 2)
 	state: tokenizer.Tokenizer
 	tokenizer.init(&state, code, "", nil)
-	random := u32(len(code))
+	random := u32(len(code) - strings.count(code, "\r"))
 	end := 0
 	for {
 		token := tokenizer.scan(&state)

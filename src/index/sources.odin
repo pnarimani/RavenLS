@@ -133,17 +133,8 @@ excluded_below :: proc(settings: ^workspace.Settings, directory: string) -> []st
 }
 
 path_inside :: proc(root, directory: string) -> (inside: string, ok: bool) {
-	if !strings.has_prefix(directory, root) {
-		return "", false
-	}
-	rest := directory[len(root):]
-	if rest == "" {
-		return "", true
-	}
-	if rest[0] != '/' && rest[0] != '\\' {
-		return "", false
-	}
-	inside, _ = strings.replace_all(rest[1:], `\`, "/", context.temp_allocator)
+	rest := workspace.inside_of(directory, root) or_return
+	inside, _ = strings.replace_all(rest, `\`, "/", context.temp_allocator)
 	for folder in strings.split(inside, "/", context.temp_allocator) {
 		if strings.has_prefix(folder, ".") {
 			return "", false
@@ -163,7 +154,8 @@ link_to :: proc(settings: ^workspace.Settings, root: string, pkg: workspace.Surv
 			return ""
 		}
 	}
-	return strings.concatenate({root, "/", pkg.name}, allocator)
+	joined, _ := os.join_path({root, pkg.name}, allocator)
+	return joined
 }
 
 @(private = "file")

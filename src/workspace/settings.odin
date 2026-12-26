@@ -38,6 +38,7 @@ Settings :: struct {
 	roots:                  []string,
 	odin_root:              string,
 	collections:            []Collection,
+	aliases:                []Root_Alias,
 	using configuration:    Configuration,
 	configurations:         []Configuration,
 	project_count:          int,
@@ -105,9 +106,11 @@ load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
 	}
 
 	environment_root := os.get_env("ODIN_ROOT", context.temp_allocator)
-	root_problem: string
 	configured_root := join(config_directory, config.odin_root) if config.odin_root != "" else ""
-	settings.odin_root, root_problem = find_odin_root(configured_root, environment_root)
+	aliases := make([dynamic]Root_Alias)
+	odin_root, root_problem := find_odin_root(configured_root, environment_root)
+	settings.odin_root = odin_root.canonical
+	keep_drive(&aliases, odin_root)
 	if root_problem != "" {
 		append(&problems, root_problem)
 	}
@@ -120,7 +123,8 @@ load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
 			append(&problems, fmt.aprintf("%s: unknown target %q", CONFIG_NAME, config.target))
 		}
 	}
-	settings.collections = list_collections(settings.odin_root, config_directory, config.collections)
+	settings.collections = list_collections(settings.odin_root, config_directory, config.collections, &aliases)
+	settings.aliases = aliases[:]
 	settings.defines = list_defines(config.defines, &problems)
 	settings.check_flags = config.check_flags
 	set_up_configurations(settings, config.profiles, config.default_profile, &problems)
@@ -201,7 +205,8 @@ import_path_of :: proc(settings: ^Settings, directory: string, allocator := cont
 	if best.name == "" {
 		return ""
 	}
-	folder := strings.trim_prefix(directory[len(best.path):], "/")
+	rest, _ := inside_of(directory, best.path)
+	folder, _ := strings.replace_all(rest, `\`, "/", context.temp_allocator)
 	return strings.concatenate({best.name, ":", folder if folder != "" else "."}, allocator)
 }
 
@@ -223,26 +228,27 @@ is_library :: proc(settings: ^Settings, directory: string) -> bool {
 }
 
 is_inside :: proc(path, directory: string) -> bool {
-	return directory != "" && strings.has_prefix(path, directory) && (len(path) == len(directory) || path[len(directory)] == '/')
+	_, ok := inside_of(path, directory)
+	return ok
 }
 
-find_odin_root :: proc(configured, environment: string, allocator := context.allocator) -> (root: string, problem: string) {
+find_odin_root :: proc(configured, environment: string, allocator := context.allocator) -> (root: Root_Alias, problem: string) {
 	if configured != "" {
 		if !is_odin_root(configured) {
-			return "", fmt.aprintf("%s: %q is not an Odin installation", CONFIG_NAME, configured, allocator = allocator)
+			return {}, fmt.aprintf("%s: %q is not an Odin installation", CONFIG_NAME, configured, allocator = allocator)
 		}
-		return join(configured, "", allocator), ""
+		return alias_of(join(configured, "", allocator), allocator), ""
 	}
 	if environment != "" && is_odin_root(environment) {
-		return join(environment, "", allocator), ""
+		return alias_of(join(environment, "", allocator), allocator), ""
 	}
 	state, output, errors, error := os.process_exec({command = {"odin", "root"}}, context.temp_allocator)
 	_ = errors
 	reported := strings.trim_space(string(output))
 	if error != nil || !state.success || !is_odin_root(reported) {
-		return "", strings.clone("could not find Odin: put odin on the PATH, or set ODIN_ROOT or \"odin_root\" in " + CONFIG_NAME, allocator)
+		return {}, strings.clone("could not find Odin: put odin on the PATH, or set ODIN_ROOT or \"odin_root\" in " + CONFIG_NAME, allocator)
 	}
-	return join(reported, "", allocator), ""
+	return alias_of(join(reported, "", allocator), allocator), ""
 }
 
 @(private)
@@ -282,10 +288,12 @@ parse_config :: proc(content: []byte, problems: ^[dynamic]string) -> (config: Co
 }
 
 @(private = "file")
-list_collections :: proc(odin_root, config_directory: string, configured: map[string]string) -> []Collection {
+list_collections :: proc(odin_root, config_directory: string, configured: map[string]string, aliases: ^[dynamic]Root_Alias) -> []Collection {
 	collections := make([dynamic]Collection)
 	for name, path in configured {
-		append(&collections, Collection{name, canonical_path(join(config_directory, path))})
+		folder := alias_of(join(config_directory, path))
+		append(&collections, Collection{name, folder.canonical})
+		keep_drive(aliases, folder)
 	}
 	if odin_root != "" {
 		for name in ([]string{"base", "core", "vendor", "shared"}) {
@@ -298,6 +306,18 @@ list_collections :: proc(odin_root, config_directory: string, configured: map[st
 		return a.name < b.name
 	})
 	return collections[:]
+}
+
+@(private = "file")
+alias_of :: proc(given: string, allocator := context.allocator) -> Root_Alias {
+	return {given, canonical_path(given, allocator)}
+}
+
+@(private = "file")
+keep_drive :: proc(aliases: ^[dynamic]Root_Alias, folder: Root_Alias) {
+	if !strings.equal_fold(volume_of(folder.given), volume_of(folder.canonical)) {
+		append(aliases, folder)
+	}
 }
 
 @(private = "file")

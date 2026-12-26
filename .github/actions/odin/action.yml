@@ -8,7 +8,7 @@ runs:
       with:
         path: ~/odin
         key: odin-${{ runner.os }}-${{ runner.arch }}-dev-2026-12
-    - if: steps.cache.outputs.cache-hit != 'true'
+    - if: steps.cache.outputs.cache-hit != 'true' && runner.os != 'Windows'
       shell: bash
       run: |
         set -euo pipefail
@@ -22,6 +22,19 @@ runs:
         tar -xzf "$RUNNER_TEMP/odin.tar.gz" -C "$RUNNER_TEMP/odin"
         compiler=$(find "$RUNNER_TEMP/odin" -maxdepth 3 -type f -name odin | head -1)
         cp -R "$(dirname "$compiler")/." ~/odin/
+    - if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $zip = Join-Path $env:RUNNER_TEMP 'odin.zip'
+        Invoke-WebRequest -Uri 'https://github.com/odin-lang/Odin/releases/download/dev-2026-12/odin-windows-amd64-dev-2026-12.zip' -OutFile $zip
+        $digest = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLower()
+        if ($digest -ne 'd2eb99e47200927217e45a7be8de807178bf635111ff43041795290fa2ddaea8') { throw "checksum mismatch: $digest" }
+        $extracted = Join-Path $env:RUNNER_TEMP 'odin'
+        Expand-Archive -Path $zip -DestinationPath $extracted -Force
+        $compiler = Get-ChildItem -Path $extracted -Recurse -Filter odin.exe | Select-Object -First 1
+        New-Item -ItemType Directory -Force -Path (Join-Path $HOME 'odin') | Out-Null
+        Copy-Item -Path (Join-Path $compiler.DirectoryName '*') -Destination (Join-Path $HOME 'odin') -Recurse -Force
     - shell: bash
       run: |
         echo "$HOME/odin" >> "$GITHUB_PATH"
