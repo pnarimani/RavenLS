@@ -1,5 +1,6 @@
 package parser
 
+import "../../trace"
 import "core:odin/ast"
 
 @(private = "file")
@@ -15,6 +16,7 @@ Body_Memory :: struct {
 }
 
 parse_skipped_body :: proc(source: ^ast.File, body: ^ast.Block_Stmt, memory: ^Body_Memory) -> ^ast.Block_Stmt {
+	trace.zone("parser: skipped body", source.fullpath)
 	file := ast.File {
 		fullpath = source.fullpath,
 		src      = source.src,

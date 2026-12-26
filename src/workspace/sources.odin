@@ -2,6 +2,7 @@ package workspace
 
 import "../arenas"
 import "../syntax"
+import "../trace"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -117,6 +118,7 @@ forget_aliases :: proc(sources: ^Sources) {
 }
 
 load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
+	trace.zone("workspace: load source", path)
 	if sources.edits.beneath != nil {
 		return load_edited(sources, path)
 	}
@@ -128,7 +130,9 @@ load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
 
 	renames: int
 	{
+		trace.begin("workspace: lock sources")
 		sync.guard(&sources.mutex)
+		trace.end()
 		if file := find_current(sources, path, stamp); file != nil {
 			return syntax.retain(file)
 		}
@@ -143,7 +147,9 @@ load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
 
 	surplus: Surplus
 	defer release_surplus(&surplus)
+	trace.begin("workspace: lock sources")
 	sync.guard(&sources.mutex)
+	trace.end()
 	if sources.renames != renames {
 		return file
 	}
@@ -202,7 +208,9 @@ keep_source :: proc(sources: ^Sources, file: ^syntax.File, stamp: Stamp, racy: b
 return_source :: proc(sources: ^Sources, file: ^syntax.File) {
 	surplus: Surplus
 	defer release_surplus(&surplus)
+	trace.begin("workspace: lock sources")
 	sync.guard(&sources.mutex)
+	trace.end()
 	source := sources.files[file.path]
 	is_known := source != nil && source.file == file
 	if !is_known && sources.edits.beneath != nil {
@@ -378,6 +386,7 @@ unlink :: proc(sources: ^Sources, source: ^Source) {
 }
 
 trim_sources :: proc(sources: ^Sources) {
+	trace.zone("workspace: trim sources")
 	{
 		sync.guard(&sources.mutex)
 		sources.full_until = 0
@@ -404,6 +413,7 @@ release_surplus :: proc(surplus: ^Surplus) {
 @(private = "file")
 evict_least_used :: proc(sources: ^Sources, newest: ^syntax.File, surplus: ^Surplus) {
 	for surplus.count < FILES_IN_BATCH && sources.loaded > max(sources.budget, sources.full_until) {
+		trace.zone("workspace: evict least used")
 		sources.searches += 1
 		unused := find_oldest_unused(sources, newest)
 		if unused == nil {

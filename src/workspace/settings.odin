@@ -2,6 +2,7 @@ package workspace
 
 import "../arenas"
 import "../format"
+import "../trace"
 import "core:encoding/json"
 import "core:fmt"
 import "core:mem/virtual"
@@ -85,6 +86,7 @@ DEFAULT_CONFIG :: Config_File {
 }
 
 load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
+	trace.zone("workspace: load settings")
 	arena := arenas.acquire(pool)
 	context.allocator = virtual.arena_allocator(arena)
 	settings := new(Settings)

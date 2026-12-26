@@ -1,5 +1,6 @@
 package arenas
 
+import "../trace"
 import "base:runtime"
 import "base:sanitizer"
 import "core:mem/virtual"
@@ -70,6 +71,7 @@ acquire :: proc(pool: ^Pool) -> ^virtual.Arena {
 			return pop(&pool.free)
 		}
 	}
+	trace.zone("arenas: reserve")
 	arena := new(virtual.Arena, pool.allocator)
 	error: virtual.Allocator_Error
 	switch pool.limits.kind {
@@ -100,6 +102,8 @@ live_count :: proc(pool: ^Pool) -> int {
 
 @(private)
 recycle :: proc(pool: ^Pool, arena: ^virtual.Arena) -> bool {
+	trace.zone("arenas: recycle")
+	trace.note("arenas: used bytes", int(arena.total_used))
 	virtual.arena_free_all(arena)
 	keep_bytes := sync.atomic_load(&pool.limits.keep_bytes)
 	if arena.curr_block == nil || arena.kind == .Growing && arena.curr_block.reserved > keep_bytes {
@@ -141,6 +145,7 @@ quarantine :: proc(pool: ^Pool, arena: ^virtual.Arena) {
 
 @(private)
 destroy_arena :: proc(pool: ^Pool, arena: ^virtual.Arena) {
+	trace.zone("arenas: destroy")
 	virtual.arena_destroy(arena)
 	free(arena, pool.allocator)
 }

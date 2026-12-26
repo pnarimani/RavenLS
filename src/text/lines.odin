@@ -1,6 +1,9 @@
 package text
 
+import "../trace"
+
 line_starts :: proc(code: string, allocator := context.allocator) -> []i32 {
+	trace.zone("text: line starts")
 	starts := make([dynamic]i32, 0, len(code) / 24 + 8, allocator)
 	append(&starts, 0)
 	append_line_starts(&starts, code, 0, len(code))

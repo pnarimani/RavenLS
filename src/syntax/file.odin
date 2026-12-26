@@ -2,6 +2,7 @@ package syntax
 
 import "../arenas"
 import "../text"
+import "../trace"
 import "parser"
 import "core:fmt"
 import "core:mem"
@@ -50,6 +51,7 @@ File :: struct {
 }
 
 create :: proc(pool: ^arenas.Pool, path: string, version: int, code: string, uri := "") -> ^File {
+	trace.zone("syntax: create file", path)
 	file := allocate_file(pool, path, version, uri)
 	allocator := virtual.arena_allocator(file.arena)
 	file.text = strings.clone(code, allocator)
@@ -58,6 +60,7 @@ create :: proc(pool: ^arenas.Pool, path: string, version: int, code: string, uri
 }
 
 create_from_buffer :: proc(pool: ^arenas.Pool, path: string, version: int, buffer: text.Buffer, uri := "") -> ^File {
+	trace.zone("syntax: create file from buffer", path)
 	file := allocate_file(pool, path, version, uri)
 	allocator := virtual.arena_allocator(file.arena)
 	file.text = strings.clone(text.content(buffer), allocator)
@@ -101,6 +104,12 @@ is_parsed :: proc(file: ^File) -> bool {
 }
 
 tree :: proc(file: ^File) -> ^ast.File {
+	when trace.IS_ON {
+		if !is_parsed(file) {
+			trace.zone("syntax: parse or wait for it", file.path)
+			sync.once_do(&file.parsed, parse, file)
+		}
+	}
 	sync.once_do(&file.parsed, parse, file)
 	return &file.parsed_tree
 }
@@ -112,6 +121,12 @@ outline :: proc(file: ^File) -> ^ast.File {
 }
 
 errors :: proc(file: ^File) -> []Error {
+	when trace.IS_ON {
+		if !is_parsed(file) {
+			trace.zone("syntax: parse or wait for it", file.path)
+			sync.once_do(&file.parsed, parse, file)
+		}
+	}
 	sync.once_do(&file.parsed, parse, file)
 	return file.parse_errors[:]
 }
@@ -151,6 +166,8 @@ parse_outline :: proc(data: rawptr) {
 
 @(private = "file")
 parse_with :: proc(file: ^File, state: parser.Parser) {
+	trace.zone("syntax: parse", file.path)
+	trace.note("syntax: bytes", len(file.text))
 	state := state
 	context.allocator = virtual.arena_allocator(file.arena)
 	context.user_ptr = file
@@ -163,6 +180,7 @@ parse_with :: proc(file: ^File, state: parser.Parser) {
 	state.err = record_error
 	state.warn = nil
 	parser.parse_file(&state, &file.parsed_tree)
+	trace.note("syntax: declarations", len(file.parsed_tree.decls))
 }
 
 @(private = "file")
