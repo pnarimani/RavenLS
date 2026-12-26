@@ -248,6 +248,12 @@ completion_offers_the_variants_that_have_a_type_in_half_typed_code :: proc(t: ^t
 }
 
 @(test)
+completion_answers_in_half_typed_file_tags :: proc(t: ^testing.T) {
+	expect_completions(t, "#+ <|>\n", {"build"})
+	expect_no_completions(t, "#<|>+build\n")
+}
+
+@(test)
 completion_treats_typed_constants_as_constants_while_half_typed :: proc(t: ^testing.T) {
 	expect_completions(t, "package game\n\nColor :: struct { r: u8 }\n\n@(<|>)\nRED :: Color{1}\n\nmain :: proc() {\n", {"private", "tag"}, {"deprecated", "objc_class"})
 	expect_no_completions(t, "package game\n\n@(dep<|>\nLIMIT :: i64(5)\n\nmain :: proc() {\n")

@@ -196,6 +196,19 @@ the_binary_survives_completion_beside_a_variant_without_a_type :: proc(t: ^testi
 }
 
 @(test)
+the_binary_survives_completion_in_half_typed_file_tags :: proc(t: ^testing.T) {
+	for source in ([]string{"#+ <|>\npackage game\n", "#<|>+build linux\npackage game\n"}) {
+		client := start_server(t, source)
+		if strings.has_prefix(source, "#+") {
+			expect_completions(client, source, {"build"})
+		} else {
+			expect_no_completions(client, source)
+		}
+		stop_server(client)
+	}
+}
+
+@(test)
 the_binary_offers_typed_constants_no_attribute_of_types :: proc(t: ^testing.T) {
 	source := "\npackage game\n\nColor :: struct { r: u8 }\n\n@(<|>)\nRED :: Color{1}\n"
 	client := start_server(t, source)
