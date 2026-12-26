@@ -14,6 +14,7 @@ Switch :: struct {
 
 @(private = "file")
 SWITCHES :: []Switch {
+	{"ODIN_BEDROCK", "-bedrock"},
 	{"ODIN_DEBUG", "-debug"},
 	{"ODIN_DEFAULT_TO_NIL_ALLOCATOR", "-default-to-nil-allocator"},
 	{"ODIN_DEFAULT_TO_PANIC_ALLOCATOR", "-default-to-panic-allocator"},
@@ -24,6 +25,20 @@ SWITCHES :: []Switch {
 	{"ODIN_NO_RTTI", "-no-rtti"},
 	{"ODIN_NO_TYPE_ASSERT", "-no-type-assert"},
 	{"ODIN_TEST", ""},
+}
+
+@(private)
+is_opt_in_flag :: proc(name: string) -> bool {
+	switch name {
+	case "ODIN_DEBUG", "ODIN_TEST", "ODIN_SANITIZER_FLAGS", "ODIN_OPTIMIZATION_MODE", "ODIN_BUILD_MODE", "ODIN_BUILD_PROJECT_NAME":
+		return true
+	}
+	return false
+}
+
+@(private)
+is_compiler_constant :: proc(name: string) -> bool {
+	return strings.has_prefix(name, "__ODIN_")
 }
 
 have_same_constants :: proc(a, b: ^workspace.Settings) -> bool {

@@ -136,7 +136,7 @@ is_imported_in_workspace :: proc(snapshot: ^Snapshot, key: u64) -> bool {
 declares_main :: proc(segment: ^Segment, file: File) -> bool {
 	for entry in segment.entries[file.first_entry:][:file.entry_count] {
 		symbol := segment.symbols[entry]
-		if symbol.kind == .Procedure && text_of(segment, segment.names[symbol.name]) == "main" {
+		if symbol.kind == .Procedure && .Untaken not_in symbol.flags && text_of(segment, segment.names[symbol.name]) == "main" {
 			return true
 		}
 	}

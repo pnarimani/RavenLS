@@ -8,6 +8,8 @@ Importable_Query :: struct {
 	kinds:     bit_set[Kind;u16],
 	importers: Importers,
 	imported:  []string,
+
+	with_untaken: bool,
 }
 
 @(private = "file")
@@ -123,10 +125,11 @@ rank_symbols :: proc(search: ^Search, part_number: int, name: Name_Id, score: i3
 	part := search.ranking.snapshot.parts[part_number]
 	segment := part.segment
 	needed := lowest_useful_score(&search.ranking)
+	unusable := UNUSABLE if search.with_untaken else UNUSABLE + {.Untaken}
 	for id in segment.first_symbols[name] ..< segment.first_symbols[name + 1] {
 		symbol := segment.symbols[id]
 		bonus := bonuses[segment.files[symbol.file].pkg]
-		if bonus == NO_MATCH || score + bonus < needed || symbol.kind not_in search.kinds || symbol.flags & UNUSABLE != {} || is_hidden(part, symbol.file) {
+		if bonus == NO_MATCH || score + bonus < needed || symbol.kind not_in search.kinds || symbol.flags & unusable != {} || is_hidden(part, symbol.file) {
 			continue
 		}
 		rank(&search.ranking, {{u32(part_number), id}, score + bonus})

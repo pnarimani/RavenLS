@@ -6,6 +6,7 @@ import "core:odin/ast"
 import "core:reflect"
 import "core:slice"
 import "core:strconv"
+import "core:strings"
 
 Truth :: enum {
 	Unknown,
@@ -26,6 +27,232 @@ Value :: union {
 
 @(private = "file")
 MAX_STEPS :: 1_000
+
+Outside :: struct {
+	data:      rawptr,
+	declaring: proc(data: rawptr, from: ^syntax.File, alias, name: string) -> (^syntax.File, bool),
+}
+
+Assumptions :: map[string]bool
+
+@(private)
+Open :: struct {
+	is_open:             bool,
+	is_tainted:          bool,
+	keeps_unknown_names: bool,
+	reads_defines:       bool,
+	assumed:             Assumptions,
+	outside:             Outside,
+}
+
+assume_along :: proc(assumed: ^Assumptions, file: ^syntax.File, path: []^ast.Node, settings: ^workspace.Settings, outside: Outside) {
+	collector := open_collector(file, settings, {}, outside)
+	for node, i in path {
+		choice := node.derived.(^ast.When_Stmt) or_continue
+		if i + 1 >= len(path) {
+			continue
+		}
+		switch path[i + 1] {
+		case cast(^ast.Node)choice.body:
+			steps := MAX_STEPS
+			assume(&collector, assumed, choice.cond, true, &steps)
+		case cast(^ast.Node)choice.else_stmt:
+			steps := MAX_STEPS
+			assume(&collector, assumed, choice.cond, false, &steps)
+		}
+	}
+}
+
+is_present :: proc(file: ^syntax.File, name: string, path: []^ast.Node, settings: ^workspace.Settings, assumed: Assumptions, outside: Outside, is_local := false, reads_defines := false) -> bool {
+	collector := open_collector(file, settings, assumed, outside)
+	collector.open.keeps_unknown_names = is_local
+	collector.open.reads_defines = reads_defines
+	is_covered := false
+	for node, i in path {
+		choice := node.derived.(^ast.When_Stmt) or_continue
+		if i + 1 >= len(path) {
+			continue
+		}
+		is_chained := false
+		if i > 0 {
+			outer, is_nested := path[i - 1].derived.(^ast.When_Stmt)
+			is_chained = is_nested && cast(^ast.Node)outer.else_stmt == node
+		}
+		if !is_chained {
+			is_covered = name != "" && is_in_every_branch(choice, name)
+		}
+		if is_covered {
+			continue
+		}
+		collector.open.is_tainted = false
+		taken: Truth
+		switch path[i + 1] {
+		case cast(^ast.Node)choice.body:
+			taken = truth_of(&collector, choice.cond)
+		case cast(^ast.Node)choice.else_stmt:
+			taken = opposite_of(truth_of(&collector, choice.cond))
+		case:
+			continue
+		}
+		if taken == .False || taken == .Unknown && collector.open.is_tainted {
+			return false
+		}
+	}
+	return true
+}
+
+@(private)
+is_in_every_branch :: proc(choice: ^ast.When_Stmt, name: string) -> bool {
+	return declares_surely(choice.body, name) && declares_surely(choice.else_stmt, name)
+}
+
+@(private = "file")
+declares_surely :: proc(branch: ^ast.Stmt, name: string) -> bool {
+	if branch == nil {
+		return false
+	}
+	#partial switch node in branch.derived {
+	case ^ast.When_Stmt:
+		return is_in_every_branch(node, name)
+	case ^ast.Block_Stmt:
+		for statement in node.stmts {
+			if declares_surely(statement, name) {
+				return true
+			}
+		}
+	case ^ast.Foreign_Block_Decl:
+		return declares_surely(node.body, name)
+	case ^ast.Value_Decl:
+		for declared in node.names {
+			if ident, is_ident := declared.derived.(^ast.Ident); is_ident && ident.name == name {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+@(private)
+depends_on_flags :: proc(collector: ^Collector, condition: ^ast.Expr) -> bool {
+	probe := open_collector(collector.file, collector.settings, {}, {})
+	return truth_of(&probe, condition) == .Unknown && probe.open.is_tainted
+}
+
+@(private = "file")
+open_collector :: proc(file: ^syntax.File, settings: ^workspace.Settings, assumed: Assumptions, outside: Outside) -> Collector {
+	return {
+		file     = file,
+		tree     = syntax.tree(file),
+		settings = settings,
+		open     = {is_open = true, assumed = assumed, outside = outside},
+	}
+}
+
+@(private = "file")
+assume :: proc(collector: ^Collector, assumed: ^Assumptions, condition: ^ast.Expr, is_true: bool, steps: ^int) {
+	if condition == nil || steps^ == 0 {
+		return
+	}
+	steps^ -= 1
+	collector.open.is_tainted = false
+	if truth_of(collector, condition) == .Unknown && collector.open.is_tainted {
+		assumed[key_of_condition(collector, condition)] = is_true
+	}
+	#partial switch node in condition.derived {
+	case ^ast.Paren_Expr:
+		assume(collector, assumed, node.expr, is_true, steps)
+	case ^ast.Unary_Expr:
+		if node.op.kind == .Not {
+			assume(collector, assumed, node.expr, !is_true, steps)
+		}
+	case ^ast.Binary_Expr:
+		if node.op.kind == .Cmp_And && is_true || node.op.kind == .Cmp_Or && !is_true {
+			assume(collector, assumed, node.left, is_true, steps)
+			assume(collector, assumed, node.right, is_true, steps)
+		}
+	case ^ast.Ident:
+		if declaring, is_found := file_declaring(collector, "", node.name); is_found {
+			if value := written_value(syntax.tree(declaring).decls[:], node.name); value != nil {
+				other := open_collector(declaring, collector.settings, {}, collector.open.outside)
+				assume(&other, assumed, value, is_true, steps)
+			}
+		}
+	}
+}
+
+@(private = "file")
+written_value :: proc(statements: []^ast.Stmt, name: string) -> ^ast.Expr {
+	for statement in statements {
+		declaration := statement.derived.(^ast.Value_Decl) or_continue
+		if declaration.is_mutable {
+			continue
+		}
+		for declared, i in declaration.names {
+			if ident, is_ident := declared.derived.(^ast.Ident); is_ident && ident.name == name && i < len(declaration.values) {
+				return declaration.values[i]
+			}
+		}
+	}
+	return nil
+}
+
+@(private = "file")
+file_declaring :: proc(collector: ^Collector, alias, name: string) -> (^syntax.File, bool) {
+	if alias == "" {
+		for statement in collector.tree.decls {
+			if declares(statement, name) {
+				return collector.file, true
+			}
+		}
+	}
+	if collector.open.outside.declaring == nil {
+		return nil, false
+	}
+	return collector.open.outside.declaring(collector.open.outside.data, collector.file, alias, name)
+}
+
+@(private = "file")
+key_of_constant :: proc(collector: ^Collector, alias, name: string) -> string {
+	declaring, is_found := file_declaring(collector, alias, name)
+	directory := workspace.directory_of(declaring.path if is_found else collector.file.path)
+	return strings.concatenate({directory, "\x00", name}, context.temp_allocator)
+}
+
+@(private = "file")
+key_of_condition :: proc(collector: ^Collector, condition: ^ast.Expr) -> string {
+	#partial switch node in condition.derived {
+	case ^ast.Ident:
+		return node.name if is_opt_in_flag(node.name) else key_of_constant(collector, "", node.name)
+	case ^ast.Selector_Expr:
+		if alias, is_ident := node.expr.derived.(^ast.Ident); is_ident && node.field != nil {
+			return key_of_constant(collector, alias.name, node.field.name)
+		}
+	case ^ast.Call_Expr:
+		if directive, is_directive := node.expr.derived.(^ast.Basic_Directive); is_directive && directive.name == "config" && len(node.args) > 0 {
+			if name, is_ident := node.args[0].derived.(^ast.Ident); is_ident {
+				return strings.concatenate({"#config\x00", name.name}, context.temp_allocator)
+			}
+		}
+	}
+	written := collector.file.text[clamp(condition.pos.offset, 0, len(collector.file.text)):clamp(condition.end.offset, 0, len(collector.file.text))]
+	compact, _ := strings.remove_all(written, " ", context.temp_allocator)
+	return strings.concatenate({"=", compact}, context.temp_allocator)
+}
+
+@(private = "file")
+value_declared_elsewhere :: proc(collector: ^Collector, alias, name: string, steps: ^int) -> Value {
+	declaring, is_found := file_declaring(collector, alias, name)
+	if !is_found || declaring == collector.file {
+		collector.open.is_tainted ||= !collector.open.keeps_unknown_names
+		return nil
+	}
+	file, tree := collector.file, collector.tree
+	defer collector.file, collector.tree = file, tree
+	collector.file, collector.tree = declaring, syntax.tree(declaring)
+	value, is_declared := value_declared_in(collector, collector.tree.decls[:], name, steps)
+	collector.open.is_tainted ||= !is_declared
+	return value
+}
 
 truth_along :: proc(file: ^syntax.File, path: []^ast.Node, settings: ^workspace.Settings) -> (truth: Truth, is_branched: bool) {
 	collector := Collector {
@@ -104,7 +331,16 @@ evaluate :: proc(collector: ^Collector, expression: ^ast.Expr, steps: ^int) -> V
 		return nil
 	}
 	steps^ -= 1
+	if len(collector.open.assumed) > 0 {
+		if known, is_assumed := collector.open.assumed[key_of_condition(collector, expression)]; is_assumed {
+			return known
+		}
+	}
 	#partial switch node in expression.derived {
+	case ^ast.Selector_Expr:
+		if alias, is_ident := node.expr.derived.(^ast.Ident); collector.open.is_open && is_ident && node.field != nil {
+			return value_declared_elsewhere(collector, alias.name, node.field.name, steps)
+		}
 	case ^ast.Paren_Expr:
 		return evaluate(collector, node.expr, steps)
 	case ^ast.Implicit_Selector_Expr:
@@ -146,6 +382,10 @@ evaluate :: proc(collector: ^Collector, expression: ^ast.Expr, steps: ^int) -> V
 			return nil
 		}
 		name := node.args[0].derived.(^ast.Ident) or_break
+		if collector.open.is_open && !collector.open.reads_defines {
+			collector.open.is_tainted = true
+			return nil
+		}
 		for define in collector.settings.defines {
 			if define.name == name.name {
 				return value_of_define(define)
@@ -237,10 +477,17 @@ value_of_define :: proc(define: workspace.Define) -> Value {
 
 @(private = "file")
 value_of_name :: proc(collector: ^Collector, name: string, steps: ^int) -> Value {
+	if collector.open.is_open && is_opt_in_flag(name) {
+		collector.open.is_tainted = true
+		return nil
+	}
 	if value := value_of_build_constant(collector.settings, name); value != nil {
 		return value
 	}
-	value, _ := value_declared_in(collector, collector.tree.decls[:], name, steps)
+	value, is_declared := value_declared_in(collector, collector.tree.decls[:], name, steps)
+	if !is_declared && collector.open.is_open && !is_predeclared(name) && !is_compiler_constant(name) {
+		return value_declared_elsewhere(collector, "", name, steps)
+	}
 	return value
 }
 

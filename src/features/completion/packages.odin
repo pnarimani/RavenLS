@@ -61,7 +61,7 @@ offer_other_packages :: proc(c: ^Completer) {
 	for directory in c.imports.known {
 		append(&imported, directory)
 	}
-	query := index.Importable_Query{c.prefix, MAX_FOUND, kinds_for(c.slot), c.importers, imported[:]}
+	query := index.Importable_Query{c.prefix, MAX_FOUND, kinds_for(c.slot), c.importers, imported[:], false}
 	found := index.search_importable(c.ctx.view.index, query, &c.ctx.cancellation, context.temp_allocator)
 	c.is_incomplete ||= len(found) == MAX_FOUND
 	for &declaration in found {

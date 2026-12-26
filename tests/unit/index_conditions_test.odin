@@ -191,3 +191,51 @@ when #exists("c") {
 }
 `, {"heal ?", "first ?", "second ?", "third ?", "heal ?"})
 }
+
+@(test)
+what_a_flag_leaves_out_is_kept_apart_and_marked :: proc(t: ^testing.T) {
+	source := `
+package game
+
+TRACING :: #config(TRACING, false)
+when ODIN_DEBUG { debug_only :: 1; both :: 1 } else { release_only :: 1; both :: 2 }
+when TRACING { traced :: 1 }
+when ODIN_OS == .Windows && ODIN_DEBUG { never_here :: 1 }
+when ODIN_OS == .Linux || ODIN_DEBUG { always_here :: 1 }
+when ODIN_NO_RTTI { without_types :: 1 } else { with_types :: 1 }
+when SOMEWHERE_ELSE { unresolved :: 1 }
+`
+	context.allocator = context.temp_allocator
+	indexed := start_index(t, source)
+	defer stop_index(indexed)
+	expected := []string{"TRACING", "release_only gated", "both", "debug_only untaken", "traced untaken", "always_here", "with_types", "unresolved gated"}
+	names := make([dynamic]string)
+	for found in index.declarations_in_package(indexed.snapshot, at(WORKSPACE), with_untaken = true) {
+		mark := " untaken" if .Untaken in found.flags else " gated" if .Gated in found.flags else ""
+		append(&names, strings.concatenate({found.name, mark}))
+	}
+	expect_lines(t, names[:], expected)
+	for found in index.declarations_in_package(indexed.snapshot, at(WORKSPACE)) {
+		testing.expectf(t, .Untaken not_in found.flags, "%s is found although this build leaves it out", found.name)
+	}
+}
+
+@(test)
+only_what_some_system_could_lack_is_marked_as_restricted :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	sources := []struct {code: string, expected: []string} {
+		{"package game\n\nplain :: 1\nwhen ODIN_OS == .Linux { on_linux :: 1 } else { elsewhere :: 1 }\nforeign lib { outside :: proc() --- }\n", {"plain", "on_linux restricted", "outside"}},
+		{"#+build !windows\npackage game\n\ntagged :: 1\n", {"tagged restricted"}},
+		{"#+private\npackage game\n\nhidden :: 1\n", {"hidden"}},
+	}
+	for source in sources {
+		indexed := start_index(t, source.code)
+		defer stop_index(indexed)
+		names := make([dynamic]string)
+		for found in index.declarations_in_package(indexed.snapshot, at(WORKSPACE)) {
+			append(&names, strings.concatenate({found.name, " restricted" if .Restricted in found.flags else ""}))
+		}
+		expect_lines(t, names[:], source.expected)
+	}
+}
+

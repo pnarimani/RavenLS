@@ -90,7 +90,7 @@ target_of_alias :: proc(snapshot: ^Snapshot, type: string) -> string {
 		name_id := find_name(segment, name) or_continue
 		for id in segment.first_symbols[name_id] ..< segment.first_symbols[name_id + 1] {
 			symbol := segment.symbols[id]
-			if .Renames in symbol.flags && !is_hidden(part, symbol.file) && directory_of(segment, symbol) == directory {
+			if .Renames in symbol.flags && .Untaken not_in symbol.flags && !is_hidden(part, symbol.file) && directory_of(segment, symbol) == directory {
 				return text_of(segment, symbol.type)
 			}
 		}

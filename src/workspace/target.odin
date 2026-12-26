@@ -42,6 +42,14 @@ subtarget_of :: proc(configuration: ^Configuration) -> runtime.Odin_Platform_Sub
 	return .Default
 }
 
+is_same_platform :: proc(a, b: ^Configuration) -> bool {
+	return a.target.os == b.target.os && a.target.arch == b.target.arch && subtarget_of(a) == subtarget_of(b)
+}
+
+is_same_platform_target :: proc(built: Target, subtarget: runtime.Odin_Platform_Subtarget_Type, wanted: Target) -> bool {
+	return built.os == wanted.os && built.arch == wanted.arch && built.subtarget == subtarget
+}
+
 belongs_to_target :: proc(name: string, tags: []tokenizer.Token, target: Target, projects: []string = nil) -> bool {
 	return is_package_file(name, target) && matches_build_tags(tags, target, projects)
 }
@@ -170,6 +178,24 @@ is_variant :: proc(written: string, named, actual: runtime.Odin_Platform_Subtarg
 		return actual == .iPhone || actual == .iPhoneSimulator
 	}
 	return named == actual
+}
+
+is_for_every_target :: proc(name: string, tags: []tokenizer.Token) -> bool {
+	stem := strings.trim_suffix(name, ".odin")
+	if underscore := strings.last_index_byte(stem, '_'); underscore >= 0 {
+		last := stem[underscore + 1:]
+		os, _ := parser.get_build_os_from_string(last)
+		if os != .Unknown || parser.get_build_arch_from_string(last) != .Unknown {
+			return false
+		}
+	}
+	for tag in tags {
+		rest := strings.trim_prefix(strings.trim_space(tag.text), "#+build")
+		if len(rest) < len(strings.trim_space(tag.text)) && rest != "" && (rest[0] == ' ' || rest[0] == '\t') {
+			return false
+		}
+	}
+	return true
 }
 
 is_package_file :: proc(name: string, target: Target) -> bool {

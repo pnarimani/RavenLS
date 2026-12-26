@@ -30,6 +30,9 @@ Flag :: enum u16 {
 	Renames,
 	Needs_Target_Feature,
 	Constrained,
+	Gated,
+	Untaken,
+	Restricted,
 }
 
 Flags :: bit_set[Flag;u16]

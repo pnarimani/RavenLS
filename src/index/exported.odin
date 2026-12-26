@@ -6,6 +6,7 @@ Name_Query :: struct {
 	from:               string,
 	limit:              int,
 	leaves_out_builtin: bool,
+	with_untaken:       bool,
 }
 
 @(private = "file")
@@ -29,7 +30,7 @@ exported :: proc(snapshot: ^Snapshot, query: Name_Query, allocator := context.al
 			}
 			for id in segment.first_symbols[name] ..< segment.first_symbols[name + 1] {
 				symbol := segment.symbols[id]
-				if query.leaves_out_builtin && .Builtin in symbol.flags {
+				if query.leaves_out_builtin && .Builtin in symbol.flags || .Untaken in symbol.flags && !query.with_untaken {
 					continue
 				}
 				if is_hidden(part, symbol.file) || !is_visible_from(segment, symbol, query.from) {

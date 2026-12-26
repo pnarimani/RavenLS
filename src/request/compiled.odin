@@ -24,7 +24,7 @@ compiles_here :: proc(ctx: ^Context, declaration: ^index.Declaration) -> bool {
 	}
 	is_conditional := false
 	for found in draft.declarations {
-		if found.name != declaration.name {
+		if found.name != declaration.name || .Untaken in found.flags {
 			continue
 		}
 		if .Conditional not_in found.flags {

@@ -25,6 +25,8 @@ Receiver_Query :: struct {
 	from:        string,
 	limit:       int,
 	pattern:     ^Pattern,
+
+	with_untaken: bool,
 }
 
 Receiver_Match :: struct {
@@ -97,6 +99,9 @@ procedures_accepting :: proc(snapshot: ^Snapshot, query: Receiver_Query, token: 
 	for global, candidate in found {
 		segment := snapshot.parts[global.part].segment
 		symbol := segment.symbols[global.symbol]
+		if .Untaken in symbol.flags && !query.with_untaken {
+			continue
+		}
 		name := text_of(segment, segment.names[symbol.name])
 		if !has_folded_prefix(name, query.name_prefix) || query.pattern != nil && match_score(name, query.pattern) == NO_MATCH || !is_visible_from(segment, symbol, query.from) {
 			continue

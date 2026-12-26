@@ -56,7 +56,7 @@ search :: proc(snapshot: ^Snapshot, query: Search_Query, token: ^cancellation.To
 			for id in segment.first_symbols[rank_of_name] ..< segment.first_symbols[rank_of_name + 1] {
 				symbol := segment.symbols[id]
 				pkg := segment.files[symbol.file].pkg
-				if !accepted[pkg] || is_hidden(part, symbol.file) || query.leaves_out_private && !is_visible_from(segment, symbol, query.from) {
+				if !accepted[pkg] || is_hidden(part, symbol.file) || .Untaken in symbol.flags || query.leaves_out_private && !is_visible_from(segment, symbol, query.from) {
 					continue
 				}
 				bonus := i32(WORKSPACE_BONUS) if segment.packages[pkg].is_in_workspace else 0

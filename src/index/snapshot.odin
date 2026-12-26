@@ -35,7 +35,7 @@ create :: proc(pool: ^arenas.Pool, segments: []^Segment, is_complete := true) ->
 	return create_from_parts(pool, parts, is_complete)
 }
 
-declarations_in_package :: proc(snapshot: ^Snapshot, directory: string, allocator := context.allocator) -> []Declaration {
+declarations_in_package :: proc(snapshot: ^Snapshot, directory: string, allocator := context.allocator, with_untaken := false) -> []Declaration {
 	found := make([dynamic]Declaration, allocator)
 	for part in snapshot.parts {
 		segment := part.segment
@@ -44,7 +44,25 @@ declarations_in_package :: proc(snapshot: ^Snapshot, directory: string, allocato
 				continue
 			}
 			for entry in segment.entries[file.first_entry:][:file.entry_count] {
+				if .Untaken in segment.symbols[entry].flags && !with_untaken {
+					continue
+				}
 				append(&found, declaration_of(segment, entry))
+			}
+		}
+	}
+	return found[:]
+}
+
+declarations_named :: proc(snapshot: ^Snapshot, directory, name: string, allocator := context.allocator) -> []Declaration {
+	found := make([dynamic]Declaration, allocator)
+	for part in snapshot.parts {
+		segment := part.segment
+		name_id := find_name(segment, name) or_continue
+		for id in segment.first_symbols[name_id] ..< segment.first_symbols[name_id + 1] {
+			symbol := segment.symbols[id]
+			if !is_hidden(part, symbol.file) && directory_of(segment, symbol) == directory {
+				append(&found, declaration_of(segment, id))
 			}
 		}
 	}

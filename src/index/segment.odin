@@ -194,7 +194,7 @@ create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
 			if declaration.type != "" && declaration.kind == .Procedure {
 				append(&receivers, Keyed_Symbol{shape_key(declaration.type), segment.entries[entry]})
 			}
-			if declaration.type != "" && .Renames in declaration.flags {
+			if declaration.type != "" && .Renames in declaration.flags && .Untaken not_in declaration.flags {
 				append(&links, Keyed_Symbol{hash_text(declaration.type), segment.entries[entry]})
 			}
 			entry += 1

@@ -67,6 +67,7 @@ Collector :: struct {
 	settings:    ^workspace.Settings,
 	imported:    []Imported,
 	elsewhere:   map[string]bool,
+	open:        Open,
 }
 
 draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settings, allocator := context.allocator) -> Draft {
@@ -100,6 +101,9 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 	visibility := flags_of_file(tags)
 	if place.import_path == "base:builtin" {
 		visibility += {.Builtin}
+	}
+	if !workspace.is_for_every_target(os.base(file.path), syntax.tree(file).tags[:]) {
+		visibility += {.Restricted}
 	}
 	for statement in collector.tree.decls {
 		collect(&collector, statement, visibility)
@@ -135,13 +139,43 @@ collect :: proc(collector: ^Collector, statement: ^ast.Stmt, inherited: Flags) {
 			collect(collector, inner, inherited)
 		}
 	case ^ast.When_Stmt:
-		switch truth_of(collector, node.cond) {
+		restricted := inherited + {.Restricted}
+		truth := truth_of(collector, node.cond)
+		if depends_on_flags(collector, node.cond) {
+			collect_gated(collector, node, truth, restricted)
+			return
+		}
+		switch truth {
 		case .True:
-			collect(collector, node.body, inherited)
+			collect(collector, node.body, restricted)
 		case .False:
-			collect(collector, node.else_stmt, inherited)
+			collect(collector, node.else_stmt, restricted)
 		case .Unknown:
-			collect_alternatives(collector, node, inherited + {.Conditional})
+			collect_alternatives(collector, node, restricted + {.Conditional})
+		}
+	}
+}
+
+@(private = "file")
+collect_gated :: proc(collector: ^Collector, node: ^ast.When_Stmt, truth: Truth, inherited: Flags) {
+	first := len(collector.declarations)
+	flags := inherited + {.Gated}
+	switch truth {
+	case .True:
+		collect(collector, node.body, flags)
+		collect_without(collector, first, node.else_stmt, flags + {.Untaken})
+	case .False:
+		collect(collector, node.else_stmt, flags)
+		collect_without(collector, first, node.body, flags + {.Untaken})
+	case .Unknown:
+		collect_alternatives(collector, node, flags + {.Conditional})
+	}
+	if .Gated in inherited {
+		return
+	}
+	for &declaration in collector.declarations[first:] {
+		if is_in_every_branch(node, declaration.name) {
+			declaration.flags -= {.Gated}
 		}
 	}
 }
@@ -150,7 +184,12 @@ collect :: proc(collector: ^Collector, statement: ^ast.Stmt, inherited: Flags) {
 collect_alternatives :: proc(collector: ^Collector, node: ^ast.When_Stmt, flags: Flags) {
 	first := len(collector.declarations)
 	collect(collector, node.body, flags)
-	if node.else_stmt == nil {
+	collect_without(collector, first, node.else_stmt, flags)
+}
+
+@(private = "file")
+collect_without :: proc(collector: ^Collector, first: int, statement: ^ast.Stmt, flags: Flags) {
+	if statement == nil {
 		return
 	}
 	outside := collector.elsewhere
@@ -162,7 +201,7 @@ collect_alternatives :: proc(collector: ^Collector, node: ^ast.When_Stmt, flags:
 	for declaration in collector.declarations[first:] {
 		collector.elsewhere[declaration.name] = true
 	}
-	collect(collector, node.else_stmt, flags)
+	collect(collector, statement, flags)
 }
 
 @(private = "file")
@@ -194,7 +233,7 @@ collect_values :: proc(collector: ^Collector, node: ^ast.Value_Decl, inherited: 
 				declaration.flags += {.Renames}
 			}
 		}
-		if add(collector, name, declaration) && !node.is_mutable && value != nil {
+		if add(collector, name, declaration) && !node.is_mutable && value != nil && .Untaken not_in flags {
 			collect_links(collector, value)
 		}
 	}
@@ -306,7 +345,7 @@ add :: proc(collector: ^Collector, name: ^ast.Expr, declaration: Draft_Declarati
 	declaration.line = u32(line)
 	declaration.column = u32(start - line_start)
 	declaration.utf16 = text.length_in(collector.file.text[line_start:start], .Utf16)
-	if number, is_known := number_of_predeclared(declaration.name); is_known {
+	if number, is_known := number_of_predeclared(declaration.name); is_known && .Untaken not_in declaration.flags {
 		collector.redeclared += {number}
 	}
 	append(&collector.declarations, declaration)

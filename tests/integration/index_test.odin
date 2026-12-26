@@ -376,6 +376,9 @@ when .Thread not_in ODIN_SANITIZER_FLAGS {
 			defer syntax.release(file)
 			names := make(map[string]bool)
 			for declaration in index.draft_file(file, {directory = "/work"}, &settings).declarations {
+				if .Untaken in declaration.flags {
+					continue
+				}
 				names[declaration.name] = true
 			}
 			for condition, i in CONDITIONS {
