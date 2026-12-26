@@ -55,11 +55,26 @@ A trace shows where the time goes. It is written by separate programs, so the no
 | --- | --- |
 | `make spall` | `bin/ravenls-spall`, the server and `ravenls check` with tracing |
 | `make bench-spall` | `bin/bench-spall`, the benchmarks with tracing |
+| `make trace-report` | `bin/trace-report`, which shows a trace as text |
 
 - To trace the server, [tell your editor](EDITORS.md) to run `bin/ravenls-spall`, work for a moment and close the editor. The end of the trace is written when the server exits, and is lost if the server is killed.
 - To trace a benchmark, name it: `bin/bench-spall 'edit to members'`. Everything between the start and the end of one measurement is inside a `sample`. Traces of all benchmarks at once are very large.
 - `RAVENLS_TRACE=<file>` chooses the file and replaces what was in it. Otherwise it is `ravenls-<process>.spall` in the temporary directory. The program says where when it starts.
 
 In a trace, `idle` is a thread without work. Names that end in `µs` are waits that began on another thread, and other zones without a length are counts: the number is in their details. Ignore samples that contain `Spall Trace Buffer Flush`, which is the trace itself being written. Tracing costs some time, so compare zones with each other, and use `make bench` for the limits.
+
+### Reading a trace as text
+
+`bin/trace-report` shows a trace as a hierarchy of zones, for the terminal and for AI agents. A frame is one `sample` of a benchmark or one request, and its hierarchy has the work of every thread during it. Work of other requests in that time is in it too.
+
+| Command | What it shows |
+| --- | --- |
+| `bin/trace-report edit.spall` | All frames together, and the numbers of the slowest. With several benchmarks or methods, a list of them |
+| `bin/trace-report edit.spall --only textDocument/completion` | Only the frames of one of them |
+| `bin/trace-report edit.spall --only textDocument/completion --frame slowest` | One frame: `typical`, `p99`, `slowest` or its number |
+| `bin/trace-report edit.spall --only textDocument/completion --frame p99 --against typical` | What a slow frame does that a typical one does not |
+| `bin/trace-report after.spall --against before.spall` | What a change to the code made faster or slower |
+
+`ms` is the time of a zone with the zones inside it, and `self` without them. Threads with the same name are added up, so they can take more than 100 %. `= 121` is a count. Frames during which the trace was being written, warm-ups of benchmarks and `idle` are left out. `--help` lists the other options.
 
 Zones are added with `trace.zone("area: what", detail)` from [`src/trace`](../src/trace/trace.odin). Give one only to work that takes about a microsecond or more, and count smaller work with `trace.note`.
