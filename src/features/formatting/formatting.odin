@@ -66,7 +66,7 @@ known_about :: proc(file: ^syntax.File) -> format.Known {
 	for error, i in errors {
 		offsets[i] = error.offset
 	}
-	return {tree = syntax.tree(file), error_offsets = offsets}
+	return {tree = syntax.tree(file), error_offsets = offsets, is_read_by_indentation = syntax.is_read_by_indentation(file)}
 }
 
 @(private)

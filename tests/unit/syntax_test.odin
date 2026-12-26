@@ -619,3 +619,31 @@ has_statement_of_two_names :: proc(file: ^syntax.File, offset: int) -> bool {
 	}
 	return search.found
 }
+
+@(test)
+a_file_says_when_indentation_decided_how_it_was_read :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	dedented := []string{
+		"package game\n\nmain :: proc() {\n\tif ready {\n\t\ta()\n\t}\n\nhelper :: proc() {}\n",
+		"package game\n\nmain :: proc() {\n\ta := player.\nwarp(1)\n}\n",
+		"package game\n\nmain :: proc() {\n\ta := []int\n\t\t1,\n\t\t2,\n\t}\n}\n",
+	}
+	for code in dedented {
+		parsed: Parsed
+		parse_marked(t, &parsed, code)
+		defer destroy_parsed(t, &parsed)
+		testing.expectf(t, syntax.is_read_by_indentation(parsed.file), "not said of:\n%s", code)
+	}
+	plain := []string{
+		"package game\n\nmain :: proc() {}\n",
+		"package game\n\nmain :: proc() {\n\ta(1,\n",
+		"package game\n\nscore := )\n",
+		"package game\n\nPoint :: struct {\n",
+	}
+	for code in plain {
+		parsed: Parsed
+		parse_marked(t, &parsed, code)
+		defer destroy_parsed(t, &parsed)
+		testing.expectf(t, !syntax.is_read_by_indentation(parsed.file), "said of:\n%s", code)
+	}
+}

@@ -48,6 +48,8 @@ File :: struct {
 	parsed:          sync.Once,
 	parsed_tree:     ast.File,
 	parse_errors:    [dynamic]Error,
+
+	read_by_indentation: bool,
 }
 
 create :: proc(pool: ^arenas.Pool, path: string, version: int, code: string, uri := "") -> ^File {
@@ -181,10 +183,16 @@ parse_with :: proc(file: ^File, state: parser.Parser) {
 	state.warn = nil
 	parser.parse_file(&state, &file.parsed_tree)
 	trace.note("syntax: declarations", len(file.parsed_tree.decls))
+	file.read_by_indentation = state.is_read_by_indentation
 }
 
 @(private = "file")
 record_error :: proc(position: tokenizer.Pos, message: string, arguments: ..any) {
 	file := (^File)(context.user_ptr)
 	append(&file.parse_errors, Error{position.offset, fmt.aprintf(message, ..arguments)})
+}
+
+is_read_by_indentation :: proc(file: ^File) -> bool {
+	sync.once_do(&file.parsed, parse, file)
+	return file.skips_bodies || file.read_by_indentation
 }

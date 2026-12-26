@@ -41,7 +41,7 @@ window_around :: proc(code: string, tokens: []Token, place: Range, style: Style,
 	if is_broken && len(errors) == 0 {
 		append(&errors, max(int))
 	}
-	window = {code[start:end], start, style, {nil, errors[:], find_space_unit(code, tokens)}}
+	window = {code[start:end], start, style, {tree = nil, error_offsets = errors[:], space_unit = find_space_unit(code, tokens)}}
 	follow_file_indentation(&window.style, code, tokens, window.known.space_unit.?)
 	return
 }

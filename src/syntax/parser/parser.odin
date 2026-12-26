@@ -56,6 +56,7 @@ Parser :: struct {
 	is_given_up: bool,
 	is_outline: bool,
 	skips_bodies: bool,
+	is_read_by_indentation: bool,
 
 	node_memory: []byte,
 	pending: ^Pending,
@@ -636,7 +637,9 @@ is_half_typed_selector :: proc(p: ^Parser) -> bool {
 	line_start := strings.last_index_byte(p.tok.src[:p.prev_tok.pos.offset], '\n') + 1
 	line := p.tok.src[line_start:p.prev_tok.pos.offset]
 	indent := len(line) - len(strings.trim_left(line, " \t"))
-	return p.curr_tok.pos.column-1 <= indent && !is_lone_name(p)
+	is_left_behind := p.curr_tok.pos.column-1 <= indent && !is_lone_name(p)
+	p.is_read_by_indentation ||= is_left_behind
+	return is_left_behind
 }
 
 is_lone_name :: proc(p: ^Parser) -> bool {
@@ -1006,6 +1009,7 @@ is_top_level_decl_in_proc :: proc(p: ^Parser) -> bool {
 			}
 		}
 	}
+	p.is_read_by_indentation = true
 	return true
 }
 
@@ -3611,11 +3615,10 @@ is_literal_missing_open_brace :: proc(p: ^Parser, type: ^ast.Expr) -> bool {
 	for i := 1; ; i += 1 {
 		tok := peek_token(p, i)
 		if tok.pos.line != first.pos.line || tok.kind == .EOF {
-			if last.kind == .Comma {
-				return true
-			}
 			closes_block := p.block_open.line != 0 && indentation_at(p, p.block_open.offset) >= indent
-			return tok.kind == .Close_Brace && tok.pos.column-1 == indent && !closes_block
+			is_missing := last.kind == .Comma || tok.kind == .Close_Brace && tok.pos.column-1 == indent && !closes_block
+			p.is_read_by_indentation ||= is_missing
+			return is_missing
 		}
 		if !tokenizer.is_newline(tok) {
 			last = tok

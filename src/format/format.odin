@@ -30,6 +30,8 @@ Known :: struct {
 	tree:          ^ast.File,
 	error_offsets: []int,
 	space_unit:    Maybe(int),
+
+	is_read_by_indentation: Maybe(bool),
 }
 
 edits_of :: proc(code: string, style := DEFAULT_STYLE, known := Known{}, allocator := context.allocator) -> (edits: []Edit, ok: bool) #optional_ok {
@@ -37,7 +39,7 @@ edits_of :: proc(code: string, style := DEFAULT_STYLE, known := Known{}, allocat
 	if style.sorts_imports && len(known.error_offsets) == 0 {
 		return sorted_edits(code, style)
 	}
-	if len(known.error_offsets) > 0 {
+	if len(known.error_offsets) > 0 && (known.is_read_by_indentation.? or_else true) {
 		if all_edits, is_sound := edits_despite_errors(code, style); is_sound {
 			return all_edits, true
 		}
