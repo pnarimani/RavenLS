@@ -231,10 +231,10 @@ find_odin_root :: proc(configured, environment: string, allocator := context.all
 		if !is_odin_root(configured) {
 			return "", fmt.aprintf("%s: %q is not an Odin installation", CONFIG_NAME, configured, allocator = allocator)
 		}
-		return join(configured, "", allocator), ""
+		return canonical_path(join(configured, "", context.temp_allocator), allocator), ""
 	}
 	if environment != "" && is_odin_root(environment) {
-		return join(environment, "", allocator), ""
+		return canonical_path(join(environment, "", context.temp_allocator), allocator), ""
 	}
 	state, output, errors, error := os.process_exec({command = {"odin", "root"}}, context.temp_allocator)
 	_ = errors
@@ -242,7 +242,7 @@ find_odin_root :: proc(configured, environment: string, allocator := context.all
 	if error != nil || !state.success || !is_odin_root(reported) {
 		return "", strings.clone("could not find Odin: put odin on the PATH, or set ODIN_ROOT or \"odin_root\" in " + CONFIG_NAME, allocator)
 	}
-	return join(reported, "", allocator), ""
+	return canonical_path(join(reported, "", context.temp_allocator), allocator), ""
 }
 
 @(private)
