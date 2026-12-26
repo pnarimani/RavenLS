@@ -28,9 +28,22 @@ code_with_pointers :: proc() -> string {
 	code := strings.builder_make()
 	strings.write_string(&code, real_code())
 	strings.write_string(&code, "\nWalker :: struct {\n\tsteps: [8]int,\n}\n")
+	strings.write_string(&code, `
+weight_of :: proc(level: int) -> (sum: int) {
+	weights: [8]int
+	for &weight, i in weights {
+		weight = i + level
+	}
+	for weight in weights {
+		sum += weight
+	}
+	return
+}
+`)
 	for i in 0 ..< PROCEDURE_COUNT {
 		fmt.sbprintf(&code, `
 steps_of_%d :: proc(walker: ^Walker) -> (total: int) {{
+	total = weight_of(1)
 	for step in walker.steps {{
 		total += step
 	}}
