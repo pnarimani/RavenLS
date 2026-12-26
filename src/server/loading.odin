@@ -177,14 +177,14 @@ find_imports :: proc(loading: ^Loading, path: string) {
 	settings := loading.view.settings
 	configuration := configuration_reading(settings, file)
 	append(&loading.files, Unresolved{path = strings.clone(path), file = file.id, configuration = configuration})
-	if directory, is_resolved := workspace.resolve_import(settings, "", "base:runtime", context.temp_allocator); is_resolved {
-		append(&loading.directories, Unloaded{strings.clone(directory), configuration})
-	}
 	append(&loading.directories, Unloaded{strings.clone(os.dir(path)), configuration})
 	for import_path in syntax.written_imports(file, context.temp_allocator) {
 		if directory, is_resolved := workspace.resolve_import(settings, os.dir(path), import_path, context.temp_allocator); is_resolved {
 			append(&loading.directories, Unloaded{strings.clone(directory), configuration})
 		}
+	}
+	if directory, is_resolved := workspace.resolve_import(settings, "", "base:runtime", context.temp_allocator); is_resolved {
+		append(&loading.directories, Unloaded{strings.clone(directory), configuration})
 	}
 }
 
