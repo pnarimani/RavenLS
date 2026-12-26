@@ -2,6 +2,12 @@ package unit_tests
 
 import "../testkit"
 
+when ODIN_OS == .Windows {
+	OTHER_BUILD_TAG :: "linux"
+} else {
+	OTHER_BUILD_TAG :: "windows"
+}
+
 expect_completion_edit :: testkit.expect_completion_edit
 expect_command_fix :: testkit.expect_command_fix
 expect_completions :: testkit.expect_completions

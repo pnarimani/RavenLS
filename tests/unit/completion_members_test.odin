@@ -156,7 +156,7 @@ hidden :: 1
 @(private = "file")
 secret :: 1
 === render/windows.odin
-#+build windows
+#+build ` + OTHER_BUILD_TAG + `
 package render
 
 only_windows :: 1
