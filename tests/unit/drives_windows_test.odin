@@ -7,6 +7,7 @@ import "../../src/syntax"
 import "../../src/workspace"
 import "../testkit"
 import "core:encoding/json"
+import "core:os"
 import "core:strings"
 import "core:testing"
 
@@ -116,6 +117,25 @@ a_package_on_another_drive_is_not_offered_for_import :: proc(t: ^testing.T) {
 	expect_completions(client, "=== member.odin\npackage game\n\ncall :: proc(text: string) {\n\ttext.quux_<|>\n}\n", {"quux_near_call"}, {"quux_far_call"})
 	testkit.expect_offered_fixes(client, "=== near.odin\npackage game\n\nnear_by :: proc() {\n\tne<|>ar.quux_near()\n}\n", "Import", {`> Import "near"`})
 	testkit.expect_offered_fixes(client, "=== far.odin\npackage game\n\nfar_away :: proc() {\n\tk<|>it.quux_far()\n}\n", "Import", nil)
+}
+
+@(test)
+a_definition_on_a_share_names_its_server :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project("\n=== main.odin\npackage game\n\nx := total\n=== other.odin\npackage game\n\ntotal :: 1\n")
+	directory := testkit.create_directory(files)
+	defer testkit.remove_directory(directory)
+	testkit.configure_odin_root(directory, testkit.fixture_root())
+	shared := strings.concatenate({`\\127.0.0.1\`, directory[:1], "$", directory[2:]})
+	if !os.is_directory(shared) {
+		return
+	}
+	client := testkit.start_server_in(t, shared, testkit.default_options())
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "main.odin", "package game\n\nx := total\n")
+	params := lsp.Text_Document_Position_Params{text_document = {testkit.uri_in(client, "main.odin")}, position = {2, 6}}
+	answer, _ := testkit.wait_for_answer(client, testkit.send_request(client, "textDocument/definition", params))
+	testing.expectf(t, strings.contains(answer.result, `"file://127.0.0.1/`) && strings.contains(answer.result, "/other.odin"), "got %s", answer.result)
 }
 
 @(private = "file")
