@@ -51,6 +51,7 @@ limit_sources :: proc(sources: ^Sources, budget: int) {
 Source :: struct {
 	file:   ^syntax.File,
 	stamp:  Stamp,
+	racy:   bool,
 	memory: int,
 	older:  ^Source,
 	newer:  ^Source,
@@ -133,6 +134,7 @@ load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
 		}
 		renames = sources.renames
 	}
+	read_at := read_clock()
 	file := read_from_disk(sources.pool, path, uri_in_editor(sources, path, context.temp_allocator))
 	if file == nil {
 		return nil
@@ -149,11 +151,19 @@ load_source :: proc(sources: ^Sources, path: string) -> ^syntax.File {
 		syntax.release(file)
 		return syntax.retain(winner)
 	}
+	if known := sources.files[path]; known != nil && known.racy && known.file.text == file.text {
+		unlink(sources, known)
+		link_as_newest(sources, known)
+		known.stamp = stamp
+		known.racy = is_racy(stamp, read_at)
+		syntax.release(file)
+		return syntax.retain(known.file)
+	}
 	if path in sources.files {
 		record_change(sources, path)
 	}
 	remove_source(sources, path)
-	keep_source(sources, file, stamp, &surplus)
+	keep_source(sources, file, stamp, is_racy(stamp, read_at), &surplus)
 	return syntax.retain(file)
 }
 
@@ -173,15 +183,16 @@ load_edited :: proc(sources: ^Sources, path: string) -> ^syntax.File {
 	surplus: Surplus
 	defer release_surplus(&surplus)
 	sync.guard(&sources.mutex)
-	keep_source(sources, file, {}, &surplus)
+	keep_source(sources, file, {}, false, &surplus)
 	return syntax.retain(file)
 }
 
 @(private = "file")
-keep_source :: proc(sources: ^Sources, file: ^syntax.File, stamp: Stamp, surplus: ^Surplus) {
+keep_source :: proc(sources: ^Sources, file: ^syntax.File, stamp: Stamp, racy: bool, surplus: ^Surplus) {
 	source := new(Source, sources.files.allocator)
 	source.file = file
 	source.stamp = stamp
+	source.racy = racy
 	sources.files[file.path] = source
 	link_as_newest(sources, source)
 	measure_source(sources, source)
@@ -298,7 +309,7 @@ record_change :: proc(sources: ^Sources, path: string) {
 @(private = "file")
 find_current :: proc(sources: ^Sources, path: string, stamp: Stamp) -> ^syntax.File {
 	source := sources.files[path]
-	if source == nil || source.stamp != stamp {
+	if source == nil || source.stamp != stamp || source.racy {
 		return nil
 	}
 	unlink(sources, source)

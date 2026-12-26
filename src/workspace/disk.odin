@@ -3,12 +3,26 @@ package workspace
 import "../arenas"
 import "../syntax"
 import "core:os"
+import "core:time"
 
 Stamp :: struct {
 	size:        i64,
 	seconds:     i64,
 	nanoseconds: i64,
 	inode:       u64,
+}
+
+@(private)
+RACY_STAMP_NANOS :: 3_000_000_000
+
+@(private)
+read_clock :: proc() -> i64 {
+	return time.time_to_unix_nano(time.now())
+}
+
+@(private)
+is_racy :: proc(stamp: Stamp, read_at: i64) -> bool {
+	return stamp.seconds * 1_000_000_000 + stamp.nanoseconds >= read_at - RACY_STAMP_NANOS
 }
 
 canonical_path :: proc(path: string, allocator := context.allocator) -> string {

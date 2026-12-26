@@ -11,7 +11,8 @@ stamp_of :: proc(path: string) -> (stamp: Stamp, ok: bool) {
 	if error != nil {
 		return
 	}
-	return {info.size, time.time_to_unix_nano(info.modification_time), 0, u64(info.inode)}, true
+	nanos := time.time_to_unix_nano(info.modification_time)
+	return {info.size, nanos / 1_000_000_000, nanos % 1_000_000_000, u64(info.inode)}, true
 }
 
 @(private)

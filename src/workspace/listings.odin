@@ -33,6 +33,7 @@ Lone_File :: struct {
 @(private)
 Listing :: struct {
 	stamp: Stamp,
+	racy:  bool,
 	files: []string,
 }
 
@@ -70,11 +71,12 @@ package_files :: proc(listings: ^Listings, directory: string) -> []string {
 	}
 	stamp, _ := stamp_of(directory)
 	sync.guard(&listings.mutex)
-	if listing, is_known := listings.directories[directory]; is_known && listing.stamp == stamp {
+	if listing, is_known := listings.directories[directory]; is_known && listing.stamp == stamp && !listing.racy {
 		return listing.files
 	}
 
 	context.allocator = virtual.arena_allocator(listings.arena)
+	read_at := read_clock()
 	files := slice.to_dynamic(list_package_files(directory, listings.target))
 	for path in listings.open_paths {
 		folder, name := os.split_path(path)
@@ -84,6 +86,6 @@ package_files :: proc(listings: ^Listings, directory: string) -> []string {
 		}
 	}
 	slice.sort(files[:])
-	listings.directories[strings.clone(directory)] = {stamp, files[:]}
+	listings.directories[strings.clone(directory)] = {stamp, is_racy(stamp, read_at), files[:]}
 	return files[:]
 }
