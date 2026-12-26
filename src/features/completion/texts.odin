@@ -153,7 +153,7 @@ tag_position :: proc(c: ^Completer) -> (position: Tag_Position, ok: bool) {
 		}
 		offset += len(position.value_quote)
 	}
-	return position, true
+	return position, found || offset >= len(content)
 }
 
 @(private = "file")

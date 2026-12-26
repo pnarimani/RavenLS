@@ -236,6 +236,12 @@ completion_offers_json_options_only_after_the_name_in_half_typed_code :: proc(t:
 }
 
 @(test)
+completion_offers_no_field_tags_past_text_that_is_no_tag_in_half_typed_code :: proc(t: ^testing.T) {
+	expect_no_completions(t, "package game\n\nEntity :: struct {\n\tname: string `json:x fm<|>\n\nmain :: proc() {\n")
+	expect_no_completions(t, "package game\n\nEntity :: struct {\n\tname: string `a\n\tage: int,\n}\n\nfm<|> :: 1\n")
+}
+
+@(test)
 completion_treats_typed_constants_as_constants_while_half_typed :: proc(t: ^testing.T) {
 	expect_completions(t, "package game\n\nColor :: struct { r: u8 }\n\n@(<|>)\nRED :: Color{1}\n\nmain :: proc() {\n", {"private", "tag"}, {"deprecated", "objc_class"})
 	expect_no_completions(t, "package game\n\n@(dep<|>\nLIMIT :: i64(5)\n\nmain :: proc() {\n")
