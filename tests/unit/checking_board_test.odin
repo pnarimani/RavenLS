@@ -195,15 +195,15 @@ greyed_code_between_the_places_of_one_edit_stays_greyed :: proc(t: ^testing.T) {
 	trial: Board_Trial
 	begin_board(&trial, t)
 	defer end_board(&trial)
-	type_version(&trial, 1, "package game\nname := 1\nwhen a {\n\tb()\n}\nrun :: proc() { name = 2 }\n")
-	grey(&trial, "package game\nname := 1\nwhen a <hint: not compiled|{\n\tb()\n}|>\nrun :: proc() { name = 2 }\n")
+	type_version(&trial, 1, "package game\nname := 1\nwhen a {\n\tB :: 1\n}\nrun :: proc() { name = 2 }\n")
+	grey(&trial, "package game\nname := 1\nwhen a <hint: not compiled|{\n\tB :: 1\n}|>\nrun :: proc() { name = 2 }\n")
 	clear(&trial.published)
-	type_version(&trial, 2, "package game\ntitle := 1\nwhen a {\n\tb()\n}\nrun :: proc() { title = 2 }\n")
+	type_version(&trial, 2, "package game\ntitle := 1\nwhen a {\n\tB :: 1\n}\nrun :: proc() { title = 2 }\n")
 	checking.settle(&trial.board, trial.current["/game/main.odin"].id)
-	expect_published(&trial, "/game/main.odin version 2: package game\ntitle := 1\nwhen a <hint: not compiled|{\n\tb()\n}|>\nrun :: proc() { title = 2 }\n")
-	type_version(&trial, 3, "package game\ntitle := 1\nwhen x {\n\twhen a {\n\t\tb()\n\t}\n}\nrun :: proc() { title = 2 }\n")
+	expect_published(&trial, "/game/main.odin version 2: package game\ntitle := 1\nwhen a <hint: not compiled|{\n\tB :: 1\n}|>\nrun :: proc() { title = 2 }\n")
+	type_version(&trial, 3, "package game\ntitle := 1\nwhen x {\n\twhen a {\n\t\tB :: 1\n\t}\n}\nrun :: proc() { title = 2 }\n")
 	checking.settle(&trial.board, trial.current["/game/main.odin"].id)
-	expect_published(&trial, "/game/main.odin version 3: package game\ntitle := 1\nwhen x {\n\twhen a <hint: not compiled|{\n\t\tb()\n\t}|>\n}\nrun :: proc() { title = 2 }\n")
+	expect_published(&trial, "/game/main.odin version 3: package game\ntitle := 1\nwhen x {\n\twhen a <hint: not compiled|{\n\t\tB :: 1\n\t}|>\n}\nrun :: proc() { title = 2 }\n")
 }
 
 @(test)
@@ -236,21 +236,21 @@ warnings_about_coroutines_move_with_the_code :: proc(t: ^testing.T) {
 	trial: Board_Trial
 	begin_board(&trial, t)
 	defer end_board(&trial)
-	type_version(&trial, 1, "package game\ndefer a()\nwait()\ny := 1\n")
+	type_version(&trial, 1, "package game\nrun :: proc() {\ndefer a()\nwait()\ny := 1\n}\n")
 	stale := trial.current["/game/main.odin"].id
-	warn(&trial, "package game\n<warning: skipped|defer a()|>\nwait()\n<hint: never pauses|y|> := 1\n")
-	expect_published(&trial, "/game/main.odin version 1: package game\n<warning: skipped|defer a()|>\nwait()\n<hint: never pauses|y|> := 1\n")
-	type_version(&trial, 2, "package game\n\ndefer a()\nwait()\ny := 1\n")
+	warn(&trial, "package game\nrun :: proc() {\n<warning: skipped|defer a()|>\nwait()\n<hint: never pauses|y|> := 1\n}\n")
+	expect_published(&trial, "/game/main.odin version 1: package game\nrun :: proc() {\n<warning: skipped|defer a()|>\nwait()\n<hint: never pauses|y|> := 1\n}\n")
+	type_version(&trial, 2, "package game\n\nrun :: proc() {\ndefer a()\nwait()\ny := 1\n}\n")
 	expect_published(&trial)
-	warn(&trial, "package game\n\ndefer a()\nwait()\ny := 1\n", file_id = stale)
+	warn(&trial, "package game\n\nrun :: proc() {\ndefer a()\nwait()\ny := 1\n}\n", file_id = stale)
 	expect_published(&trial)
-	warn(&trial, "package game\n\n<warning: skipped|defer a()|>\nwait()\n<hint: never pauses|y|> := 1\n")
+	warn(&trial, "package game\n\nrun :: proc() {\n<warning: skipped|defer a()|>\nwait()\n<hint: never pauses|y|> := 1\n}\n")
 	expect_published(&trial)
-	type_version(&trial, 3, "package game\n\ndefer b()\nwait()\ny := 1\n")
+	type_version(&trial, 3, "package game\n\nrun :: proc() {\ndefer b()\nwait()\ny := 1\n}\n")
 	checking.settle(&trial.board, trial.current["/game/main.odin"].id)
-	expect_published(&trial, "/game/main.odin version 3: package game\n\ndefer b()\nwait()\n<hint: never pauses|y|> := 1\n")
+	expect_published(&trial, "/game/main.odin version 3: package game\n\nrun :: proc() {\ndefer b()\nwait()\n<hint: never pauses|y|> := 1\n}\n")
 	checking.close_document(&trial.board, "/game/main.odin")
-	expect_published(&trial, "/game/main.odin: package game\n\ndefer b()\nwait()\ny := 1\n")
+	expect_published(&trial, "/game/main.odin: package game\n\nrun :: proc() {\ndefer b()\nwait()\ny := 1\n}\n")
 }
 
 @(test)
@@ -258,21 +258,21 @@ the_place_of_the_pause_is_shown_with_the_warning :: proc(t: ^testing.T) {
 	trial: Board_Trial
 	begin_board(&trial, t)
 	defer end_board(&trial)
-	code := "package game\ndefer a()\nwait()\n"
+	code := "package game\nrun :: proc() {\ndefer a()\nwait()\n}\n"
 	type_version(&trial, 1, code)
 	file := trial.current["/game/main.odin"]
 	at := strings.index(code, "wait()")
 	causes := []service.Coroutine_Cause{{{at, at + 6}, file.path, file.id, {uri = file.uri}, "can pause here"}}
-	warn(&trial, "package game\n<warning: skipped|defer a()|>\nwait()\n", causes)
+	warn(&trial, "package game\nrun :: proc() {\n<warning: skipped|defer a()|>\nwait()\n}\n", causes)
 	testing.expect_value(t, len(trial.published), 1)
 	related := trial.last.diagnostics[0].related_information
 	if testing.expect_value(t, len(related), 1) {
 		testing.expect_value(t, related[0].message, "can pause here")
-		testing.expect_value(t, related[0].location.range.start, lsp.Position{2, 0})
+		testing.expect_value(t, related[0].location.range.start, lsp.Position{3, 0})
 	}
-	warn(&trial, "package game\n<warning: skipped|defer a()|>\nwait()\n", causes)
+	warn(&trial, "package game\nrun :: proc() {\n<warning: skipped|defer a()|>\nwait()\n}\n", causes)
 	testing.expect_value(t, len(trial.published), 1)
-	warn(&trial, "package game\n<warning: skipped|defer a()|>\nwait()\n")
+	warn(&trial, "package game\nrun :: proc() {\n<warning: skipped|defer a()|>\nwait()\n}\n")
 	testing.expect_value(t, len(trial.published), 2)
 }
 

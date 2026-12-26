@@ -117,8 +117,6 @@ role_of :: proc(file: ^Package_File, path: []^ast.Node) -> Name_Role {
 		return .Declaration if node.type == child else .Use
 	case ^ast.Range_Stmt:
 		return .Declaration if is_among(node.vals, child) else .Label if node.label == child else .Use
-	case ^ast.Unroll_Range_Stmt:
-		return .Declaration if node.val0 == child || node.val1 == child else .Label if node.label == child else .Use
 	case ^ast.Assign_Stmt:
 		return .Declaration if node.op.kind == .In && is_among(node.lhs, child) else .Use
 	case ^ast.Unary_Expr:
@@ -250,10 +248,6 @@ is_declared_on_the_way :: proc(path: []^ast.Node, name: string) -> bool {
 			}
 		case ^ast.Range_Stmt:
 			if names_any(inner.vals, name) {
-				return true
-			}
-		case ^ast.Unroll_Range_Stmt:
-			if names_any({inner.val0, inner.val1}, name) {
 				return true
 			}
 		case ^ast.Type_Switch_Stmt:

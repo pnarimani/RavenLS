@@ -83,8 +83,6 @@ loop_variables :: proc(scope: ^Scope, node: ^ast.Node) -> []^Symbol {
 	#partial switch loop in node.derived {
 	case ^ast.Range_Stmt:
 		body = loop.body
-	case ^ast.Unroll_Range_Stmt:
-		body = loop.body
 	}
 	inner := scope.file.package_.scopes[body] if body != nil else nil
 	count := 0

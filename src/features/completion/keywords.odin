@@ -244,8 +244,6 @@ offer_labels :: proc(c: ^Completer) {
 			label, is_loop = statement.label, true
 		case ^ast.Range_Stmt:
 			label, is_loop = statement.label, true
-		case ^ast.Unroll_Range_Stmt:
-			label, is_loop = statement.label, true
 		case ^ast.Switch_Stmt:
 			label = statement.label
 		case ^ast.Type_Switch_Stmt:

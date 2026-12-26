@@ -238,7 +238,7 @@ DIRECTIVES := []Word {
 	{"subtype", "The struct can stand for this field where the type of the field is expected. Its members still need the name of the field."},
 	{"type", "Says that a type follows where a value could stand."},
 	{"type_assert", "Checks type assertions in this statement or procedure, even if the checks are turned off elsewhere."},
-	{"unroll", "Repeats the body of the loop at compile time, so the loop variables are constants."},
+	{"unroll", "Unrolls the loop: `#unroll` repeats the body once for every value, `#unroll(N)` in groups of N, and `#unroll(1)` keeps the compiler from unrolling it."},
 	{"volatile", "The assembly template does more than compute its outputs, so it must not be removed."},
 }
 

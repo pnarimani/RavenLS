@@ -151,10 +151,11 @@ visible_names :: proc(session: ^Session, file: ^syntax.File, offset: int, alloca
 		names = make([dynamic]Visible_Name, allocator),
 	}
 	is_outside := false
-	for scope := place.v.innermost; scope != nil && scope.kind != .File; scope = scope.parent {
+	inner: ^Scope
+	for scope := place.v.innermost; scope != nil && scope.kind != .File; inner, scope = scope, scope.parent {
 		c.owner = scope.owner
 		#reverse for symbol in scope.symbols {
-			if symbol.kind != .Label && symbol.kind != .Field && is_visible_at(symbol.visible_from, offset) && !(is_outside && is_out_of_reach(symbol)) {
+			if symbol.kind != .Label && symbol.kind != .Field && is_visible_at(symbol.visible_from, offset) && !((is_outside || encloses_signature(scope, inner)) && is_out_of_reach(symbol)) {
 				collect_name(&names, symbol, .Local)
 			}
 		}
@@ -163,7 +164,7 @@ visible_names :: proc(session: ^Session, file: ^syntax.File, offset: int, alloca
 				collect_used(c, &names, scope, used, is_outside)
 			}
 		}
-		is_outside ||= scope.kind == .Signature
+		is_outside ||= leaves_procedure(scope, inner, offset)
 	}
 	collect_file_names(c, &names, place.file)
 	for _, symbol in c.universe {

@@ -18,7 +18,7 @@ Recorded_Usages :: struct {
 RECORDED := []Recorded_Usages {
 	{"core:strings", 1, 0, 0, 0},
 	{"core:fmt", 1, 106, 0, 0},
-	{"core:mem/virtual", 1, 248 when ODIN_OS == .Linux else 246, 0, 0},
+	{"core:mem/virtual", 1, 258 when ODIN_OS == .Linux else 256, 0, 0},
 	{"core:encoding/json", 1, 12, 0, 0},
 	{"core:hash/xxhash", 1, 98, 30, 0},
 	{"core:crypto/sha2", 1, 139 when ODIN_OS == .Linux || ODIN_OS == .Windows else 121, 0, 50},

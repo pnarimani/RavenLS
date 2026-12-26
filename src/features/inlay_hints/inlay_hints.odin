@@ -99,10 +99,6 @@ visit_node :: proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
 		if .Loop_Types in hints {
 			hint_loop(hinting, value.vals, value.expr)
 		}
-	case ^ast.Unroll_Range_Stmt:
-		if .Loop_Types in hints {
-			hint_loop(hinting, {value.val0, value.val1}, value.expr)
-		}
 	case ^ast.Call_Expr:
 		if hints & {.Parameter_Names, .Literal_Parameter_Names} != {} {
 			hint_arguments(hinting, value)
