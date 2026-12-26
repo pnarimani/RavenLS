@@ -23,6 +23,7 @@ EDIT_TO_NAMES :: Benchmark{"edit to names in scope", Latency{REQUEST_LIMIT, 500,
 EDIT_TO_ONE_LETTER :: Benchmark{"edit to one letter with auto import", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, ONE_LETTER)}}}
 EDIT_TO_THREE_LETTERS :: Benchmark{"edit to three letters with auto import", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, THREE_LETTERS)}}}
 EDIT_TO_METHODS :: Benchmark{"edit to fake methods", Latency{METHODS_LIMIT, 1_000, proc(recorder: ^Recorder) {complete_after_edit(recorder, METHODS)}}}
+EDIT_TO_UNROLLED_LOOPS :: Benchmark{"edit to what an unrolled loop can loop over", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, UNROLLED_LOOPS)}}}
 EDIT_AMONG_MANY_PACKAGES :: Benchmark{"edit to auto import among 1,000 packages that import each other", Latency{HUGE_WORKSPACE_LIMIT, 500, complete_among_many_packages}}
 COMPLETION_MEMORY :: Benchmark{"memory of a server that completes", Memory{LOW_MEMORY, complete_everything}}
 EDIT_TO_MIXED_METHODS :: Benchmark{"edit to fake methods with 0 to 3 letters on changing receivers", Latency{METHODS_LIMIT, 1_000, proc(recorder: ^Recorder) {complete_after_edit(recorder, mixed_methods())}}}
@@ -56,6 +57,12 @@ NAMES := []Typed{{"", `"label":"parse_file"`}, {"x := ", `"label":"file"`}, {"p.
 ONE_LETTER := []Typed{{"s", `"additionalTextEdits"`}, {"x := f", `"additionalTextEdits"`}, {"r", `"additionalTextEdits"`}}
 @(private = "file")
 THREE_LETTERS := []Typed{{"spl", `"additionalTextEdits"`}, {"x: Bui", `"additionalTextEdits"`}, {"rea", `"additionalTextEdits"`}}
+
+@(private = "file")
+UNROLLED_LOOPS := []Typed {
+	{"values: [8]int; #unroll for x in ", `"label":"values"`},
+	{"values: []int; #unroll(4) for x in ", `"label":"values"`},
+}
 
 @(private = "file")
 METHODS := []Typed {

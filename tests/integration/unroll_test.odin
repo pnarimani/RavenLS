@@ -92,6 +92,14 @@ open_checked :: proc(t: ^testing.T, source: string) -> ^testkit.Client {
 }
 
 @(test)
+an_unroll_is_completed_from_the_whole_package :: proc(t: ^testing.T) {
+	OTHER :: "=== lanes.odin\npackage game\n\nLANES :: 4\nTOO_MANY :: LANES * 1000\nweights: [LANES]f32\nby_name: map[string]int\n=== main.odin\npackage game\n\n"
+	testkit.expect_completions(t, OTHER + "main :: proc() {\n\t#unroll(<|>\n", {"LANES"}, {"TOO_MANY", "weights", "tail"})
+	testkit.expect_completions(t, OTHER + "main :: proc() {\n\t#unroll for x in <|>\n", {"weights", "LANES"}, {"by_name"})
+	testkit.expect_completions(t, OTHER + "main :: proc() {\n\touter: #unroll(LANES) <|>\n", {"for"}, {"if", "weights"})
+}
+
+@(test)
 every_mistake_with_an_unroll_reaches_the_editor_once :: proc(t: ^testing.T) {
 	client := open_checked(t, MISTAKES)
 	defer testkit.disconnect(client)
