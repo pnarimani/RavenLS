@@ -64,6 +64,12 @@ OPERATORS := []Keyword{{"or_else", ""}, {"or_return", ""}, {"in", ""}, {"not_in"
 LABELLED := []Keyword{{"for", "for $1 {\n\t$0\n}"}, {"switch", "switch $1 {\n$0\n}"}, {"if", "if $1 {\n\t$0\n}"}}
 
 @(private = "file", rodata)
+UNROLLED := []Keyword{{"for", "for $1 in $2 {\n\t$0\n}"}}
+
+@(private = "file", rodata)
+UNROLLED_ONCE := []Keyword{{"for", "for $1 {\n\t$0\n}"}}
+
+@(private = "file", rodata)
 IN_LOOPS := []Keyword{{"or_break", ""}, {"or_continue", ""}}
 
 @(private = "file", rodata)
@@ -86,6 +92,8 @@ offer_keywords :: proc(c: ^Completer) {
 	case .Statement:
 		offer_words(c, STATEMENTS, STATEMENT_BONUS)
 		offer_jumps(c)
+	case .Unrolled_Loop:
+		offer_words(c, UNROLLED_ONCE if is_unrolled_once(&c.code) else UNROLLED, STATEMENT_BONUS)
 	case .Else:
 		offer_words(c, AFTER_ELSE)
 	case .Definition:

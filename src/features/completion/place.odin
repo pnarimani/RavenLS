@@ -29,6 +29,7 @@ Slot :: enum u8 {
 	Directive,
 	Attribute,
 	Text,
+	Unrolled_Loop,
 }
 
 @(private)
@@ -119,6 +120,9 @@ slot_after :: proc(code: ^Code, last: int) -> Slot {
 	}
 	if ends_import(code, last) {
 		return .None
+	}
+	if is_block(level.bracket) && ends_unroll(code, last) {
+		return .Unrolled_Loop
 	}
 	if ends_operand(code, last) {
 		return .Operator
@@ -282,7 +286,7 @@ slot_after_directive :: proc(code: ^Code, last: int) -> Slot {
 		return .Type
 	case "force_inline", "force_no_inline", "must_tail":
 		return .Definition
-	case "partial", "unroll", "reverse", "no_bounds_check", "bounds_check", "no_type_assert", "type_assert":
+	case "partial", "reverse", "no_bounds_check", "bounds_check", "no_type_assert", "type_assert":
 		return .Statement if is_block(innermost(code).bracket) else .None
 	case "any_int", "no_alias", "no_capture", "c_vararg", "const", "by_ptr", "no_broadcast", "subtype":
 		return .Parameter if innermost(code).bracket == .Parameters else .Struct_Field
