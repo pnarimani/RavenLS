@@ -62,6 +62,7 @@ The most memory that any benchmark needs while memory is low is 257 MB, for reso
 - **Answers must be right.** The code says what is typed next, so the list of completions has to offer it. More than 5 % wrong answers fail.
 - **`slow`** is the 95th percentile and has to stay within the limit. With fewer than 20 samples it is the worst one.
 - **Keys** come every 20 ms, with 60 ms after each word. That is faster than people type.
+- **Other programs** disturb the times. Before each part, the benchmark looks how busy they keep the computer, and says so if the times are not reliable.
 - **Memory** is the most that the server itself ever took, without the compiler. Speed is measured as if the computer had plenty of memory, whatever else is running.
 
 `RAVENLS_BINARY=<path> bin/session` measures another server, such as an older one, to compare. `RAVENLS_PRESSURE` set to `plenty`, `low` or `critical` makes any RavenLS believe that this much memory is left.

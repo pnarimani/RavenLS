@@ -17,4 +17,21 @@ most_memory_of :: proc(process: os.Process) -> int {
 	return 0
 }
 
+processor_ticks :: proc() -> (busy, all: int) {
+	IDLE, WAITING, GUEST :: 3, 4, 8
+	content, _ := os.read_entire_file("/proc/stat", context.temp_allocator)
+	line, _, _ := strings.partition(string(content), "\n")
+	for field, i in strings.fields(strings.trim_prefix(line, "cpu"), context.temp_allocator) {
+		if i >= GUEST {
+			break
+		}
+		ticks, _ := strconv.parse_int(field, 10)
+		all += ticks
+		if i != IDLE && i != WAITING {
+			busy += ticks
+		}
+	}
+	return
+}
+
 keep_private :: proc(file: ^os.File) {}

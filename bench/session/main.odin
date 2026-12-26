@@ -18,6 +18,9 @@ LARGE_PACKAGE :: 500 * time.Millisecond
 LOW_MEMORY :: 20 * time.Millisecond
 MOST_WHILE_LOW :: 300 << 20
 STARTS :: 5
+BUSY_CORES :: 2.0
+LISTENING :: 150 * time.Millisecond
+LISTENED :: 3
 
 PROJECT :: "be9d4cebda8ba53b8dc51e574dcb908ae41ac418"
 
@@ -43,6 +46,7 @@ DECLARATIONS := []Declaration {
 Run :: struct {
 	binary, directory, chosen: string,
 	has_failed, has_run:       bool,
+	is_disturbed:              bool,
 }
 
 run: Run
@@ -76,6 +80,9 @@ main :: proc() {
 		work_with_low_memory()
 	}
 	fmt.printfln("\n%.1f s", time.duration_seconds(time.tick_since(started)))
+	if run.is_disturbed {
+		fmt.println("Other programs were busy, so these times are not reliable. Measure again when the computer is quiet.")
+	}
 	if !run.has_run {
 		fmt.eprintfln("nothing is called %q", run.chosen)
 	}
@@ -129,8 +136,30 @@ begins :: proc(name: string) -> bool {
 		return false
 	}
 	run.has_run = true
-	fmt.printfln("\n%s", name)
+	cores := cores_used_by_others()
+	run.is_disturbed ||= cores >= BUSY_CORES
+	if cores >= BUSY_CORES {
+		fmt.printfln("\n%s (other programs keep %.1f of %d cores busy)", name, cores, os.get_processor_core_count())
+	} else {
+		fmt.printfln("\n%s", name)
+	}
 	return true
+}
+
+@(private = "file")
+cores_used_by_others :: proc() -> f64 {
+	least := max(f64)
+	for _ in 0 ..< LISTENED {
+		busy_before, all_before := processor_ticks()
+		time.sleep(LISTENING)
+		busy, all := processor_ticks()
+		cores := f64(busy - busy_before) / f64(max(all - all_before, 1)) * f64(os.get_processor_core_count())
+		least = min(least, cores)
+		if least < BUSY_CORES {
+			break
+		}
+	}
+	return least
 }
 
 @(private = "file")
