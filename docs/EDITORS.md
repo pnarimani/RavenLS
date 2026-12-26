@@ -40,12 +40,13 @@ With [lazy.nvim](https://lazy.folke.io), which resets the runtime path, add this
 
 ## VS Code
 
-Needs VS Code 1.91 or newer.
+Needs VS Code 1.91 or newer. Download the `.vsix` for your computer from the [latest release](https://github.com/pnarimani/RavenLS/releases/latest): `darwin-arm64` for Macs with Apple silicon, `linux-x64` for Linux. Then install it:
 
 ```sh
-make vsix
-code --install-extension bin/ravenls-darwin-arm64.vsix
+code --install-extension ravenls-darwin-arm64.vsix
 ```
+
+To build it yourself instead, run `make vsix`, which puts it in `bin`.
 
 | Setting | Meaning | Default |
 | --- | --- | --- |
@@ -58,9 +59,9 @@ The command palette has **RavenLS: Restart Server** and **RavenLS: Show Output**
 
 Works with versions 2026.1 to 2026.3 of the IDEs that have JetBrains' language server support, such as IntelliJ IDEA, CLion and Rider. The tests run in IntelliJ IDEA and CLion; Rider and version 2026.3 are only checked for compatibility.
 
-1. [Build the plugin](BUILDING.md#jetbrains-plugin).
+1. Download `ravenls-jetbrains.zip` from the [latest release](https://github.com/pnarimani/RavenLS/releases/latest), or [build the plugin](BUILDING.md#jetbrains-plugin).
 2. Open **Settings > Plugins**, and choose **Install Plugin from Disk** in the menu behind the gear.
-3. Pick `bin/ravenls-jetbrains.zip` and restart if asked.
+3. Pick `ravenls-jetbrains.zip` and restart if asked.
 4. To use another `ravenls` than the one in the plugin, set it under **Settings > Languages & Frameworks > Odin**.
 
 | Setting | Meaning | Default |
