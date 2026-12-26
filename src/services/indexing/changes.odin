@@ -4,6 +4,7 @@ import "../../cancellation"
 import "../../index"
 import "../../service"
 import "../../syntax"
+import "../../trace"
 import "../../workspace"
 import "core:os"
 import "core:strings"
@@ -88,6 +89,7 @@ Change_Reading :: struct {
 
 @(private = "file")
 read_changes :: proc(job: ^Update_Job, stop: ^cancellation.Token) {
+	trace.zone("indexing: read changes")
 	reading := Change_Reading {
 		job     = job,
 		visited = make(map[string]bool, context.temp_allocator),
@@ -128,6 +130,7 @@ read_changes :: proc(job: ^Update_Job, stop: ^cancellation.Token) {
 
 @(private = "file")
 publish_update :: proc(job: ^Update_Job, owner: ^service.Owner) {
+	trace.zone("indexing: publish update")
 	defer release_job(job)
 	indexing := job.indexing
 	if indexing.current != job.base || indexing.build != nil {

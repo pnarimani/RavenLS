@@ -3,6 +3,7 @@ package index
 import "../arenas"
 import "../cancellation"
 import "../syntax"
+import "../trace"
 import "../workspace"
 import "core:os"
 import "core:slice"
@@ -25,6 +26,7 @@ Source_Chunk :: struct {
 }
 
 find_sources :: proc(settings: ^workspace.Settings, collections: []workspace.Collection, stop: ^cancellation.Token = nil, allocator := context.allocator) -> []Source {
+	trace.zone("index: find sources")
 	places := make(map[string]Place, context.temp_allocator)
 	surveyed := make([dynamic]workspace.Surveyed_Package, context.temp_allocator)
 	longest_first := slice.clone(collections, context.temp_allocator)
@@ -72,6 +74,7 @@ find_sources :: proc(settings: ^workspace.Settings, collections: []workspace.Col
 }
 
 divide_sources :: proc(sources: []Source, allocator := context.allocator) -> (chunks: []Source_Chunk, workspace_chunks: int) {
+	trace.zone("index: divide sources")
 	divided := make([dynamic]Source_Chunk, allocator)
 	first, size := 0, 0
 	for source, i in sources {
@@ -93,6 +96,7 @@ divide_sources :: proc(sources: []Source, allocator := context.allocator) -> (ch
 }
 
 read_sources :: proc(pool: ^arenas.Pool, reader: ^workspace.Bulk_Reader, settings: ^workspace.Settings, sources: []Source, stops: ..^cancellation.Token) -> ^Segment {
+	trace.zone("index: read sources")
 	Visit :: struct {
 		settings: ^workspace.Settings,
 		source:   Source,
@@ -115,6 +119,7 @@ read_sources :: proc(pool: ^arenas.Pool, reader: ^workspace.Bulk_Reader, setting
 		memory := workspace.TREE_BYTES_PER_CODE_BYTE if is_in_workspace else workspace.OUTLINE_BYTES_PER_CODE_BYTE
 		workspace.visit_in_bulk(reader, source.path, &visit, proc(file: ^syntax.File, visit: ^Visit) {
 			if !visit.source.place.is_in_workspace {
+				trace.zone("index: outline", file.path)
 				_ = syntax.outline(file)
 			}
 			append(visit.drafts, draft_file(file, visit.source.place, visit.settings, context.temp_allocator))

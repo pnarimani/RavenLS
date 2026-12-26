@@ -1,9 +1,11 @@
 package index
 
+import "../trace"
 import "core:slice"
 import "core:strings"
 
 packages :: proc(snapshot: ^Snapshot, prefix: string, allocator := context.allocator) -> []Package {
+	trace.zone("index: packages", prefix)
 	found := make([dynamic]Package, allocator)
 	numbers := make(map[string]int, context.temp_allocator)
 	for part in snapshot.parts {

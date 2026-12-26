@@ -1,5 +1,6 @@
 package index
 
+import "../trace"
 import "core:slice"
 
 Importers :: distinct map[u64]bool
@@ -54,6 +55,7 @@ packages_imported_by :: proc(snapshot: ^Snapshot, packages: Importers, allocator
 
 @(private = "file")
 walk_importers :: proc(snapshot: ^Snapshot, directory: string, includes_inactive: bool, allocator := context.allocator) -> Importers {
+	trace.zone("index: walk importers", directory)
 	importers := make(Importers, allocator)
 	waiting := make([dynamic]u64, context.temp_allocator)
 	own_key := hash_text(directory)
@@ -96,6 +98,7 @@ pausing_packages :: proc(snapshot: ^Snapshot, allocator := context.allocator) ->
 }
 
 programs_importing :: proc(snapshot: ^Snapshot, directory: string, allocator := context.allocator) -> []string {
+	trace.zone("index: programs importing", directory)
 	importers := importers_of(snapshot, directory, context.temp_allocator)
 	imported := make(map[u64]bool, context.temp_allocator)
 	for key in importers {
@@ -148,6 +151,7 @@ is_importer :: proc(importers: Importers, directory: string) -> bool {
 }
 
 imported_packages :: proc(snapshot: ^Snapshot, directories: []string, allocator := context.allocator) -> []Package {
+	trace.zone("index: imported packages")
 	reached := make(map[u64]bool, context.temp_allocator)
 	for directory in directories {
 		reached[hash_text(directory)] = true
