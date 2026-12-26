@@ -543,9 +543,20 @@ position_of :: proc(receiver: ^Receiver, declaration: ^index.Declaration) -> (po
 }
 
 @(private = "file")
+folder_depth :: proc(path: string) -> int {
+	depth := 0
+	for i in 0 ..< len(path) {
+		if path[i] == '/' || ODIN_OS == .Windows && path[i] == '\\' {
+			depth += 1
+		}
+	}
+	return depth
+}
+
+@(private = "file")
 folders_of :: proc(pkg: ^index.Package) -> i32 {
 	if pkg.is_in_workspace {
-		return i32(strings.count(pkg.directory, "/"))
+		return i32(folder_depth(pkg.directory))
 	}
 	return i32(strings.count(pkg.import_path, "/")) + (100 if strings.has_prefix(pkg.import_path, "core:") else 200)
 }
