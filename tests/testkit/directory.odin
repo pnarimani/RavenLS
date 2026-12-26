@@ -11,7 +11,7 @@ LINK_ARROW :: " -> "
 create_directory :: proc(files: []Project_File) -> string {
 	created, error := os.make_directory_temp("", "ravenls-*", context.allocator)
 	fmt.assertf(error == nil, "could not create a temporary directory: %v", error)
-	root, _ := os.get_absolute_path(created, context.allocator)
+	root := workspace.canonical_path(created, context.allocator)
 	for file in files {
 		if link, is_link, target := strings.partition(file.path, LINK_ARROW); is_link != "" {
 			error = create_link(target, path_in(root, link, context.temp_allocator))
