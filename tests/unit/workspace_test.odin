@@ -980,3 +980,21 @@ a_file_being_read_can_still_be_renamed :: proc(t: ^testing.T) {
 	defer os.close(handle)
 	testing.expect_value(t, os.rename(old, new), nil)
 }
+
+@(test)
+a_config_that_is_briefly_held_open_is_still_replaced :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project("=== ravenls.json\n{}\n")
+	directory := testkit.create_directory(files)
+	defer testkit.remove_directory(directory)
+	path := testkit.path_in(directory, "ravenls.json")
+	handle, open_error := os.open(path)
+	testing.expect_value(t, open_error, nil)
+	reader := thread.create_and_start_with_data(handle, proc(data: rawptr) {
+		time.sleep(50 * time.Millisecond)
+		os.close((^os.File)(data))
+	})
+	defer thread.destroy(reader)
+	testing.expect_value(t, workspace.write_config(path, "{\"collections\": {}}\n"), "")
+	thread.join(reader)
+}

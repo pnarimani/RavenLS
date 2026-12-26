@@ -2,6 +2,7 @@ package workspace
 
 import "core:os"
 import "core:strings"
+import "core:time"
 import "core:unicode"
 import "core:unicode/utf8"
 
@@ -48,6 +49,9 @@ locate_config :: proc(roots: []string, file_path: string, allocator := context.a
 	return {path, directory, EMPTY_CONFIG}, true
 }
 
+@(private = "file")
+LONGEST_WAIT_TO_REPLACE :: time.Second
+
 write_config :: proc(path, content: string) -> (problem: string) {
 	target := canonical_path(path, context.temp_allocator)
 	permissions: Maybe(os.Permissions)
@@ -73,13 +77,25 @@ write_config :: proc(path, content: string) -> (problem: string) {
 		error = os.chmod(name, kept)
 	}
 	if error == nil {
-		error = os.rename(name, target)
+		error = replace_file(name, target)
 	}
 	if error != nil {
 		_ = os.remove(name)
 		return os.error_string(error)
 	}
 	return ""
+}
+
+@(private = "file")
+replace_file :: proc(source, target: string) -> os.Error {
+	started := time.tick_now()
+	for {
+		error := os.rename(source, target)
+		if error == nil || time.tick_since(started) > LONGEST_WAIT_TO_REPLACE {
+			return error
+		}
+		time.sleep(time.Millisecond)
+	}
 }
 
 @(private)
