@@ -153,3 +153,25 @@ this_computer_tells_its_memory_and_power :: proc(t: ^testing.T) {
 		testing.expect(t, reading.power != .Unknown)
 	}
 }
+
+@(test)
+a_named_pressure_replaces_the_measured_one :: proc(t: ^testing.T) {
+	measured := machine.THIS.read(nil)
+	for expected in ([]struct {
+			name:     string,
+			pressure: machine.Pressure,
+		}{{"plenty", .Plenty}, {"low", .Low}, {"critical", .Critical}}) {
+		reader := machine.reader_with(expected.name)
+		reading := reader.read(reader.data)
+		testing.expect_value(t, reading.pressure, expected.pressure)
+		testing.expect_value(t, reading.total_memory, measured.total_memory)
+		testing.expect_value(t, reader.interval, machine.THIS.interval)
+	}
+}
+
+@(test)
+an_unknown_pressure_changes_nothing :: proc(t: ^testing.T) {
+	for name in ([]string{"", "LOW", "much"}) {
+		testing.expect(t, machine.reader_with(name) == machine.THIS, name)
+	}
+}

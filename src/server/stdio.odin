@@ -14,8 +14,9 @@ import "core:os"
 run_stdio :: proc(features: []request.Feature, services: []service.Service) -> (exit_code: int) {
 	worker_count := clamp(os.get_processor_core_count(), 2, 16)
 	end_on_signals()
+	reader := machine.reader_with(os.get_env(machine.PRESSURE_VARIABLE, context.temp_allocator))
 	output: Standard_Output
-	server := start({features, services, worker_count, {&output, write_frame}, machine.THIS})
+	server := start({features, services, worker_count, {&output, write_frame}, reader})
 	output.server = server
 	return serve(server, standard_input())
 }
