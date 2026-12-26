@@ -43,12 +43,15 @@ resolve_code_action :: proc(ctx: ^Context, action: lsp.Code_Action) -> lsp.Code_
 			fail(ctx, .Request_Failed, strings.concatenate({build_of(reader), " would change it differently"}))
 		}
 	}
+	if command, is_held := origin.command.?; is_held {
+		resolved.command = command
+	}
 	resolved.data = tag(resolved.data, origin.provider, origin.configuration, origin.also)
 	return resolved
 }
 
 @(private)
-tag :: proc(data: json.Value, provider, configuration: int, also: []int) -> json.Value {
+tag :: proc(data: json.Value, provider, configuration: int, also: []int, command: Maybe(lsp.Command) = nil) -> json.Value {
 	tagged := make(json.Object)
 	tagged["provider"] = json.Integer(provider)
 	if configuration != 0 {
@@ -61,6 +64,15 @@ tag :: proc(data: json.Value, provider, configuration: int, also: []int) -> json
 		}
 		tagged["also"] = others
 	}
+	if held, is_held := command.?; is_held {
+		arguments := make(json.Array)
+		append(&arguments, ..held.arguments)
+		object := make(json.Object)
+		object["title"] = json.String(held.title)
+		object["command"] = json.String(held.command)
+		object["arguments"] = arguments
+		tagged["command"] = object
+	}
 	tagged["data"] = data
 	return tagged
 }
@@ -70,6 +82,7 @@ Origin :: struct {
 	provider:      int,
 	configuration: int,
 	also:          []int,
+	command:       Maybe(lsp.Command),
 }
 
 @(private = "file")
@@ -88,6 +101,12 @@ read_tag :: proc(tagged: json.Value, provider_count: int) -> (origin: Origin, da
 			}
 		}
 		origin.also = also[:]
+	}
+	if held, has_command := object["command"].(json.Object); has_command {
+		title := held["title"].(json.String) or_return
+		name := held["command"].(json.String) or_return
+		arguments := held["arguments"].(json.Array) or_return
+		origin.command = lsp.Command{title, name, arguments[:]}
 	}
 	return origin, object["data"], origin.provider >= 0 && origin.provider < provider_count
 }
