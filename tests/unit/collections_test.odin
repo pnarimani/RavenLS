@@ -473,7 +473,7 @@ a_linked_settings_file_stays_a_link_and_keeps_its_permissions :: proc(t: ^testin
 	testing.expect_value(t, error, nil)
 	testing.expect_value(t, info.type, os.File_Type.Symlink)
 	when ODIN_OS != .Windows {
-		written, _ := os.stat(shared, context.temp_allocator)
+		written, _ := os.stat(folder_in(client, "shared/settings.json"), context.temp_allocator)
 		testing.expect_value(t, written.mode, permissions)
 	}
 	testing.expect(t, strings.contains(testkit.read_file(client.directory, "shared/settings.json"), `"kit": "libs/kit"`))

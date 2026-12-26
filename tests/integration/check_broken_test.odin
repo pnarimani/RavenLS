@@ -2,7 +2,6 @@ package integration_tests
 
 import "../testkit"
 import "core:fmt"
-import "core:os"
 import "core:strings"
 import "core:testing"
 
@@ -228,30 +227,28 @@ a_complete_list_of_errors_is_not_called_incomplete :: proc(t: ^testing.T) {
 
 @(test)
 a_file_that_cannot_be_read_is_named :: proc(t: ^testing.T) {
-	when ODIN_OS != .Windows {
-		project := testkit.open_checked_project(t, PACKAGE_WITH_HELPER)
-		defer testkit.close_checked_project(project)
-		path := testkit.path_in(project.directory, "game/player.odin", context.temp_allocator)
-		testing.expect_value(t, os.chmod(path, {}), nil)
-		defer os.chmod(path, os.perm(0o644))
-		answer := testkit.run_check(project, nil)
-		testing.expect_value(t, answer.exit_code, 2)
-		testing.expect(t, strings.contains(answer.messages, "failed: These files could not be read, so this is incomplete: game/player.odin\n"))
-	}
+	project := testkit.open_checked_project(t, PACKAGE_WITH_HELPER)
+	defer testkit.close_checked_project(project)
+	path := testkit.path_in(project.directory, "game/player.odin", context.temp_allocator)
+	lock, lock_error := testkit.make_unreadable(path)
+	testing.expect_value(t, lock_error, nil)
+	defer testkit.make_readable(lock)
+	answer := testkit.run_check(project, nil)
+	testing.expect_value(t, answer.exit_code, 2)
+	testing.expect(t, strings.contains(answer.messages, "failed: These files could not be read, so this is incomplete: game/player.odin\n"))
 }
 
 @(test)
 a_named_file_that_cannot_be_read_is_not_blamed_on_the_target :: proc(t: ^testing.T) {
-	when ODIN_OS != .Windows {
-		project := testkit.open_checked_project(t, PACKAGE_WITH_HELPER)
-		defer testkit.close_checked_project(project)
-		path := testkit.path_in(project.directory, "game/player.odin", context.temp_allocator)
-		testing.expect_value(t, os.chmod(path, {}), nil)
-		defer os.chmod(path, os.perm(0o644))
-		answer := testkit.run_check(project, {"game/player.odin"})
-		testing.expect_value(t, answer.exit_code, 2)
-		testing.expectf(t, strings.has_suffix(answer.messages, "failed: These files could not be read, so this is incomplete: game/player.odin\n"), "the messages are\n%s", answer.messages)
-	}
+	project := testkit.open_checked_project(t, PACKAGE_WITH_HELPER)
+	defer testkit.close_checked_project(project)
+	path := testkit.path_in(project.directory, "game/player.odin", context.temp_allocator)
+	lock, lock_error := testkit.make_unreadable(path)
+	testing.expect_value(t, lock_error, nil)
+	defer testkit.make_readable(lock)
+	answer := testkit.run_check(project, {"game/player.odin"})
+	testing.expect_value(t, answer.exit_code, 2)
+	testing.expectf(t, strings.has_suffix(answer.messages, "failed: These files could not be read, so this is incomplete: game/player.odin\n"), "the messages are\n%s", answer.messages)
 }
 
 @(test)
