@@ -2,6 +2,7 @@ package tasks
 
 import "../cancellation"
 import "../threads"
+import "../trace"
 import "base:runtime"
 import "core:container/queue"
 import "core:sync"
@@ -13,10 +14,11 @@ Lane :: enum {
 }
 
 Task :: struct {
-	run:     proc(data: rawptr),
-	discard: proc(data: rawptr),
-	data:    rawptr,
-	urgency: threads.Urgency,
+	run:       proc(data: rawptr),
+	discard:   proc(data: rawptr),
+	data:      rawptr,
+	urgency:   threads.Urgency,
+	submitted: trace.Moment,
 }
 
 Pool :: struct {
@@ -65,7 +67,7 @@ stop :: proc(pool: ^Pool) {
 }
 
 submit :: proc(pool: ^Pool, lane: Lane, run: proc(data: rawptr), data: rawptr, discard: proc(data: rawptr) = nil, urgency := threads.Urgency.Unspecified) {
-	if !enqueue(pool, lane, {run, discard, data, urgency}) {
+	if !enqueue(pool, lane, {run, discard, data, urgency, trace.now()}) {
 		if discard != nil {
 			discard(data)
 		}
@@ -92,10 +94,12 @@ run_worker :: proc(pool: ^Pool) {
 		.Background  = .Background,
 	}
 	urgencies := URGENCIES
+	trace.name_thread("worker")
 	finished: Maybe(Lane)
 	threads.set_urgency(.Interactive)
 	for {
 		task, lane := next_task(pool, finished) or_break
+		trace.note_since("tasks: waited in the queue, µs", task.submitted)
 		if lane == .Interactive {
 			task.run(task.data)
 		} else {
@@ -124,6 +128,7 @@ next_task :: proc(pool: ^Pool, finished: Maybe(Lane)) -> (task: Task, lane: Lane
 		if pool.stopping {
 			return
 		}
+		trace.zone("idle")
 		sync.wait(&pool.wake, &pool.mutex)
 	}
 }

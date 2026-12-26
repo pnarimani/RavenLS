@@ -4,6 +4,7 @@ import "../arenas"
 import "../machine"
 import "../sema"
 import "../threads"
+import "../trace"
 import "../workspace"
 import "core:sync"
 import "core:time"
@@ -52,6 +53,7 @@ stop_watching :: proc(server: ^Server) {
 watch_machine :: proc(server: ^Server) {
 	context.allocator = server.allocator
 	threads.set_urgency(.Requested)
+	trace.name_thread("machine watcher")
 	for !waits_for_stop(server) {
 		before := server.watch.settled.pressure
 		reading := read_machine(server)
@@ -82,6 +84,7 @@ waits_for_stop :: proc(server: ^Server) -> bool {
 
 @(private = "file")
 read_machine :: proc(server: ^Server) -> machine.Reading {
+	trace.zone("server: read machine")
 	reader := server.options.reader
 	reading := reader.read(reader.data)
 	reading.pressure = machine.settle(&server.watch.settled, reading.pressure, time.tick_now())
@@ -90,6 +93,7 @@ read_machine :: proc(server: ^Server) -> machine.Reading {
 
 @(private = "file")
 adopt_limits :: proc(server: ^Server, reading: machine.Reading) {
+	trace.zone("server: adopt limits")
 	limits := machine.limits_for(reading.total_memory, reading.pressure)
 	machine.update(&server.machine, limits, reading.power)
 	watch := &server.watch
@@ -105,6 +109,7 @@ adopt_limits :: proc(server: ^Server, reading: machine.Reading) {
 
 @(private = "file")
 give_memory_back :: proc(server: ^Server) {
+	trace.zone("server: give memory back")
 	sema.trim_cache(&server.semantics)
 	workspace.trim_sources(&server.sources)
 	arenas.give_back_free(&server.files)

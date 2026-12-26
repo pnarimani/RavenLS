@@ -7,6 +7,7 @@ import "../service"
 import "../snapshot"
 import "../syntax"
 import "../tasks"
+import "../trace"
 import "../workspace"
 import "core:os"
 import "core:strings"
@@ -71,6 +72,7 @@ submit_slice :: proc(loading: ^Loading) {
 
 @(private = "file")
 load_slice :: proc(data: rawptr) {
+	trace.zone("server: load slice")
 	loading := (^Loading)(data)
 	server := loading.server
 	context.allocator = server.allocator
@@ -91,6 +93,7 @@ load_slice :: proc(data: rawptr) {
 
 @(private = "file")
 load_group :: proc(loading: ^Loading, started: time.Tick, stop: ^cancellation.Token) {
+	trace.zone("server: load group")
 	configuration := loading.directories[loading.next].configuration
 	view := snapshot.reconfigured(loading.view, configuration) if configuration != 0 else snapshot.retain(loading.view)
 	defer snapshot.release(view)
@@ -107,6 +110,7 @@ load_group :: proc(loading: ^Loading, started: time.Tick, stop: ^cancellation.To
 
 @(private = "file")
 find_imports :: proc(loading: ^Loading, path: string) {
+	trace.zone("server: find imports", path)
 	file := snapshot.find_open_file(loading.view, path)
 	if file == nil {
 		return

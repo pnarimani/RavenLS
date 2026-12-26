@@ -1,6 +1,7 @@
 package request
 
 import "../lsp"
+import "../trace"
 import "base:intrinsics"
 
 Stale_Policy :: enum {
@@ -56,7 +57,10 @@ method :: proc "contextless" (
 ) -> Method {
 	run :: proc(ctx: ^Context, id: lsp.Request_Id, raw_params: string) -> (response: string) {
 		params: P
-		if !lsp.decode(raw_params, &params) {
+		trace.begin("request: decode")
+		is_decoded := lsp.decode(raw_params, &params)
+		trace.end()
+		if !is_decoded {
 			fail(ctx, .Invalid_Params, "the parameters do not fit this method")
 			return ""
 		}
@@ -65,10 +69,13 @@ method :: proc "contextless" (
 		} else when intrinsics.type_has_field(P, "range") {
 			follow_cursor(ctx, params.range.start)
 		}
+		trace.begin("request: handle")
 		result := handle(ctx, params)
+		trace.end()
 		if is_cancelled(ctx) || ctx.failure.code != .None {
 			return ""
 		}
+		trace.zone("request: encode")
 		return lsp.encode_result(id, result)
 	}
 	return {follows, name, stale, speed, intrinsics.type_has_field(P, "text_document"), run}
