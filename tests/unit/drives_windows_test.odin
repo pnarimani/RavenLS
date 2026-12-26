@@ -44,6 +44,57 @@ files_below_a_replaced_folder_keep_the_name_the_editor_gave_it :: proc(t: ^testi
 	}
 }
 
+@(test)
+a_type_is_offered_with_the_name_of_its_package_in_a_drive_root :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	drive := testkit.unused_drive()
+	testing.expect(t, drive != "", "no drive letter is free")
+	client := testkit.start_server_in(t, drive, testkit.default_options())
+	defer testkit.disconnect(client)
+	expect_completions(client, `
+=== engine/engine.odin
+package engine
+
+Rocket :: struct {}
+=== ship/ship.odin
+package ship
+
+import "../engine"
+
+Part :: union { engine.Rocket, int }
+=== main.odin
+package game
+
+import "ship"
+
+main :: proc() {
+	part: ship.Part
+	part.<|>
+}
+`, {"(engine.Rocket)"})
+	expect_completions(client, `
+=== shape.odin
+package game
+
+Shape :: struct {}
+=== tools/any/any.odin
+package any_shape
+
+import game "../.."
+
+Any :: union { game.Shape, int }
+=== tools/main.odin
+package tools
+
+import "any"
+
+main :: proc() {
+	value: any.Any
+	value.<|>
+}
+`, {"(game.Shape)"})
+}
+
 @(private = "file")
 on_a_drive :: proc(t: ^testing.T, source: string, use: proc(client: ^testkit.Client)) {
 	context.allocator = context.temp_allocator

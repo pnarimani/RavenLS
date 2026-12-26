@@ -19,6 +19,17 @@ foreign kernel32 {
 @(private = "file")
 mapping: sync.Mutex
 
+unused_drive :: proc() -> string {
+	sync.guard(&mapping)
+	taken := GetLogicalDrives()
+	for letter in 'D' ..= 'Z' {
+		if taken & (1 << u32(letter - 'A')) == 0 {
+			return fmt.aprintf("%c:\\", letter)
+		}
+	}
+	return ""
+}
+
 map_drive :: proc(directory: string) -> (root: string, ok: bool) {
 	sync.guard(&mapping)
 	taken := GetLogicalDrives()
