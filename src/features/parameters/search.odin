@@ -41,6 +41,7 @@ Refactoring :: struct {
 	renamed_at:    int,
 	has_skipped:   bool,
 	added_lines:   int,
+	walked:        map[syntax.File_Id]File_Work,
 }
 
 @(private)
@@ -354,6 +355,19 @@ for_each_file :: proc(r: ^Refactoring, data: ^$T, work_on: proc(r: ^Refactoring,
 
 @(private)
 find_in_file :: proc(r: ^Refactoring, file: ^syntax.File) -> (work: File_Work, ok: bool) {
+	if known, is_walked := r.walked[file.id]; is_walked {
+		known.session = usages.session_for(r.search, file)
+		return known, true
+	}
+	work, ok = walk_file(r, file)
+	if ok {
+		r.walked[file.id] = work
+	}
+	return
+}
+
+@(private = "file")
+walk_file :: proc(r: ^Refactoring, file: ^syntax.File) -> (work: File_Work, ok: bool) {
 	Search :: struct {
 		wanted:       map[int]Site,
 		declared:     map[int]bool,
