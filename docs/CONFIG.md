@@ -96,6 +96,18 @@ With profiles:
 - Compiler errors from other profiles that compile an open file are listed with the profile's name, such as `[windows]`. They arrive after the active profile's errors.
 - Rename checks every profile, and a change is refused if it could change the meaning of code in one of them.
 
+## Names that only some builds have
+
+Completion, auto import and fake methods offer a name only where it exists.
+
+- In a file or `when` branch for one system, such as `window_windows.odin` or `when ODIN_OS == .Linux`, you get what that system has.
+- In code that every system compiles, you get what exists in all your builds: the `target` of the active settings and of each profile. Without settings, that is your computer.
+- A name that needs a build flag is offered only inside the matching `when`, even if the active profile sets the flag. That covers `#config` values, `ODIN_DEBUG`, `ODIN_TEST`, `ODIN_SANITIZER_FLAGS`, `ODIN_OPTIMIZATION_MODE`, `ODIN_BUILD_MODE` and `ODIN_BUILD_PROJECT_NAME`.
+- A name that every branch of a `when` declares is offered everywhere.
+- Flags that only take things away, such as `-no-rtti`, hide nothing until your settings use them.
+
+RavenLS indexes another system when your profiles or an open file need it, and gives that index back when memory runs out. Besides those of your profiles, it keeps two, or one while memory is low.
+
 ## Editor
 
 | Setting | Meaning | Default |
