@@ -4,6 +4,7 @@ import "../../src/service"
 import "../../src/services/checking"
 import "../testkit"
 import "core:slice"
+import "core:strings"
 import "core:testing"
 
 @(test)
@@ -37,7 +38,7 @@ Player :: struct {
 	health: int,
 }
 
-show :: proc(<warning: passed as 'Player'|player: ^Player|>) {}
+show :: proc(player: ^Player) {}
 
 heal :: proc(player: ^Player) {
 	player.health = 
@@ -93,4 +94,73 @@ main :: proc() {
 +	_ = game.show(players[0]^)
  }
 `)
+}
+
+@(test)
+what_a_called_procedure_of_another_package_does_decides_the_warning :: proc(t: ^testing.T) {
+	client := start_indexed_server(t, `
+=== game/game.odin
+package game
+
+Player :: struct {
+	health: int,
+}
+
+bonus :: proc() -> int {
+	return 1
+}
+=== main.odin
+package main
+
+import "game"
+
+show :: proc(player: ^game.Player) -> int {
+	extra := game.bonus()
+	return player.health + extra
+}
+
+main :: proc() {
+	hero: game.Player
+	_ = show(&hero)
+}
+`)
+	defer testkit.disconnect(client)
+	expect_quick_fix(client, "Pass 'player' by value", `
+=== main.odin
+ package main
+
+ import "game"
+
+-show :: proc(pla<|>yer: ^game.Player) -> int {
++show :: proc(player: game.Player) -> int {
+ 	extra := game.bonus()
+ 	return player.health + extra
+ }
+
+ main :: proc() {
+ 	hero: game.Player
+-	_ = show(&hero)
++	_ = show(hero)
+ }
+`)
+}
+
+@(test)
+a_called_procedure_that_writes_or_is_half_typed_keeps_the_pointer :: proc(t: ^testing.T) {
+	MAIN :: `package main
+
+Player :: struct {
+	health: int,
+}
+
+show :: proc(<|>player: ^Player) -> int {
+	extra := bonus()
+	return player.health + extra
+}
+`
+	for helper in ([]string{"total: int\n\nbonus :: proc() -> int {\n\ttotal += 1\n\treturn total\n}\n", "bonus :: proc() -> int {\n\treturn missing(\n}\n"}) {
+		client := start_indexed_server(t, strings.concatenate({"=== helper.odin\npackage main\n\n", helper, "=== main.odin\npackage main\n"}, context.temp_allocator))
+		defer testkit.disconnect(client)
+		expect_no_code_action(client, "Pass 'player' by value", MAIN)
+	}
 }

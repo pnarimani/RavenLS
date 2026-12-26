@@ -105,6 +105,59 @@ show :: proc(player: ^Player) {}
 }
 
 @(test)
+a_called_procedure_that_starts_to_write_takes_the_warning_away :: proc(t: ^testing.T) {
+	client := start_server(t, `
+=== main.odin
+package main
+
+Player :: struct {
+	health: int,
+}
+
+show :: proc(player: ^Player) -> int {
+	extra := bonus()
+	return player.health + extra
+}
+=== helper.odin
+package main
+
+bonus :: proc() -> int {
+	return 1
+}
+`)
+	defer stop_server(client)
+	testkit.open_document(client, "main.odin", "package main\n\nPlayer :: struct {\n\thealth: int,\n}\n\nshow :: proc(player: ^Player) -> int {\n\textra := bonus()\n\treturn player.health + extra\n}\n")
+	expect_diagnostics(client, `
+=== main.odin
+package main
+
+Player :: struct {
+	health: int,
+}
+
+show :: proc(<warning: passed as 'Player'|player: ^Player|>) -> int {
+	extra := bonus()
+	return player.health + extra
+}
+`)
+	testkit.open_document(client, "helper.odin", "package main\n\nbonus :: proc() -> int {\n\treturn 1\n}\n")
+	testkit.change_document(client, "helper.odin", "package main\n\ntotal: int\n\nbonus :: proc() -> int {\n\ttotal += 1\n\treturn total\n}\n")
+	expect_no_diagnostics(client, `
+=== main.odin
+package main
+
+Player :: struct {
+	health: int,
+}
+
+show :: proc(player: ^Player) -> int {
+	extra := bonus()
+	return player.health + extra
+}
+`)
+}
+
+@(test)
 warnings_about_pointer_parameters_can_be_switched_off :: proc(t: ^testing.T) {
 	client := start_server(t, `
 === main.odin
