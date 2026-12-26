@@ -24,7 +24,7 @@ list_package_files :: proc(directory: string, target: Target, allocator := conte
 	files := make([dynamic]string, allocator)
 	canonical_directory := canonical_path(directory, context.temp_allocator)
 	for entry in read_directory(canonical_directory) {
-		if is_package_file(entry.name, target) && type_of_entry(canonical_directory, entry) == .Regular {
+		if is_package_file(entry.name, target) && is_file_entry(canonical_directory, entry) {
 			append(&files, path_of_entry(canonical_directory, entry, allocator))
 		}
 	}
@@ -100,6 +100,17 @@ type_of_entry :: proc(directory: string, entry: os.File_Info) -> os.File_Type {
 	}
 	followed, error := os.stat(join(directory, entry.name, context.temp_allocator), context.temp_allocator)
 	return .Undetermined if error != nil else followed.type
+}
+
+@(private)
+is_file_entry :: proc(directory: string, entry: os.File_Info) -> bool {
+	#partial switch type_of_entry(directory, entry) {
+	case .Regular:
+		return true
+	case .Undetermined:
+		return entry.type != .Symlink
+	}
+	return false
 }
 
 @(private)
