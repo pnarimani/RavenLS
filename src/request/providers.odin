@@ -208,11 +208,17 @@ offer_code_actions :: proc(ctx: ^Context, params: lsp.Code_Action_Params) -> []l
 	}
 	report_if_all_failed(ctx, outcome)
 	is_resolvable := CODE_ACTION_RESOLVE in ctx.providers.methods
+	resolves_commands := slice.contains(ctx.client.capabilities.text_document.code_action.resolve_support.properties, "command")
 	merged := make([dynamic]lsp.Code_Action)
 	for offered in offers {
 		action := offered.action
 		if is_resolvable {
-			action.data = tag(action.data, offered.provider, ctx.view.settings.configuration_index, also[:])
+			held: Maybe(lsp.Command)
+			if resolves_commands && action.data != nil {
+				held = action.command
+				action.command = nil
+			}
+			action.data = tag(action.data, offered.provider, ctx.view.settings.configuration_index, also[:], held)
 		}
 		if is_code_action_wanted(action.kind, params.ctx.only) {
 			append(&merged, action)
