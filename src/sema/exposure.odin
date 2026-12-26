@@ -27,8 +27,9 @@ is_in_doubt :: proc(session: ^Session, file: ^syntax.File, path: []^ast.Node) ->
 		return false
 	}
 	is_outside := false
-	for scope := scope_of_path(in_program, path); scope != nil && scope.kind != .File; scope = scope.parent {
-		symbol, found_in := locate_in_scope(c, scope, ident.name, ident.pos.offset, is_outside)
+	inner: ^Scope
+	for scope := scope_of_path(in_program, path); scope != nil && scope.kind != .File; inner, scope = scope, scope.parent {
+		symbol, found_in := locate_in_scope(c, scope, ident.name, ident.pos.offset, is_outside || encloses_signature(scope, inner))
 		if symbol != nil && found_in == nil {
 			return false
 		}
@@ -44,7 +45,7 @@ is_in_doubt :: proc(session: ^Session, file: ^syntax.File, path: []^ast.Node) ->
 				return true
 			}
 		}
-		is_outside ||= scope.kind == .Signature
+		is_outside ||= leaves_procedure(scope, inner, ident.pos.offset)
 	}
 	return false
 }
@@ -96,8 +97,9 @@ path_to_member :: proc(session: ^Session, type: ^Type, name: string, allocator :
 @(private)
 exposure_of :: proc(c: ^Program, scope: ^Scope, ident: ^ast.Ident, allocator := context.allocator) -> (exposure: Exposure, ok: bool) {
 	is_outside := false
-	for current := scope; current != nil && current.kind != .File; current = current.parent {
-		symbol, used := locate_in_scope(c, current, ident.name, ident.pos.offset, is_outside)
+	inner: ^Scope
+	for current := scope; current != nil && current.kind != .File; inner, current = current, current.parent {
+		symbol, used := locate_in_scope(c, current, ident.name, ident.pos.offset, is_outside || encloses_signature(current, inner))
 		if symbol != nil {
 			if used == nil {
 				return
@@ -111,7 +113,7 @@ exposure_of :: proc(c: ^Program, scope: ^Scope, ident: ^ast.Ident, allocator := 
 			exposure.path = path[:]
 			return exposure, true
 		}
-		is_outside ||= current.kind == .Signature
+		is_outside ||= leaves_procedure(current, inner, ident.pos.offset)
 	}
 	return
 }

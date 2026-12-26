@@ -196,6 +196,27 @@ offer_fields_to_measure :: proc(c: ^Completer) -> (is_measuring: bool) {
 }
 
 @(private)
+offer_unroll_parameters :: proc(c: ^Completer) {
+	level := innermost(c)
+	if level.bracket != .Directive_Call || level.opening == 0 || text_of(c, c.lexemes[level.opening - 1]) != "unroll" {
+		return
+	}
+	for i := level.opening + 1; i < len(c.lexemes); i += 1 {
+		if text_of(c, c.lexemes[i]) == "tail" && c.lexemes[i].start < c.start {
+			return
+		}
+	}
+	previous := len(c.lexemes) - 1
+	for previous > level.opening && c.lexemes[previous].start >= c.start {
+		previous -= 1
+	}
+	switch text_of(c, c.lexemes[previous]) {
+	case "(", ",":
+		offer(c, {label = "tail", insert = named_value(c, "tail"), kind = .Field}, FIELD_BONUS)
+	}
+}
+
+@(private)
 offer_fields :: proc(c: ^Completer) -> (are_values_excluded: bool) {
 	literal := enclosing_literal(c)
 	if literal == nil {
@@ -224,18 +245,37 @@ offer_fields :: proc(c: ^Completer) -> (are_values_excluded: bool) {
 	case:
 		return false
 	}
-	fields: for member, i in sema.members_of(c.session, operand.type, context.temp_allocator) {
-		if member.method_name != "" || member.symbol.name in given {
+	members := sema.members_of(c.session, operand.type, context.temp_allocator)
+	holding := make(map[string]bool, context.temp_allocator)
+	for member in members {
+		if member.method_name == "" && member.symbol.name in given {
+			for step in member.path {
+				holding[step.name] = true
+			}
+		}
+	}
+	fields: for member, i in members {
+		if member.method_name != "" || member.symbol.name in given || member.symbol.name in holding {
 			continue
 		}
 		for step in member.path {
-			if step.name in given {
+			if step.name in given || is_held_by_pointer(c, step) {
 				continue fields
 			}
 		}
 		offer(c, {label = member.symbol.name, insert = named_value(c, member.symbol.name), kind = .Field, symbol = member.symbol, order = i32(i)}, FIELD_BONUS)
 	}
 	return len(given) > 0
+}
+
+@(private = "file")
+is_held_by_pointer :: proc(c: ^Completer, field: ^sema.Symbol) -> bool {
+	base := sema.base_type(sema.type_of(c.session, field))
+	if base == nil {
+		return false
+	}
+	_, is_pointer := base.variant.(sema.Pointer)
+	return is_pointer
 }
 
 @(private)

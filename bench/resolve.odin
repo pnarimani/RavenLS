@@ -21,6 +21,7 @@ SYMBOL_UNDER_CURSOR :: Benchmark{"resolve the symbol under the cursor", Latency{
 MEMBERS_OF_A_TYPE :: Benchmark{"list the members of a type", Latency{2 * time.Millisecond, 2_000, list_members}}
 FIRST_SYMBOL :: Benchmark{"resolve a symbol with nothing cached", Latency{15 * time.Millisecond, 50, resolve_from_nothing}}
 EVERY_NAME :: Benchmark{"resolve every name of 5,000 lines", Latency{60 * time.Millisecond, 100, resolve_every_name}}
+NEWEST_SYNTAX_NAMES :: Benchmark{"resolve every name of the newest syntax", Latency{60 * time.Millisecond, 100, resolve_the_newest_syntax}}
 INACTIVE_CODE :: Benchmark{"find the inactive code of 5,000 lines", Latency{10 * time.Millisecond, 500, find_inactive_code}}
 DEFINITION_AFTER_EDIT :: Benchmark{"edit to definition through the server", Latency{5 * time.Millisecond, 500, edit_to_definition}}
 RESOLVE_BASE_AND_CORE :: Benchmark{"memory to resolve base and core in turn", Memory{LOW_MEMORY, visit_base_and_core}}
@@ -59,6 +60,21 @@ conditional :: proc(amount: int) {
 `
 
 CURSOR_BEFORE :: "DrawCube(camera"
+
+@(private = "file")
+NEWEST_SYNTAX :: `
+LIMITS_%[0]d :: Entity{{tag = 4}}
+
+newest_%[0]d :: proc() {{
+	values: [LIMITS_%[0]d.tag * 2]f32
+	#unroll(2, tail = .Loop) for &value, i, lane in values {{
+		value = f32(i + lane + LIMITS_%[0]d.id)
+	}}
+	read: proc(v: type_of(values)) -> [size_of(values)]u8
+	entity := Entity{{id = 1, name = "a", tag = len(values)}}
+	_, _ = read, entity
+}}
+`
 
 @(private = "file")
 Project :: struct {
@@ -158,6 +174,25 @@ resolve_from_nothing :: proc(recorder: ^Recorder) {
 
 resolve_every_name :: proc(recorder: ^Recorder) {
 	project := create_project()
+	defer testkit.remove_directory(project.directory)
+	for next_sample(recorder) {
+		project.resolver = open_limited_resolver(project.directory)
+		begin(recorder)
+		names := sema.names_in(&project.resolver.session, main_file(project), context.temp_allocator)
+		end(recorder)
+		recorder.is_failed ||= len(names) < 10_000
+		testkit.close_resolver(project.resolver)
+		free_all(context.temp_allocator)
+	}
+}
+
+resolve_the_newest_syntax :: proc(recorder: ^Recorder) {
+	code := strings.builder_make()
+	strings.write_string(&code, "\nBase :: struct { id: int, name: string }\nEntity :: struct { using base: Base, tag: int }\n")
+	for i in 0 ..< 250 {
+		fmt.sbprintf(&code, NEWEST_SYNTAX, i)
+	}
+	project := create_project(more_code = strings.to_string(code))
 	defer testkit.remove_directory(project.directory)
 	for next_sample(recorder) {
 		project.resolver = open_limited_resolver(project.directory)

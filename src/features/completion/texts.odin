@@ -7,7 +7,7 @@ import "core:slice"
 import "core:strings"
 
 @(private = "file", rodata)
-CONVENTIONS := []string{"odin", "contextless", "c", "cdecl", "system", "stdcall", "std", "fastcall", "fast", "none", "naked", "win64", "sysv", "vectorcall", "preserve/none", "preserve/most", "preserve/all"}
+CONVENTIONS := []string{"odin", "contextless", "com", "c", "cdecl", "system", "stdcall", "std", "fastcall", "fast", "none", "naked", "win64", "sysv", "vectorcall", "preserve/none", "preserve/most", "preserve/all"}
 
 @(private = "file", rodata)
 VISIBILITIES := []string{"file", "package"}

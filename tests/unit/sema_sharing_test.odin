@@ -62,8 +62,8 @@ close_shared :: proc(shared: Shared) {
 
 @(private = "file")
 symbol_named :: proc(shared: Shared, session: ^sema.Session, directory, name: string) -> ^sema.Symbol {
-	path := shared.resolver.directory if directory == "" else testkit.path_in(shared.resolver.directory, directory)
-	for symbol in sema.names_in_package(session, sema.package_in(session, path)) {
+	path := shared.resolver.directory if directory == "" else testkit.path_in(shared.resolver.directory, directory, context.temp_allocator)
+	for symbol in sema.names_in_package(session, sema.package_in(session, path), context.temp_allocator) {
 		if symbol.name == name {
 			sema.type_of(session, symbol)
 			return symbol

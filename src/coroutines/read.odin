@@ -166,10 +166,6 @@ read_statement :: proc(r: ^Reader, statement: ^ast.Stmt) {
 		read_for(r, node)
 	case ^ast.Range_Stmt:
 		read_range(r, node, node.label, node.init, node.vals, node.expr, node.body)
-	case ^ast.Unroll_Range_Stmt:
-		values := make([]^ast.Expr, 2)
-		values[0], values[1] = node.val0, node.val1
-		read_range(r, node, node.label, nil, values, node.expr, node.body)
 	case ^ast.Switch_Stmt:
 		outer := begin_steps(r)
 		read_statement(r, node.init)

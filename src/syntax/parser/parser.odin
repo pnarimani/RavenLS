@@ -323,16 +323,61 @@ parse_file :: proc(p: ^Parser, file: ^ast.File) -> bool {
 		if stmt != nil {
 			if _, ok := stmt.derived.(^ast.Empty_Stmt); !ok {
 				append(&p.file.decls, stmt)
-				if es, es_ok := stmt.derived.(^ast.Expr_Stmt); es_ok && es.expr != nil {
-					if _, pl_ok := es.expr.derived.(^ast.Proc_Lit); pl_ok {
-						error(p, stmt.pos, "procedure literal evaluated but not used")
-					}
-				}
+				check_file_scope_stmt(p, stmt)
 			}
 		}
 	}
 
 	return true
+}
+
+check_file_scope_stmt :: proc(p: ^Parser, stmt: ^ast.Stmt, in_when := false) {
+	if stmt == nil {
+		return
+	}
+	#partial switch s in stmt.derived_stmt {
+	case ^ast.Value_Decl, ^ast.Foreign_Import_Decl, ^ast.Foreign_Block_Decl, ^ast.Package_Decl,
+	     ^ast.Empty_Stmt, ^ast.Bad_Stmt, ^ast.Bad_Decl, ^ast.Tag_Stmt:
+
+	case ^ast.Import_Decl:
+		if in_when {
+			error(p, s.pos, "cannot use 'import' within a 'when' statement. Prefer using the file suffixes (e.g. foo_windows.odin) or '#+build' tags")
+		}
+
+	case ^ast.When_Stmt:
+		for body in ([]^ast.Stmt{s.body, s.else_stmt}) {
+			if body == nil {
+				continue
+			}
+			if block, ok := body.derived_stmt.(^ast.Block_Stmt); ok {
+				for inner in block.stmts {
+					check_file_scope_stmt(p, inner, true)
+				}
+			} else {
+				check_file_scope_stmt(p, body, true)
+			}
+		}
+
+	case ^ast.Expr_Stmt:
+		if s.expr == nil {
+			return
+		}
+		#partial switch e in s.expr.derived_expr {
+		case ^ast.Call_Expr:
+			if _, ok := e.expr.derived_expr.(^ast.Basic_Directive); !ok {
+				error(p, stmt.pos, "only declarations are allowed at file scope, got an expression statement")
+			}
+		case ^ast.Proc_Lit:
+			error(p, stmt.pos, "procedure literal evaluated but not used")
+		case ^ast.Bad_Expr:
+
+		case:
+			error(p, stmt.pos, "only declarations are allowed at file scope, got an expression statement")
+		}
+
+	case:
+		error(p, stmt.pos, "only declarations are allowed at file scope")
+	}
 }
 
 peek_token_kind :: proc(p: ^Parser, kind: tokenizer.Token_Kind, lookahead := 0) -> (ok: bool) {
@@ -546,6 +591,14 @@ expect_closing_brace_of_field_list :: proc(p: ^Parser) -> tokenizer.Token {
 	return expect_closing_token_of_field_list(p, .Close_Brace, "field list")
 }
 
+is_left_unfinished :: proc(p: ^Parser, next: tokenizer.Token) -> bool {
+	if next.pos.line <= p.prev_tok.pos.line {
+		return false
+	}
+	between := p.tok.src[p.prev_tok.pos.offset + len(p.prev_tok.text):next.pos.offset]
+	return strings.index_byte(between, '\\') < 0
+}
+
 is_on_later_line :: proc(p: ^Parser) -> bool {
 	return p.curr_tok.pos.line > p.prev_tok.pos.line
 }
@@ -690,11 +743,35 @@ expect_closing_parentheses_of_field_list :: proc(p: ^Parser) -> tokenizer.Token 
 		error(p, end_of_line_pos(p, p.prev_tok), "expected a comma, got %s", str)
 	}
 
+	token = p.curr_tok
+	if allow_token(p, .Close_Paren) {
+		return token
+	}
+	error(p, token.pos, "expected ')' after parameter list, got '%s'", tokenizer.token_to_string(token))
+
 	for p.curr_tok.kind != .Close_Paren && p.curr_tok.kind != .EOF && !is_non_inserted_semicolon(p.curr_tok) {
 		advance_token(p)
 	}
+	token = p.curr_tok
+	allow_token(p, .Close_Paren)
+	return token
+}
 
-	return expect_token(p, .Close_Paren)
+@(require_results)
+allow_field_separator :: proc(p: ^Parser) -> bool {
+	token := p.curr_tok
+	if allow_token(p, .Comma) {
+		return true
+	}
+	if token.kind == .Semicolon {
+		next := peek_token(p).kind
+		if !tokenizer.is_newline(token) || (next != .Close_Brace && next != .Close_Paren) {
+			error(p, end_pos(p.prev_tok), "expected a comma, got %s", tokenizer.token_to_string(token))
+		}
+		advance_token(p)
+		return true
+	}
+	return false
 }
 
 is_non_inserted_semicolon :: proc(tok: tokenizer.Token) -> bool {
@@ -762,7 +839,7 @@ is_semicolon_optional_for_node :: proc(p: ^Parser, node: ^ast.Node) -> bool {
 		return true
 
 	case ^ast.If_Stmt, ^ast.When_Stmt,
-	     ^ast.For_Stmt, ^ast.Range_Stmt, ^ast.Inline_Range_Stmt,
+	     ^ast.For_Stmt, ^ast.Range_Stmt,
 	     ^ast.Switch_Stmt, ^ast.Type_Switch_Stmt:
 		return true
 
@@ -1561,11 +1638,7 @@ parse_foreign_decl :: proc(p: ^Parser) -> ^ast.Decl {
 	return new_node(p, ast.Bad_Decl, tok.pos, end_pos(tok))
 }
 
-parse_unrolled_for_loop :: proc(p: ^Parser, inline_tok: tokenizer.Token) -> ^ast.Stmt {
-	val0, val1: ^ast.Expr
-	in_tok: tokenizer.Token
-	expr: ^ast.Expr
-	body: ^ast.Stmt
+parse_unrolled_for_loop :: proc(p: ^Parser, unroll_tok: tokenizer.Token) -> ^ast.Stmt {
 	args: [dynamic]^ast.Expr
 
 	if allow_token(p, .Open_Paren) {
@@ -1604,58 +1677,70 @@ parse_unrolled_for_loop :: proc(p: ^Parser, inline_tok: tokenizer.Token) -> ^ast
 		_ = expect_token_after(p, .Close_Paren, "#unroll")
 	}
 
-	for_tok := expect_token(p, .For)
+	if p.curr_tok.kind != .For {
+		expect_token(p, .For)
+		return new_node(p, ast.Bad_Stmt, unroll_tok.pos, end_pos(p.curr_tok))
+	}
 
-	bad_stmt := false
-
-	if p.curr_tok.kind != .In {
-		idents := parse_ident_list(p, false)
-		switch len(idents) {
-		case 1:
-			val0 = idents[0]
-		case 2:
-			val0, val1 = idents[0], idents[1]
-		case:
-			error(p, for_tok.pos, "expected either 1 or 2 identifiers")
-			bad_stmt = true
+	loop := parse_for_stmt(p)
+	#partial switch s in loop.derived_stmt {
+	case ^ast.Range_Stmt:
+		s.unroll      = true
+		s.unroll_args = args[:]
+	case ^ast.For_Stmt:
+		if len(args) == 0 {
+			error(p, unroll_tok.pos, "#unroll without a count can only be applied to a 'for in' statement")
+			return new_node(p, ast.Bad_Stmt, unroll_tok.pos, end_pos(p.prev_tok))
 		}
+		s.unroll_args = args[:]
+	}
+	loop.pos = unroll_tok.pos
+	return loop
+}
+
+state_flag_of :: proc(directive: string) -> ast.Node_State_Flag {
+	switch directive {
+	case "bounds_check":    return .Bounds_Check
+	case "no_bounds_check": return .No_Bounds_Check
+	case "type_assert":     return .Type_Assert
+	}
+	return .No_Type_Assert
+}
+
+apply_state_directive :: proc(p: ^Parser, node: ^ast.Node, tag: tokenizer.Token, flag: ast.Node_State_Flag) {
+	if node == nil {
+		error(p, tag.pos, "invalid operand for #%s", tag.text)
+		return
 	}
 
-	in_tok = expect_token(p, .In)
+	if flag in node.state_flags {
+		error(p, tag.pos, "#%s has been applied multiple times", tag.text)
+	}
+	node.state_flags += {flag}
 
-	prev_allow_range := p.allow_range
-	prev_level := p.expr_level
-	p.allow_range = true
-	p.expr_level = -1
+	switch {
+	case .Bounds_Check in node.state_flags && .No_Bounds_Check in node.state_flags:
+		error(p, tag.pos, "#bounds_check and #no_bounds_check cannot be applied together")
+	case .Type_Assert in node.state_flags && .No_Type_Assert in node.state_flags:
+		error(p, tag.pos, "#type_assert and #no_type_assert cannot be applied together")
+	}
 
-	expr = parse_expr(p, false)
+	#partial switch n in node.derived {
+	case ^ast.Block_Stmt, ^ast.If_Stmt, ^ast.When_Stmt,
+	     ^ast.For_Stmt, ^ast.Range_Stmt,
+	     ^ast.Switch_Stmt, ^ast.Type_Switch_Stmt,
+	     ^ast.Return_Stmt, ^ast.Defer_Stmt, ^ast.Assign_Stmt:
 
-	p.expr_level = prev_level
-	p.allow_range = prev_allow_range
+	case ^ast.Bad_Stmt, ^ast.Bad_Decl, ^ast.Bad_Expr:
 
-	if allow_token(p, .Do) {
-		body = convert_stmt_to_body(p, parse_stmt(p))
-		if for_tok.pos.line != body.pos.line {
-			error(p, body.pos, "the body of a 'do' must be on the same line as the 'for' token")
+	case ^ast.Value_Decl:
+		if !n.is_mutable {
+			error(p, tag.pos, "#%s may only be applied to a variable declaration, and not a constant value declaration", tag.text)
 		}
-	} else {
-		body = parse_block_stmt(p, false, for_tok.pos)
-	}
 
-	if bad_stmt {
-		return new_node(p, ast.Bad_Stmt, inline_tok.pos, end_pos(p.prev_tok))
+	case:
+		error(p, tag.pos, "#%s may only be applied to the following statements: '{{}}', 'if', 'when', 'for', 'switch', 'return', 'defer', assignment, variable declaration", tag.text)
 	}
-
-	range_stmt := new_node(p, ast.Inline_Range_Stmt, inline_tok.pos, body)
-	range_stmt.unroll_pos = inline_tok.pos
-	range_stmt.args = args[:]
-	range_stmt.for_pos = for_tok.pos
-	range_stmt.val0 = val0
-	range_stmt.val1 = val1
-	range_stmt.in_pos = in_tok.pos
-	range_stmt.expr = expr
-	range_stmt.body = body
-	return range_stmt
 }
 
 parse_stmt :: proc(p: ^Parser) -> ^ast.Stmt {
@@ -1789,23 +1874,9 @@ parse_stmt :: proc(p: ^Parser) -> ^ast.Stmt {
 		name := tag.text
 
 		switch name {
-		case "bounds_check", "no_bounds_check":
+		case "bounds_check", "no_bounds_check", "type_assert", "no_type_assert":
 			stmt := parse_stmt(p)
-			switch name {
-			case "bounds_check":
-				stmt.state_flags += {.Bounds_Check}
-			case "no_bounds_check":
-				stmt.state_flags += {.No_Bounds_Check}
-			}
-			return stmt
-		case "type_assert", "no_type_assert":
-			stmt := parse_stmt(p)
-			switch name {
-			case "type_assert":
-				stmt.state_flags += {.Type_Assert}
-			case "no_type_assert":
-				stmt.state_flags += {.No_Type_Assert}
-			}
+			apply_state_directive(p, stmt, tag, state_flag_of(name))
 			return stmt
 		case "partial":
 			stmt := parse_stmt(p)
@@ -1822,19 +1893,21 @@ parse_stmt :: proc(p: ^Parser) -> ^ast.Stmt {
 			ce := parse_call_expr(p, bd)
 			es := new_node(p, ast.Expr_Stmt, ce.pos, ce)
 			es.expr = ce
+			expect_semicolon(p, es)
 			return es
 
 		case "force_inline", "force_no_inline", "must_tail":
 			expr := parse_inlining_or_tailing_operand(p, true, tag)
 			es := new_node(p, ast.Expr_Stmt, expr.pos, expr)
 			es.expr = expr
+			expect_semicolon(p, es)
 			return es
 		case "unroll":
 			return parse_unrolled_for_loop(p, tag)
 		case "reverse":
 			stmt := parse_stmt(p)
 
-			if range, is_range := stmt.derived.(^ast.Range_Stmt); is_range {
+			if range, is_range := stmt.derived.(^ast.Range_Stmt); is_range && !range.unroll {
 				if range.reverse {
 					error(p, range.pos, "#reverse already applied to a 'for in' statement")
 				}
@@ -1846,7 +1919,12 @@ parse_stmt :: proc(p: ^Parser) -> ^ast.Stmt {
 		case "include":
 			error(p, tag.pos, "#include is not a valid import declaration kind. Did you meant 'import'?")
 			return new_node(p, ast.Bad_Stmt, tok.pos, end_pos(tag))
+		case "define":
+			error(p, tag.pos, "#define is not a valid declaration, Odin does not have a C-like preprocessor")
+			fix_advance_to_next_stmt(p)
+			return new_node(p, ast.Bad_Stmt, tok.pos, end_pos(p.prev_tok))
 		case:
+			error(p, tag.pos, "unknown tag directive used: '%s'", name)
 			stmt := parse_stmt(p)
 			end := stmt.pos if stmt != nil else end_pos(tok)
 			te := new_node(p, ast.Tag_Stmt, tok.pos, end)
@@ -2287,19 +2365,6 @@ parse_field_list :: proc(p: ^Parser, follow: tokenizer.Token_Kind, allowed_flags
 	                     names: []^ast.Expr,
 	                     allowed_flags, set_flags: ast.Field_Flags,
 	                     ) -> bool {
-		expect_field_separator :: proc(p: ^Parser, param: ^ast.Expr) -> bool {
-			tok := p.curr_tok
-			if allow_token(p, .Comma) {
-				return true
-			}
-			if allow_token(p, .Semicolon) {
-				if !tokenizer.is_newline(tok) {
-					error(p, tok.pos, "expected a comma, got a semicolon")
-				}
-				return true
-			}
-			return false
-		}
 		is_type_ellipsis :: proc(type: ^ast.Expr) -> bool {
 			if type == nil {
 				return false
@@ -2367,7 +2432,7 @@ parse_field_list :: proc(p: ^Parser, follow: tokenizer.Token_Kind, allowed_flags
 		}
 
 		line_comment := p.line_comment
-		ok := expect_field_separator(p, type)
+		ok := allow_field_separator(p)
 
 		field := new_ast_field(p, names, type, default_value)
 		field.tag     = tag
@@ -2406,7 +2471,7 @@ parse_field_list :: proc(p: ^Parser, follow: tokenizer.Token_Kind, allowed_flags
 
 		eaf := Expr_And_Flags{param, prefix_flags}
 		append(&p.pending.prefixed, eaf)
-		allow_token(p, .Comma) or_break
+		allow_field_separator(p) or_break
 	}
 
 	list := p.pending.prefixed[first_prefixed:]
@@ -2437,6 +2502,9 @@ parse_field_list :: proc(p: ^Parser, follow: tokenizer.Token_Kind, allowed_flags
 			append(&p.pending.nodes, field)
 		}
 	} else {
+		if p.prev_tok.kind == .Comma {
+			error(p, p.prev_tok.pos, "trailing comma before a colon is not allowed")
+		}
 		names := convert_to_ident_list(p, list, true, allow_poly_names)
 		if len(names) == 0 {
 			error(p, p.curr_tok.pos, "empty field declaration")
@@ -2449,7 +2517,7 @@ parse_field_list :: proc(p: ^Parser, follow: tokenizer.Token_Kind, allowed_flags
 		total_name_count += len(names)
 		handle_field(p, &seen_ellipsis, docs, names, allowed_flags, set_flags)
 
-		for !is_field_list_end(p, follow) {
+		for !is_field_list_end(p, follow) && p.curr_tok.kind != .Semicolon {
 			docs = p.lead_comment
 			set_flags = parse_field_prefixes(p)
 			names = parse_ident_list(p, allow_poly_names)
@@ -2508,17 +2576,32 @@ parse_proc_tags :: proc(p: ^Parser) -> (tags: ast.Proc_Tags) {
 		_ = expect_token(p, .Hash)
 		ident := expect_token(p, .Ident)
 
+		tag: ast.Proc_Tag
 		switch ident.text {
-		case "bounds_check":    tags += {.Bounds_Check}
-		case "no_bounds_check": tags += {.No_Bounds_Check}
-		case "optional_ok":     tags += {.Optional_Ok}
-		case "optional_allocator_error": tags += {.Optional_Allocator_Error}
+		case "bounds_check":             tag = .Bounds_Check
+		case "no_bounds_check":          tag = .No_Bounds_Check
+		case "optional_ok":              tag = .Optional_Ok
+		case "optional_allocator_error": tag = .Optional_Allocator_Error
+		case "type_assert":              tag = .Type_Assert
+		case "no_type_assert":           tag = .No_Type_Assert
+		case "require_results":
+			error(p, ident.pos, "#require_results has now been replaced as an attribute @(require_results) on the declaration")
+			continue
 		case:
+			error(p, ident.pos, "unknown procedure type tag #%s", ident.text)
+			continue
 		}
+		if tag in tags {
+			error(p, ident.pos, "procedure tag already used: %s", ident.text)
+		}
+		tags += {tag}
 	}
 
 	if .Bounds_Check in tags && .No_Bounds_Check in tags {
 		error(p, p.curr_tok.pos, "#bounds_check and #no_bounds_check applied to the same procedure type")
+	}
+	if .Type_Assert in tags && .No_Type_Assert in tags {
+		error(p, p.curr_tok.pos, "#type_assert and #no_type_assert applied to the same procedure type")
 	}
 
 	return
@@ -2728,7 +2811,7 @@ parse_operand :: proc(p: ^Parser, lhs: bool) -> ^ast.Expr {
 			hp.type = type
 			return hp
 
-		case "file", "directory", "line", "procedure", "caller_location":
+		case "file", "directory", "line", "procedure", "caller_location", "branch_location":
 			bd := new_node(p, ast.Basic_Directive, tok.pos, end_pos(name))
 			bd.tok  = tok
 			bd.name = name.text
@@ -2810,22 +2893,21 @@ parse_operand :: proc(p: ^Parser, lhs: bool) -> ^ast.Expr {
 			}
 			return original_type
 
-		case "bounds_check", "no_bounds_check":
-			operand := parse_expr(p, lhs)
-
-			switch name.text {
-			case "bounds_check":
-				operand.state_flags += {.Bounds_Check}
-				if .No_Bounds_Check in operand.state_flags {
-					error(p, name.pos, "#bounds_check and #no_bounds_check cannot be applied together")
-				}
-			case "no_bounds_check":
-				operand.state_flags += {.No_Bounds_Check}
-				if .Bounds_Check in operand.state_flags {
-					error(p, name.pos, "#bounds_check and #no_bounds_check cannot be applied together")
-				}
-			case: unimplemented()
+		case "row_major", "column_major":
+			type := parse_type(p)
+			if _, ok := ast.unparen_expr(type).derived_expr.(^ast.Matrix_Type); !ok {
+				error(p, type.pos, "expected a matrix type after #%s", name.text)
 			}
+			expr := parse_atom_expr(p, type, lhs)
+			te := new_node(p, ast.Tag_Expr, tok.pos, expr)
+			te.op   = tok
+			te.name = name.text
+			te.expr = expr
+			return te
+
+		case "bounds_check", "no_bounds_check", "type_assert", "no_type_assert":
+			operand := parse_expr(p, lhs)
+			apply_state_directive(p, operand, name, state_flag_of(name.text))
 			return operand
 
 		case "relative":
@@ -2835,22 +2917,21 @@ parse_operand :: proc(p: ^Parser, lhs: bool) -> ^ast.Expr {
 
 			tag_call := parse_call_expr(p, tag)
 			type := parse_type(p)
+			error(p, tok.pos, "#relative types have now been removed in favour of \"core:relative\"")
 
 			rt := new_node(p, ast.Relative_Type, tok.pos, type)
 			rt.tag = tag_call
 			rt.type = type
 			return rt
 
-		case "force_inline", "force_no_inline":
+		case "force_inline", "force_no_inline", "must_tail":
 			return parse_inlining_or_tailing_operand(p, lhs, name)
 		case:
-			expr := parse_expr(p, lhs)
-			end := expr.pos if expr != nil else end_pos(tok)
-			te := new_node(p, ast.Tag_Expr, tok.pos, end)
-			te.op   = tok
-			te.name = name.text
-			te.expr = expr
-			return te
+			error(p, name.pos, "unknown directive '#%s'", name.text)
+			bd := new_node(p, ast.Basic_Directive, tok.pos, end_pos(name))
+			bd.tok  = tok
+			bd.name = name.text
+			return bd
 		}
 
 	case .Proc:
@@ -2912,6 +2993,9 @@ parse_operand :: proc(p: ^Parser, lhs: bool) -> ^ast.Expr {
 		type.tags = tags
 
 		if p.allow_type && p.expr_level < 0 {
+			if tags != nil {
+				error(p, tok.pos, "a procedure type cannot have suffix tags")
+			}
 			if where_token.kind != .Invalid {
 				error(p, where_token.pos, "'where' clauses are not allowed on procedure types")
 			}
@@ -2936,10 +3020,14 @@ parse_operand :: proc(p: ^Parser, lhs: bool) -> ^ast.Expr {
 			p.curr_proc = type
 			body = convert_stmt_to_body(p, parse_stmt(p))
 			p.curr_proc = prev_proc
-			if type.pos.line != body.pos.line {
-				error(p, body.pos, "the body of a 'do' must be on the same line as the signature")
-			}
+			error(p, body.pos, "'do' for procedure bodies is not allowed, prefer {{}}")
 		} else {
+			if tags != nil {
+				error(p, tok.pos, "a procedure type cannot have suffix tags")
+			}
+			if where_token.kind != .Invalid {
+				error(p, where_token.pos, "'where' clauses are not allowed on procedure types")
+			}
 			return type
 		}
 
@@ -3928,6 +4016,9 @@ parse_unary_expr :: proc(p: ^Parser, lhs: bool) -> ^ast.Expr {
 	     .And,
 	     .Mul_Mul:
 		op := advance_token(p)
+		if op.kind == .Not {
+			skip_possible_newline(p)
+		}
 		expr := parse_unary_expr(p, lhs)
 
 		ue := new_node(p, ast.Unary_Expr, op.pos, expr)
@@ -3979,10 +4070,8 @@ parse_binary_expr :: proc(p: ^Parser, lhs: bool, prec_in: int) -> ^ast.Expr {
 
 			#partial switch op.kind {
 			case .If, .When:
-				if p.prev_tok.pos.line < op.pos.line {
-					if p.expr_level <= 0 {
-						break loop
-					}
+				if p.expr_level <= 0 && is_left_unfinished(p, op) {
+					break loop
 				}
 			}
 
@@ -4121,6 +4210,7 @@ parse_simple_stmt :: proc(p: ^Parser, flags: Stmt_Allow_Flags) -> ^ast.Stmt {
 		if .Label in flags && len(lhs) == 1 {
 			is_partial := false
 			is_reverse := false
+			is_unroll  := false
 
 			partial_token: tokenizer.Token
 			if p.curr_tok.kind == .Hash {
@@ -4135,10 +4225,12 @@ parse_simple_stmt :: proc(p: ^Parser, flags: Stmt_Allow_Flags) -> ^ast.Stmt {
 					partial_token = expect_token(p, .Hash)
 					expect_token(p, .Ident)
 					is_reverse = true
+				} else if name.kind == .Ident && name.text == "unroll" {
+					is_unroll = true
 				}
 			}
 
-			#partial switch p.curr_tok.kind {
+			#partial switch is_unroll ? tokenizer.Token_Kind.For : p.curr_tok.kind {
 			case .Open_Brace, .If, .For, .Switch:
 				label := lhs[0]
 				stmt := parse_stmt(p)
@@ -4288,6 +4380,9 @@ parse_import_decl :: proc(p: ^Parser, kind := Import_Decl_Kind.Standard) -> ^ast
 		error(p, decl.pos, "import declarations cannot be used within a procedure, it must be done at the file scope")
 	} else {
 		append(&p.file.imports, decl)
+	}
+	if is_using {
+		error(p, decl.pos, "'using import' is not allowed, please use the import name explicitly")
 	}
 	expect_semicolon(p, decl)
 	decl.comment = p.line_comment
