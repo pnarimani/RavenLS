@@ -23,6 +23,7 @@ Loading :: struct {
 	paths:       [dynamic]string,
 	directories: [dynamic]Unloaded,
 	next:        int,
+	prepared:    int,
 	files:       [dynamic]Unresolved,
 	next_file:   int,
 }
@@ -93,6 +94,10 @@ load_slice :: proc(data: rawptr) {
 		delete(path)
 	}
 	clear(&loading.paths)
+	for loading.prepared < len(loading.directories) && time.tick_since(started) < LONGEST_SLICE {
+		prepare(loading.view, loading.directories[loading.prepared])
+		loading.prepared += 1
+	}
 	for has_work(loading) && !cancellation.is_cancelled(&stop) && time.tick_since(started) < LONGEST_SLICE {
 		if !load_group(loading, started, &stop) {
 			break
@@ -104,6 +109,17 @@ load_slice :: proc(data: rawptr) {
 }
 
 @(private = "file")
+prepare :: proc(view: ^snapshot.View, unloaded: Unloaded) {
+	files := snapshot.begin_files(view)
+	defer snapshot.end_files(&files)
+	for path in snapshot.package_files(view, unloaded.path) {
+		if file := snapshot.hold_file(&files, path); file != nil {
+			_ = syntax.tree(file)
+		}
+	}
+}
+
+@(private = "file")
 has_work :: proc(loading: ^Loading) -> bool {
 	return loading.next < len(loading.directories) || loading.next_file < len(loading.files)
 }
@@ -112,6 +128,9 @@ has_work :: proc(loading: ^Loading) -> bool {
 load_group :: proc(loading: ^Loading, started: time.Tick, stop: ^cancellation.Token) -> bool {
 	trace.zone("server: load group")
 	is_resolving := loading.next == len(loading.directories)
+	if !is_resolving && loading.next == loading.prepared {
+		return false
+	}
 	configuration := loading.files[loading.next_file].configuration if is_resolving else loading.directories[loading.next].configuration
 	view := snapshot.reconfigured(loading.view, configuration) if configuration != 0 else snapshot.retain(loading.view)
 	defer snapshot.release(view)
@@ -127,7 +146,7 @@ load_group :: proc(loading: ^Loading, started: time.Tick, stop: ^cancellation.To
 		resolve_file(loading, session, view, started)
 		return true
 	}
-	for loading.next < len(loading.directories) && loading.directories[loading.next].configuration == configuration && !cancellation.is_cancelled(stop) && time.tick_since(started) < LONGEST_SLICE {
+	for loading.next < loading.prepared && loading.directories[loading.next].configuration == configuration && !cancellation.is_cancelled(stop) && time.tick_since(started) < LONGEST_SLICE {
 		_ = sema.package_in(session, loading.directories[loading.next].path)
 		loading.next += 1
 	}
@@ -157,6 +176,9 @@ find_imports :: proc(loading: ^Loading, path: string) {
 	settings := loading.view.settings
 	configuration := configuration_reading(settings, file)
 	append(&loading.files, Unresolved{path = strings.clone(path), configuration = configuration})
+	if directory, is_resolved := workspace.resolve_import(settings, "", "base:runtime", context.temp_allocator); is_resolved {
+		append(&loading.directories, Unloaded{strings.clone(directory), configuration})
+	}
 	append(&loading.directories, Unloaded{strings.clone(os.dir(path)), configuration})
 	for import_path in syntax.written_imports(file, context.temp_allocator) {
 		if directory, is_resolved := workspace.resolve_import(settings, os.dir(path), import_path, context.temp_allocator); is_resolved {
