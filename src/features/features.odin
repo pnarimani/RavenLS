@@ -18,6 +18,7 @@ import "invert_if"
 import "links"
 import "parameters"
 import "paths"
+import "readonly_pointers"
 import "references"
 import "rename"
 import "selection"
@@ -46,6 +47,7 @@ ALL := []request.Feature{
 	links.FEATURE,
 	parameters.FEATURE,
 	paths.FEATURE,
+	readonly_pointers.FEATURE,
 	references.FEATURE,
 	rename.FEATURE,
 	selection.FEATURE,

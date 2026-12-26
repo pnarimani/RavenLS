@@ -43,10 +43,8 @@ find :: proc(search: ^usages.Search, file: ^syntax.File, start := 0, end := max(
 
 @(private)
 Candidates :: struct {
-	session:    ^sema.Session,
-	file:       ^syntax.File,
-	bodies:     syntax.Body_Finder,
-	start, end: int,
+	using reading: Reading,
+	start, end:    int,
 	stack:      [dynamic]^ast.Node,
 	found:      [dynamic]Finding,
 }
@@ -54,9 +52,7 @@ Candidates :: struct {
 @(private = "file")
 candidates_in :: proc(session: ^sema.Session, file: ^syntax.File, start, end: int) -> []Finding {
 	search := Candidates {
-		session = session,
-		file    = file,
-		bodies  = sema.bodies_in(session, file),
+		reading = {session, file, sema.bodies_in(session, file)},
 		start   = start,
 		end     = end,
 		stack   = make([dynamic]^ast.Node),
@@ -174,7 +170,7 @@ judge :: proc(search: ^Candidates, declaration: ^ast.Value_Decl, literal: ^ast.P
 			if has_syntax_error(search.file, declaration) {
 				return
 			}
-			if !is_only_read(search, literal, name) {
+			if _, is_only_read := read_only_uses(search.session, search.file, literal, name); !is_only_read {
 				continue
 			}
 			element := search.file.text[pointer.elem.pos.offset:pointer.elem.end.offset]

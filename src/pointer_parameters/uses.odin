@@ -13,39 +13,48 @@ Names :: struct {
 }
 
 @(private)
-is_only_read :: proc(search: ^Candidates, literal: ^ast.Proc_Lit, name: ^ast.Ident) -> bool {
-	declared := sema.occurrences_at(search.session, search.file, {name.pos.offset}, context.temp_allocator)
+Reading :: struct {
+	session: ^sema.Session,
+	file:    ^syntax.File,
+	bodies:  syntax.Body_Finder,
+}
+
+read_only_uses :: proc(session: ^sema.Session, file: ^syntax.File, literal: ^ast.Proc_Lit, name: ^ast.Ident) -> (uses: []sema.Occurrence, is_only_read: bool) {
+	reading := Reading{session, file, sema.bodies_in(session, file)}
+	declared := sema.occurrences_at(session, file, {name.pos.offset}, context.temp_allocator)
 	if len(declared) == 0 || declared[0].symbol == nil {
-		return false
+		return
 	}
 	parameter := declared[0].symbol
-	type := sema.base_type(sema.type_of(search.session, parameter))
+	type := sema.base_type(sema.type_of(session, parameter))
 	if type == nil {
-		return false
+		return
 	}
 	pointer, is_pointer := type.variant.(sema.Pointer)
 	if !is_pointer || !can_be_copied(pointer.element) {
-		return false
+		return
 	}
-	target, is_declared := sema.target_of(search.session, parameter, context.temp_allocator)
-	if !is_declared {
-		return false
-	}
-	offsets := uses_of(search, literal, name.name)
-	found := sema.occurrences_at(search.session, search.file, offsets, context.temp_allocator)
+	target := sema.target_of(session, parameter, context.temp_allocator) or_return
+	offsets := uses_of(&reading, literal, name.name)
+	found := sema.occurrences_at(session, file, offsets)
 	if len(found) != len(offsets) {
-		return false
+		return
 	}
+	ours := make([dynamic]sema.Occurrence, 0, len(found))
 	for occurrence in found {
 		if occurrence.symbol == nil {
-			return false
+			return
 		}
-		used, _ := sema.target_of(search.session, occurrence.symbol, context.temp_allocator)
-		if used == target && needs_pointer(search, occurrence.path, pointer.element) {
-			return false
+		used, _ := sema.target_of(session, occurrence.symbol, context.temp_allocator)
+		if used != target {
+			continue
 		}
+		if needs_pointer(&reading, occurrence.path, pointer.element) {
+			return
+		}
+		append(&ours, occurrence)
 	}
-	return true
+	return ours[:], true
 }
 
 @(private = "file")
@@ -64,7 +73,7 @@ can_be_copied :: proc(type: ^sema.Type) -> bool {
 }
 
 @(private = "file")
-uses_of :: proc(search: ^Candidates, literal: ^ast.Proc_Lit, name: string) -> []int {
+uses_of :: proc(search: ^Reading, literal: ^ast.Proc_Lit, name: string) -> []int {
 	names := Names{name, literal.body.pos.offset, make([dynamic]int, context.temp_allocator)}
 	visitor := ast.Visitor {
 		data = &names,
@@ -94,7 +103,7 @@ uses_of :: proc(search: ^Candidates, literal: ^ast.Proc_Lit, name: string) -> []
 }
 
 @(private = "file")
-needs_pointer :: proc(search: ^Candidates, path: []^ast.Node, element: ^sema.Type) -> bool {
+needs_pointer :: proc(search: ^Reading, path: []^ast.Node, element: ^sema.Type) -> bool {
 	at := len(path) - 1
 	for at > 0 {
 		if _, is_paren := path[at - 1].derived.(^ast.Paren_Expr); !is_paren {
@@ -143,7 +152,7 @@ needs_pointer :: proc(search: ^Candidates, path: []^ast.Node, element: ^sema.Typ
 }
 
 @(private = "file")
-changes_value :: proc(search: ^Candidates, path: []^ast.Node, from: int, is_entry := false) -> bool {
+changes_value :: proc(search: ^Reading, path: []^ast.Node, from: int, is_entry := false) -> bool {
 	at := from
 	is_entry := is_entry
 	walk: for at > 0 {
@@ -217,7 +226,7 @@ changes_value :: proc(search: ^Candidates, path: []^ast.Node, from: int, is_entr
 }
 
 @(private = "file")
-is_known :: proc(search: ^Candidates, expression: ^ast.Node) -> bool {
+is_known :: proc(search: ^Reading, expression: ^ast.Node) -> bool {
 	return sema.type_of_expression(search.session, search.file, expression) != nil
 }
 
@@ -253,7 +262,7 @@ is_type_switch :: proc(path: []^ast.Node, at: int) -> bool {
 }
 
 @(private = "file")
-is_length :: proc(search: ^Candidates, call: ^ast.Call_Expr, argument: ^ast.Node) -> bool {
+is_length :: proc(search: ^Reading, call: ^ast.Call_Expr, argument: ^ast.Node) -> bool {
 	callee, is_named := call.expr.derived.(^ast.Ident)
 	if !is_named || (callee.name != "len" && callee.name != "cap") || len(call.args) != 1 || call.args[0] != argument {
 		return false

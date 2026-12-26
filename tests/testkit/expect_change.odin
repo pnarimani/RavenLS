@@ -115,12 +115,12 @@ expect_reason :: proc(t: ^testing.T, message, reason: string, loc: runtime.Sourc
 	}
 }
 
-expect_quick_fix :: proc(target: Target, title: string, diff: string, is_open := true, solves := "", loc := #caller_location) {
-	expect_code_action(target, lsp.QUICK_FIX, title, diff, "", loc, is_open, solves)
+expect_quick_fix :: proc(target: Target, title: string, diff: string, is_open := true, solves := "", is_indexed := false, loc := #caller_location) {
+	expect_code_action(target, lsp.QUICK_FIX, title, diff, "", loc, is_open, solves, is_indexed)
 }
 
-expect_refused_quick_fix :: proc(target: Target, title, reason, source: string, loc := #caller_location) {
-	expect_refused_refactoring(target, title, reason, source, kind = lsp.QUICK_FIX, loc = loc)
+expect_refused_quick_fix :: proc(target: Target, title, reason, source: string, is_indexed := false, loc := #caller_location) {
+	expect_refused_refactoring(target, title, reason, source, is_indexed, kind = lsp.QUICK_FIX, loc = loc)
 }
 
 expect_source_action :: proc(target: Target, kind, title, diff: string, loc := #caller_location) {
