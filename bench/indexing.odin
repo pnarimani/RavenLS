@@ -103,7 +103,17 @@ wait_until_ready :: proc() {
 	}
 }
 
+@(private = "file")
+SESSION := Setup {
+	build = proc() {
+		start_session()
+		wait_until_ready()
+	},
+	tear_down = stop_session,
+}
+
 start_with_an_index :: proc(recorder: ^Recorder) {
+	close_setup(&SESSION)
 	for next_sample(recorder) {
 		begin(recorder)
 		start_session()
@@ -116,9 +126,7 @@ start_with_an_index :: proc(recorder: ^Recorder) {
 }
 
 search_everything :: proc(recorder: ^Recorder) {
-	start_session()
-	defer stop_session()
-	wait_until_ready()
+	use_setup(&SESSION)
 	queries := []string{"e", "s", "init", "to_upper", "read_entire_file", "CreateWindow", "strings.build", "rlvec", "a", "make", "xyzzy", "set_title", "gl_draw", "str", "ss", "es", "er", "sse", "aaa"}
 	for i := 0; next_sample(recorder); i += 1 {
 		begin(recorder)
@@ -130,9 +138,7 @@ search_everything :: proc(recorder: ^Recorder) {
 }
 
 look_up_exported_names :: proc(recorder: ^Recorder) {
-	start_session()
-	defer stop_session()
-	wait_until_ready()
+	use_setup(&SESSION)
 	queries := []index.Name_Query {
 		{name = "to_upper"},
 		{name = "println"},
@@ -150,9 +156,7 @@ look_up_exported_names :: proc(recorder: ^Recorder) {
 }
 
 find_fake_methods :: proc(recorder: ^Recorder) {
-	start_session()
-	defer stop_session()
-	wait_until_ready()
+	use_setup(&SESSION)
 	builder := fmt.aprintf(`"%s".Builder`, workspace.canonical_path(strings.concatenate({ODIN_ROOT, "/core/strings"})))
 	queries := []index.Receiver_Query{{type = builder}, {type = "string"}, {type = "[]int"}, {type = "[3]f32"}, {type = "map[string]int"}, {type = "u32", name_prefix = "to"}}
 	for i := 0; next_sample(recorder); i += 1 {
@@ -165,12 +169,10 @@ find_fake_methods :: proc(recorder: ^Recorder) {
 }
 
 update_index :: proc(recorder: ^Recorder) {
-	start_session()
-	defer stop_session()
+	use_setup(&SESSION)
 	code := real_code()
 	uri := strings.concatenate({session.uri, "/parser.odin"})
 	server.post(session.server, lsp.encode_notification("textDocument/didOpen", lsp.Did_Open_Params{{uri, "odin", 0, code}}))
-	wait_until_ready()
 	wait_for_name("Parser")
 	line := u32(strings.count(code, "\n"))
 	for version := 1; next_sample(recorder); version += 1 {
@@ -200,9 +202,7 @@ wait_for_name :: proc(name: string) {
 }
 
 update_after_a_large_change :: proc(recorder: ^Recorder) {
-	start_session()
-	defer stop_session()
-	wait_until_ready()
+	use_setup(&SESSION)
 	for round := 1; next_sample(recorder); round += 1 {
 		events := make([]lsp.File_Event, 4_000, context.temp_allocator)
 		for &event, i in events {

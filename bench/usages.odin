@@ -60,7 +60,9 @@ type_below :: proc(client: ^testkit.Client, spot: Spot, round: int) {
 @(private = "file")
 open_at :: proc(client: ^testkit.Client, path, before: string) -> Spot {
 	spot := spot_in(client, path, before)
-	testkit.open_document(client, path, spot.code)
+	if path not_in client.documents {
+		testkit.open_document(client, path, spot.code)
+	}
 	return spot
 }
 
@@ -133,10 +135,7 @@ WIDELY_USED_PATH :: "core/strings/builder.odin"
 WIDELY_USED_BEFORE :: "\nwrite_str"
 
 find_usages_in_core :: proc(recorder: ^Recorder) {
-	directory := copy_core()
-	defer testkit.remove_directory(directory)
-	client := start_editor(directory)
-	defer testkit.disconnect(client)
+	client := editor_of_core()
 	spot := open_at(client, WIDELY_USED_PATH, WIDELY_USED_BEFORE)
 	params := reference_params(client, spot)
 	for i := 0; next_sample(recorder); i += 1 {
@@ -149,10 +148,7 @@ find_usages_in_core :: proc(recorder: ^Recorder) {
 }
 
 find_first_usages_in_core :: proc(recorder: ^Recorder) {
-	directory := copy_core()
-	defer testkit.remove_directory(directory)
-	client := start_editor(directory)
-	defer testkit.disconnect(client)
+	client := editor_of_core()
 	spot := open_at(client, WIDELY_USED_PATH, WIDELY_USED_BEFORE)
 	params := reference_params(client, spot)
 	for i := 0; next_sample(recorder); i += 1 {
@@ -171,10 +167,7 @@ find_first_usages_in_core :: proc(recorder: ^Recorder) {
 }
 
 find_usages_of_a_common_word :: proc(recorder: ^Recorder) {
-	directory := copy_core()
-	defer testkit.remove_directory(directory)
-	client := start_editor(directory)
-	defer testkit.disconnect(client)
+	client := editor_of_core()
 	spot := open_at(client, "core/c/libc/types.odin", "\nin")
 	params := reference_params(client, spot)
 	for i := 0; next_sample(recorder); i += 1 {
@@ -187,6 +180,30 @@ find_usages_of_a_common_word :: proc(recorder: ^Recorder) {
 }
 
 @(private = "file")
+core_directory: string
+
+@(private = "file")
+core_editor: ^testkit.Client
+
+@(private = "file")
+CORE := Setup {
+	build = proc() {
+		core_directory = copy_core()
+		core_editor = start_editor(core_directory)
+	},
+	tear_down = proc() {
+		testkit.disconnect(core_editor)
+		testkit.remove_directory(core_directory)
+	},
+}
+
+@(private = "file")
+editor_of_core :: proc() -> ^testkit.Client {
+	use_setup(&CORE)
+	return core_editor
+}
+
+@(private = "file")
 rename_builder :: proc(client: ^testkit.Client) -> bool {
 	spot := spot_in(client, "core/strings/builder.odin", "\nBuilder :: struct")
 	spot.offset -= len("Builder :: struct")
@@ -196,10 +213,7 @@ rename_builder :: proc(client: ^testkit.Client) -> bool {
 }
 
 rename_in_core :: proc(recorder: ^Recorder) {
-	directory := copy_core()
-	defer testkit.remove_directory(directory)
-	client := start_editor(directory)
-	defer testkit.disconnect(client)
+	client := editor_of_core()
 	spot := open_at(client, WIDELY_USED_PATH, WIDELY_USED_BEFORE)
 	for i := 0; next_sample(recorder); i += 1 {
 		type_below(client, spot, i)
