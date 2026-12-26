@@ -14,9 +14,9 @@ endif
 
 comma := ,
 define check_test_names
-	@for name in $(subst $(comma), ,$(ONLY)); do \
+	$(if $(PART),,@for name in $(subst $(comma), ,$(ONLY)); do \
 		grep -rqE "^[[:space:]]*$${name##*.} ::" tests/$(1) || { echo "tests/$(1) has no test called $$name"; exit 1; }; \
-	done
+	done)
 endef
 
 .PHONY: all debug release unit integration e2e test libraries asan asan-probe asan-unit asan-integration asan-e2e tsan tsan-unit tsan-integration tsan-e2e bench semantics editors canned-server nvim-test vscode-test vsix jetbrains-test jetbrains-zip clean
