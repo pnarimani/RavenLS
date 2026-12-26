@@ -40,6 +40,7 @@ This contains every setting. Copy only what you need: `odin_root`, `collections`
 	},
 	"grey_inactive_code": true,
 	"warn_about_coroutines": true,
+	"warn_readonly_pointers": true,
 	"check_delay": {"plugged_in": 50, "battery": 150},
 
 	// Formatter
@@ -102,6 +103,7 @@ With profiles:
 | --- | --- | --- |
 | `grey_inactive_code` | Grey out `when` branches that are not taken and files that the target leaves out; with `profiles`, only what none of them compiles | `true` |
 | `warn_about_coroutines` | Warn about mistakes with coroutines, see [COROUTINES.md](COROUTINES.md). Only code that uses a coroutine library is checked | `true` |
+| `warn_readonly_pointers` | Warn about pointer parameters that are only read, see [POINTER_PARAMETERS.md](POINTER_PARAMETERS.md) | `true` |
 | `check_delay` | Milliseconds between the last edit and the start of the compiler, which finds the errors: 0 to 5000. Either one number, or an object with `plugged_in`, `battery` or both. A shorter delay shows errors sooner, but uses more power | 50 while the computer is plugged in, 150 on battery |
 
 ## Inlay hints

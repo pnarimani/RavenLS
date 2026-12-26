@@ -19,6 +19,7 @@ A fast language server for [Odin](https://odin-lang.org).
 - Greyed out `when` branches and files that your target does not compile
 - The same help in files and `when` branches that only another target or build profile compiles
 - Warnings about [mistakes with coroutines](docs/COROUTINES.md), such as a `defer` that is skipped if the coroutine is stopped, with quick fixes
+- Warnings about [pointer parameters that are only read](docs/POINTER_PARAMETERS.md), with a quick fix that passes them by value
 - [`ravenls check`](docs/CHECK.md) finds the same problems in a whole project from the command line, for coding agents and CI
 
 It stays fast in large projects: most answers take [under 5 ms](docs/PERFORMANCE.md).
@@ -39,4 +40,5 @@ It stays fast in large projects: most answers take [under 5 ms](docs/PERFORMANCE
 | [Formatting](docs/formatting.md) | What the formatter changes and what it leaves alone |
 | [Checking](docs/CHECK.md) | Checking a project from the command line, also with coding agents |
 | [Coroutines](docs/COROUTINES.md) | Which mistakes with coroutines are found, and how a library supports this |
+| [Pointer parameters](docs/POINTER_PARAMETERS.md) | Which pointer parameters are reported, and what the quick fix changes |
 | [Performance](docs/PERFORMANCE.md) | Targets and benchmark results |

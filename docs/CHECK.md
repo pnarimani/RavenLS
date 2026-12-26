@@ -9,7 +9,7 @@ game/door.odin:7:2: warning: This is skipped if the coroutine is stopped while i
 1 warning in 14 files
 ```
 
-It finds the errors and warnings of `odin check`, and [mistakes with coroutines](COROUTINES.md).
+It finds the errors and warnings of `odin check`, [mistakes with coroutines](COROUTINES.md), and [pointer parameters that are only read](POINTER_PARAMETERS.md).
 
 ## Usage
 
@@ -22,7 +22,7 @@ It finds the errors and warnings of `odin check`, and [mistakes with coroutines]
 
 If you name files or folders, the packages of the project that import them are checked too. A problem elsewhere is listed if it points at code that you named, such as a warning that is caused by a pause in a named file. Other problems are only counted in a note and do not change the exit code, so run `ravenls check` without paths to see them.
 
-The project is the closest folder above with a `ravenls.json`, or else with a `.git`, or else the current folder. The [settings](CONFIG.md) in `ravenls.json` apply, such as `check_flags`, `target`, `exclude` and `warn_about_coroutines`. A folder in `exclude` is only checked if you name it. If other code imports it, its syntax errors are shown and its other problems are only counted in a note. The same goes for projects inside of the project.
+The project is the closest folder above with a `ravenls.json`, or else with a `.git`, or else the current folder. The [settings](CONFIG.md) in `ravenls.json` apply, such as `check_flags`, `target`, `exclude`, `warn_about_coroutines` and `warn_readonly_pointers`. A folder in `exclude` is only checked if you name it. If other code imports it, its syntax errors are shown and its other problems are only counted in a note. The same goes for projects inside of the project.
 
 Folders with their own `ravenls.json` are such projects. They are left out with a note, so check them one by one.
 
