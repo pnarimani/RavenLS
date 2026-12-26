@@ -242,6 +242,12 @@ completion_offers_no_field_tags_past_text_that_is_no_tag_in_half_typed_code :: p
 }
 
 @(test)
+completion_offers_the_variants_that_have_a_type_in_half_typed_code :: proc(t: ^testing.T) {
+	expect_completions(t, "package game\n\nShape :: union { Nope, ^Nope, int }\n\nmain :: proc() {\n\tshape: Shape\n\tswitch value in shape {\n\tcase <|>\n", {"int"}, {"^unknown"})
+	expect_completions(t, "package game\n\nShape :: union { Nope, ^Nope, int }\n\nmain :: proc() {\n\tshape: Shape\n\tshape.<|>\n", {"(int)"}, {"(^unknown)"})
+}
+
+@(test)
 completion_treats_typed_constants_as_constants_while_half_typed :: proc(t: ^testing.T) {
 	expect_completions(t, "package game\n\nColor :: struct { r: u8 }\n\n@(<|>)\nRED :: Color{1}\n\nmain :: proc() {\n", {"private", "tag"}, {"deprecated", "objc_class"})
 	expect_no_completions(t, "package game\n\n@(dep<|>\nLIMIT :: i64(5)\n\nmain :: proc() {\n")

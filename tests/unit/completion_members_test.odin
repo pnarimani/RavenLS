@@ -218,3 +218,9 @@ every_target_of_an_assignment_offers_members :: proc(t: ^testing.T) {
 components_are_reached_through_using :: proc(t: ^testing.T) {
 	expect_completions(t, "package game\n\nBody :: struct { using position: [3]f32, mass: f32 }\n\nmain :: proc(body: ^Body) {\n\tbody.<|>\n}\n", {"position", "mass", "x", "y", "z"}, {"w"})
 }
+
+@(test)
+variants_without_a_type_are_left_out_of_type_assertions :: proc(t: ^testing.T) {
+	expect_completions(t, "package game\n\nShape :: union { Nope, int }\n\nmain :: proc() {\n\tshape: Shape\n\tshape.<|>\n}\n", {"(int)"})
+	expect_completions(t, "package game\n\nShape :: union { ^^Nope, ^int }\n\nmain :: proc() {\n\tshape: Shape\n\tshape.<|>\n}\n", {"(^int)"}, {"(^^unknown)"})
+}

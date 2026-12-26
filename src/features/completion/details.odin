@@ -24,6 +24,15 @@ type_text :: proc(c: ^Completer, type: ^sema.Type) -> string {
 }
 
 @(private)
+is_nameable :: proc(type: ^sema.Type) -> bool {
+	if !sema.is_known(type) {
+		return false
+	}
+	pointer, is_pointer := type.variant.(sema.Pointer)
+	return !is_pointer || is_nameable(pointer.element)
+}
+
+@(private)
 type_in_code :: proc(c: ^Completer, type: ^sema.Type) -> string {
 	#partial switch variant in type.variant {
 	case sema.Pointer:

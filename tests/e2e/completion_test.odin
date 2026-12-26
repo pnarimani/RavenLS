@@ -188,6 +188,14 @@ the_binary_survives_completion_past_text_that_is_no_tag :: proc(t: ^testing.T) {
 }
 
 @(test)
+the_binary_survives_completion_beside_a_variant_without_a_type :: proc(t: ^testing.T) {
+	source := "\npackage game\n\nShape :: union { Nope, ^Nope, int }\n\nmain :: proc() {\n\tshape: Shape\n\tswitch value in shape {\n\tcase <|>\n\t}\n}\n"
+	client := start_server(t, source)
+	defer stop_server(client)
+	expect_completions(client, source, {"int"}, {"^unknown"})
+}
+
+@(test)
 the_binary_offers_typed_constants_no_attribute_of_types :: proc(t: ^testing.T) {
 	source := "\npackage game\n\nColor :: struct { r: u8 }\n\n@(<|>)\nRED :: Color{1}\n"
 	client := start_server(t, source)
