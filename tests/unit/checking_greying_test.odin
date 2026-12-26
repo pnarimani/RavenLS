@@ -139,7 +139,7 @@ view_of :: proc(editor: ^Greyed_Editor, open_files: []^syntax.File) -> ^snapshot
 
 @(private = "file")
 show_greyed :: proc(editor: ^Greyed_Editor, name: string, version: int, code: string) {
-	path := testkit.path_in(editor.directory, name)
+	path := testkit.path_in(editor.directory, name, context.temp_allocator)
 	file := syntax.create(&editor.documents, path, version, code)
 	defer syntax.release(file)
 	open_files := make([dynamic]^syntax.File, context.temp_allocator)
