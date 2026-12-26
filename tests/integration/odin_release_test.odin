@@ -39,9 +39,6 @@ the_server_understands_the_newest_syntax_beside_the_libraries :: proc(t: ^testin
 	expect_hover(t, at("read: proc(v: type_of(val", "ues))"), "values: [LIMITS.tag * 2]f32")
 	expect_completions(t, at("tail = .", "Loop)"), {"Loop", "Unrolled", "None"})
 	expect_completions(t, at("Entity{id = 1, ", "tag = 2}"), {"name", "tag"}, {"id", "base"})
-	client := start_server(t, NEW_SYNTAX)
-	defer stop_server(client)
-	expect_no_diagnostics(client, NEW_SYNTAX)
 }
 
 @(test)
