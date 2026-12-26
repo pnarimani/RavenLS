@@ -1,4 +1,4 @@
-package session
+package bench
 
 import "core:odin/tokenizer"
 import "core:strings"

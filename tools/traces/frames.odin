@@ -4,9 +4,6 @@ import "core:slice"
 import "core:strconv"
 import "core:strings"
 
-@(private)
-SAMPLE :: "sample"
-
 @(private = "file")
 REQUEST :: "request: run"
 
@@ -35,12 +32,7 @@ zone_of_frames :: proc(trace: Trace, asked: string) -> (name: string, found: boo
 	if asked != "" {
 		return asked, has_zone(trace, asked)
 	}
-	for candidate in ([?]string{SAMPLE, REQUEST}) {
-		if has_zone(trace, candidate) {
-			return candidate, true
-		}
-	}
-	return "", true
+	return REQUEST if has_zone(trace, REQUEST) else "", true
 }
 
 @(private = "file")

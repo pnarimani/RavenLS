@@ -1,7 +1,7 @@
-package session
+package bench
 
-import "../../src/lsp"
-import "../../src/workspace"
+import "../src/lsp"
+import "../src/workspace"
 import "core:fmt"
 import "core:strings"
 import "core:time"

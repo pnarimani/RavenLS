@@ -76,6 +76,11 @@ two_samples :: proc() -> (recording: Recording) {
 }
 
 @(private = "file")
+has_samples :: proc(recording: Recording) -> bool {
+	return strings.contains(string(recording.bytes[:]), "sample")
+}
+
+@(private = "file")
 report_on :: proc(t: ^testing.T, recording: Recording, arguments: ..string, other: Maybe(Recording) = nil, loc := #caller_location) -> string {
 	context.allocator = context.temp_allocator
 	directory := testkit.create_directory({})
@@ -85,6 +90,9 @@ report_on :: proc(t: ^testing.T, recording: Recording, arguments: ..string, othe
 	testing.expect(t, os.write_entire_file(path, recording.bytes[:]) == nil, loc = loc)
 	append(&given, path)
 	append(&given, ..arguments)
+	if has_samples(recording) {
+		append(&given, "--zone", "sample")
+	}
 	if second, has_second := other.?; has_second {
 		path = fmt.tprintf("%s/second.spall", directory)
 		testing.expect(t, os.write_entire_file(path, second.bytes[:]) == nil, loc = loc)
@@ -311,7 +319,7 @@ what_cannot_be_reported_is_a_problem :: proc(t: ^testing.T) {
 	testing.expect(t, os.write_entire_file(path, recording.bytes[:]) == nil)
 	expect_problem(t, {path, "--frame", "9"}, "there is no frame 9")
 	expect_problem(t, {path, "--frame", "fastest"}, "no frame is called fastest")
-	expect_problem(t, {path, "--only", "hover"}, "no frame of sample contains hover")
+	expect_problem(t, {path, "--only", "hover"}, "no frame of request: run contains hover")
 	expect_problem(t, {path, "--zone", "smple"}, "no zone is called smple")
 	expect_problem(t, {path, "--against", "typical"}, "choose a --frame to compare with typical")
 }

@@ -1,4 +1,4 @@
-package session
+package bench
 
 import "core:strings"
 import "core:time"

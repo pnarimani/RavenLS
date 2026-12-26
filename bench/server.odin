@@ -1,7 +1,7 @@
-package session
+package bench
 
-import "../../src/lsp"
-import "../../src/machine"
+import "../src/lsp"
+import "../src/machine"
 import "base:runtime"
 import "core:fmt"
 import "core:os"

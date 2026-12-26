@@ -48,8 +48,6 @@ The Neovim configuration needs no build.
 | `make asan`, `make tsan` | The tests with the address or thread sanitizer |
 | `make bench` | [What a user of RavenLS waits for](PERFORMANCE.md#measuring), in about half a minute. Fails when a limit is missed |
 | `make bench ONLY='type\|search'` | Only the parts whose name contains one of these |
-| `make bench-parts` | The older [benchmarks](../bench) of single parts of the server. `ONLY` works the same way |
-| `make bench-test` | The tests of the framework of `bench-parts` |
 | `make all` | A debug build and all of the above |
 | `make libraries` | Formats all of `base`, `core` and `vendor` and checks the result |
 | `make semantics` | Compares what names mean to RavenLS and to the compiler |

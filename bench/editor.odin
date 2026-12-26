@@ -1,8 +1,8 @@
-package session
+package bench
 
-import "../../src/lsp"
-import "../../src/text"
-import "../../src/workspace"
+import "../src/lsp"
+import "../src/text"
+import "../src/workspace"
 import "core:encoding/json"
 import "core:fmt"
 import "core:os"

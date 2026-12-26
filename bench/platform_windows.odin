@@ -1,4 +1,4 @@
-package session
+package bench
 
 import "core:os"
 import "core:sys/windows"

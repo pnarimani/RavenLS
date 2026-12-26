@@ -7,14 +7,14 @@ import "core:strings"
 
 HELP :: `Usage: trace-report <trace> [options]
 
-Shows a trace as a hierarchy of zones, as text. A frame is one measurement of a
-benchmark, or one request. Its hierarchy has the work of every thread during it.
+Shows a trace as a hierarchy of zones, as text. A frame is one request. Its
+hierarchy has the work of every thread during it.
 Without options, it shows all frames together and names the slow ones.
 
   --frame <frame>       Show one frame: typical, p99, slowest or its number
   --against <frame>     Compare the --frame with another one
   --against <trace>     Compare with the same frames of another trace
-  --only <text>         Only frames of the benchmarks or methods that contain it
+  --only <text>         Only frames of the methods that contain it
   --zone <name>         Make each zone with this name a frame
   --least <percentage>  Sum up zones below this part of a frame, 1 by default
   --help                Show this text

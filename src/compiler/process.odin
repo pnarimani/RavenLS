@@ -1,6 +1,5 @@
 package compiler
 
-import "base:intrinsics"
 import "core:sync"
 import "core:time"
 
@@ -35,13 +34,6 @@ Process_Slot :: struct {
 	is_cancelled: bool,
 	is_running:   bool,
 	process:      Process,
-}
-
-@(private)
-last_start: i64
-
-last_start_time :: proc() -> time.Tick {
-	return {intrinsics.atomic_load(&last_start)}
 }
 
 cancel_process :: proc(slot: ^Process_Slot) {

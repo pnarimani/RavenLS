@@ -1,4 +1,4 @@
-package session
+package bench
 
 import "core:fmt"
 import "core:slice"

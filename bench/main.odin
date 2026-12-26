@@ -1,9 +1,9 @@
-package session
+package bench
 
-import "../../src/lsp"
-import "../../src/machine"
-import "../../src/threads"
-import "../../src/workspace"
+import "../src/lsp"
+import "../src/machine"
+import "../src/threads"
+import "../src/workspace"
 import "core:fmt"
 import "core:os"
 import "core:strings"

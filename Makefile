@@ -19,11 +19,11 @@ define check_test_names
 	done)
 endef
 
-.PHONY: all debug release spall bench-spall trace-report check-references unit integration e2e test libraries asan asan-probe asan-unit asan-integration asan-e2e tsan tsan-unit tsan-integration tsan-e2e bench bench-parts bench-test semantics editors canned-server nvim-test vscode-test vsix jetbrains-test jetbrains-zip clean
+.PHONY: all debug release spall trace-report check-references unit integration e2e test libraries asan asan-probe asan-unit asan-integration asan-e2e tsan tsan-unit tsan-integration tsan-e2e bench semantics editors canned-server nvim-test vscode-test vsix jetbrains-test jetbrains-zip clean
 
 all: debug test asan tsan bench
 
-test: unit integration e2e bench-test
+test: unit integration e2e
 
 bin:
 	mkdir -p bin
@@ -38,9 +38,6 @@ bin/ravenls: $(shell find src) $(shell command -v $(ODIN)) Makefile | bin
 
 spall: | bin
 	$(ODIN) build src $(VET) -o:speed -define:SPALL=true -out:bin/ravenls-spall
-
-bench-spall: | bin
-	$(ODIN) build bench $(VET) -o:speed -define:SPALL=true -out:bin/bench-spall
 
 trace-report: | bin
 	$(ODIN) build tools/trace_report $(VET) -o:speed -out:bin/trace-report
@@ -96,15 +93,8 @@ tsan-e2e: | bin
 	$(ODIN) build tests/probes/echo_server $(VET) -debug -sanitize:thread -out:bin/echo-server-tsan
 	RAVENLS_BINARY=bin/ravenls-tsan ECHO_SERVER_BINARY=bin/echo-server-tsan $(ODIN) test tests/e2e $(TESTS) -out:bin/e2e-tsan
 
-bench-test: | bin
-	$(ODIN) test bench $(VET) -debug -define:ODIN_TEST_FANCY=false -define:ODIN_TEST_THREADS=1 -out:bin/bench-test
-
 bench: release
-	$(ODIN) build bench/session $(VET) -o:minimal -out:bin/session
-	bin/session '$(ONLY)'
-
-bench-parts: | bin
-	$(ODIN) build bench $(VET) -o:speed -out:bin/bench
+	$(ODIN) build bench $(VET) -o:minimal -out:bin/bench
 	bin/bench '$(ONLY)'
 
 editors: nvim-test vscode-test vsix jetbrains-test jetbrains-zip

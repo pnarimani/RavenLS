@@ -45,7 +45,7 @@ The most memory that any benchmark needs while memory is low is 257 MB, for reso
 
 ## Measuring
 
-`make bench` measures what you wait for in the editor. It starts the real `bin/ravenls`, opens the code of RavenLS itself and works on it like somebody in VS Code. The code always comes from the same commit, `PROJECT` in [`bench/session/main.odin`](../bench/session/main.odin), so that results stay comparable while RavenLS changes. `make bench ONLY='type|search'` runs only the parts whose name contains one of these words.
+`make bench` measures what you wait for in the editor. It starts the real `bin/ravenls`, opens the code of RavenLS itself and works on it like somebody in VS Code. The code always comes from the same commit, `PROJECT` in [`bench/main.odin`](../bench/main.odin), so that results stay comparable while RavenLS changes. `make bench ONLY='type|search'` runs only the parts whose name contains one of these words.
 
 | Part | What happens |
 | --- | --- |
@@ -65,9 +65,7 @@ The most memory that any benchmark needs while memory is low is 257 MB, for reso
 - **Other programs** disturb the times. Before each part, the benchmark looks how busy they keep the computer, and says so if the times are not reliable.
 - **Memory** is the most that the server itself ever took, without the compiler. Speed is measured as if the computer had plenty of memory, whatever else is running.
 
-`RAVENLS_BINARY=<path> bin/session` measures another server, such as an older one, to compare. `RAVENLS_PRESSURE` set to `plenty`, `low` or `critical` makes any RavenLS believe that this much memory is left.
-
-`make bench-parts` runs the older benchmarks, which call single parts of the server on made-up situations. Use them to find out which part is slow.
+`RAVENLS_BINARY=<path> bin/bench` measures another server, such as an older one, to compare. `RAVENLS_PRESSURE` set to `plenty`, `low` or `critical` makes any RavenLS believe that this much memory is left.
 
 ## Tracing
 
@@ -76,22 +74,21 @@ A trace shows where the time goes. It is written by separate programs, so the no
 | Command | What it creates |
 | --- | --- |
 | `make spall` | `bin/ravenls-spall`, the server and `ravenls check` with tracing |
-| `make bench-spall` | `bin/bench-spall`, the benchmarks with tracing |
 | `make trace-report` | `bin/trace-report`, which shows a trace as text |
 
 - To trace the server, [tell your editor](EDITORS.md) to run `bin/ravenls-spall`, work for a moment and close the editor. The end of the trace is written when the server exits, and is lost if the server is killed.
-- To trace a benchmark, name it: `bin/bench-spall 'edit to members'`. Everything between the start and the end of one measurement is inside a `sample`. Traces of all benchmarks at once are very large.
+- To trace a benchmark, let it start that server: `RAVENLS_BINARY=bin/ravenls-spall make bench ONLY=type`.
 - `RAVENLS_TRACE=<file>` chooses the file and replaces what was in it. Otherwise it is `ravenls-<process>.spall` in the temporary directory. The program says where when it starts.
 
-In a trace, `idle` is a thread without work. Names that end in `µs` are waits that began on another thread, and other zones without a length are counts: the number is in their details. Ignore samples that contain `Spall Trace Buffer Flush`, which is the trace itself being written. Tracing costs some time, so compare zones with each other, and use `make bench` for the limits.
+In a trace, `idle` is a thread without work. Names that end in `µs` are waits that began on another thread, and other zones without a length are counts: the number is in their details. Ignore requests that contain `Spall Trace Buffer Flush`, which is the trace itself being written. Tracing costs some time, so compare zones with each other, and use `make bench` for the limits.
 
 ### Reading a trace as text
 
-`bin/trace-report` shows a trace as a hierarchy of zones, for the terminal and for AI agents. A frame is one `sample` of a benchmark or one request, and its hierarchy has the work of every thread during it. Work of other requests in that time is in it too.
+`bin/trace-report` shows a trace as a hierarchy of zones, for the terminal and for AI agents. A frame is one request, and its hierarchy has the work of every thread during it. Work of other requests in that time is in it too.
 
 | Command | What it shows |
 | --- | --- |
-| `bin/trace-report edit.spall` | All frames together, and the numbers of the slowest. With several benchmarks or methods, a list of them |
+| `bin/trace-report edit.spall` | All frames together, and the numbers of the slowest. With several methods, a list of them |
 | `bin/trace-report edit.spall --only textDocument/completion` | Only the frames of one of them |
 | `bin/trace-report edit.spall --only textDocument/completion --frame slowest` | One frame: `typical`, `p99`, `slowest` or its number |
 | `bin/trace-report edit.spall --only textDocument/completion --frame p99 --against typical` | What a slow frame does that a typical one does not |
