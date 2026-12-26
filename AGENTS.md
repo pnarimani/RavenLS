@@ -19,7 +19,7 @@ Speed comes first, and memory follows the computer. The targets are per server p
 | Memory while it is low | under 300 MB |
 | Memory while it is critical | the index, open files and what requests use right now |
 
-`make bench` fails if a limit is missed. It simulates a computer with plenty of memory for speed and with little memory for size. Every new feature needs a benchmark.
+`make bench` fails if a limit is missed. It works on a fixed commit of this repository with the real server, as somebody in an editor would. A new feature that people wait for needs an action in `bench/session`.
 
 ## Architecture
 

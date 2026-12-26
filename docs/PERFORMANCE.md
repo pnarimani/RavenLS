@@ -45,11 +45,28 @@ The most memory that any benchmark needs while memory is low is 257 MB, for reso
 
 ## Measuring
 
-`make bench` runs everything. `make bench ONLY='hover|members'` runs the benchmarks whose name contains one of these words. Speed is measured on a simulated computer with plenty of memory, and size on one with little.
+`make bench` measures what you wait for in the editor. It starts the real `bin/ravenls`, opens the code of RavenLS itself and works on it like somebody in VS Code. The code always comes from the same commit, `PROJECT` in [`bench/session/main.odin`](../bench/session/main.odin), so that results stay comparable while RavenLS changes. `make bench ONLY='type|search'` runs only the parts whose name contains one of these words.
 
-Each benchmark runs once, and every call counts, including the first: nothing is rehearsed, because an editor asks only once or twice. It takes up to 100 samples or 0.1 s of them, and at least 3, and a request is sent at most twice for the same text. With 100 samples or fewer, the 99th percentile is the slowest one.
+| Part | What happens |
+| --- | --- |
+| open a project | The server starts, colours the open file and finds every symbol |
+| read code | Opens files, hovers, moves the cursor and goes to definitions, in this project and in the libraries |
+| type code | Deletes statements and types them again, key by key |
+| make mistakes | Types an unknown name, waits for the underline, and removes it again |
+| search | Searches symbols, finds every use of a name and renames it |
+| format | Formats files with broken indentation |
+| work while memory is low | Reads, types and searches again on a server that believes that little memory is left |
 
-Benchmarks that only ask share a server, which keeps its caches from one to the next, as the server of a long session does. First requests, completion and computers short of memory get a server of their own.
+- **Time** runs from the key or click until the answer has arrived, over the same pipes as in an editor. The time an editor needs to draw is not in it.
+- **Everything else goes on.** After each word the editor also asks for colours, the light bulb, hints, the outline and more, and the compiler starts in the pauses, as it does for you.
+- **Answers must be right.** The code says what is typed next, so the list of completions has to offer it. More than 5 % wrong answers fail.
+- **`slow`** is the 95th percentile and has to stay within the limit. With fewer than 20 samples it is the worst one.
+- **Keys** come every 20 ms, with 60 ms after each word. That is faster than people type.
+- **Memory** is the most that the server itself ever took, without the compiler. Speed is measured as if the computer had plenty of memory, whatever else is running.
+
+`RAVENLS_BINARY=<path> bin/session` measures another server, such as an older one, to compare. `RAVENLS_PRESSURE` set to `plenty`, `low` or `critical` makes any RavenLS believe that this much memory is left.
+
+`make bench-parts` runs the older benchmarks, which call single parts of the server on made-up situations. Use them to find out which part is slow.
 
 ## Tracing
 
