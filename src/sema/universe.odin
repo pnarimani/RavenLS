@@ -45,6 +45,7 @@ Compiler_Constant :: enum u8 {
 	ODIN_WINDOWS_SUBSYSTEM,
 	ODIN_WINDOWS_SUBSYSTEM_STRING,
 	__ODIN_LLVM_F16_SUPPORTED,
+	__ODIN_INTERNAL_BY_REFERENCE,
 }
 
 @(private = "file")
@@ -56,7 +57,7 @@ Hidden_Enum :: struct {
 }
 
 @(private = "file", rodata)
-OS_TYPE := Hidden_Enum{"Odin_OS_Type", 0, .Int, {"Unknown", "Windows", "Darwin", "Linux", "FreeBSD", "OpenBSD", "NetBSD", "WASI", "JS", "Orca", "Freestanding"}}
+OS_TYPE := Hidden_Enum{"Odin_OS_Type", 0, .Int, {"Unknown", "Windows", "Darwin", "Linux", "FreeBSD", "OpenBSD", "NetBSD", "WASI", "JS", "Orca", "UEFI", "Freestanding"}}
 
 @(private = "file", rodata)
 ARCH_TYPE := Hidden_Enum{"Odin_Arch_Type", 0, .Int, {"Unknown", "amd64", "i386", "arm32", "arm64", "wasm32", "wasm64p32", "riscv64"}}
@@ -120,6 +121,7 @@ CONVENTION_TYPE := Hidden_Enum {
 		"PreserveMost",
 		"PreserveAll",
 		"Vector_Call",
+		"COM",
 	},
 }
 
@@ -274,7 +276,7 @@ compiler_constant :: proc(c: ^Program, constant: Compiler_Constant) -> (^Type, V
 		return basic(.Untyped_Bool), has_check_flag(c, "-no-bounds-check")
 	case .ODIN_NO_TYPE_ASSERT:
 		return basic(.Untyped_Bool), has_check_flag(c, "-no-type-assert")
-	case .ODIN_DEFAULT_TO_NIL_ALLOCATOR, .ODIN_DEFAULT_TO_PANIC_ALLOCATOR, .ODIN_FOREIGN_ERROR_PROCEDURES, .ODIN_NO_CRT, .ODIN_NO_ENTRY_POINT, .ODIN_NO_RTTI, .ODIN_TEST:
+	case .ODIN_DEFAULT_TO_NIL_ALLOCATOR, .ODIN_DEFAULT_TO_PANIC_ALLOCATOR, .ODIN_FOREIGN_ERROR_PROCEDURES, .ODIN_NO_CRT, .ODIN_NO_ENTRY_POINT, .ODIN_NO_RTTI, .ODIN_TEST, .__ODIN_INTERNAL_BY_REFERENCE:
 		return basic(.Untyped_Bool), false
 	case .ODIN_USE_SEPARATE_MODULES, .__ODIN_LLVM_F16_SUPPORTED:
 		return basic(.Untyped_Bool), true
@@ -310,6 +312,8 @@ os_text :: proc(os: runtime.Odin_OS_Type) -> string {
 		return "js"
 	case .Orca:
 		return "orca"
+	case .UEFI:
+		return "uefi"
 	case .Freestanding:
 		return "freestanding"
 	}

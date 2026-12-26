@@ -185,3 +185,164 @@ nesting_that_the_compiler_accepts_is_not_too_deep_for_us :: proc(t: ^testing.T) 
 		testing.expectf(t, len(syntax.errors(file)) == 0, "%d times %q: %v", shape.count, shape.open, syntax.errors(file))
 	}
 }
+
+@(private = "file")
+ACCEPTED_SINCE_2026_12A := []string {
+	`f :: proc(s: []int, n: int) {
+	#unroll for i in 0 ..< 3 {}
+}`,
+	`f :: proc(s: []int, n: int) {
+	#unroll for i, k in 0 ..< 3 do _ = i + k
+}`,
+	`f :: proc(s: []int, n: int) {
+	#unroll(4) for &v, i, lane in s {
+		v = i + lane
+	}
+}`,
+	`f :: proc(s: []int, n: int) {
+	#unroll(4, tail = .Unrolled) for v in s {}
+}`,
+	`f :: proc(s: []int, n: int) {
+	outer: #unroll(4) for v in s {
+		break outer
+	}
+}`,
+	`f :: proc(s: []int, n: int) {
+	#unroll(1) for i := 0; i < n; i += 1 {}
+}`,
+	`f :: proc(s: []int, n: int) {
+	#unroll(1) for i < n {}
+}`,
+	`f :: proc(s: []int, n: int) {
+	#no_bounds_check s[0] = 1
+	#type_assert {}
+	#bounds_check return
+}`,
+	`f :: proc(s: []int, n: int) {
+	#force_inline f(s, n)
+	#force_no_inline f(s, n)
+}`,
+	`f :: proc(s: []int, n: int) {
+	x := 1 \
+		if true else 2
+}`,
+	`f :: proc(s: []int, n: int) {
+	x := 1 \
+		when true else 2
+}`,
+	`f :: proc(s: []int, n: int) {
+	ok := !
+		true
+}`,
+	`P :: proc() -> !
+when true {}`,
+	`x := '\ud800'
+y := "\udfff"`,
+	`a := 1e_1
+b := 1.5e+1_0
+c := 0e1
+d := 0.5
+e := 012`,
+	`P :: proc() #type_assert {}
+Q :: proc() #no_type_assert #optional_ok {}`,
+	`x: #row_major matrix[2, 2]f32`,
+	`f :: proc(location := #branch_location) {}`,
+	`S :: struct {
+	a: int
+}
+f :: proc(
+	a: int
+) -> (b: int,
+	c: int
+) {}`,
+}
+
+@(private = "file")
+REFUSED_SINCE_2026_12A := []string {
+	`f()`,
+	`x = 1`,
+	`1 + 2`,
+	`if true {}`,
+	`return`,
+	`when true {
+	import "core:fmt"
+}`,
+	`using import "core:fmt"`,
+	`f :: proc() do return`,
+	`T :: proc() #optional_ok`,
+	`f :: proc(a, b,: int) {}`,
+	`f :: proc() #unknown {}`,
+	`f :: proc() #bounds_check #bounds_check {}`,
+	`f :: proc() #require_results {}`,
+	`f :: proc() #type_assert #no_type_assert {}`,
+	`#define X 1`,
+	`x := #what 1`,
+	`x := 0b12`,
+	`x := 0x`,
+	`x := 1e`,
+	`x := '\U00110000'`,
+	`x: type_of(*)`,
+	`f :: proc(s: []int, n: int) {
+	#unroll for i := 0; i < n; i += 1 {}
+}`,
+	`f :: proc(s: []int, n: int) {
+	#no_bounds_check break
+}`,
+	`f :: proc(s: []int, n: int) {
+	#bounds_check #no_bounds_check {}
+}`,
+	`f :: proc(s: []int, n: int) {
+	#type_assert X :: 1
+}`,
+	`f :: proc(s: []int, n: int) {
+	x: #relative(u16) ^int
+}`,
+	`f :: proc(s: []int, n: int) {
+	#unroll() for v in s {}
+}`,
+}
+
+@(private = "file")
+both_parsers :: proc(pool: ^arenas.Pool, snippet: string) -> (ours, theirs: Fingerprint, our_errors, their_errors: int) {
+	code := strings.concatenate({"package snippets", "\n\n", snippet, "\n"}, context.temp_allocator)
+	file := syntax.create(pool, "snippet.odin", 0, code)
+	defer syntax.release(file)
+	ours = fingerprint_of(syntax.tree(file))
+	our_errors = len(syntax.errors(file))
+
+	context.allocator = virtual.arena_allocator(file.arena)
+	original := ast.File {
+		fullpath = file.path,
+		src      = file.text,
+	}
+	state := parser.default_parser()
+	state.err = nil
+	state.warn = nil
+	parser.parse_file(&state, &original)
+	theirs = fingerprint_of(&original)
+	their_errors = state.error_count
+	return
+}
+
+@(test)
+both_parsers_read_the_syntax_of_the_latest_release_alike :: proc(t: ^testing.T) {
+	pool: arenas.Pool
+	arenas.init(&pool, syntax.ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+	for snippet in ACCEPTED_SINCE_2026_12A {
+		ours, theirs, our_errors, their_errors := both_parsers(&pool, snippet)
+		testing.expectf(t, our_errors == 0 && their_errors == 0, "%q: we report %d errors and the core parser %d", snippet, our_errors, their_errors)
+		testing.expectf(t, ours == theirs, "%q is parsed differently", snippet)
+	}
+}
+
+@(test)
+both_parsers_refuse_what_the_latest_release_refuses :: proc(t: ^testing.T) {
+	pool: arenas.Pool
+	arenas.init(&pool, syntax.ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+	for snippet in REFUSED_SINCE_2026_12A {
+		_, _, our_errors, their_errors := both_parsers(&pool, snippet)
+		testing.expectf(t, our_errors > 0, "%q: we report nothing, the core parser %d errors", snippet, their_errors)
+	}
+}

@@ -148,8 +148,6 @@ first_offset :: proc(node: ^ast.Node) -> int {
 		leading = value.label
 	case ^ast.Range_Stmt:
 		leading = value.label
-	case ^ast.Inline_Range_Stmt:
-		leading = value.label
 	case ^ast.Switch_Stmt:
 		leading = value.label
 	case ^ast.Type_Switch_Stmt:

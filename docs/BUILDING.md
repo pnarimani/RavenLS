@@ -2,7 +2,7 @@
 
 ## Server
 
-You need `make` and the [Odin compiler](https://odin-lang.org/docs/install/) on your `PATH`. RavenLS is developed and tested with `dev-2026-12`.
+You need `make` and the [Odin compiler](https://odin-lang.org/docs/install/) on your `PATH`. RavenLS is developed and tested with `dev-2026-12a`.
 
 ```sh
 git clone https://github.com/pnarimani/RavenLS.git ravenls

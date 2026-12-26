@@ -302,8 +302,6 @@ is_addressable_symbol :: proc(symbol: ^Symbol) -> bool {
 	#partial switch node in symbol.node.derived {
 	case ^ast.Range_Stmt:
 		return symbol.index < len(node.vals) && is_taken_by_reference(node.vals[symbol.index])
-	case ^ast.Unroll_Range_Stmt:
-		return false
 	case ^ast.Type_Switch_Stmt:
 		tag, is_tag := node_as(node.tag, ^ast.Assign_Stmt)
 		return is_tag && len(tag.lhs) > 0 && is_taken_by_reference(tag.lhs[0])

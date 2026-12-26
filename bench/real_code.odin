@@ -24,5 +24,6 @@ read_library_file :: proc(path: string) -> string {
 	full_path, _ := os.join_path({ODIN_ROOT, path}, context.allocator)
 	code, error := os.read_entire_file(full_path, context.allocator)
 	fmt.assertf(error == nil, "could not read %s: %v", full_path, error)
-	return string(code)
+	unix_code, _ := strings.replace_all(string(code), "\r\n", "\n")
+	return unix_code
 }
