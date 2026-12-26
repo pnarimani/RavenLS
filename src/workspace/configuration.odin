@@ -24,6 +24,7 @@ OTHER_TARGETS := []string {
 	"netbsd_amd64",
 	"wasi_wasm32",
 	"orca_wasm32",
+	"uefi_amd64",
 	"linux_arm64",
 	"darwin_amd64",
 	"linux_i386",

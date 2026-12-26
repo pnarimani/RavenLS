@@ -61,7 +61,10 @@ write_value :: proc(c: ^Program, builder: ^strings.Builder, value: Value) {
 @(private = "file")
 text_of_node :: proc(compound: ^Compound) -> string {
 	node := compound.node
-	if node == nil || compound.scope == nil {
+	if node == nil {
+		return "{}"
+	}
+	if compound.scope == nil {
 		return ""
 	}
 	return file_of(compound.scope).text[node.pos.offset:node.end.offset]

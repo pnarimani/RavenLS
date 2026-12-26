@@ -133,7 +133,7 @@ collect_calls :: proc(calls: ^[dynamic]^ast.Call_Expr, node: ^ast.Node) {
 				return nil
 			}
 			#partial switch found in node.derived {
-			case ^ast.Block_Stmt, ^ast.Proc_Lit, ^ast.If_Stmt, ^ast.For_Stmt, ^ast.Range_Stmt, ^ast.Unroll_Range_Stmt, ^ast.Switch_Stmt, ^ast.Type_Switch_Stmt:
+			case ^ast.Block_Stmt, ^ast.Proc_Lit, ^ast.If_Stmt, ^ast.For_Stmt, ^ast.Range_Stmt, ^ast.Switch_Stmt, ^ast.Type_Switch_Stmt:
 				return nil
 			case ^ast.When_Stmt:
 				for branch in ([]^ast.Stmt{found.body, found.else_stmt}) {

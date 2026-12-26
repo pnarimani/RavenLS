@@ -89,19 +89,31 @@ Evaluation :: struct {
 	is_case_value:  bool,
 }
 
+is_one_of :: proc(expressions: []^ast.Expr, node: ^ast.Node) -> bool {
+	for expression in expressions {
+		if expression == node {
+			return true
+		}
+	}
+	return false
+}
+
 evaluation_of :: proc(path: []^ast.Node, anchor: Anchor, at: int) -> (evaluation: Evaluation) {
 	evaluation.needs_constant = anchor.is_file_level
 	for i in anchor.at ..< at {
 		child := path[i + 1]
 		#partial switch parent in path[i].derived {
 		case ^ast.For_Stmt:
+			evaluation.needs_constant ||= is_one_of(parent.unroll_args, child)
 			if parent.cond == child || parent.post == child {
 				evaluation.is_repeated = true
 				evaluation.repeated = parent
 				evaluation.is_post = parent.post == child
 			}
 		case ^ast.Range_Stmt:
-			if parent.expr == child && i + 2 <= at {
+			is_unrolled_whole := parent.unroll && len(parent.unroll_args) == 0 && parent.expr == child
+			evaluation.needs_constant ||= is_unrolled_whole || is_one_of(parent.unroll_args, child)
+			if !is_unrolled_whole && parent.expr == child && i + 2 <= at {
 				if bounds, is_range := child.derived.(^ast.Binary_Expr); is_range && is_range_operator(bounds.op.kind) {
 					if bounds.right == path[i + 2] {
 						evaluation.is_repeated = true
@@ -125,7 +137,7 @@ evaluation_of :: proc(path: []^ast.Node, anchor: Anchor, at: int) -> (evaluation
 		case ^ast.Case_Clause:
 			evaluation.is_conditional = true
 			evaluation.is_case_value = true
-		case ^ast.Array_Type, ^ast.Fixed_Capacity_Dynamic_Array_Type, ^ast.Matrix_Type, ^ast.Bit_Set_Type, ^ast.Unroll_Range_Stmt, ^ast.Enum_Type, ^ast.Attribute, ^ast.Proc_Type, ^ast.Struct_Type, ^ast.Union_Type, ^ast.Bit_Field_Type:
+		case ^ast.Array_Type, ^ast.Fixed_Capacity_Dynamic_Array_Type, ^ast.Matrix_Type, ^ast.Bit_Set_Type, ^ast.Enum_Type, ^ast.Attribute, ^ast.Proc_Type, ^ast.Struct_Type, ^ast.Union_Type, ^ast.Bit_Field_Type:
 			evaluation.needs_constant = true
 		}
 	}
