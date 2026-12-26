@@ -22,12 +22,21 @@ Update_Job :: struct {
 	paths:    []string,
 	update:   index.Update,
 	next:     ^index.Snapshot,
+	others:   []Platform_Update,
 	is_large: bool,
 }
 
 @(private)
+Platform_Update :: struct {
+	settings: ^workspace.Settings,
+	base:     ^index.Snapshot,
+	next:     ^index.Snapshot,
+	drafts:   [dynamic]index.Draft,
+}
+
+@(private)
 start_update :: proc(indexing: ^Indexing, owner: ^service.Owner) {
-	if indexing.build != nil || indexing.is_updating || len(indexing.pending) == 0 {
+	if indexing.build != nil || indexing.is_updating || len(indexing.pending) == 0 || is_building_platform(indexing) {
 		return
 	}
 	if len(indexing.pending) > MAX_FILES_IN_UPDATE + len(service.current_view(owner).open_files) {
@@ -39,6 +48,13 @@ start_update :: proc(indexing: ^Indexing, owner: ^service.Owner) {
 	job.host = indexing.host
 	job.settings = workspace.retain_settings(indexing.settings)
 	job.base = index.retain(indexing.current)
+	job.others = make([]Platform_Update, len(indexing.platforms), indexing.host.allocator)
+	for &other, i in job.others {
+		platform := indexing.platforms[i]
+		if platform.current != nil {
+			other = {settings = workspace.retain_settings(platform.settings), base = index.retain(platform.current)}
+		}
+	}
 	job.pending = indexing.pending
 	job.open = make(map[string]bool, indexing.host.allocator)
 	for file in service.current_view(owner).open_files {
@@ -72,6 +88,17 @@ release_job :: proc(job: ^Update_Job) {
 		delete(path, allocator)
 	}
 	delete(job.open)
+	for other in job.others {
+		if other.base == nil {
+			continue
+		}
+		if other.next != nil {
+			index.release(other.next)
+		}
+		index.release(other.base)
+		workspace.release_settings(other.settings)
+	}
+	delete(job.others, allocator)
 	index.release(job.base)
 	workspace.release_settings(job.settings)
 	free(job, allocator)
@@ -95,6 +122,9 @@ read_changes :: proc(job: ^Update_Job, stop: ^cancellation.Token) {
 		drafts  = make([dynamic]index.Draft, context.temp_allocator),
 	}
 	directories := make([dynamic]string, context.temp_allocator)
+	for &other in job.others {
+		other.drafts = make([dynamic]index.Draft, context.temp_allocator)
+	}
 	workspace.init_bulk_reader(&reading.reader, allocator = job.host.allocator)
 	defer workspace.destroy_bulk_reader(&reading.reader)
 	for path, file in job.pending {
@@ -122,6 +152,15 @@ read_changes :: proc(job: ^Update_Job, stop: ^cancellation.Token) {
 	if len(job.paths) > 0 && !job.is_large {
 		job.update = index.plan_update(job.host.index_pool, job.base, job.paths, reading.drafts[:], job.host.allocator)
 		job.next = index.apply_update(job.host.index_pool, job.base, job.update)
+		for &other in job.others {
+			if other.base == nil {
+				continue
+			}
+			update := index.plan_update(job.host.index_pool, other.base, job.paths, other.drafts[:], job.host.allocator)
+			other.next = index.apply_update(job.host.index_pool, other.base, update)
+			index.release_update(update)
+			delete(update.dropped, job.host.allocator)
+		}
 	}
 	service.post_to_owner(job.host, publish_update, job, release_job)
 }
@@ -141,6 +180,22 @@ publish_update :: proc(job: ^Update_Job, owner: ^service.Owner) {
 	if job.next != nil {
 		replace_index(indexing, owner, index.retain(job.next))
 	}
+	is_platform_changed := false
+	for other in job.others {
+		if other.next == nil {
+			continue
+		}
+		for &platform in indexing.platforms {
+			if platform.current == other.base {
+				index.release(platform.current)
+				platform.current = index.retain(other.next)
+				is_platform_changed = true
+			}
+		}
+	}
+	if is_platform_changed {
+		publish_platforms(indexing, owner)
+	}
 	start_update(indexing, owner)
 }
 
@@ -154,6 +209,11 @@ change :: proc(reading: ^Change_Reading, path: string) {
 @(private = "file")
 add_draft :: proc(reading: ^Change_Reading, file: ^syntax.File, place: index.Place) {
 	append(&reading.drafts, index.draft_file(file, place, reading.job.settings, context.temp_allocator))
+	for &other in reading.job.others {
+		if other.base != nil {
+			append(&other.drafts, index.draft_file(file, place, other.settings, context.temp_allocator))
+		}
+	}
 }
 
 @(private = "file")

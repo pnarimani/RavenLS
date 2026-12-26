@@ -57,6 +57,11 @@ owner_of :: proc(server: ^Server) -> service.Owner {
 				drop_view(state)
 				tell_index_changed((^Server)(owner.server))
 			},
+			publish_platforms = proc(owner: ^service.Owner, platforms: []snapshot.Platform, pending: int) {
+				state := &(^Server)(owner.server).state
+				keep_platforms(state, platforms, pending)
+				drop_view(state)
+			},
 		},
 	}
 }
@@ -86,6 +91,38 @@ tell_settings_changed :: proc(server: ^Server) {
 	for running in server.services {
 		if running.settings_changed != nil {
 			running.settings_changed(running.data, &owner, server.state.settings)
+		}
+	}
+}
+
+@(private)
+keep_platforms :: proc(state: ^State, platforms: []snapshot.Platform, pending: int) {
+	for platform in platforms {
+		if platform.index != nil {
+			index.retain(platform.index)
+		}
+	}
+	drop_platforms(state)
+	append(&state.platforms, ..platforms)
+	state.pending_platforms = pending
+}
+
+@(private)
+drop_platforms :: proc(state: ^State) {
+	for platform in state.platforms {
+		if platform.index != nil {
+			index.release(platform.index)
+		}
+	}
+	clear(&state.platforms)
+}
+
+@(private)
+tell_platform_wanted :: proc(server: ^Server, configuration: int) {
+	owner := owner_of(server)
+	for running in server.services {
+		if running.platform_wanted != nil {
+			running.platform_wanted(running.data, &owner, configuration)
 		}
 	}
 }

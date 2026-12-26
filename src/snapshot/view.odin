@@ -7,12 +7,19 @@ import "base:runtime"
 import "core:slice"
 import "core:sync"
 
+Platform :: struct {
+	target: workspace.Target,
+	index:  ^index.Snapshot,
+}
+
 View :: struct {
 	settings:        ^workspace.Settings,
 	open_files:      []^syntax.File,
 	listings:        ^workspace.Listings,
 	sources:         ^workspace.Sources,
 	index:           ^index.Snapshot,
+	platforms:       []Platform,
+	pending:         int,
 	allocator:       runtime.Allocator,
 	reference_count: int,
 }
@@ -28,6 +35,12 @@ create :: proc(contents: View, allocator := context.allocator) -> ^View {
 	workspace.retain_listings(view.listings)
 	if view.index != nil {
 		index.retain(view.index)
+	}
+	view.platforms = slice.clone(contents.platforms, allocator)
+	for platform in view.platforms {
+		if platform.index != nil {
+			index.retain(platform.index)
+		}
 	}
 	view.allocator = allocator
 	view.reference_count = 1
@@ -59,6 +72,12 @@ release :: proc(view: ^View) {
 	if view.index != nil {
 		index.release(view.index)
 	}
+	for platform in view.platforms {
+		if platform.index != nil {
+			index.release(platform.index)
+		}
+	}
+	delete(view.platforms, view.allocator)
 	free(view, view.allocator)
 }
 

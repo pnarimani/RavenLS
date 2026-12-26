@@ -15,6 +15,7 @@ SERVICE := service.Service {
 	settings_changed = settings_changed,
 	document_changed = document_changed,
 	file_changed     = file_changed,
+	platform_wanted  = platform_wanted,
 	stop             = stop,
 }
 
@@ -25,6 +26,8 @@ Indexing :: struct {
 	build:       ^Build,
 	current:     ^index.Snapshot,
 	pending:     map[string]^syntax.File,
+	platforms:   [dynamic]Platform,
+	uses:        int,
 	is_updating: bool,
 }
 
@@ -33,6 +36,7 @@ start :: proc(host: ^service.Host) -> rawptr {
 	indexing := new(Indexing, host.allocator)
 	indexing.host = host
 	indexing.pending = make(map[string]^syntax.File, host.allocator)
+	indexing.platforms = make([dynamic]Platform, host.allocator)
 	return indexing
 }
 
@@ -41,6 +45,8 @@ stop :: proc(data: rawptr) {
 	indexing := (^Indexing)(data)
 	forget_pending(indexing)
 	delete(indexing.pending)
+	forget_platforms(indexing)
+	delete(indexing.platforms)
 	if indexing.build != nil {
 		release_build(indexing.build)
 	}
@@ -61,6 +67,10 @@ settings_changed :: proc(data: rawptr, owner: ^service.Owner, settings: ^workspa
 	if previous != nil {
 		defer workspace.release_settings(previous)
 		if gives_same_index(previous, settings) {
+			forget_platforms(indexing)
+			want_platforms_of_project(indexing, owner)
+			start_platform_builds(indexing, owner)
+			start_update(indexing, owner)
 			return
 		}
 	}
@@ -74,17 +84,24 @@ rebuild :: proc(indexing: ^Indexing, owner: ^service.Owner) {
 		release_build(indexing.build)
 	}
 	indexing.is_updating = false
-	indexing.build = start_build(indexing)
+	indexing.build = start_build(indexing, indexing.settings)
 	forget_pending(indexing)
 	for file in service.current_view(owner).open_files {
 		remember(indexing, file.path, file)
 	}
+	forget_platforms(indexing)
+	want_platforms_of_project(indexing, owner)
 }
 
 @(private)
 document_changed :: proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File) {
 	indexing := (^Indexing)(data)
 	remember(indexing, file.path, file)
+	give_up_platforms_when_critical(indexing, owner)
+	if want_platform_of_file(indexing, file) {
+		start_platform_builds(indexing, owner)
+		publish_platforms(indexing, owner)
+	}
 	start_update(indexing, owner)
 }
 

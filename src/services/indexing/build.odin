@@ -31,15 +31,20 @@ Chunk :: struct {
 }
 
 @(private)
-start_build :: proc(indexing: ^Indexing) -> ^Build {
+start_build :: proc(indexing: ^Indexing, settings: ^workspace.Settings) -> ^Build {
 	build := new(Build, indexing.host.allocator)
 	build.indexing = indexing
 	build.host = indexing.host
-	build.settings = workspace.retain_settings(indexing.settings)
+	build.settings = workspace.retain_settings(settings)
 	build.reference_count = 2
 	workspace.init_bulk_reader(&build.reader, machine.limits_now(build.host.machine).reading, allocator = indexing.host.allocator)
 	service.submit(build.host, divide_work, build, release_build, .Requested)
 	return build
+}
+
+@(private)
+cancel_build :: proc(build: ^Build) {
+	cancellation.cancel(&build.token)
 }
 
 @(private)
@@ -133,11 +138,15 @@ publish_everything :: proc(build: ^Build, owner: ^service.Owner) {
 	defer release_build(build)
 	indexing := build.indexing
 	if indexing.build != build {
+		if platform, is_platform := platform_of(indexing, build); is_platform {
+			finish_platform(indexing, owner, platform, create_snapshot(build, build.chunks, true))
+		}
 		return
 	}
 	replace_index(indexing, owner, create_snapshot(build, build.chunks, true))
 	indexing.build = nil
 	release_build(build)
+	start_platform_builds(indexing, owner)
 	start_update(indexing, owner)
 }
 

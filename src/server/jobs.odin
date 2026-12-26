@@ -46,7 +46,7 @@ start_job :: proc(server: ^Server, method: request.Method, message: lsp.Message,
 		job.path = document_path_in(server, message.params)
 	}
 	request.begin(&job.ctx, &job.shared, &server.state.client, snapshot.retain(current_view(server)), &server.semantics, &server.providers)
-	job.ctx.output = {server, send_from_request, change_from_request}
+	job.ctx.output = {server, send_from_request, change_from_request, want_from_request}
 	job.ctx.turns = {job, take_turn}
 	job.ctx.results = &server.results
 
@@ -100,6 +100,33 @@ cancel_job :: proc(job: ^Job, reason: cancellation.Reason) {
 @(private = "file")
 send_from_request :: proc(data: rawptr, body: string) {
 	send((^Server)(data), body)
+}
+
+@(private = "file")
+Wanted_Platform :: struct {
+	server:        ^Server,
+	configuration: int,
+}
+
+@(private = "file")
+want_from_request :: proc(data: rawptr, configuration: int) {
+	server := (^Server)(data)
+	wanted := new(Wanted_Platform, server.allocator)
+	wanted^ = {server, configuration}
+	deliver(&server.inbox, {call = {apply_wanted, discard_wanted, wanted}})
+}
+
+@(private = "file")
+apply_wanted :: proc(data: rawptr, owner: ^service.Owner) {
+	wanted := (^Wanted_Platform)(data)
+	tell_platform_wanted(wanted.server, wanted.configuration)
+	discard_wanted(data)
+}
+
+@(private = "file")
+discard_wanted :: proc(data: rawptr) {
+	wanted := (^Wanted_Platform)(data)
+	free(wanted, wanted.server.allocator)
 }
 
 @(private = "file")

@@ -18,6 +18,7 @@ Output :: struct {
 	data:    rawptr,
 	send:    proc(data: rawptr, body: string),
 	changed: proc(data: rawptr, path: string),
+	wanted:  proc(data: rawptr, configuration: int),
 }
 
 Shared :: struct {

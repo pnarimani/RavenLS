@@ -35,6 +35,8 @@ State :: struct {
 	listings:  ^workspace.Listings,
 	index:     ^index.Snapshot,
 	view:      ^snapshot.View,
+	platforms: [dynamic]snapshot.Platform,
+	pending_platforms: int,
 	opened:     [dynamic]string,
 	is_loading: bool,
 }
@@ -45,6 +47,7 @@ init_state :: proc(server: ^Server) {
 	server.state.documents = make(map[string]^Document)
 	server.state.folders = make([dynamic]workspace.Root_Alias)
 	server.state.opened = make([dynamic]string)
+	server.state.platforms = make([dynamic]snapshot.Platform)
 }
 
 @(private)
@@ -108,6 +111,8 @@ destroy_state :: proc(server: ^Server) {
 	drop_view(state)
 	forget_opened(state)
 	delete(state.opened)
+	drop_platforms(state)
+	delete(state.platforms)
 	for _, document in state.documents {
 		destroy_document(document)
 	}
@@ -451,6 +456,8 @@ current_view :: proc(server: ^Server) -> ^snapshot.View {
 			listings   = state.listings,
 			sources    = &server.sources,
 			index      = state.index,
+			platforms  = state.platforms[:],
+			pending    = state.pending_platforms,
 		}
 		state.view = snapshot.create(contents, server.allocator)
 	}

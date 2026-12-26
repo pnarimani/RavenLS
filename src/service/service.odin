@@ -19,6 +19,7 @@ Service :: struct {
 	document_saved:   proc(service: rawptr, owner: ^Owner, file: ^syntax.File),
 	file_changed:     proc(service: rawptr, owner: ^Owner, path: string),
 	index_changed:    proc(service: rawptr, owner: ^Owner),
+	platform_wanted:  proc(service: rawptr, owner: ^Owner, configuration: int),
 	stop:             proc(service: rawptr),
 }
 
@@ -79,6 +80,7 @@ Owner :: struct {
 Owner_Procedures :: struct {
 	current_view:  proc(owner: ^Owner) -> ^snapshot.View,
 	publish_index: proc(owner: ^Owner, new_index: ^index.Snapshot),
+	publish_platforms: proc(owner: ^Owner, platforms: []snapshot.Platform, pending: int),
 }
 
 inactive_code :: proc(host: ^Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator := context.allocator) -> Inactive_Code {
@@ -120,4 +122,11 @@ current_view :: proc(owner: ^Owner) -> ^snapshot.View {
 
 publish_index :: proc(owner: ^Owner, new_index: ^index.Snapshot) {
 	owner.procedures.publish_index(owner, new_index)
+}
+
+publish_platforms :: proc(owner: ^Owner, platforms: []snapshot.Platform, pending: int) {
+	if owner.procedures.publish_platforms == nil {
+		return
+	}
+	owner.procedures.publish_platforms(owner, platforms, pending)
 }
