@@ -14,9 +14,9 @@ import "core:sync"
 import "core:time"
 
 INDEX_READY :: Benchmark{"index of all collections after a cold start", Latency{200 * time.Millisecond, 20, start_with_an_index}}
-FUZZY_SEARCH :: Benchmark{"fuzzy search over every symbol", Latency{10 * time.Millisecond, 500, search_everything}}
-EXPORTED_NAMES :: Benchmark{"exported names by name and prefix", Latency{1 * time.Millisecond, 2_000, look_up_exported_names}}
-RECEIVERS :: Benchmark{"procedures by first parameter", Latency{10 * time.Millisecond, 500, find_fake_methods}}
+FUZZY_SEARCH :: Benchmark{"fuzzy search over every symbol", Latency{10 * time.Millisecond, 38, search_everything}}
+EXPORTED_NAMES :: Benchmark{"exported names by name and prefix", Latency{1 * time.Millisecond, 10, look_up_exported_names}}
+RECEIVERS :: Benchmark{"procedures by first parameter", Latency{10 * time.Millisecond, 12, find_fake_methods}}
 INDEX_UPDATE :: Benchmark{"index update after an edit", Latency{5 * time.Millisecond, 1_000, update_index}}
 LARGE_CHANGE :: Benchmark{"index update after 4,000 files changed", Latency{300 * time.Millisecond, 20, update_after_a_large_change}}
 INDEX_MEMORY :: Benchmark{"memory of the server with a full index", Memory{LOW_MEMORY, hold_an_index}}
@@ -103,8 +103,17 @@ wait_until_ready :: proc() {
 	}
 }
 
+@(private = "file")
+SESSION := Setup {
+	build = proc() {
+		start_session()
+		wait_until_ready()
+	},
+	tear_down = stop_session,
+}
+
 start_with_an_index :: proc(recorder: ^Recorder) {
-	recorder.skipped = WARMUP_COUNT
+	close_setup(&SESSION)
 	for next_sample(recorder) {
 		begin(recorder)
 		start_session()
@@ -117,9 +126,7 @@ start_with_an_index :: proc(recorder: ^Recorder) {
 }
 
 search_everything :: proc(recorder: ^Recorder) {
-	start_session()
-	defer stop_session()
-	wait_until_ready()
+	use_setup(&SESSION)
 	queries := []string{"e", "s", "init", "to_upper", "read_entire_file", "CreateWindow", "strings.build", "rlvec", "a", "make", "xyzzy", "set_title", "gl_draw", "str", "ss", "es", "er", "sse", "aaa"}
 	for i := 0; next_sample(recorder); i += 1 {
 		begin(recorder)
@@ -131,9 +138,7 @@ search_everything :: proc(recorder: ^Recorder) {
 }
 
 look_up_exported_names :: proc(recorder: ^Recorder) {
-	start_session()
-	defer stop_session()
-	wait_until_ready()
+	use_setup(&SESSION)
 	queries := []index.Name_Query {
 		{name = "to_upper"},
 		{name = "println"},
@@ -151,9 +156,7 @@ look_up_exported_names :: proc(recorder: ^Recorder) {
 }
 
 find_fake_methods :: proc(recorder: ^Recorder) {
-	start_session()
-	defer stop_session()
-	wait_until_ready()
+	use_setup(&SESSION)
 	builder := fmt.aprintf(`"%s".Builder`, workspace.canonical_path(strings.concatenate({ODIN_ROOT, "/core/strings"})))
 	queries := []index.Receiver_Query{{type = builder}, {type = "string"}, {type = "[]int"}, {type = "[3]f32"}, {type = "map[string]int"}, {type = "u32", name_prefix = "to"}}
 	for i := 0; next_sample(recorder); i += 1 {
@@ -166,13 +169,11 @@ find_fake_methods :: proc(recorder: ^Recorder) {
 }
 
 update_index :: proc(recorder: ^Recorder) {
-	start_session()
-	defer stop_session()
-	code := real_code()
+	use_setup(&SESSION)
+	code := strings.concatenate({real_code(), "\nonly_in_the_opened_file :: 1\n"})
 	uri := strings.concatenate({session.uri, "/parser.odin"})
 	server.post(session.server, lsp.encode_notification("textDocument/didOpen", lsp.Did_Open_Params{{uri, "odin", 0, code}}))
-	wait_until_ready()
-	wait_for_name("Parser")
+	wait_for_name("only_in_the_opened_file")
 	line := u32(strings.count(code, "\n"))
 	for version := 1; next_sample(recorder); version += 1 {
 		name := fmt.tprintf("typed_%d", version)
@@ -201,10 +202,7 @@ wait_for_name :: proc(name: string) {
 }
 
 update_after_a_large_change :: proc(recorder: ^Recorder) {
-	start_session()
-	defer stop_session()
-	wait_until_ready()
-	recorder.skipped = WARMUP_COUNT
+	use_setup(&SESSION)
 	for round := 1; next_sample(recorder); round += 1 {
 		events := make([]lsp.File_Event, 4_000, context.temp_allocator)
 		for &event, i in events {

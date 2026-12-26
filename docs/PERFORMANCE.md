@@ -45,7 +45,11 @@ The most memory that any benchmark needs while memory is low is 257 MB, for reso
 
 ## Measuring
 
-`make bench` runs everything. `make bench ONLY='hover|members'` runs the benchmarks whose name contains one of these words, which takes about two seconds each. Speed is measured on a simulated computer with plenty of memory, and size on one with little.
+`make bench` runs everything. `make bench ONLY='hover|members'` runs the benchmarks whose name contains one of these words. Speed is measured on a simulated computer with plenty of memory, and size on one with little.
+
+Each benchmark runs once, and every call counts, including the first: nothing is rehearsed, because an editor asks only once or twice. It takes up to 100 samples or 0.1 s of them, and at least 3, and a request is sent at most twice for the same text. With 100 samples or fewer, the 99th percentile is the slowest one.
+
+Benchmarks that only ask share a server, which keeps its caches from one to the next, as the server of a long session does. First requests, completion and computers short of memory get a server of their own.
 
 ## Tracing
 
@@ -75,6 +79,6 @@ In a trace, `idle` is a thread without work. Names that end in `µs` are waits t
 | `bin/trace-report edit.spall --only textDocument/completion --frame p99 --against typical` | What a slow frame does that a typical one does not |
 | `bin/trace-report after.spall --against before.spall` | What a change to the code made faster or slower |
 
-`ms` is the time of a zone with the zones inside it, and `self` without them. Threads with the same name are added up, so they can take more than 100 %. `= 121` is a count. Frames during which the trace was being written, warm-ups of benchmarks and `idle` are left out. `--help` lists the other options.
+`ms` is the time of a zone with the zones inside it, and `self` without them. Threads with the same name are added up, so they can take more than 100 %. `= 121` is a count. Frames during which the trace was being written and `idle` are left out. `--help` lists the other options.
 
 Zones are added with `trace.zone("area: what", detail)` from [`src/trace`](../src/trace/trace.odin). Give one only to work that takes about a microsecond or more, and count smaller work with `trace.note`.

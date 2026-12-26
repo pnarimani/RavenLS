@@ -105,7 +105,7 @@ format_wide_table :: proc(recorder: ^Recorder) {
 
 format_long_files :: proc() {
 	recorder := Recorder {
-		samples = make([]time.Duration, 100),
+		samples = make([]time.Duration, 10),
 	}
 	format_tidy_file(&recorder)
 	recorder = {samples = recorder.samples}

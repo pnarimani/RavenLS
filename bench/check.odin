@@ -51,6 +51,25 @@ create_project :: proc() -> (directory: string) {
 }
 
 @(private = "file")
+project_directory: string
+
+@(private = "file")
+PROJECT := Setup {
+	build = proc() {
+		project_directory = create_project()
+	},
+	tear_down = proc() {
+		os.remove_all(project_directory)
+	},
+}
+
+@(private = "file")
+shared_project :: proc() -> string {
+	use_setup(&PROJECT)
+	return project_directory
+}
+
+@(private = "file")
 create_large_package :: proc() -> (directory: string) {
 	FILES :: 40
 	PROCEDURES :: 45
@@ -76,7 +95,6 @@ create_large_package :: proc() -> (directory: string) {
 
 @(private = "file")
 check_paths :: proc(recorder: ^Recorder, directory: string, paths: []string, expected: int, told := "") {
-	defer os.remove_all(directory)
 	for next_sample(recorder) {
 		begin(recorder)
 		answer := check.run(paths, directory, allocator = context.temp_allocator)
@@ -91,17 +109,19 @@ check_paths :: proc(recorder: ^Recorder, directory: string, paths: []string, exp
 }
 
 check_whole_project :: proc(recorder: ^Recorder) {
-	check_paths(recorder, create_project(), nil, PACKAGE_COUNT)
+	check_paths(recorder, shared_project(), nil, PACKAGE_COUNT)
 }
 
 check_one_file :: proc(recorder: ^Recorder) {
-	check_paths(recorder, create_project(), {"game_55/game.odin"}, 5)
+	check_paths(recorder, shared_project(), {"game_55/game.odin"}, 5)
 }
 
 check_shared_file :: proc(recorder: ^Recorder) {
-	check_paths(recorder, create_project(), {"co/co.odin"}, 0, "note: 100 problems in other files are not shown.\n")
+	check_paths(recorder, shared_project(), {"co/co.odin"}, 0, "note: 100 problems in other files are not shown.\n")
 }
 
 check_large_package :: proc(recorder: ^Recorder) {
-	check_paths(recorder, create_large_package(), nil, 40)
+	directory := create_large_package()
+	defer os.remove_all(directory)
+	check_paths(recorder, directory, nil, 40)
 }

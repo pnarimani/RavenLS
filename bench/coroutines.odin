@@ -10,7 +10,7 @@ import "core:slice"
 import "core:strings"
 import "core:time"
 
-COROUTINE_PROBLEMS :: Benchmark{"find mistakes with coroutines in 6,000 lines", Latency{40 * time.Millisecond, 100, find_coroutine_problems}}
+COROUTINE_PROBLEMS :: Benchmark{"find mistakes with coroutines in 6,000 lines", Latency{40 * time.Millisecond, 2, find_coroutine_problems}}
 
 @(private = "file")
 COROUTINE_COUNT :: 100

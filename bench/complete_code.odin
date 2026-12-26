@@ -14,10 +14,6 @@ import "core:strings"
 import "core:sync"
 import "core:time"
 
-COMPLETE_MEMBERS :: Benchmark{"complete members", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_code(recorder, MEMBERS)}}}
-COMPLETE_NAMES :: Benchmark{"complete names in scope", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_code(recorder, NAMES)}}}
-COMPLETE_ONE_LETTER :: Benchmark{"complete one letter with auto import", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_code(recorder, ONE_LETTER)}}}
-COMPLETE_THREE_LETTERS :: Benchmark{"complete three letters with auto import", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_code(recorder, THREE_LETTERS)}}}
 EDIT_TO_MEMBERS :: Benchmark{"edit to members", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, MEMBERS)}}}
 EDIT_TO_NAMES :: Benchmark{"edit to names in scope", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, NAMES)}}}
 EDIT_TO_ONE_LETTER :: Benchmark{"edit to one letter with auto import", Latency{REQUEST_LIMIT, 500, proc(recorder: ^Recorder) {complete_after_edit(recorder, ONE_LETTER)}}}
@@ -89,27 +85,26 @@ LETTER_COUNTS := []int{0, 1, 2, 2, 2, 3}
 @(private = "file")
 LETTERS := "abcdefghilmnoprstuvw"
 
-@(private = "file")
 mixed_methods :: proc() -> []Typed {
-	rand.reset(1)
+	state := rand.create(1)
+	generator := rand.default_random_generator(&state)
 	situations := make([dynamic]Typed)
 	for receiver in RECEIVERS {
 		for count in LETTER_COUNTS {
 			letters := make([]u8, count)
 			for &letter in letters {
-				letter = LETTERS[rand.int_max(len(LETTERS))]
+				letter = LETTERS[rand.int_max(len(LETTERS), generator)]
 			}
 			append(&situations, Typed{strings.concatenate({receiver, string(letters)}), `"items"`})
 		}
 	}
-	rand.shuffle(situations[:])
+	rand.shuffle(situations[:], generator)
 	return situations[:]
 }
 
 @(private = "file")
 complete_methods_first :: proc(recorder: ^Recorder) {
 	situations := mixed_methods()
-	recorder.skipped = WARMUP_COUNT
 	for i := 0; next_sample(recorder); i += 1 {
 		editor := open_editor()
 		begin(recorder)
@@ -123,9 +118,9 @@ complete_methods_first :: proc(recorder: ^Recorder) {
 }
 
 complete_with_low_memory :: proc(recorder: ^Recorder) {
-	simulated.pressure = .Low
-	defer simulated.pressure = .Plenty
-	complete_after_edit(recorder, mixed_methods())
+	editor := open_editor(is_low_memory = true)
+	defer close_editor(editor)
+	ask_after_edits(recorder, editor, mixed_methods())
 }
 
 @(private = "file")
@@ -134,12 +129,13 @@ BEGINNINGS := []string{"gl", "sd", "im", "wg", "re", "cr", "ne", "as", "un", "fr
 @(private = "file")
 complete_mixed_methods :: proc() {
 	recorder := Recorder {
-		samples = make([]time.Duration, 4_000),
+		samples = make([]time.Duration, 100),
 	}
-	rand.reset(2)
-	situations := make([]Typed, len(recorder.samples) + WARMUP_COUNT)
+	state := rand.create(2)
+	generator := rand.default_random_generator(&state)
+	situations := make([]Typed, len(recorder.samples))
 	for &situation in situations {
-		situation = {strings.concatenate({rand.choice(RECEIVERS), rand.choice(BEGINNINGS)}), `"items"`}
+		situation = {strings.concatenate({rand.choice(RECEIVERS, generator), rand.choice(BEGINNINGS, generator)}), `"items"`}
 	}
 	complete_after_edit(&recorder, situations)
 	assert(!recorder.is_failed)
@@ -159,7 +155,7 @@ Editor :: struct {
 }
 
 @(private = "file")
-open_editor :: proc(package_count := 0) -> ^Editor {
+open_editor :: proc(package_count := 0, is_low_memory := false) -> ^Editor {
 	editor := new(Editor)
 	editor.directory = testkit.create_directory(nil)
 	write_packages(editor.directory, package_count)
@@ -174,7 +170,7 @@ open_editor :: proc(package_count := 0) -> ^Editor {
 		editor.answer = strings.clone(body, runtime.heap_allocator())
 		sync.post(&editor.answered)
 	}
-	editor.server = server.start({features.ALL, services.ALL, clamp(os.get_processor_core_count(), 2, 16), {editor, take_answer}, simulated_machine()})
+	editor.server = server.start({features.ALL, services.ALL, clamp(os.get_processor_core_count(), 2, 16), {editor, take_answer}, low_memory_machine() if is_low_memory else simulated_machine()})
 	capabilities: lsp.Client_Capabilities
 	capabilities.text_document.completion.completion_item = {
 		snippets          = true,
@@ -223,7 +219,9 @@ write_packages :: proc(directory: string, count: int) {
 
 @(private = "file")
 complete_among_many_packages :: proc(recorder: ^Recorder) {
-	complete_after_edit(recorder, {{"s", `"additionalTextEdits"`}, {"m", `"additionalTextEdits"`}, {"spl", `"strings.split"`}, {"split_li", `"strings.split_lines"`}}, 1_000)
+	editor := open_editor(1_000)
+	defer close_editor(editor)
+	ask_after_edits(recorder, editor, {{"s", `"additionalTextEdits"`}, {"m", `"additionalTextEdits"`}, {"spl", `"strings.split"`}, {"split_li", `"strings.split_lines"`}})
 }
 
 @(private = "file")
@@ -258,35 +256,14 @@ complete :: proc(editor: ^Editor) {
 }
 
 @(private = "file")
-complete_code :: proc(recorder: ^Recorder, situations: []Typed) {
+complete_after_edit :: proc(recorder: ^Recorder, situations: []Typed) {
 	editor := open_editor()
 	defer close_editor(editor)
-	for i := 0; next_sample(recorder); i += 1 {
-		situation := situations[i % len(situations)]
-		type_code(editor, situation.code)
-		complete(editor)
-		fmt.assertf(strings.contains(editor.answer, situation.expected), "%q offers no %s", situation.code, situation.expected)
-		for repeat := 0; repeat < 10 && next_sample(recorder); repeat += 1 {
-			begin(recorder)
-			complete(editor)
-			end(recorder)
-			recorder.is_failed ||= !strings.contains(editor.answer, situation.expected)
-			free_all(context.temp_allocator)
-		}
-	}
+	ask_after_edits(recorder, editor, situations)
 }
 
 @(private = "file")
-complete_after_edit :: proc(recorder: ^Recorder, situations: []Typed, package_count := 0) {
-	editor := open_editor(package_count)
-	defer close_editor(editor)
-	if recorder.is_timed {
-		for situation in situations {
-			type_code(editor, situation.code)
-			complete(editor)
-			free_all(context.temp_allocator)
-		}
-	}
+ask_after_edits :: proc(recorder: ^Recorder, editor: ^Editor, situations: []Typed) {
 	for i := 0; next_sample(recorder); i += 1 {
 		situation := situations[i % len(situations)]
 		begin(recorder)

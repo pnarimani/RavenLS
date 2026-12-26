@@ -40,18 +40,39 @@ actions_at :: proc(client: ^testkit.Client, path: string, range: lsp.Range) -> [
 	return actions
 }
 
+@(private = "file")
+calls_directory: string
+
+@(private = "file")
+calls_editor: ^testkit.Client
+
+@(private = "file")
+CALLS := Setup {
+	build = proc() {
+		calls_directory = testkit.create_directory(nil)
+		testkit.configure_odin_root(calls_directory, ODIN_ROOT)
+		calls_editor = testkit.start_server_in(&tester, calls_directory, testkit.default_options())
+	},
+	tear_down = proc() {
+		testkit.disconnect(calls_editor)
+		testkit.remove_directory(calls_directory)
+	},
+}
+
+@(private = "file")
+open_fixture :: proc(path, code: string) -> ^testkit.Client {
+	use_setup(&CALLS)
+	testkit.write_file(calls_directory, path, code)
+	testkit.open_document(calls_editor, path, code)
+	return calls_editor
+}
+
 offer_parameter_actions :: proc(recorder: ^Recorder) {
-	directory := testkit.create_directory(nil)
-	defer testkit.remove_directory(directory)
-	testkit.configure_odin_root(directory, ODIN_ROOT)
 	code := real_code()
-	testkit.write_file(directory, "parser.odin", code)
-	client := testkit.start_server_in(&tester, directory, testkit.default_options())
-	defer testkit.disconnect(client)
-	testkit.open_document(client, "parser.odin", code)
+	client := open_fixture("parser/parser.odin", code)
 	for i := 0; next_sample(recorder); i += 1 {
 		edited := strings.concatenate({code, fmt.tprintf("\ntyped_%d :: 1\n", i)}, context.temp_allocator)
-		testkit.change_document(client, "parser.odin", edited)
+		testkit.change_document(client, "parser/parser.odin", edited)
 		is_extraction := i % 2 == 0
 		range: lsp.Range
 		if is_extraction {
@@ -60,7 +81,7 @@ offer_parameter_actions :: proc(recorder: ^Recorder) {
 			range = range_of_marked(client, edited, "parse_file :: proc(p: ^Parser, ", "")
 		}
 		begin(recorder)
-		actions := actions_at(client, "parser.odin", range)
+		actions := actions_at(client, "parser/parser.odin", range)
 		end(recorder)
 		found := false
 		for action in actions {
@@ -72,22 +93,19 @@ offer_parameter_actions :: proc(recorder: ^Recorder) {
 }
 
 offer_actions_near_calls :: proc(recorder: ^Recorder) {
-	offer_actions_below(recorder, "scale(a, %d)")
+	offer_actions_below(recorder, "near/game.odin", "scale(a, %d)")
 }
 
 offer_actions_near_long_calls :: proc(recorder: ^Recorder) {
-	offer_actions_below(recorder, "scale(\n\t\ta,\n\t\t%d,\n\t)")
+	offer_actions_below(recorder, "long/game.odin", "scale(\n\t\ta,\n\t\t%d,\n\t)")
 }
 
 offer_actions_near_other_calls :: proc(recorder: ^Recorder) {
-	offer_actions_below(recorder, "other(\n\t\ta,\n\t\t%d,\n\t)")
+	offer_actions_below(recorder, "other/game.odin", "other(\n\t\ta,\n\t\t%d,\n\t)")
 }
 
 @(private = "file")
-offer_actions_below :: proc(recorder: ^Recorder, call: string) {
-	directory := testkit.create_directory(nil)
-	defer testkit.remove_directory(directory)
-	testkit.configure_odin_root(directory, ODIN_ROOT)
+offer_actions_below :: proc(recorder: ^Recorder, path, call: string) {
 	builder := strings.builder_make()
 	defer strings.builder_destroy(&builder)
 	strings.write_string(&builder, "package game\n")
@@ -99,16 +117,13 @@ offer_actions_below :: proc(recorder: ^Recorder, call: string) {
 	strings.write_string(&builder, "\nother :: proc(a, b: int) -> int {\n\treturn a + b\n}\n")
 	strings.write_string(&builder, "\nscale :: proc(value, factor: int) -> int {\n\treturn value * factor + 10\n}\n")
 	code := strings.to_string(builder)
-	testkit.write_file(directory, "game.odin", code)
-	client := testkit.start_server_in(&tester, directory, testkit.default_options())
-	defer testkit.disconnect(client)
-	testkit.open_document(client, "game.odin", code)
+	client := open_fixture(path, code)
 	for i := 0; next_sample(recorder); i += 1 {
 		edited := strings.concatenate({code, fmt.tprintf("\ntyped_%d :: 1\n", i)}, context.temp_allocator)
-		testkit.change_document(client, "game.odin", edited)
+		testkit.change_document(client, path, edited)
 		range := range_of_marked(client, edited, "value * factor + ", "10")
 		begin(recorder)
-		actions := actions_at(client, "game.odin", range)
+		actions := actions_at(client, path, range)
 		end(recorder)
 		found := false
 		for action in actions {
@@ -179,8 +194,8 @@ change_a_parameter :: proc(recorder: ^Recorder) {
 	defer testkit.remove_directory(directory)
 	client := start_indexed_editor(directory)
 	defer testkit.disconnect(client)
-	recorder.skipped = WARMUP_COUNT
 	for i := 0; next_sample(recorder); i += 1 {
+		testkit.change_document(client, "shared/shared.odin", strings.concatenate({declaration, fmt.tprintf("\ntyped_%d :: 1\n", i)}, context.temp_allocator))
 		begin(recorder)
 		is_changed: bool
 		if i % 2 == 0 {
@@ -198,8 +213,6 @@ change_parameters_in_many_files :: proc() {
 	defer testkit.remove_directory(directory)
 	client := start_indexed_editor(directory)
 	defer testkit.disconnect(client)
-	for _ in 0 ..< 3 {
-		assert(change(client, declaration, "total :: proc(value: int, ", "spare", "Delete parameter"))
-		assert(change(client, declaration, "return value * ", "10", "Extract parameter"))
-	}
+	assert(change(client, declaration, "total :: proc(value: int, ", "spare", "Delete parameter"))
+	assert(change(client, declaration, "return value * ", "10", "Extract parameter"))
 }
