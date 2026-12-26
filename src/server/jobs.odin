@@ -18,6 +18,7 @@ Job :: struct {
 	method: request.Method,
 	params: string,
 	path:   string,
+	shared: request.Shared,
 	ctx:    request.Context,
 
 	is_large: bool,
@@ -44,7 +45,7 @@ start_job :: proc(server: ^Server, method: request.Method, message: lsp.Message,
 	if method.needs_document {
 		job.path = document_path_in(server, message.params)
 	}
-	request.begin(&job.ctx, &server.state.client, snapshot.retain(current_view(server)), &server.semantics, &server.providers)
+	request.begin(&job.ctx, &job.shared, &server.state.client, snapshot.retain(current_view(server)), &server.semantics, &server.providers)
 	job.ctx.output = {server, send_from_request, change_from_request}
 	job.ctx.turns = {job, take_turn}
 	job.ctx.results = &server.results

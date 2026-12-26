@@ -897,7 +897,8 @@ a_cancelled_result_is_not_written :: proc(t: ^testing.T) {
 		return "nobody waits for this"
 	}
 	method := request.method("test/late", answer_too_late)
-	ctx: request.Context
+	shared: request.Shared
+	ctx := request.Context{shared = &shared}
 	testing.expect_value(t, method.run(&ctx, i64(1), ""), "")
 }
 

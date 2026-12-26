@@ -68,13 +68,16 @@ Project :: struct {
 }
 
 @(private = "file")
-create_project :: proc(more_imports := "", more_code := "", settings := "") -> (project: Project) {
+create_project :: proc(more_imports := "", more_code := "", settings := "", others: []testkit.Project_File = nil) -> (project: Project) {
 	code := real_code()
 	first_import := strings.index(code, "\nimport ")
 	project.code = strings.concatenate({code[:first_import], LARGE_IMPORTS, more_imports, code[first_import:], LARGE_USES, more_code})
 	project.directory = testkit.create_directory(nil)
 	testkit.configure_odin_root(project.directory, ODIN_ROOT, settings)
 	testkit.write_file(project.directory, "main.odin", project.code)
+	for other in others {
+		testkit.write_file(project.directory, other.path, other.source.text)
+	}
 	return
 }
 
@@ -197,7 +200,7 @@ Conversation :: struct {
 	answers: Answers,
 }
 
-begin_conversation :: proc(conversation: ^Conversation, features: []request.Feature, more_imports := "", more_code := "", settings := "") -> bool {
+begin_conversation :: proc(conversation: ^Conversation, features: []request.Feature, more_imports := "", more_code := "", settings := "", others: []testkit.Project_File = nil) -> bool {
 	receive :: proc(data: rawptr, body: string) {
 		answers := (^Answers)(data)
 		wanted := answers.wanted if answers.wanted != "" else ".odin"
@@ -209,7 +212,7 @@ begin_conversation :: proc(conversation: ^Conversation, features: []request.Feat
 		sync.atomic_add(&answers.count, int(is_wanted))
 		sync.post(&answers.arrived)
 	}
-	project := create_project(more_imports, more_code, settings)
+	project := create_project(more_imports, more_code, settings, others)
 	conversation.project = project
 	conversation.uri = strings.concatenate({"file://", testkit.path_in(project.directory, "main.odin")})
 	conversation.running = server.start({features, nil, 8, {&conversation.answers, receive}, simulated_machine()})

@@ -17,6 +17,7 @@ A fast language server for [Odin](https://odin-lang.org).
 - Formatter for files, selections and as you type, [configurable per project](docs/CONFIG.md#formatter)
 - Semantic highlighting and inlay hints for parameter names, types and values, switched per place
 - Greyed out `when` branches and files that your target does not compile
+- The same help in files and `when` branches that only another target or build profile compiles
 - Warnings about [mistakes with coroutines](docs/COROUTINES.md), such as a `defer` that is skipped if the coroutine is stopped, with quick fixes
 - [`ravenls check`](docs/CHECK.md) finds the same problems in a whole project from the command line, for coding agents and CI
 

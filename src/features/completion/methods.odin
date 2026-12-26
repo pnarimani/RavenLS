@@ -304,7 +304,7 @@ collect_matches :: proc(c: ^Completer, receiver: ^Receiver, form: string, method
 	query := index.Receiver_Query{type = form, from = c.ctx.file.path, pattern = &c.pattern}
 	for &match in index.procedures_accepting(c.ctx.view.index, query, &c.ctx.cancellation, context.temp_allocator) {
 		declared := Declared{match.path, match.name_start}
-		if declared in seen || !is_offerable(c, receiver, &match.declaration) || !can_adjust(receiver, match.adjustment) || fails_beyond_the_checker(receiver, &match) {
+		if declared in seen || !is_offerable(c, receiver, &match.declaration) || !can_adjust(receiver, match.adjustment) || fails_beyond_the_checker(receiver, &match) || !request.compiles_here(c.ctx, &match.declaration) {
 			continue
 		}
 		if receiver.needs_value && match.kind == .Procedure && gives_nothing(match.signature) {

@@ -17,6 +17,7 @@ USAGES_OF_A_COMMON_WORD :: Benchmark{"usages of a declaration whose name is ever
 RENAME_IN_CORE :: Benchmark{"rename a type used across a copy of core", Latency{1 * time.Second, 5, rename_in_core}}
 USAGES_MEMORY :: Benchmark{"memory after usages and renames in core", Memory{LOW_MEMORY, search_and_rename_in_core}}
 
+RENAME_WITH_PROFILES :: Benchmark{"rename a field that the last of four profiles reaches, 300 files", Latency{500 * time.Millisecond, 5, rename_across_profiles}}
 RENAMES_MEMORY :: Benchmark{"memory of eight renames over 300 files", Memory{LOW_MEMORY, rename_in_many_files}}
 
 @(private = "file")
@@ -207,6 +208,29 @@ MANY_FILES :: 300
 
 @(private = "file")
 PROCEDURES_PER_FILE :: 100
+
+rename_across_profiles :: proc(recorder: ^Recorder) {
+	directory := testkit.create_directory(nil)
+	defer testkit.remove_directory(directory)
+	config := `{{"odin_root": %q, "profiles": {{"a": {{"defines": {{"A": true}}}}, "b": {{"defines": {{"B": true}}}}, "c": {{"defines": {{"C": true}}}}, "d": {{"defines": {{"D": true}}}}}}, "default_profile": "a"}}`
+	testkit.write_file(directory, workspace.CONFIG_NAME, fmt.aprintf(config, ODIN_ROOT))
+	testkit.write_file(directory, "shared/shared.odin", "package shared\n\nCounter :: struct {\n\tcount: int,\n}\n")
+	for i in 0 ..< MANY_FILES {
+		code := fmt.aprintf("package part_%d\n\nimport \"../shared\"\n\nwhen #config(D, false) {{\n\tcurrent :: proc() -> shared.Counter {{\n\t\treturn {{}}\n\t}}\n}}\n\nstep :: proc() -> int {{\n\twhen #config(D, false) {{\n\t\tcounter := current()\n\t\treturn counter.count\n\t}}\n\treturn 0\n}}\n", i)
+		testkit.write_file(directory, fmt.tprintf("part_%d/part.odin", i), code)
+	}
+	client := start_editor(directory)
+	defer testkit.disconnect(client)
+	spot := spot_in(client, "shared/shared.odin", "\n\t")
+	params := lsp.Rename_Params{{testkit.uri_in(client, spot.path)}, position_of(client, spot), "total"}
+	recorder.skipped = WARMUP_COUNT
+	for next_sample(recorder) {
+		begin(recorder)
+		edit, _ := testkit.request_result(client, "textDocument/rename", params, lsp.Workspace_Edit)
+		end(recorder)
+		recorder.is_failed ||= len(edit.changes) != MANY_FILES + 1
+	}
+}
 
 rename_in_many_files :: proc() {
 	directory := testkit.create_directory(nil)

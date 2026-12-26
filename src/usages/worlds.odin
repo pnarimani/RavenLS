@@ -8,35 +8,10 @@ import "../snapshot"
 import "../syntax"
 import "../workspace"
 import "base:runtime"
+import "core:odin/ast"
 import "core:os"
+import "core:slice"
 import "core:strings"
-
-@(private, rodata)
-OTHER_TARGETS := []string {
-	"windows_amd64",
-	"linux_amd64",
-	"darwin_arm64",
-	"js_wasm32",
-	"freebsd_amd64",
-	"openbsd_amd64",
-	"netbsd_amd64",
-	"wasi_wasm32",
-	"orca_wasm32",
-	"linux_arm64",
-	"darwin_amd64",
-	"linux_i386",
-	"windows_i386",
-	"linux_arm32",
-	"linux_riscv64",
-	"freestanding_amd64_sysv",
-	"freestanding_wasm32",
-	"js_wasm64p32",
-	"freestanding_arm64",
-	"freestanding_riscv64",
-	"darwin_arm64:iphone",
-	"darwin_arm64:iphonesimulator",
-	"linux_arm64:android",
-}
 
 @(private = "file")
 SHARE_OF_A_WORLD :: 16
@@ -52,12 +27,9 @@ world_budget :: proc(ctx: ^request.Context) -> int {
 @(private)
 MAX_WORLDS :: 2
 
-@(private, rodata)
-USUAL_TARGETS := []string{"windows_amd64", "linux_amd64", "darwin_arm64", "js_wasm32"}
-
 @(private)
 World :: struct {
-	settings: workspace.Settings,
+	settings: ^workspace.Settings,
 	pool:     arenas.Pool,
 	view:     snapshot.View,
 	files:    snapshot.Request_Files,
@@ -67,31 +39,29 @@ World :: struct {
 }
 
 @(private)
-world_for :: proc(search: ^Search, target: workspace.Target) -> ^World {
+world_for :: proc(search: ^Search, configuration: int) -> ^World {
 	for world in search.worlds {
-		if world.settings.target == target {
+		if world.settings.configuration_index == configuration {
 			return world
 		}
 	}
-	world := create_world(search.view, target, search.ctx)
+	world := create_world(search.view, configuration, search.ctx)
 	append(&search.worlds, world)
 	return world
 }
 
 @(private)
-create_world :: proc(view: ^snapshot.View, target: workspace.Target, ctx: ^request.Context) -> ^World {
+create_world :: proc(view: ^snapshot.View, configuration: int, ctx: ^request.Context) -> ^World {
 	world := new(World)
-	world.settings = view.settings^
-	world.settings.target = target
-	world.settings.reference_count = 1
+	world.settings = workspace.settings_of_configuration(view.settings, configuration)
 	arenas.init(&world.pool, workspace.LISTINGS_ARENA_LIMITS, runtime.heap_allocator())
 	open_paths := make([]string, len(ctx.view.open_files), context.temp_allocator)
 	for file, i in ctx.view.open_files {
 		open_paths[i] = file.path
 	}
 	world.view = view^
-	world.view.settings = &world.settings
-	world.view.listings = workspace.create_listings(&world.pool, target, open_paths)
+	world.view.settings = world.settings
+	world.view.listings = workspace.create_listings(&world.pool, world.settings.target, open_paths)
 	world.files = snapshot.begin_files(&world.view, runtime.heap_allocator())
 	budget := world_budget(ctx)
 	sema.init_cache(&world.cache, budget / 8, budget = budget, allocator = runtime.heap_allocator())
@@ -112,23 +82,23 @@ session_for :: proc(search: ^Search, file: ^syntax.File) -> ^sema.Session {
 	if search.uses_one_target || index.is_active(file, search.view.settings.target) {
 		return search.resolver
 	}
-	for name in OTHER_TARGETS {
-		target := workspace.parse_target(name) or_continue
-		if index.is_active(file, target) {
-			return &world_for(search, target).session
-		}
-	}
-	return search.resolver
+	configuration, is_found := workspace.configuration_for(search.view.settings, os.base(file.path), syntax.tree(file).tags[:])
+	return &world_for(search, configuration).session if is_found else search.resolver
 }
 
 @(private)
 resolve_in_other_worlds :: proc(search: ^Search, file: ^syntax.File, occurrence: ^sema.Occurrence) -> ^sema.Session {
-	for name in USUAL_TARGETS {
-		target := workspace.parse_target(name) or_continue
-		if target.os == search.view.settings.target.os || !index.is_active(file, target) {
+	settings := search.view.settings
+	for candidate, i in settings.configurations {
+		is_profile := i < settings.project_count
+		is_other_system := candidate.target.os != settings.target.os && slice.contains(workspace.USUAL_TARGETS, candidate.target.name)
+		if i == settings.configuration_index || !is_profile && !is_other_system || !index.is_active(file, candidate.target) {
 			continue
 		}
-		session := &world_for(search, target).session
+		if workspace.repeats_a_build(settings, i) || !may_compile(settings, i, file, occurrence.path) {
+			continue
+		}
+		session := &world_for(search, i).session
 		found := sema.occurrence_at(session, file, occurrence.start, context.temp_allocator) or_continue
 		if found.symbol != nil {
 			occurrence^ = found
@@ -136,6 +106,12 @@ resolve_in_other_worlds :: proc(search: ^Search, file: ^syntax.File, occurrence:
 		}
 	}
 	return nil
+}
+
+@(private = "file")
+may_compile :: proc(settings: ^workspace.Settings, configuration: int, file: ^syntax.File, path: []^ast.Node) -> bool {
+	truth, _ := index.truth_along(file, path, workspace.settings_of_configuration(settings, configuration))
+	return truth != .False
 }
 
 @(private)

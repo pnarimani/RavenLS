@@ -290,6 +290,9 @@ offer_missing_variants :: proc(c: ^Completer) -> (has_variants: bool) {
 		}
 	}
 	for variant, i in variants {
+		if !is_nameable(variant) {
+			continue
+		}
 		name := type_in_code(c, variant)
 		if !slice.contains(handled[:], name) {
 			offer(c, {label = name, kind = kind_of_type(variant), order = i32(i)}, VARIANT_BONUS)

@@ -1560,7 +1560,7 @@ update :: proc() {
 +	os.exit(1)
  }
 `)
-	expect_refused_refactoring(t, INVERT, "cannot tell what 'scope' calls", `
+	expect_refused_refactoring(t, INVERT, "a 'defer' in the body would run after the result", `
 === game/game.odin
 package game
 

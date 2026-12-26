@@ -27,7 +27,6 @@ METHODS := []request.Method {
 @(private)
 format_document :: proc(ctx: ^request.Context, params: lsp.Document_Formatting_Params) -> []lsp.Text_Edit {
 	parsed := with_bodies(ctx)
-	defer syntax.release(parsed)
 	return in_client_encoding(ctx, format.edits_of(parsed.text, ctx.view.settings.style, known_about(parsed), context.temp_allocator))
 }
 
@@ -38,7 +37,6 @@ format_selection :: proc(ctx: ^request.Context, params: lsp.Document_Range_Forma
 		return nil
 	}
 	parsed := with_bodies(ctx)
-	defer syntax.release(parsed)
 	return in_client_encoding(ctx, format.edits_in(parsed.text, selection, ctx.view.settings.style, known_about(parsed), context.temp_allocator))
 }
 
@@ -49,7 +47,6 @@ format_after_typing :: proc(ctx: ^request.Context, params: lsp.Document_On_Type_
 	}
 	offset := request.offset_at(ctx, params.position)
 	parsed := with_bodies(ctx)
-	defer syntax.release(parsed)
 	edits := format.edits_after_typing(parsed.text, params.character[0], offset, ctx.view.settings.style, known_about(parsed), context.temp_allocator)
 	return in_client_encoding(ctx, edits)
 }
@@ -57,9 +54,9 @@ format_after_typing :: proc(ctx: ^request.Context, params: lsp.Document_On_Type_
 @(private)
 with_bodies :: proc(ctx: ^request.Context) -> ^syntax.File {
 	if !ctx.file.skips_bodies {
-		return syntax.retain(ctx.file)
+		return ctx.file
 	}
-	return syntax.create(ctx.view.sources.pool, ctx.file.path, ctx.file.version, ctx.file.text)
+	return request.adopt(ctx, syntax.create(ctx.view.sources.pool, ctx.file.path, ctx.file.version, ctx.file.text))
 }
 
 @(private)

@@ -53,26 +53,35 @@ wait_for_compiler_runs :: proc(client: ^Client, count: int, loc := #caller_locat
 }
 
 compiler_error :: proc(client: ^Client, path, code, message: string) -> string {
+	return compiler_errors(client, path, code, message)
+}
+
+compiler_errors :: proc(client: ^Client, path, code: string, messages: ..string) -> string {
 	context.allocator = context.temp_allocator
-	line, column := 1, 1
 	marked, problem := parse_markers(code)
 	testing.expect_value(client.t, problem, "")
-	range := marked.ranges[0]
-	for character in marked.text[:range.start] {
-		column += 1
-		if character == '\n' {
-			line += 1
-			column = 1
-		}
-	}
+	testing.expect_value(client.t, len(marked.ranges), len(messages))
 	full_path := workspace.canonical_path(path_in(client.directory, path))
-	return fmt.tprintf(
-		"cat <<'END'\n{{\n\"error_count\": 1, \"errors\": [{{\"type\": \"error\", \"pos\": {{\"file\": %q, \"offset\": %d, \"line\": %d, \"column\": %d, \"end_column\": %d}}, \"msgs\": [%q]}}]}}\nEND\nexit 1",
-		full_path,
-		range.start,
-		line,
-		column,
-		column + strings.rune_count(marked.text[range.start:range.end]),
-		message,
-	)
+	errors := make([]string, len(messages))
+	for message, i in messages {
+		range := marked.ranges[i]
+		line, column := 1, 1
+		for character in marked.text[:range.start] {
+			column += 1
+			if character == '\n' {
+				line += 1
+				column = 1
+			}
+		}
+		errors[i] = fmt.tprintf(
+			"{{\"type\": \"error\", \"pos\": {{\"file\": %q, \"offset\": %d, \"line\": %d, \"column\": %d, \"end_column\": %d}}, \"msgs\": [%q]}}",
+			full_path,
+			range.start,
+			line,
+			column,
+			column + strings.rune_count(marked.text[range.start:range.end]),
+			message,
+		)
+	}
+	return fmt.tprintf("cat <<'END'\n{{\n\"error_count\": %d, \"errors\": [%s]}}\nEND\nexit 1", len(errors), strings.join(errors, ", "))
 }

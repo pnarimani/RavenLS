@@ -179,6 +179,36 @@ the_binary_offers_omitempty_only_after_the_name_of_a_json_key :: proc(t: ^testin
 }
 
 @(test)
+the_binary_survives_completion_past_text_that_is_no_tag :: proc(t: ^testing.T) {
+	source := "\npackage game\n\nEntity :: struct {\n\tname: string `json:x fm<|>\n\nmain :: proc() {\n"
+	client := start_server(t, source)
+	defer stop_server(client)
+	expect_no_completions(client, source)
+	expect_no_completions(client, source)
+}
+
+@(test)
+the_binary_survives_completion_beside_a_variant_without_a_type :: proc(t: ^testing.T) {
+	source := "\npackage game\n\nShape :: union { Nope, ^Nope, int }\n\nmain :: proc() {\n\tshape: Shape\n\tswitch value in shape {\n\tcase <|>\n\t}\n}\n"
+	client := start_server(t, source)
+	defer stop_server(client)
+	expect_completions(client, source, {"int"}, {"^unknown"})
+}
+
+@(test)
+the_binary_survives_completion_in_half_typed_file_tags :: proc(t: ^testing.T) {
+	for source in ([]string{"#+ <|>\npackage game\n", "#<|>+build linux\npackage game\n"}) {
+		client := start_server(t, source)
+		if strings.has_prefix(source, "#+") {
+			expect_completions(client, source, {"build"})
+		} else {
+			expect_no_completions(client, source)
+		}
+		stop_server(client)
+	}
+}
+
+@(test)
 the_binary_offers_typed_constants_no_attribute_of_types :: proc(t: ^testing.T) {
 	source := "\npackage game\n\nColor :: struct { r: u8 }\n\n@(<|>)\nRED :: Color{1}\n"
 	client := start_server(t, source)

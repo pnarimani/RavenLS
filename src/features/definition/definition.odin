@@ -17,9 +17,9 @@ FEATURE := request.Feature {
 
 @(private)
 METHODS := []request.Method {
-	request.method("textDocument/definition", find_definition),
-	request.method("textDocument/declaration", find_declaration),
-	request.method("textDocument/typeDefinition", find_type_definition),
+	request.method("textDocument/definition", find_definition, follows = .Cursor),
+	request.method("textDocument/declaration", find_declaration, follows = .Cursor),
+	request.method("textDocument/typeDefinition", find_type_definition, follows = .Cursor),
 }
 
 @(private)

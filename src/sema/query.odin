@@ -341,6 +341,11 @@ package_in :: proc(session: ^Session, directory: string) -> ^Package {
 	return package_
 }
 
+is_declared_in :: proc(session: ^Session, directory, name: string) -> bool {
+	c := program_of(session)
+	return find_package_symbol(c, package_at(c, directory), name) != nil
+}
+
 names_in_package :: proc(session: ^Session, package_: ^Package, allocator := context.allocator) -> []^Symbol {
 	c := program_of(session)
 	if package_ == nil {

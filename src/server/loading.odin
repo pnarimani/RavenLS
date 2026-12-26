@@ -20,8 +20,14 @@ Loading :: struct {
 	server:      ^Server,
 	view:        ^snapshot.View,
 	paths:       [dynamic]string,
-	directories: [dynamic]string,
+	directories: [dynamic]Unloaded,
 	next:        int,
+}
+
+@(private = "file")
+Unloaded :: struct {
+	path:          string,
+	configuration: int,
 }
 
 @(private)
@@ -42,7 +48,7 @@ load_ahead :: proc(server: ^Server) {
 	loading := new(Loading)
 	loading.server = server
 	loading.paths = state.opened
-	loading.directories = make([dynamic]string)
+	loading.directories = make([dynamic]Unloaded)
 	state.opened = make([dynamic]string)
 	state.is_loading = true
 	submit_slice(loading)
@@ -75,18 +81,28 @@ load_slice :: proc(data: rawptr) {
 		delete(path)
 	}
 	clear(&loading.paths)
-	files := snapshot.begin_files(loading.view)
-	session := new(sema.Session, context.temp_allocator)
-	session^ = sema.begin(&files, &server.semantics, &stop)
 	for loading.next < len(loading.directories) && time.tick_since(started) < LONGEST_SLICE {
-		_ = sema.package_in(session, loading.directories[loading.next])
-		loading.next += 1
+		load_group(loading, started, &stop)
 	}
-	sema.end(session)
-	snapshot.end_files(&files)
 	snapshot.release(loading.view)
 	loading.view = nil
 	deliver(&server.inbox, {call = {continue_loading, discard_loading, loading}})
+}
+
+@(private = "file")
+load_group :: proc(loading: ^Loading, started: time.Tick, stop: ^cancellation.Token) {
+	configuration := loading.directories[loading.next].configuration
+	view := snapshot.reconfigured(loading.view, configuration) if configuration != 0 else snapshot.retain(loading.view)
+	defer snapshot.release(view)
+	files := snapshot.begin_files(view)
+	defer snapshot.end_files(&files)
+	session := new(sema.Session, context.temp_allocator)
+	session^ = sema.begin(&files, &loading.server.semantics, stop)
+	defer sema.end(session)
+	for loading.next < len(loading.directories) && loading.directories[loading.next].configuration == configuration && time.tick_since(started) < LONGEST_SLICE {
+		_ = sema.package_in(session, loading.directories[loading.next].path)
+		loading.next += 1
+	}
 }
 
 @(private = "file")
@@ -96,12 +112,24 @@ find_imports :: proc(loading: ^Loading, path: string) {
 		return
 	}
 	settings := loading.view.settings
-	append(&loading.directories, strings.clone(os.dir(path)))
+	configuration := configuration_reading(settings, file)
+	append(&loading.directories, Unloaded{strings.clone(os.dir(path)), configuration})
 	for import_path in syntax.written_imports(file, context.temp_allocator) {
 		if directory, is_resolved := workspace.resolve_import(settings, os.dir(path), import_path, context.temp_allocator); is_resolved {
-			append(&loading.directories, strings.clone(directory))
+			append(&loading.directories, Unloaded{strings.clone(directory), configuration})
 		}
 	}
+}
+
+@(private = "file")
+configuration_reading :: proc(settings: ^workspace.Settings, file: ^syntax.File) -> int {
+	name := os.base(file.path)
+	tags := syntax.tree(file).tags[:]
+	if workspace.belongs_to_target(name, tags, settings.target) {
+		return 0
+	}
+	configuration, _ := workspace.configuration_for(settings, name, tags)
+	return configuration
 }
 
 @(private = "file")
@@ -128,7 +156,7 @@ discard_loading :: proc(data: rawptr) {
 	}
 	delete(loading.paths)
 	for directory in loading.directories {
-		delete(directory)
+		delete(directory.path)
 	}
 	delete(loading.directories)
 	free(loading)

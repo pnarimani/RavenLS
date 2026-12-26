@@ -65,6 +65,9 @@ offer_other_packages :: proc(c: ^Completer) {
 	found := index.search_importable(c.ctx.view.index, query, &c.ctx.cancellation, context.temp_allocator)
 	c.is_incomplete ||= len(found) == MAX_FOUND
 	for &declaration in found {
+		if !request.compiles_here(c.ctx, &declaration) {
+			continue
+		}
 		pkg := &declaration.pkg
 		access, is_known := accesses[pkg.directory]
 		if !is_known {
@@ -150,7 +153,7 @@ deprecated_penalty :: proc(declaration: ^index.Declaration) -> i32 {
 @(private = "file")
 offer_packages :: proc(c: ^Completer) {
 	for &pkg in index.packages(c.ctx.view.index, c.prefix, context.temp_allocator) {
-		if !is_importable(c, &pkg) {
+		if !is_importable(c, &pkg) || !request.is_package_compiled_here(c.ctx, pkg.directory) {
 			continue
 		}
 		access := access_to(c, &pkg)
@@ -198,7 +201,7 @@ offer_declarations :: proc(c: ^Completer, pkg: ^index.Package, access: Access, e
 	penalty := i32(OUT_OF_THE_WAY_PENALTY) if is_out_of_the_way(access) else 0
 	declarations := index.declarations_in_package(c.ctx.view.index, pkg.directory, context.temp_allocator)
 	for &declaration in declarations {
-		if declaration.kind not_in kinds || declaration.flags & UNUSABLE != {} {
+		if declaration.kind not_in kinds || declaration.flags & UNUSABLE != {} || !request.compiles_here(c.ctx, &declaration) {
 			continue
 		}
 		offer(c, {

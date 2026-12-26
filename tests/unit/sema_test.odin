@@ -34,7 +34,8 @@ locations_outlive_the_file_they_point_into :: proc(t: ^testing.T) {
 	uri := workspace.uri_from_path("/game/main.odin")
 	file := syntax.create(&files, "/game/main.odin", 1, "package game\n", uri)
 	client: lsp.Client
-	ctx := request.Context{client = &client}
+	shared := request.Shared{client = &client}
+	ctx := request.Context{shared = &shared}
 	location := request.location_of(&ctx, file, 0, 7)
 	syntax.release(file)
 	reused := syntax.create(&files, "/another/path.odin", 1, "package other\n", "file:///another/path.odin")

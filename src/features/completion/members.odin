@@ -191,6 +191,9 @@ offer_variants :: proc(c: ^Completer, type: ^sema.Type) {
 		offer(c, {label = "?", kind = .Operator})
 	}
 	for variant, i in variants {
+		if !is_nameable(variant) {
+			continue
+		}
 		name := type_in_code(c, variant)
 		offer(c, {label = strings.concatenate({"(", name, ")"}), kind = .Struct, order = i32(i)})
 	}

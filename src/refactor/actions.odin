@@ -89,7 +89,7 @@ read_data :: proc(ctx: ^request.Context, value: json.Value) -> (data: Action_Dat
 	if file == nil || version_of(ctx, data.path) != data.version || data.start < 0 || data.end > len(file.text) || data.start > data.end {
 		return data, false
 	}
-	ctx.file = syntax.retain(file)
+	ctx.file = request.keep(ctx, file)
 	return data, true
 }
 
