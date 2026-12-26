@@ -2,6 +2,7 @@ package check
 
 import "../compiler"
 import "../syntax"
+import "../trace"
 import "../workspace"
 import "core:fmt"
 import "core:os"
@@ -10,6 +11,7 @@ import "core:strings"
 
 @(private)
 compile :: proc(job: ^Job) {
+	trace.name_thread("compiler")
 	context.allocator = job.heap
 	slot := &job.interruption.slot
 	tool: compiler.Compiler

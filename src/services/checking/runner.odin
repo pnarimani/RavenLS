@@ -278,6 +278,7 @@ prepare_check :: proc(runner: ^Runner, view: ^snapshot.View, check: compiler.Che
 
 @(private = "file")
 run_compiler :: proc(started: ^Started) {
+	trace.name_thread("compiler")
 	trace.zone("checking: run compiler")
 	started.outcome = compiler.run_program(started.run.slot, started.prepared.program, compiler.CHECK_LIMITS, runtime.heap_allocator())
 }

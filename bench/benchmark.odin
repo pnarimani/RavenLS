@@ -55,7 +55,7 @@ next_sample :: proc(recorder: ^Recorder) -> bool {
 }
 
 begin :: proc(recorder: ^Recorder) {
-	trace.begin("sample")
+	trace.begin("sample" if recorder.skipped >= WARMUP_COUNT else "warm-up")
 	recorder.started = time.tick_now()
 }
 

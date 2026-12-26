@@ -4,6 +4,7 @@ import "../../service"
 import "../../snapshot"
 import "../../syntax"
 import "../../threads"
+import "../../trace"
 import "../../workspace"
 import "core:fmt"
 import "core:strings"
@@ -148,6 +149,7 @@ want_refresh :: proc(refreshing: ^Refreshing) {
 
 @(private = "file")
 send_refreshes :: proc(refreshing: ^Refreshing) {
+	trace.name_thread("refresher")
 	context.allocator = refreshing.host.allocator
 	threads.set_urgency(.Background)
 	sent: time.Tick
