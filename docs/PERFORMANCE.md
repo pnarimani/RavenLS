@@ -75,6 +75,6 @@ In a trace, `idle` is a thread without work. Names that end in `µs` are waits t
 | `bin/trace-report edit.spall --only textDocument/completion --frame p99 --against typical` | What a slow frame does that a typical one does not |
 | `bin/trace-report after.spall --against before.spall` | What a change to the code made faster or slower |
 
-`ms` is the time of a zone with the zones inside it, and `self` without them. Threads with the same name are added up, so they can take more than 100 %. `= 121` is a count. Frames during which the trace was being written, warm-ups of benchmarks and `idle` are left out. `--help` lists the other options.
+`ms` is the time of a zone with the zones inside it, and `self` without them. Threads with the same name are added up, so they can take more than 100 %. `= 121` is a count. Frames during which the trace was being written and `idle` are left out. `--help` lists the other options.
 
 Zones are added with `trace.zone("area: what", detail)` from [`src/trace`](../src/trace/trace.odin). Give one only to work that takes about a microsecond or more, and count smaller work with `trace.note`.

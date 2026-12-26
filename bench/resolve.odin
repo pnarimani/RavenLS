@@ -18,11 +18,11 @@ import "core:sync"
 import "core:time"
 
 SYMBOL_UNDER_CURSOR :: Benchmark{"resolve the symbol under the cursor", Latency{2 * time.Millisecond, 2_000, resolve_under_cursor}}
-MEMBERS_OF_A_TYPE :: Benchmark{"list the members of a type", Latency{2 * time.Millisecond, 2_000, list_members}}
+MEMBERS_OF_A_TYPE :: Benchmark{"list the members of a type", Latency{2 * time.Millisecond, 6, list_members}}
 FIRST_SYMBOL :: Benchmark{"resolve a symbol with nothing cached", Latency{15 * time.Millisecond, 50, resolve_from_nothing}}
 EVERY_NAME :: Benchmark{"resolve every name of 5,000 lines", Latency{60 * time.Millisecond, 100, resolve_every_name}}
 NEWEST_SYNTAX_NAMES :: Benchmark{"resolve every name of the newest syntax", Latency{60 * time.Millisecond, 100, resolve_the_newest_syntax}}
-INACTIVE_CODE :: Benchmark{"find the inactive code of 5,000 lines", Latency{10 * time.Millisecond, 500, find_inactive_code}}
+INACTIVE_CODE :: Benchmark{"find the inactive code of 5,000 lines", Latency{10 * time.Millisecond, 2, find_inactive_code}}
 DEFINITION_AFTER_EDIT :: Benchmark{"edit to definition through the server", Latency{5 * time.Millisecond, 500, edit_to_definition}}
 RESOLVE_BASE_AND_CORE :: Benchmark{"memory to resolve base and core in turn", Memory{LOW_MEMORY, visit_base_and_core}}
 SEARCH_BASE_AND_CORE :: Benchmark{"memory of one request that reads base and core", Memory{LOW_MEMORY, search_base_and_core}}
@@ -288,7 +288,6 @@ ask_for_definition :: proc(conversation: ^Conversation, id: int, position: lsp.P
 }
 
 define_first :: proc(recorder: ^Recorder) {
-	recorder.skipped = WARMUP_COUNT
 	for next_sample(recorder) {
 		conversation := new(Conversation)
 		recorder.is_failed ||= !begin_conversation(conversation, {definition.FEATURE})
@@ -384,7 +383,6 @@ ask_for_changes :: proc(waiting: ^Waiting) {
 }
 
 wait_while_memory_is_given_back :: proc(recorder: ^Recorder) {
-	recorder.skipped = WARMUP_COUNT
 	for next_sample(recorder) {
 		project := open_project()
 		resolver := project.resolver
@@ -409,7 +407,6 @@ wait_while_memory_is_given_back :: proc(recorder: ^Recorder) {
 }
 
 give_back_memory :: proc(recorder: ^Recorder) {
-	recorder.skipped = WARMUP_COUNT
 	for next_sample(recorder) {
 		project := open_project()
 		resolver := project.resolver

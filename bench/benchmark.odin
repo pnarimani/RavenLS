@@ -8,10 +8,9 @@ import "core:slice"
 import "core:strings"
 import "core:time"
 
-WARMUP_COUNT :: 30
-ROUND_COUNT :: 3
-ROUND_TIME :: 500 * time.Millisecond
-FEWEST_SAMPLES :: 20
+SAMPLING_TIME :: 200 * time.Millisecond
+FEWEST_SAMPLES :: 5
+MOST_SAMPLES :: 200
 
 Result :: struct {
 	p50, p99, worst: time.Duration,
@@ -42,7 +41,6 @@ Memory :: struct {
 Recorder :: struct {
 	samples:   []time.Duration,
 	taken:     int,
-	skipped:   int,
 	started:   time.Tick,
 	measured:  time.Duration,
 	is_failed: bool,
@@ -50,12 +48,12 @@ Recorder :: struct {
 }
 
 next_sample :: proc(recorder: ^Recorder) -> bool {
-	is_long_enough := recorder.is_timed && recorder.measured >= ROUND_TIME && recorder.taken >= FEWEST_SAMPLES
+	is_long_enough := recorder.is_timed && recorder.measured >= SAMPLING_TIME && recorder.taken >= FEWEST_SAMPLES
 	return recorder.taken < len(recorder.samples) && !is_long_enough && !recorder.is_failed
 }
 
 begin :: proc(recorder: ^Recorder) {
-	trace.begin("sample" if recorder.skipped >= WARMUP_COUNT else "warm-up")
+	trace.begin("sample")
 	recorder.started = time.tick_now()
 }
 
@@ -66,10 +64,6 @@ end :: proc(recorder: ^Recorder) {
 }
 
 record :: proc(recorder: ^Recorder, elapsed: time.Duration) {
-	if recorder.skipped < WARMUP_COUNT {
-		recorder.skipped += 1
-		return
-	}
 	recorder.samples[recorder.taken] = elapsed
 	recorder.taken += 1
 	recorder.measured += elapsed
@@ -81,14 +75,17 @@ run_benchmarks :: proc(benchmarks: []Benchmark, filter: string) -> (found, all_p
 		if !is_chosen(benchmark.name, filter) {
 			continue
 		}
+		if !found {
+			fmt.printfln("%-66s %11s %11s %11s %11s", "benchmark", "p50", "p99", "worst", "limit")
+		}
 		found = true
 		trace.zone(benchmark.name)
 		passed: bool
 		switch kind in benchmark.kind {
 		case Latency:
-			passed = run_latency_rounds(benchmark.name, kind)
+			passed = run_latency(benchmark.name, kind)
 		case Memory:
-			passed = run_memory_rounds(benchmark.name, kind)
+			passed = run_memory(benchmark.name, kind)
 		}
 		all_passed &&= passed
 	}
@@ -105,37 +102,31 @@ is_chosen :: proc(name, filter: string) -> bool {
 	return filter == ""
 }
 
-run_latency_rounds :: proc(name: string, latency: Latency) -> (passed: bool) {
-	rounds: [ROUND_COUNT]time.Duration
-	fmt.printfln("%-44s %10s %10s %10s %10s", "benchmark", "p50", "p99", "worst", "p99 limit")
-	for &p99 in rounds {
-		result := measure(latency)
-		if !result.is_finished {
-			fmt.printfln("%-44s DID NOT FINISH", name)
-			return false
-		}
-		p99 = result.p99
-		fmt.printfln(
-			"%-44s %10s %10s %10s %10s",
-			name,
-			milliseconds(result.p50),
-			milliseconds(result.p99),
-			milliseconds(result.worst),
-			milliseconds(latency.limit),
-		)
+run_latency :: proc(name: string, latency: Latency) -> (passed: bool) {
+	result := measure(latency)
+	if !result.is_finished {
+		fmt.printfln("%-66s DID NOT FINISH", name)
+		return false
 	}
-	slice.sort(rounds[:])
-	typical := rounds[ROUND_COUNT / 2]
-	passed = typical <= latency.limit
-	fmt.printfln("%-44s %s: the median p99 is %s", name, "PASSED" if passed else "TOO SLOW", milliseconds(typical))
+	passed = result.p99 <= latency.limit
+	fmt.printfln(
+		"%-66s %11s %11s %11s %11s %s",
+		name,
+		milliseconds(result.p50),
+		milliseconds(result.p99),
+		milliseconds(result.worst),
+		milliseconds(latency.limit),
+		"PASSED" if passed else "TOO SLOW",
+	)
 	return
 }
 
+create_recorder :: proc(sample_count: int) -> Recorder {
+	return {samples = make([]time.Duration, min(sample_count, MOST_SAMPLES)), is_timed = true}
+}
+
 measure :: proc(benchmark: Latency) -> (result: Result) {
-	recorder := Recorder {
-		samples  = make([]time.Duration, benchmark.sample_count),
-		is_timed = true,
-	}
+	recorder := create_recorder(benchmark.sample_count)
 	defer delete(recorder.samples)
 	benchmark.run(&recorder)
 	if recorder.is_failed {

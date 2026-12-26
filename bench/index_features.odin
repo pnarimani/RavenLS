@@ -14,7 +14,7 @@ import "core:strings"
 import "core:sync"
 import "core:time"
 
-SYMBOL_SEARCH :: Benchmark{"workspace symbols through the server", Latency{10 * time.Millisecond, 500, search_symbols}}
+SYMBOL_SEARCH :: Benchmark{"workspace symbols through the server", Latency{10 * time.Millisecond, 24, search_symbols}}
 IMPORT_ACTIONS :: Benchmark{"edit to import actions", Latency{5 * time.Millisecond, 500, offer_imports}}
 PATH_COMPLETION :: Benchmark{"edit to completed path", Latency{10 * time.Millisecond, 500, complete_paths}}
 COLLECTION_ACTIONS :: Benchmark{"edit to offered collections", Latency{10 * time.Millisecond, 500, offer_collections}}

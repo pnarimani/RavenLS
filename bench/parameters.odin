@@ -179,8 +179,8 @@ change_a_parameter :: proc(recorder: ^Recorder) {
 	defer testkit.remove_directory(directory)
 	client := start_indexed_editor(directory)
 	defer testkit.disconnect(client)
-	recorder.skipped = WARMUP_COUNT
 	for i := 0; next_sample(recorder); i += 1 {
+		testkit.change_document(client, "shared/shared.odin", strings.concatenate({declaration, fmt.tprintf("\ntyped_%d :: 1\n", i)}, context.temp_allocator))
 		begin(recorder)
 		is_changed: bool
 		if i % 2 == 0 {

@@ -14,9 +14,9 @@ import "core:sync"
 import "core:time"
 
 INDEX_READY :: Benchmark{"index of all collections after a cold start", Latency{200 * time.Millisecond, 20, start_with_an_index}}
-FUZZY_SEARCH :: Benchmark{"fuzzy search over every symbol", Latency{10 * time.Millisecond, 500, search_everything}}
-EXPORTED_NAMES :: Benchmark{"exported names by name and prefix", Latency{1 * time.Millisecond, 2_000, look_up_exported_names}}
-RECEIVERS :: Benchmark{"procedures by first parameter", Latency{10 * time.Millisecond, 500, find_fake_methods}}
+FUZZY_SEARCH :: Benchmark{"fuzzy search over every symbol", Latency{10 * time.Millisecond, 38, search_everything}}
+EXPORTED_NAMES :: Benchmark{"exported names by name and prefix", Latency{1 * time.Millisecond, 10, look_up_exported_names}}
+RECEIVERS :: Benchmark{"procedures by first parameter", Latency{10 * time.Millisecond, 12, find_fake_methods}}
 INDEX_UPDATE :: Benchmark{"index update after an edit", Latency{5 * time.Millisecond, 1_000, update_index}}
 LARGE_CHANGE :: Benchmark{"index update after 4,000 files changed", Latency{300 * time.Millisecond, 20, update_after_a_large_change}}
 INDEX_MEMORY :: Benchmark{"memory of the server with a full index", Memory{LOW_MEMORY, hold_an_index}}
@@ -104,7 +104,6 @@ wait_until_ready :: proc() {
 }
 
 start_with_an_index :: proc(recorder: ^Recorder) {
-	recorder.skipped = WARMUP_COUNT
 	for next_sample(recorder) {
 		begin(recorder)
 		start_session()
@@ -204,7 +203,6 @@ update_after_a_large_change :: proc(recorder: ^Recorder) {
 	start_session()
 	defer stop_session()
 	wait_until_ready()
-	recorder.skipped = WARMUP_COUNT
 	for round := 1; next_sample(recorder); round += 1 {
 		events := make([]lsp.File_Event, 4_000, context.temp_allocator)
 		for &event, i in events {

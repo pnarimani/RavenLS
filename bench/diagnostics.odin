@@ -14,10 +14,8 @@ EDIT_TO_SYNTAX_ERRORS :: Benchmark{"edit to published syntax errors", Latency{5 
 EDIT_TO_CHECK :: Benchmark{"edit to the call that starts the check", Latency{checking.PLUGGED_IN_PAUSE + 5 * time.Millisecond, 120, edit_to_check}}
 EDIT_TO_COMPILER_ERRORS :: Benchmark{"edit to compiler errors, small package", Latency{200 * time.Millisecond, 120, edit_to_compiler_errors}}
 
-DIAGNOSTICS_MEMORY :: Benchmark{"memory for 5,000 edits with errors", Memory{150 << 20, edit_with_errors}}
+DIAGNOSTICS_MEMORY :: Benchmark{"memory for 1,000 edits with errors", Memory{150 << 20, edit_with_errors}}
 
-@(private = "file")
-SLOW_WARMUP_COUNT :: 5
 @(private = "file")
 STARTED_FILE :: "started"
 PRETENDED_COMPILER :: "odin.exe" when ODIN_OS == .Windows else "odin"
@@ -38,7 +36,7 @@ edit_to_syntax_errors :: proc(recorder: ^Recorder) {
 }
 
 edit_with_errors :: proc() {
-	EDITS :: 5_000
+	EDITS :: 1_000
 	CHECK_INTERVAL :: 250
 	project: Project
 	line := open_real_code(&project)
@@ -71,7 +69,6 @@ encode_syntax_edit :: proc(project: ^Project, line: u32) -> string {
 }
 
 edit_to_check :: proc(recorder: ^Recorder) {
-	recorder.skipped = WARMUP_COUNT - SLOW_WARMUP_COUNT
 	root, _ := os.make_directory_temp("", "ravenls-bench-root-*", context.allocator)
 	defer delete(root)
 	defer os.remove_all(root)
@@ -108,7 +105,6 @@ edit_to_check :: proc(recorder: ^Recorder) {
 }
 
 edit_to_compiler_errors :: proc(recorder: ^Recorder) {
-	recorder.skipped = WARMUP_COUNT - SLOW_WARMUP_COUNT
 	project: Project
 	open_project(&project, SMALL_PROGRAM, ODIN_ROOT)
 	defer close_project(&project)

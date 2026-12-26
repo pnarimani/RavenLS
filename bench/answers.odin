@@ -222,21 +222,25 @@ edit_and_ask :: proc(recorder: ^Recorder, conversation: ^Conversation, method: s
 	cursor := position_of(code, offset)
 	edited := position_of(code, strings.last_index(code, "\tother := table"))
 	for version := 1; next_sample(recorder); version += 1 {
-		is_insertion := version % 2 == 1
-		change := lsp.Content_Change {
-			range = lsp.Range{edited, {edited.line, 0 if is_insertion else 1}},
-			text  = "\t" if is_insertion else "",
-		}
-		edit := lsp.encode_notification("textDocument/didChange", lsp.Did_Change_Params{{conversation.uri, version}, {change}}, context.temp_allocator)
 		found := conversation.answers.count
 		begin(recorder)
-		server.post(conversation.running, edit)
+		type_tab(conversation, edited, version)
 		ask(conversation, version, method, cursor)
 		recorder.is_failed ||= !wait_for_answer(conversation)
 		end(recorder)
 		recorder.is_failed ||= conversation.answers.count == found
 		free_all(context.temp_allocator)
 	}
+}
+
+type_tab :: proc(conversation: ^Conversation, place: lsp.Position, version: int) {
+	is_insertion := version % 2 == 1
+	change := lsp.Content_Change {
+		range = lsp.Range{place, {place.line, 0 if is_insertion else 1}},
+		text  = "\t" if is_insertion else "",
+	}
+	params := lsp.Did_Change_Params{{conversation.uri, version}, {change}}
+	server.post(conversation.running, lsp.encode_notification("textDocument/didChange", params, context.temp_allocator))
 }
 
 ask :: proc(conversation: ^Conversation, id: int, method: string, position: lsp.Position) {

@@ -129,7 +129,6 @@ hover_in_a_skipped_branch :: proc(recorder: ^Recorder) {
 }
 
 hover_first_in_excluded_code :: proc(recorder: ^Recorder) {
-	recorder.skipped = WARMUP_COUNT
 	for next_sample(recorder) {
 		conversation := new(Conversation)
 		uri, code, is_open := open_skipped(conversation, HOVER_IN_FILE)

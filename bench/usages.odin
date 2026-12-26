@@ -52,6 +52,19 @@ position_of :: proc(client: ^testkit.Client, spot: Spot) -> lsp.Position {
 }
 
 @(private = "file")
+type_below :: proc(client: ^testkit.Client, spot: Spot, round: int) {
+	edited := strings.concatenate({spot.code, fmt.tprintf("\ntyped_%d :: 1\n", round)}, context.temp_allocator)
+	testkit.change_document(client, spot.path, edited)
+}
+
+@(private = "file")
+open_at :: proc(client: ^testkit.Client, path, before: string) -> Spot {
+	spot := spot_in(client, path, before)
+	testkit.open_document(client, path, spot.code)
+	return spot
+}
+
+@(private = "file")
 reference_params :: proc(client: ^testkit.Client, spot: Spot) -> lsp.Reference_Params {
 	params := lsp.Reference_Params {
 		text_document = {testkit.uri_in(client, spot.path)},
@@ -124,9 +137,10 @@ find_usages_in_core :: proc(recorder: ^Recorder) {
 	defer testkit.remove_directory(directory)
 	client := start_editor(directory)
 	defer testkit.disconnect(client)
-	params := reference_params(client, spot_in(client, WIDELY_USED_PATH, WIDELY_USED_BEFORE))
-	recorder.skipped = WARMUP_COUNT
-	for next_sample(recorder) {
+	spot := open_at(client, WIDELY_USED_PATH, WIDELY_USED_BEFORE)
+	params := reference_params(client, spot)
+	for i := 0; next_sample(recorder); i += 1 {
+		type_below(client, spot, i)
 		begin(recorder)
 		locations, _ := testkit.request_result(client, "textDocument/references", params, []lsp.Location)
 		end(recorder)
@@ -139,9 +153,10 @@ find_first_usages_in_core :: proc(recorder: ^Recorder) {
 	defer testkit.remove_directory(directory)
 	client := start_editor(directory)
 	defer testkit.disconnect(client)
-	params := reference_params(client, spot_in(client, WIDELY_USED_PATH, WIDELY_USED_BEFORE))
-	recorder.skipped = WARMUP_COUNT
+	spot := open_at(client, WIDELY_USED_PATH, WIDELY_USED_BEFORE)
+	params := reference_params(client, spot)
 	for i := 0; next_sample(recorder); i += 1 {
+		type_below(client, spot, i)
 		params.partial_result_token = lsp.Request_Id(i64(i))
 		begin(recorder)
 		id := testkit.send_request(client, "textDocument/references", params)
@@ -160,9 +175,10 @@ find_usages_of_a_common_word :: proc(recorder: ^Recorder) {
 	defer testkit.remove_directory(directory)
 	client := start_editor(directory)
 	defer testkit.disconnect(client)
-	params := reference_params(client, spot_in(client, "core/c/libc/types.odin", "\nin"))
-	recorder.skipped = WARMUP_COUNT
-	for next_sample(recorder) {
+	spot := open_at(client, "core/c/libc/types.odin", "\nin")
+	params := reference_params(client, spot)
+	for i := 0; next_sample(recorder); i += 1 {
+		type_below(client, spot, i)
 		begin(recorder)
 		locations, _ := testkit.request_result(client, "textDocument/references", params, []lsp.Location)
 		end(recorder)
@@ -184,8 +200,9 @@ rename_in_core :: proc(recorder: ^Recorder) {
 	defer testkit.remove_directory(directory)
 	client := start_editor(directory)
 	defer testkit.disconnect(client)
-	recorder.skipped = WARMUP_COUNT
-	for next_sample(recorder) {
+	spot := open_at(client, WIDELY_USED_PATH, WIDELY_USED_BEFORE)
+	for i := 0; next_sample(recorder); i += 1 {
+		type_below(client, spot, i)
 		begin(recorder)
 		is_renamed := rename_builder(client)
 		end(recorder)
@@ -221,10 +238,10 @@ rename_across_profiles :: proc(recorder: ^Recorder) {
 	}
 	client := start_editor(directory)
 	defer testkit.disconnect(client)
-	spot := spot_in(client, "shared/shared.odin", "\n\t")
+	spot := open_at(client, "shared/shared.odin", "\n\t")
 	params := lsp.Rename_Params{{testkit.uri_in(client, spot.path)}, position_of(client, spot), "total"}
-	recorder.skipped = WARMUP_COUNT
-	for next_sample(recorder) {
+	for i := 0; next_sample(recorder); i += 1 {
+		type_below(client, spot, i)
 		begin(recorder)
 		edit, _ := testkit.request_result(client, "textDocument/rename", params, lsp.Workspace_Edit)
 		end(recorder)

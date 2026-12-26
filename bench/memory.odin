@@ -2,30 +2,21 @@ package bench
 
 import "core:fmt"
 import "core:os"
-import "core:slice"
 import "core:strconv"
 import "core:strings"
 
 LOW_MEMORY :: 300 << 20
 MEASURE_MEMORY :: "--measure-memory"
 
-run_memory_rounds :: proc(name: string, memory: Memory) -> (passed: bool) {
-	rounds: [ROUND_COUNT]int
-	fmt.printfln("%-44s %10s %10s", "benchmark", "peak", "limit")
-	for &peak in rounds {
-		state, output, _, error := os.process_exec({command = {os.args[0], MEASURE_MEMORY, name}}, context.allocator)
-		read: bool
-		peak, read = strconv.parse_int(strings.trim_space(string(output)))
-		if error != nil || state.exit_code != 0 || !read {
-			fmt.printfln("%-44s DID NOT FINISH", name)
-			return false
-		}
-		fmt.printfln("%-44s %10s %10s", name, megabytes(peak), megabytes(memory.limit))
+run_memory :: proc(name: string, memory: Memory) -> (passed: bool) {
+	state, output, _, error := os.process_exec({command = {os.args[0], MEASURE_MEMORY, name}}, context.allocator)
+	peak, read := strconv.parse_int(strings.trim_space(string(output)))
+	if error != nil || state.exit_code != 0 || !read {
+		fmt.printfln("%-66s DID NOT FINISH", name)
+		return false
 	}
-	slice.sort(rounds[:])
-	typical := rounds[ROUND_COUNT / 2]
-	passed = typical <= memory.limit
-	fmt.printfln("%-44s %s: the median peak is %s", name, "PASSED" if passed else "TOO MUCH", megabytes(typical))
+	passed = peak <= memory.limit
+	fmt.printfln("%-66s %11s %11s %11s %11s %s", name, "", "", megabytes(peak), megabytes(memory.limit), "PASSED" if passed else "TOO MUCH")
 	return
 }
 

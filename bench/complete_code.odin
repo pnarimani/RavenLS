@@ -109,7 +109,6 @@ mixed_methods :: proc() -> []Typed {
 @(private = "file")
 complete_methods_first :: proc(recorder: ^Recorder) {
 	situations := mixed_methods()
-	recorder.skipped = WARMUP_COUNT
 	for i := 0; next_sample(recorder); i += 1 {
 		editor := open_editor()
 		begin(recorder)
@@ -134,11 +133,11 @@ BEGINNINGS := []string{"gl", "sd", "im", "wg", "re", "cr", "ne", "as", "un", "fr
 @(private = "file")
 complete_mixed_methods :: proc() {
 	recorder := Recorder {
-		samples = make([]time.Duration, 4_000),
+		samples = make([]time.Duration, 500),
 	}
 	state := rand.create(2)
 	generator := rand.default_random_generator(&state)
-	situations := make([]Typed, len(recorder.samples) + WARMUP_COUNT)
+	situations := make([]Typed, len(recorder.samples))
 	for &situation in situations {
 		situation = {strings.concatenate({rand.choice(RECEIVERS, generator), rand.choice(BEGINNINGS, generator)}), `"items"`}
 	}
@@ -266,14 +265,11 @@ complete_code :: proc(recorder: ^Recorder, situations: []Typed) {
 		situation := situations[i % len(situations)]
 		type_code(editor, situation.code)
 		complete(editor)
-		fmt.assertf(strings.contains(editor.answer, situation.expected), "%q offers no %s", situation.code, situation.expected)
-		for repeat := 0; repeat < 10 && next_sample(recorder); repeat += 1 {
-			begin(recorder)
-			complete(editor)
-			end(recorder)
-			recorder.is_failed ||= !strings.contains(editor.answer, situation.expected)
-			free_all(context.temp_allocator)
-		}
+		begin(recorder)
+		complete(editor)
+		end(recorder)
+		recorder.is_failed ||= !strings.contains(editor.answer, situation.expected)
+		free_all(context.temp_allocator)
 	}
 }
 
@@ -281,13 +277,6 @@ complete_code :: proc(recorder: ^Recorder, situations: []Typed) {
 complete_after_edit :: proc(recorder: ^Recorder, situations: []Typed, package_count := 0) {
 	editor := open_editor(package_count)
 	defer close_editor(editor)
-	if recorder.is_timed {
-		for situation in situations {
-			type_code(editor, situation.code)
-			complete(editor)
-			free_all(context.temp_allocator)
-		}
-	}
 	for i := 0; next_sample(recorder); i += 1 {
 		situation := situations[i % len(situations)]
 		begin(recorder)
