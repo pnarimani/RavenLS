@@ -106,7 +106,7 @@ passing_by_value_reaches_the_calls_of_a_group :: proc(t: ^testing.T) {
 }
 
 @(test)
-passing_by_value_is_refused_when_it_could_change_the_meaning :: proc(t: ^testing.T) {
+passing_by_value_is_not_offered_when_it_could_change_the_meaning :: proc(t: ^testing.T) {
 	PLAYER :: `
 package game
 
@@ -114,14 +114,14 @@ Player :: struct {
 	health: int,
 }
 `
-	testkit.expect_refused_quick_fix(t, PASS_PLAYER, "a call passes 'nil'", PLAYER + `
+	testkit.expect_no_code_action(t, PASS_PLAYER, PLAYER + `
 show :: proc(<|>player: ^Player) {}
 
 run :: proc() {
 	show(nil)
 }
-`, is_indexed = true)
-	testkit.expect_refused_quick_fix(t, PASS_PLAYER, "the procedure writes to something that the argument could be", PLAYER + `
+`)
+	testkit.expect_no_code_action(t, PASS_PLAYER, PLAYER + `
 heal :: proc(<|>player: ^Player, other: ^Player) -> int {
 	other.health = 10
 	return player.health
@@ -131,8 +131,8 @@ run :: proc() {
 	mine: Player
 	_ = heal(&mine, &mine)
 }
-`, is_indexed = true)
-	testkit.expect_refused_quick_fix(t, PASS_PLAYER, "the procedure writes to something that the argument could be", PLAYER + `
+`)
+	testkit.expect_no_code_action(t, PASS_PLAYER, PLAYER + `
 current: Player
 
 heal :: proc(<|>player: ^Player) -> int {
@@ -143,29 +143,29 @@ heal :: proc(<|>player: ^Player) -> int {
 run :: proc() {
 	_ = heal(&current)
 }
-`, is_indexed = true)
-	testkit.expect_refused_quick_fix(t, PASS_PLAYER, "an argument is not a pointer to the type of the parameter", PLAYER + `
+`)
+	testkit.expect_no_code_action(t, PASS_PLAYER, PLAYER + `
 show :: proc(<|>player: ^Player) {}
 
 run :: proc(data: rawptr) {
 	show(data)
 }
-`, is_indexed = true)
-	testkit.expect_refused_quick_fix(t, PASS_PLAYER, "the address of a map entry, which may be nil", PLAYER + `
+`)
+	testkit.expect_no_code_action(t, PASS_PLAYER, PLAYER + `
 show :: proc(<|>player: ^Player) {}
 
 run :: proc(players: map[int]Player) {
 	players := players
 	show(&players[0])
 }
-`, is_indexed = true)
-	testkit.expect_refused_quick_fix(t, PASS_PLAYER, "two members of a procedure group would take the same arguments", PLAYER + `
+`)
+	testkit.expect_no_code_action(t, PASS_PLAYER, PLAYER + `
 show :: proc{show_pointer, show_value}
 
 show_pointer :: proc(<|>player: ^Player) {}
 
 show_value :: proc(player: Player) {}
-`, is_indexed = true)
+`)
 }
 
 @(test)

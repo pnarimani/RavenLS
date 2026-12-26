@@ -1,16 +1,11 @@
 package readonly_pointers
 
-import "../../callers"
 import "../../lsp"
 import "../../pointer_parameters"
 import "../../refactor"
 import "../../request"
-import "../../syntax"
 import "../../usages"
 import "core:fmt"
-import "core:odin/ast"
-import "core:slice"
-import "core:strings"
 
 FEATURE := request.Feature {
 	code_actions = {offer = offer, resolve = resolve, kinds = KINDS},
@@ -21,13 +16,6 @@ KINDS := []string{lsp.QUICK_FIX}
 
 @(private = "file")
 ACTION :: "pass_by_value"
-
-@(private)
-Change :: struct {
-	using callers: callers.Callers,
-	at:            int,
-	name:          string,
-}
 
 @(private = "file")
 offer :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> []lsp.Code_Action {
@@ -51,12 +39,8 @@ offer :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> []lsp.Co
 			append(&actions, action)
 			continue
 		}
-		change := new(Change)
-		if !plan_change(change, &search, finding) {
-			continue
-		}
-		if change.reason != "" {
-			refactor.append_disabled(ctx, &actions, title, lsp.QUICK_FIX, change.reason)
+		change := new(pointer_parameters.Change)
+		if !pointer_parameters.plan(change, &search, finding) || change.reason != "" {
 			continue
 		}
 		action.edit = refactor.workspace_edit(ctx, &change.plan)
@@ -79,8 +63,8 @@ resolve :: proc(ctx: ^request.Context, action: lsp.Code_Action) -> lsp.Code_Acti
 		if finding.start != data.start || finding.end != data.end || title_of(finding) != action.title {
 			continue
 		}
-		change := new(Change)
-		if !plan_change(change, &search, finding) {
+		change := new(pointer_parameters.Change)
+		if !pointer_parameters.plan(change, &search, finding) {
 			return action
 		}
 		if change.reason != "" {
@@ -91,7 +75,7 @@ resolve :: proc(ctx: ^request.Context, action: lsp.Code_Action) -> lsp.Code_Acti
 		resolved.edit = refactor.workspace_edit(ctx, &change.plan)
 		return resolved
 	}
-	if !request.is_cancelled(ctx) {
+	if !request.is_cancelled(ctx) && !ctx.needs_turn {
 		request.fail(ctx, .Request_Failed, "this warning is no longer here")
 	}
 	return action
@@ -111,68 +95,4 @@ findings_at :: proc(search: ^usages.Search, start, end: int) -> []pointer_parame
 		}
 	}
 	return touched[:]
-}
-
-@(private = "file")
-plan_change :: proc(change: ^Change, search: ^usages.Search, finding: pointer_parameters.Finding) -> (is_planned: bool) {
-	ctx := search.ctx
-	refactor.begin(&change.plan, search)
-	change.name = finding.name
-	subject, is_known := usages.subject_at(search, ctx.file, finding.procedure)
-	procedure, is_found := procedure_of(ctx.file, finding.parameter)
-	if !is_known || !is_found {
-		refactor.refusef(change, "the usages of '%s' cannot be found", finding.name)
-		return true
-	}
-	change.subject = subject
-	if subject.reach != .File && !request.take_turn(ctx) {
-		return false
-	}
-	change.at = -1
-	change.signature = slice.clone(procedure.parameters)
-	for &parameter, i in change.signature {
-		parameter.name = strings.clone(parameter.name)
-		if parameter.ident != nil && parameter.ident.pos.offset == finding.parameter {
-			change.at = i
-		}
-	}
-	if change.at < 0 {
-		refactor.refusef(change, "the parameter '%s' cannot be read", finding.name)
-		return true
-	}
-	if callers.gather(change) && callers.for_each_file(change, change, change_file) {
-		callers.watch_calls(change)
-		if !request.is_cancelled(ctx) {
-			refactor.check(&change.plan)
-		}
-	}
-	return !request.is_cancelled(ctx)
-}
-
-@(private = "file")
-procedure_of :: proc(file: ^syntax.File, parameter: int) -> (procedure: callers.Procedure, ok: bool) {
-	path := refactor.path_around(file, parameter, parameter)
-	#reverse for node, i in path {
-		if _, is_literal := node.derived.(^ast.Proc_Lit); is_literal {
-			procedure, _ = callers.procedure_at(path, i) or_return
-			return procedure, true
-		}
-	}
-	return
-}
-
-@(private = "file")
-change_file :: proc(change: ^Change, work: ^callers.File_Work, data: ^Change) {
-	for declaration in work.declarations {
-		change_declaration(change, work, declaration)
-		if change.reason != "" {
-			return
-		}
-	}
-	for call in work.calls {
-		change_call(change, work, call)
-		if change.reason != "" {
-			return
-		}
-	}
 }

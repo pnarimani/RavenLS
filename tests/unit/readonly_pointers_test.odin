@@ -317,7 +317,7 @@ appended :: proc(player: ^Player, players: ^[dynamic]^Player) {
 }
 
 @(test)
-writes_to_something_else_are_no_writes :: proc(t: ^testing.T) {
+a_write_to_something_else_counts_once_the_value_is_read_after_it :: proc(t: ^testing.T) {
 	expect_readonly_pointers(t, `
 package main
 
@@ -346,30 +346,38 @@ dereferenced :: proc(<warning: passed as 'Node'|node: ^Node|>) {
 }
 
 sliced :: proc(<warning: passed as 'Node'|node: ^Node|>) {
-	node.slice[0] = 1
 	use(&node.slice[0])
 }
 
-grown :: proc(<warning: passed as 'Node'|node: ^Node|>) {
-	node.items[0] = 1
+pointed :: proc(<warning: passed as 'Node'|node: ^Node|>) {
+	node.many[0] = node.value
+}
+
+through_using :: proc(<warning: passed as 'Held'|held: ^Held|>) {
+	held.value = 1
+}
+
+linked_and_read :: proc(node: ^Node) -> int {
+	node.next.value = 1
+	return node.value
+}
+
+sliced_and_read :: proc(node: ^Node) -> int {
+	use(&node.slice[0])
+	return node.value
+}
+
+grown :: proc(node: ^Node) {
 	for &item in node.items {
 		item = 1
 	}
 }
 
-pointed :: proc(<warning: passed as 'Node'|node: ^Node|>) {
-	node.many[0] = 1
-}
-
-elements :: proc(<warning: passed as '[]int'|values: ^[]int|>) {
+elements :: proc(values: ^[]int) {
 	values[0] = 1
 	for &value in values {
 		value = 1
 	}
-}
-
-through_using :: proc(<warning: passed as 'Held'|held: ^Held|>) {
-	held.value = 1
 }
 `)
 }
@@ -389,7 +397,7 @@ Player :: struct {
 assigned :: proc(player: ^Player) {}
 passed :: proc(player: ^Player) {}
 stored :: proc(player: ^Player) {}
-aliased :: proc(player: ^Player) {}
+aliased :: proc(<warning: passed as 'Player'|player: ^Player|>) {}
 grouped :: proc(player: ^Player) {}
 
 group :: proc{grouped}

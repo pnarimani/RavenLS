@@ -76,9 +76,9 @@ wait_until :: proc(condition: proc(arg: $T) -> bool, arg: T, loc := #caller_loca
 wait_for :: proc{wait_for_signal, wait_for_handle}
 
 wait_for_signal :: proc(signal: ^Signal, timeout: f32 = 0, loc := #caller_location) -> (fired: bool) {
-	times_fired, before := &signal.times_fired, signal.times_fired
+	times_fired := signal.times_fired
 	pause(loc)
-	return times_fired^ != before
+	return signal.times_fired != times_fired
 }
 
 wait_for_handle :: proc(handle: Handle, loc := #caller_location) {

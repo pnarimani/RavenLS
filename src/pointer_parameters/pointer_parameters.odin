@@ -9,14 +9,15 @@ import "core:fmt"
 import "core:odin/ast"
 import "core:os"
 import "core:slice"
+import "core:strings"
 
 Finding :: struct {
 	start, end: int,
 	message:    string,
+	path:       string,
 	name:       string,
 	procedure:  int,
 	parameter:  int,
-	index:      int,
 }
 
 find :: proc(search: ^usages.Search, file: ^syntax.File, start := 0, end := max(int), stop: ^cancellation.Token = nil) -> []Finding {
@@ -25,17 +26,16 @@ find :: proc(search: ^usages.Search, file: ^syntax.File, start := 0, end := max(
 	}
 	candidates := candidates_in(usages.session_for(search, file), file, start, end)
 	findings := make([dynamic]Finding, 0, len(candidates))
-	given := make(map[int]Given)
+	analysis := new_analysis(search)
 	for candidate in candidates {
 		if stop != nil && cancellation.is_cancelled(stop) {
 			return nil
 		}
-		outside, is_known := given[candidate.procedure]
-		if !is_known {
-			outside = given_from_outside(search, file, candidate.procedure)
-			given[candidate.procedure] = outside
+		change := new(Change)
+		if !plan(change, search, candidate, analysis) {
+			return nil
 		}
-		if !outside.is_fixed && !slice.contains(outside.needed, candidate.index) {
+		if change.reason == "" {
 			append(&findings, candidate)
 		}
 	}
@@ -155,9 +155,7 @@ has_syntax_error :: proc(file: ^syntax.File, declaration: ^ast.Value_Decl) -> bo
 
 @(private = "file")
 judge :: proc(search: ^Candidates, declaration: ^ast.Value_Decl, literal: ^ast.Proc_Lit, procedure: ^ast.Ident) {
-	index := -1
 	for field in literal.type.params.list {
-		index += len(field.names)
 		if field.type == nil || field.default_value != nil || .Using in field.flags {
 			continue
 		}
@@ -165,7 +163,7 @@ judge :: proc(search: ^Candidates, declaration: ^ast.Value_Decl, literal: ^ast.P
 		if !is_pointer || pointer.elem == nil || declares_a_type(pointer.elem) {
 			continue
 		}
-		for expression, i in field.names {
+		for expression in field.names {
 			name, is_named := expression.derived.(^ast.Ident)
 			if !is_named || name.name == "_" || name.pos.offset > search.end || field.type.end.offset < search.start {
 				continue
@@ -181,10 +179,10 @@ judge :: proc(search: ^Candidates, declaration: ^ast.Value_Decl, literal: ^ast.P
 				start     = name.pos.offset,
 				end       = field.type.end.offset if len(field.names) == 1 else name.end.offset,
 				message   = fmt.aprintf("'%s' is only read, so it can be passed as '%s'", name.name, element),
-				name      = name.name,
+				path      = strings.clone(search.file.path),
+				name      = strings.clone(name.name),
 				procedure = procedure.pos.offset,
 				parameter = name.pos.offset,
-				index     = index - len(field.names) + 1 + i,
 			})
 		}
 	}

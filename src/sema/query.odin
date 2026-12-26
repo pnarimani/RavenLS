@@ -284,6 +284,14 @@ agreement_of_value :: proc(c: ^Program, type, target: ^Type, value: Value = nil)
 	return .None
 }
 
+is_subtype_of :: proc(session: ^Session, source, target: ^Type) -> bool {
+	return is_subtype(program_of(session), source, target)
+}
+
+size_of_values :: proc(session: ^Session, type: ^Type) -> (size: i64, ok: bool) {
+	return size_of_type(program_of(session), type)
+}
+
 is_same_type :: proc(session: ^Session, a, b: ^Type) -> bool {
 	return is_known(a) && is_known(b) && are_identical(program_of(session), a, b)
 }
