@@ -4,6 +4,8 @@ RavenLS finds mistakes in code that uses a coroutine library such as [`co`](http
 
 Set [`warn_about_coroutines`](CONFIG.md#editor) to `false` to switch this off.
 
+Editors show mistakes in open files. [`ravenls check`](CHECK.md) finds them in the whole project.
+
 ## What it finds
 
 A warning is almost always a mistake. A hint is worth a look, but can be fine.

@@ -38,6 +38,11 @@ program_of :: proc(session: ^Session) -> ^Program {
 	return session.program
 }
 
+is_cut_off :: proc(session: ^Session) -> bool {
+	c := session.program
+	return c != nil && c.is_aborted && !c.is_too_deep
+}
+
 @(private)
 budget_of :: proc(session: ^Session) -> int {
 	return room_in(session.cache)

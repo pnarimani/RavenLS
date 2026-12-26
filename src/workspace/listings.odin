@@ -17,6 +17,7 @@ LISTINGS_ARENA_LIMITS :: arenas.Limits {
 Listings :: struct {
 	target:          Target,
 	open_paths:      []string,
+	lone_file:       Lone_File,
 	mutex:           sync.Mutex,
 	directories:     map[string]Listing,
 	siblings:        [dynamic]^Listings,
@@ -25,13 +26,18 @@ Listings :: struct {
 	reference_count: int,
 }
 
+Lone_File :: struct {
+	directory: string,
+	path:      string,
+}
+
 @(private)
 Listing :: struct {
 	stamp: Stamp,
 	files: []string,
 }
 
-create_listings :: proc(pool: ^arenas.Pool, target: Target, open_paths: []string) -> ^Listings {
+create_listings :: proc(pool: ^arenas.Pool, target: Target, open_paths: []string, lone_file := Lone_File{}) -> ^Listings {
 	arena := arenas.acquire(pool)
 	context.allocator = virtual.arena_allocator(arena)
 	listings := new(Listings)
@@ -40,6 +46,7 @@ create_listings :: proc(pool: ^arenas.Pool, target: Target, open_paths: []string
 	for path, i in open_paths {
 		listings.open_paths[i] = strings.clone(path)
 	}
+	listings.lone_file = {strings.clone(lone_file.directory), strings.clone(lone_file.path)}
 	listings.directories = make(map[string]Listing)
 	listings.siblings = make([dynamic]^Listings)
 	listings.arena = arena
@@ -79,6 +86,9 @@ listings_for :: proc(listings: ^Listings, target: Target) -> ^Listings {
 }
 
 package_files :: proc(listings: ^Listings, directory: string) -> []string {
+	if listings.lone_file.path != "" && listings.lone_file.directory == directory {
+		return slice.from_ptr(&listings.lone_file.path, 1)
+	}
 	stamp, _ := stamp_of(directory)
 	sync.guard(&listings.mutex)
 	if listing, is_known := listings.directories[directory]; is_known && listing.stamp == stamp {

@@ -1,6 +1,7 @@
 package checking
 
 import "../../cancellation"
+import "../../compiler"
 import "../../snapshot"
 import "../../syntax"
 import "../../workspace"
@@ -16,7 +17,7 @@ MAX_PACKAGES_PER_PROFILE :: 8
 @(private = "file")
 Found :: struct {
 	files:    [dynamic]^syntax.File,
-	problems: map[string][dynamic]Problem,
+	problems: map[string][dynamic]compiler.Problem,
 }
 
 @(private)
@@ -27,7 +28,7 @@ check_elsewhere :: proc(runner: ^Runner, view: ^snapshot.View) -> Progress {
 	}
 	context.allocator = context.temp_allocator
 	combined := begin_result(runner.checking)
-	found := Found{make([dynamic]^syntax.File), make(map[string][dynamic]Problem)}
+	found := Found{make([dynamic]^syntax.File), make(map[string][dynamic]compiler.Problem)}
 	is_posted := false
 	defer if !is_posted {
 		for file in found.files {
@@ -45,9 +46,9 @@ check_elsewhere :: proc(runner: ^Runner, view: ^snapshot.View) -> Progress {
 			return progress
 		}
 	}
-	files := make([]File_Result, len(found.files), allocator_of(combined))
+	files := make([]compiler.File_Problems, len(found.files), allocator_of(combined))
 	for file, i in found.files {
-		files[i] = {file, is_library(settings, os.dir(file.path)), found.problems[file.path][:]}
+		files[i] = {file, compiler.is_library(settings, os.dir(file.path)), found.problems[file.path][:]}
 	}
 	combined.files = files
 	post_event(runner.checking, {kind = .Checked_Elsewhere, result = combined})
@@ -67,28 +68,36 @@ check_profile :: proc(runner: ^Runner, view: ^snapshot.View, found: ^Found, allo
 		covered := make([]string, 1, allocator_of(result))
 		covered[0] = strings.clone(os.dir(check.single_file) if check.single_file != "" else check.packages[0], allocator_of(result))
 		result.covered = covered
-		stamps := stamps_of(runner, view, result)
+		stamps := stamps_of(runner, view, covered[0])
 
 		check := check
 		if runner.uses_overlay {
 			check.overlay = active_overlay(&runner.overlay)
 		}
-		outcome := run_program(&checking.elsewhere_slot, program_for(runner, view.settings, check), LIMITS, runtime.heap_allocator())
+		settings := view.settings
+		program := compiler.Program {
+			command   = compiler.command_for(runner.tool.path, settings, runner.tool.abilities, check),
+			directory = settings.roots[0] if len(settings.roots) > 0 else "",
+			odin_root = settings.odin_root,
+		}
+		outcome := compiler.run_program(&checking.elsewhere_slot, program, compiler.CHECK_LIMITS, runtime.heap_allocator())
 		defer delete(outcome.output, runtime.heap_allocator())
 		if outcome.ending == .Cancelled {
 			return .Interrupted
 		}
-		report, failure, detail := judge(outcome)
+		report, failure, detail := compiler.judge(outcome)
 		if problem, has_failed := failure.?; has_failed {
 			if problem == .Rejected {
 				show_failure(runner, problem, fmt.aprintf("(%s profile) %s", view.settings.profile, detail), is_of_a_profile = true)
 			}
 			continue
 		}
-		broken := make([dynamic]string)
-		if len(collect_problems(runner, view, &result, report, stamps, &broken)) > 0 {
+		reading := compiler.Reading{&runner.graph, view, runner.uses_overlay, checking.host.client.encoding}
+		collected := compiler.collect_problems(reading, covered, report, stamps, allocator_of(result))
+		if len(collected.outdated) > 0 {
 			return .Interrupted
 		}
+		result.files = collected.files
 		for reported in result.files {
 			merge(found, reported, view.settings.profile, allocator)
 		}
@@ -97,8 +106,19 @@ check_profile :: proc(runner: ^Runner, view: ^snapshot.View, found: ^Found, allo
 }
 
 @(private = "file")
-checks_of :: proc(runner: ^Runner, view: ^snapshot.View) -> []Check {
-	checks := make([dynamic]Check)
+stamps_of :: proc(runner: ^Runner, view: ^snapshot.View, directory: string) -> map[string]workspace.Stamp {
+	stamps := make(map[string]workspace.Stamp, context.temp_allocator)
+	for file in compiler.find_node(&runner.graph, directory).files {
+		if !runner.uses_overlay || snapshot.find_open_file(view, file.path) == nil {
+			stamps[file.path], _ = workspace.stamp_of(file.path)
+		}
+	}
+	return stamps
+}
+
+@(private = "file")
+checks_of :: proc(runner: ^Runner, view: ^snapshot.View) -> []compiler.Check {
+	checks := make([dynamic]compiler.Check)
 	target := view.settings.target
 	for file in view.open_files {
 		if len(checks) == MAX_PACKAGES_PER_PROFILE {
@@ -108,27 +128,27 @@ checks_of :: proc(runner: ^Runner, view: ^snapshot.View) -> []Check {
 			continue
 		}
 		directory := os.dir(file.path)
-		if is_library(view.settings, directory) || !workspace.is_package_file(os.base(file.path), target) {
+		if compiler.is_library(view.settings, directory) || !workspace.is_package_file(os.base(file.path), target) {
 			continue
 		}
-		if !read_header(file.text, target, project = workspace.project_name_of(directory)).is_included {
+		if !compiler.read_header(file.text, target, project = workspace.project_name_of(directory)).is_included {
 			continue
 		}
-		if node := find_node(&runner.graph, directory); node != nil && node.is_script {
-			append(&checks, Check{single_file = file.path})
+		if node := compiler.find_node(&runner.graph, directory); node != nil && node.is_script {
+			append(&checks, compiler.Check{single_file = file.path})
 			continue
 		}
 		if !is_listed(checks[:], directory) {
 			packages := make([]string, 1)
 			packages[0] = directory
-			append(&checks, Check{packages = packages})
+			append(&checks, compiler.Check{packages = packages})
 		}
 	}
 	return checks[:]
 }
 
 @(private = "file")
-is_listed :: proc(checks: []Check, directory: string) -> bool {
+is_listed :: proc(checks: []compiler.Check, directory: string) -> bool {
 	for check in checks {
 		if len(check.packages) > 0 && check.packages[0] == directory {
 			return true
@@ -138,15 +158,15 @@ is_listed :: proc(checks: []Check, directory: string) -> bool {
 }
 
 @(private = "file")
-merge :: proc(found: ^Found, reported: File_Result, profile: string, allocator: runtime.Allocator) {
+merge :: proc(found: ^Found, reported: compiler.File_Problems, profile: string, allocator: runtime.Allocator) {
 	path := reported.file.path
 	if path not_in found.problems {
 		append(&found.files, syntax.retain(reported.file))
-		found.problems[path] = make([dynamic]Problem, allocator)
+		found.problems[path] = make([dynamic]compiler.Problem, allocator)
 	}
 	problems := &found.problems[path]
 	for problem in reported.problems {
-		known: ^Problem
+		known: ^compiler.Problem
 		for &candidate in problems {
 			if is_same_finding(candidate, problem) {
 				known = &candidate

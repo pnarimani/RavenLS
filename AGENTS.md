@@ -24,9 +24,8 @@ Speed comes first, and memory follows the computer. The targets are per server p
 ## Architecture
 
 - Features and services never import each other or `src/server`. They share work only through the immutable `View`.
+- `src/check` is the command `ravenls check`. It works without the server, and shares `src/compiler` and `src/index` with the services.
 - The owner thread alone changes server state, and must never wait or do slow work. Workers answer requests from a `View`.
-- Never keep every syntax tree: all of `core` takes 1.7 GB. Keep trees for open files and packages in use, and use the index for the rest.
-- A cache that outlives a request takes its limit from `src/machine` and can give memory back at any time.
 - Handlers allocate in the arena of their request and free nothing. Never store symbols, types or files beyond the request without holding a reference.
 - Cache by `File.id`, never by address, path or version: those can come back with different content.
 - An unknown symbol or type is normal in half-typed code. Never guess: a change to the user's code is resolved again before it is sent, and refused with a reason if its meaning could change.

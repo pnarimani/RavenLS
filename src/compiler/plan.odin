@@ -1,6 +1,7 @@
-package checking
+package compiler
 
-import "../../snapshot"
+import "../snapshot"
+import "../workspace"
 import "core:os"
 import "core:slice"
 
@@ -34,7 +35,7 @@ next_checks :: proc(graph: ^Graph, view: ^snapshot.View, abilities: Abilities, p
 		if node.state != .Wanted {
 			continue
 		}
-		if !has_work(node) {
+		if !has_work(graph, node) {
 			node.state = .Checked
 			continue
 		}
@@ -58,7 +59,7 @@ next_checks :: proc(graph: ^Graph, view: ^snapshot.View, abilities: Abilities, p
 		}
 		checks := make([dynamic]Check)
 		if urgency == .Script {
-			append(&checks, Check{nodes = nodes[:1], single_file = unchecked_script(nodes[0]).path})
+			append(&checks, Check{nodes = nodes[:1], single_file = unchecked_script(graph, nodes[0]).path})
 			return checks[:]
 		}
 		limit := MAX_PACKAGES_PER_CHECK if .Several_Packages in abilities && !nodes[0].is_alone else 1
@@ -78,26 +79,31 @@ next_checks :: proc(graph: ^Graph, view: ^snapshot.View, abilities: Abilities, p
 	return nil
 }
 
-finish_check :: proc(graph: ^Graph, check: Check, broken_paths: []string) {
+finish_check :: proc(graph: ^Graph, view: ^snapshot.View, check: Check, broken_paths: []string) {
+	if len(broken_paths) == 0 {
+		forget_broken(graph, check)
+	}
 	if check.single_file != "" {
 		if file := find_file(check.nodes[0], check.single_file); file != nil {
 			file.is_checked = true
 		}
 		return
 	}
-	for path in broken_paths {
-		if node := find_node(graph, os.dir(path)); node != nil {
-			if file := find_file(node, path); file != nil {
-				file.is_broken = true
-			}
-		}
-	}
+	mark_broken(graph, view, broken_paths)
+	is_explained := concerns_every_package(view, broken_paths)
 	explains_failure: bool
-	if len(broken_paths) > 0 {
+	if len(broken_paths) > 0 && !is_explained {
 		refresh_tainted(graph)
 		explains_failure = slice.any_of_proc(check.nodes, proc(node: ^Node) -> bool {
 			return node.is_tainted
 		})
+		is_explained = explains_failure
+	}
+	if len(broken_paths) > 0 && !is_explained && len(check.nodes) > 1 {
+		for node in check.nodes {
+			node.is_alone = true
+		}
+		return
 	}
 	for node in check.nodes {
 		if explains_failure && !node.is_tainted {
@@ -108,28 +114,89 @@ finish_check :: proc(graph: ^Graph, check: Check, broken_paths: []string) {
 			continue
 		}
 		node.state = .Checked
-		node.is_package = true
+		node.is_package ||= len(broken_paths) == 0
 		for &file in node.files {
 			file.is_checked = true
 		}
 	}
 }
 
-separate_programs :: proc(graph: ^Graph, view: ^snapshot.View, check: Check, conflicts: []string) -> (any_separated: bool) {
+@(private = "file")
+mark_broken :: proc(graph: ^Graph, view: ^snapshot.View, paths: []string) {
+	for path in paths {
+		if !mark_broken_file(graph, path) {
+			load_libraries(graph, view)
+			mark_broken_file(graph, path)
+		}
+	}
+}
+
+@(private = "file")
+mark_broken_file :: proc(graph: ^Graph, path: string) -> (is_known: bool) {
+	for _, node in graph.nodes {
+		if file := find_file(node, path); file != nil {
+			file.is_broken = true
+			file.is_rejected = !file.is_buildable
+			is_known = true
+		}
+	}
+	return
+}
+
+@(private = "file")
+concerns_every_package :: proc(view: ^snapshot.View, broken_paths: []string) -> bool {
+	runtime, _ := os.join_path({view.settings.odin_root, "base"}, context.temp_allocator)
+	for path in broken_paths {
+		if view.settings.odin_root != "" && workspace.is_inside(path, runtime) {
+			return true
+		}
+	}
+	return false
+}
+
+separate_programs :: proc(graph: ^Graph, view: ^snapshot.View, check: Check, paths: []string) -> (any_separated: bool) {
 	if check.single_file != "" {
 		return
 	}
-	for path in conflicts {
+	for path in paths {
 		node := find_node(graph, os.dir(path))
 		if node == nil || node.is_package || node.is_script || !slice.contains(check.nodes, node) {
 			continue
 		}
-		if holds_saved_programs(graph, view, node) {
+		if holds_programs(saved_programs(graph, view, node)) {
 			node.is_script = true
 			any_separated = true
 		}
 	}
 	return
+}
+
+@(private)
+checked_alone :: proc(graph: ^Graph, broken_paths: []string) -> []string {
+	if graph.checks_closed_programs {
+		return broken_paths
+	}
+	alone := make([dynamic]string, context.temp_allocator)
+	for path in broken_paths {
+		if !holds_closed_file(graph, os.dir(path), broken_paths) {
+			append(&alone, path)
+		}
+	}
+	return alone[:]
+}
+
+@(private = "file")
+holds_closed_file :: proc(graph: ^Graph, directory: string, paths: []string) -> bool {
+	node := find_node(graph, directory)
+	if node == nil {
+		return false
+	}
+	for path in paths {
+		if file := find_file(node, path); file != nil && !file.is_open {
+			return true
+		}
+	}
+	return false
 }
 
 @(private = "file")
@@ -143,7 +210,6 @@ drop_vanished :: proc(nodes: []^Node) -> (any_vanished: bool) {
 	return
 }
 
-@(private)
 has_broken_file :: proc(node: ^Node, broken_paths: []string) -> bool {
 	for path in broken_paths {
 		if os.dir(path) == node.directory {
@@ -165,17 +231,17 @@ urgency_of :: proc(node: ^Node) -> Urgency {
 }
 
 @(private = "file")
-has_work :: proc(node: ^Node) -> bool {
+has_work :: proc(graph: ^Graph, node: ^Node) -> bool {
 	if node.is_script {
-		return unchecked_script(node) != nil
+		return unchecked_script(graph, node) != nil
 	}
 	return takes_part(node)
 }
 
 @(private = "file")
-unchecked_script :: proc(node: ^Node) -> ^Code_File {
+unchecked_script :: proc(graph: ^Graph, node: ^Node) -> ^Code_File {
 	for &file in node.files {
-		if file.is_included && file.is_open && !file.is_checked {
+		if file.is_included && (file.is_open || graph.checks_closed_programs) && !file.is_checked {
 			return &file
 		}
 	}

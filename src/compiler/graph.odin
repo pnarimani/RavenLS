@@ -1,9 +1,9 @@
-package checking
+package compiler
 
-import "../../cancellation"
-import "../../snapshot"
-import "../../syntax"
-import "../../workspace"
+import "../cancellation"
+import "../snapshot"
+import "../syntax"
+import "../workspace"
 import "base:runtime"
 import "core:hash/xxhash"
 import "core:os"
@@ -51,17 +51,19 @@ Code_File :: struct {
 	is_buildable:  bool,
 	is_open:       bool,
 	is_broken:     bool,
+	is_rejected:   bool,
 	is_checked:    bool,
 }
 
 Graph :: struct {
-	nodes:       map[string]^Node,
-	is_complete: bool,
-	is_walking:  bool,
-	walk:        workspace.Package_Walk,
-	last_mark:   int,
-	reader:      workspace.Bulk_Reader,
-	allocator:   runtime.Allocator,
+	nodes:                  map[string]^Node,
+	checks_closed_programs: bool,
+	is_complete:            bool,
+	is_walking:             bool,
+	walk:                   workspace.Package_Walk,
+	last_mark:              int,
+	reader:                 workspace.Bulk_Reader,
+	allocator:              runtime.Allocator,
 }
 
 init_graph :: proc(graph: ^Graph, allocator := context.allocator) {
@@ -123,6 +125,23 @@ want_directory :: proc(graph: ^Graph, view: ^snapshot.View, directory: string) {
 	node := node_at(graph, view, directory)
 	load_node(graph, view, node)
 	want(node)
+}
+
+want_importing :: proc(graph: ^Graph, view: ^snapshot.View, directories, candidates: []string) {
+	for directory in candidates {
+		load_node(graph, view, node_at(graph, view, directory))
+	}
+	load_imported(graph, view)
+	mark := next_mark(graph)
+	for directory in directories {
+		node_at(graph, view, directory).mark = mark
+	}
+	mark_importers(graph, mark)
+	for directory in candidates {
+		if node := find_node(graph, directory); node.mark == mark {
+			want(node)
+		}
+	}
 }
 
 complete_graph :: proc(graph: ^Graph, view: ^snapshot.View, stop: ^cancellation.Token = nil) -> bool {
@@ -221,7 +240,6 @@ fingerprint_of :: proc(code: string) -> u64 {
 	return xxhash.XXH3_64(transmute([]byte)code) if code != "" else FINGERPRINT_OF_NOTHING
 }
 
-@(private)
 is_saved :: proc(view: ^snapshot.View, file: ^syntax.File) -> bool {
 	saved := workspace.load_source(view.sources, file.path)
 	if saved == nil {
@@ -233,13 +251,23 @@ is_saved :: proc(view: ^snapshot.View, file: ^syntax.File) -> bool {
 
 @(private)
 load_imported :: proc(graph: ^Graph, view: ^snapshot.View) {
+	load_every_import(graph, view, false)
+}
+
+@(private)
+load_libraries :: proc(graph: ^Graph, view: ^snapshot.View) {
+	load_every_import(graph, view, true)
+}
+
+@(private = "file")
+load_every_import :: proc(graph: ^Graph, view: ^snapshot.View, with_libraries: bool) {
 	missing := make([dynamic]^Node, context.temp_allocator)
 	for is_growing := true; is_growing; {
 		clear(&missing)
 		for _, node in graph.nodes {
 			for file in node.files {
 				for imported in file.imports {
-					if !imported.is_loaded && !imported.is_library {
+					if !imported.is_loaded && (with_libraries || !imported.is_library) {
 						append(&missing, imported)
 					}
 				}
@@ -308,7 +336,7 @@ refresh_tainted :: proc(graph: ^Graph) {
 
 @(private = "file")
 breaks_the_check :: proc(file: Code_File) -> bool {
-	return file.is_broken && file.is_buildable
+	return file.is_broken && file.is_buildable || file.is_rejected
 }
 
 @(private = "file")
@@ -342,13 +370,11 @@ load_node :: proc(graph: ^Graph, view: ^snapshot.View, node: ^Node) {
 }
 
 @(private)
-holds_saved_programs :: proc(graph: ^Graph, view: ^snapshot.View, node: ^Node) -> bool {
+saved_programs :: proc(graph: ^Graph, view: ^snapshot.View, node: ^Node) -> Programs {
 	Search :: struct {
-		view:         ^snapshot.View,
-		package_name: string,
-		project:      string,
-		is_mixed:     bool,
-		entry_points: int,
+		view:    ^snapshot.View,
+		project: string,
+		seen:    Programs,
 	}
 
 	search := Search {
@@ -359,17 +385,12 @@ holds_saved_programs :: proc(graph: ^Graph, view: ^snapshot.View, node: ^Node) -
 		workspace.visit_in_bulk(&graph.reader, file.path, &search, proc(file: ^syntax.File, search: ^Search) {
 			target := search.view.settings.target
 			header := read_header(file.text, target, context.temp_allocator, search.project)
-			if !header.is_included || !workspace.is_package_file(os.base(file.path), target) {
-				return
+			if workspace.is_package_file(os.base(file.path), target) {
+				count_program(&search.seen, header)
 			}
-			if search.package_name == "" {
-				search.package_name = strings.clone(header.package_name, context.temp_allocator)
-			}
-			search.is_mixed ||= header.package_name != search.package_name
-			search.entry_points += int(header.declares_main)
 		})
 	}
-	return search.is_mixed || search.entry_points > 1
+	return search.seen
 }
 
 @(private = "file")
@@ -561,6 +582,31 @@ mark_imported :: proc(graph: ^Graph, mark: int) {
 					append(&waiting, imported)
 				}
 			}
+		}
+	}
+}
+
+@(private)
+forget_broken :: proc(graph: ^Graph, check: Check) {
+	mark := next_mark(graph)
+	for node in check.nodes {
+		if check.single_file == "" {
+			node.mark = mark
+			continue
+		}
+		if file := find_file(node, check.single_file); file != nil {
+			file.is_broken = false
+			file.is_rejected = false
+			for imported in file.imports {
+				imported.mark = mark
+			}
+		}
+	}
+	mark_imported(graph, mark)
+	for node in marked_nodes(graph, mark) {
+		for &file in node.files {
+			file.is_broken = false
+			file.is_rejected = false
 		}
 	}
 }

@@ -1,5 +1,6 @@
 package checking
 
+import "../../compiler"
 import "../../arenas"
 import "../../cancellation"
 import "../../lsp"
@@ -48,9 +49,9 @@ Checking :: struct {
 	stop:              cancellation.Token,
 	interrupt:         cancellation.Token,
 	has_news:          cancellation.Token,
-	slots:             [PARALLEL_CHECKS]Process_Slot,
-	help_slot:         Process_Slot,
-	elsewhere_slot:    Process_Slot,
+	slots:             [PARALLEL_CHECKS]compiler.Process_Slot,
+	help_slot:         compiler.Process_Slot,
+	elsewhere_slot:    compiler.Process_Slot,
 
 	results:           arenas.Pool,
 	publisher:         ^threads.Thread,
@@ -95,8 +96,8 @@ stop :: proc(data: rawptr) {
 	checking := (^Checking)(data)
 	context.allocator = checking.host.allocator
 	cancellation.cancel(&checking.stop)
-	cancel_process(&checking.help_slot)
-	cancel_process(&checking.elsewhere_slot)
+	compiler.cancel_process(&checking.help_slot)
+	compiler.cancel_process(&checking.elsewhere_slot)
 
 	{
 		sync.guard(&checking.mutex)
@@ -289,7 +290,7 @@ schedule :: proc(checking: ^Checking, view: ^snapshot.View, pause: time.Duration
 	request.view = view
 	request.due = due
 	cancellation.cancel(&checking.has_news)
-	cancel_process(&checking.elsewhere_slot)
+	compiler.cancel_process(&checking.elsewhere_slot)
 	sync.signal(&checking.request_arrived)
 }
 
@@ -297,7 +298,7 @@ schedule :: proc(checking: ^Checking, view: ^snapshot.View, pause: time.Duration
 interrupt :: proc(checking: ^Checking) {
 	cancellation.cancel(&checking.interrupt)
 	for &slot in checking.slots {
-		cancel_process(&slot)
+		compiler.cancel_process(&slot)
 	}
 }
 

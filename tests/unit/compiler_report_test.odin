@@ -1,7 +1,7 @@
 package unit_tests
 
 import "../../src/lsp"
-import "../../src/services/checking"
+import "../../src/compiler"
 import "../testkit"
 import "core:encoding/json"
 import "core:fmt"
@@ -27,17 +27,17 @@ compiler_output :: proc(path: string, source: testkit.Marked_Source, more_lines:
 }
 
 @(private = "file")
-read_problems :: proc(t: ^testing.T, source: testkit.Marked_Source, more_lines: []string = nil, loc := #caller_location) -> []checking.Problem {
-	report, ok := checking.read_report(compiler_output("/game/main.odin", source, more_lines))
+read_problems :: proc(t: ^testing.T, source: testkit.Marked_Source, more_lines: []string = nil, loc := #caller_location) -> []compiler.Problem {
+	report, ok := compiler.read_report(compiler_output("/game/main.odin", source, more_lines))
 	testing.expect(t, ok, "the report is unreadable", loc = loc)
-	problems := make([]checking.Problem, len(report.errors))
-	files := checking.Code_Lookup {
+	problems := make([]compiler.Problem, len(report.errors))
+	files := compiler.Code_Lookup {
 		find = proc(data: rawptr, path: string) -> (code: string, ok: bool) {
 			return "package game\n\nheal :: proc() {}\n", path == "/game/größe (1)/player.odin"
 		},
 	}
 	for reported, i in report.errors {
-		problems[i] = checking.problem_from(reported, source.text, files)
+		problems[i] = compiler.problem_from(reported, source.text, files)
 	}
 	return problems
 }
@@ -142,14 +142,14 @@ only_syntax_errors_count_as_syntax :: proc(t: ^testing.T) {
 reports_are_found_behind_other_output :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	source, _ := testkit.parse_markers("<error: Undeclared name: x|x|>")
-	report, ok := checking.read_report(fmt.tprintf("some {note}\n%s\n", compiler_output("/game/main.odin", source)))
+	report, ok := compiler.read_report(fmt.tprintf("some {note}\n%s\n", compiler_output("/game/main.odin", source)))
 	testing.expect(t, ok)
 	testing.expect_value(t, len(report.errors), 1)
 }
 
 @(test)
 silence_is_a_report_without_problems :: proc(t: ^testing.T) {
-	report, ok := checking.read_report("\n")
+	report, ok := compiler.read_report("\n")
 	testing.expect(t, ok)
 	testing.expect_value(t, len(report.errors), 0)
 }
@@ -158,7 +158,7 @@ silence_is_a_report_without_problems :: proc(t: ^testing.T) {
 garbage_is_no_report :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	for output in ([]string{"Unknown flag: 'overlay'", "{\n\t\"error_count\": 2,\n\t\"errors\": [", "{\n\"a\": \xff\xfe", "[]"}) {
-		_, ok := checking.read_report(output)
+		_, ok := compiler.read_report(output)
 		testing.expectf(t, !ok, "%q was accepted", output)
 	}
 }

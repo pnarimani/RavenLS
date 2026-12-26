@@ -1,32 +1,11 @@
 package checking
 
-import "../../lsp"
-import "../../syntax"
+import "../../compiler"
 import "base:intrinsics"
 import "core:strings"
 import "core:diff"
 
-Problem :: struct {
-	start, end: int,
-	severity:   lsp.Diagnostic_Severity,
-	is_syntax:  bool,
-	message:    string,
-	label:      string,
-	tags:       []lsp.Diagnostic_Tag,
-	related:    []Related,
-	unchecked:  []string,
-}
-
-Related :: struct {
-	path:         string,
-	start, end:   int,
-	message:      string,
-	location:     lsp.Location,
-	version:      syntax.File_Id,
-	is_call_site: bool,
-}
-
-carry_over :: proc(problems: ^[dynamic]Problem, old_code, new_code: string) {
+carry_over :: proc(problems: ^[dynamic]compiler.Problem, old_code, new_code: string) {
 	if old_code == new_code {
 		return
 	}
@@ -43,7 +22,7 @@ carry_over :: proc(problems: ^[dynamic]Problem, old_code, new_code: string) {
 	resize(problems, kept)
 }
 
-stretch_over :: proc(problems: ^[dynamic]Problem, old_code, new_code: string) {
+stretch_over :: proc(problems: ^[dynamic]compiler.Problem, old_code, new_code: string) {
 	if old_code == new_code {
 		return
 	}
@@ -151,8 +130,8 @@ add_edit :: proc(edits: ^[dynamic]Edit_Span, new_code: string, start, old_end, n
 		old_end = old_end,
 		shift = (new_end - new_start) - (old_end - start),
 		shift_before = shift_of(edits[:]),
-		begins_with_gap = new_start == len(new_code) || is_space(new_code[new_start]),
-		ends_with_gap = new_end == 0 || is_space(new_code[new_end - 1]),
+		begins_with_gap = new_start == len(new_code) || compiler.is_space(new_code[new_start]),
+		ends_with_gap = new_end == 0 || compiler.is_space(new_code[new_end - 1]),
 	})
 }
 

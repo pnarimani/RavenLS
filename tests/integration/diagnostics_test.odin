@@ -439,6 +439,57 @@ main :: proc() {}
 `)
 }
 
+@(test)
+syntax_errors_in_closed_programs_are_shown :: proc(t: ^testing.T) {
+	SOURCE :: `
+=== game/game.odin
+package game
+
+SPEED :: 1
+=== tools/one.odin
+package main
+
+import "../game"
+
+main :: proc() { _ = game.SPEED }
+=== tools/two.odin
+package main
+
+import "../game"
+
+main :: proc() { _ = game.SPEED }
+`
+	BROKEN :: `
+=== game/game.odin
+package game
+
+SPEED :: 1
+=== tools/one.odin
+package main
+
+import "../game"
+
+main :: proc() { _ = game.SPEED }
+=== tools/two.odin
+package main
+
+import "../game"
+
+main :: proc() {
+	x := <error: Expected an operand|)|>
+}
+`
+	for opened in ([]string{"", "tools/one.odin"}) {
+		client := open_checked(t, SOURCE)
+		defer testkit.disconnect(client)
+		if opened != "" {
+			testkit.open_document(client, opened, "package main\n\nimport \"../game\"\n\nmain :: proc() { _ = game.SPEED }\n")
+		}
+		testkit.change_on_disk(client, "tools/two.odin", "package main\n\nimport \"../game\"\n\nmain :: proc() {\n\tx := )\n}\n")
+		expect_diagnostics(client, BROKEN)
+	}
+}
+
 @(private = "file")
 HEALING :: `
 === main.odin

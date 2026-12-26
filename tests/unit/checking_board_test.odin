@@ -3,6 +3,7 @@ package unit_tests
 import "../../src/arenas"
 import "../../src/lsp"
 import "../../src/service"
+import "../../src/compiler"
 import "../../src/services/checking"
 import "../../src/syntax"
 import "../../src/text"
@@ -112,12 +113,12 @@ compile_file :: proc(trial: ^Board_Trial, file: ^syntax.File, source: string, is
 		found.is_syntax = is_syntax_only
 	}
 	result := checking.Result {
-		accepted       = nil if is_syntax_only && len(problems) > 0 else slice.clone([]u64{checking.fingerprint_of(file.text)}),
+		accepted       = nil if is_syntax_only && len(problems) > 0 else slice.clone([]u64{compiler.fingerprint_of(file.text)}),
 		covered        = slice.clone([]string{os.dir(file.path)}),
 		is_syntax_only = is_syntax_only,
 	}
 	if len(problems) > 0 {
-		result.files = slice.clone([]checking.File_Result{{file, is_library, problems[:]}})
+		result.files = slice.clone([]compiler.File_Problems{{file, is_library, problems[:]}})
 	}
 	checking.apply_result(&trial.board, result)
 }
@@ -457,8 +458,8 @@ details_follow_what_the_editor_understands :: proc(t: ^testing.T) {
 		main := trial.current["/game/main.odin"]
 		first := strings.index(main.text, "heal")
 		second := strings.last_index(main.text, "heal")
-		related := []checking.Related{{path = main.path, start = first, end = first + 4, message = "here", location = {uri = main.uri}, version = main.id}}
-		problems := []checking.Problem{{start = second, end = second + 4, severity = .Error, message = "Redeclaration of 'heal'", tags = {.Unnecessary}, related = related}}
+		related := []compiler.Related{{path = main.path, start = first, end = first + 4, message = "here", location = {uri = main.uri}, version = main.id}}
+		problems := []compiler.Problem{{start = second, end = second + 4, severity = .Error, message = "Redeclaration of 'heal'", tags = {.Unnecessary}, related = related}}
 		checking.apply_result(&trial.board, {files = {{main, false, problems}}, covered = {"/game"}})
 		return trial.last.diagnostics[0]
 	}
@@ -498,8 +499,8 @@ related_locations_follow_edits_of_their_file :: proc(t: ^testing.T) {
 	main, player := trial.current["/game/main.odin"], trial.current["/game/player.odin"]
 	outdated := player.id
 	start := strings.index(main.text, "heal")
-	related := []checking.Related{{path = player.path, start = start, end = start + 4, message = "here", location = {uri = player.uri}, version = player.id}}
-	problems := []checking.Problem{{start = start, end = start + 4, severity = .Error, message = "Redeclaration", related = related}}
+	related := []compiler.Related{{path = player.path, start = start, end = start + 4, message = "here", location = {uri = player.uri}, version = player.id}}
+	problems := []compiler.Problem{{start = start, end = start + 4, severity = .Error, message = "Redeclaration", related = related}}
 	checking.apply_result(&trial.board, {files = {{main, false, problems}}, covered = {"/game"}})
 
 	type_version(&trial, 2, "package game\n\nheal :: proc() {}\n", "/game/player.odin")
@@ -513,8 +514,8 @@ related_locations_follow_edits_of_their_file :: proc(t: ^testing.T) {
 	checking.settle(&trial.board, max(syntax.File_Id))
 	testing.expect_value(t, related_name(&trial, trial.current["/game/player.odin"]), "nothing")
 
-	late_place := []checking.Related{{path = "/game/player.odin", start = start, end = start + 4, message = "here", location = {uri = "file:///game/player.odin"}, version = outdated}}
-	late := []checking.Problem{{start = start, end = start + 4, severity = .Error, message = "Redeclaration", related = late_place}}
+	late_place := []compiler.Related{{path = "/game/player.odin", start = start, end = start + 4, message = "here", location = {uri = "file:///game/player.odin"}, version = outdated}}
+	late := []compiler.Problem{{start = start, end = start + 4, severity = .Error, message = "Redeclaration", related = late_place}}
 	checking.apply_result(&trial.board, {files = {{trial.current["/game/main.odin"], false, late}}, covered = {"/game"}})
 	testing.expect_value(t, related_name(&trial, trial.current["/game/player.odin"]), "nothing")
 }
@@ -603,14 +604,14 @@ check_generic :: proc(trial: ^Board_Trial, covered: []string, calls: ..string) {
 		covered = covered,
 	}
 	if len(calls) > 0 {
-		related := make([]checking.Related, len(calls))
+		related := make([]compiler.Related, len(calls))
 		for path, i in calls {
 			uri := strings.concatenate({"file://", path})
 			related[i] = {path = path, message = "instantiated as 'f($T=int)'", location = {uri = uri}, is_call_site = true}
 		}
-		problems := make([]checking.Problem, 1)
+		problems := make([]compiler.Problem, 1)
 		problems[0] = {start = 5, end = 6, severity = .Error, message = "Undeclared\ninstantiated as 'f($T=int)'", related = related}
-		result.files = slice.clone([]checking.File_Result{{file, false, problems}})
+		result.files = slice.clone([]compiler.File_Problems{{file, false, problems}})
 	}
 	checking.apply_result(&trial.board, result)
 }
@@ -682,7 +683,7 @@ report_elsewhere :: proc(trial: ^Board_Trial, code, message: string, path := "/g
 	file := syntax.create(&trial.files, path, 0, marked.text, strings.concatenate({"file://", path}))
 	defer syntax.release(file)
 	result: checking.Result
-	problems := []checking.Problem{{start = marked.ranges[0].start, end = marked.ranges[0].end, severity = .Error, message = message, label = "windows"}}
+	problems := []compiler.Problem{{start = marked.ranges[0].start, end = marked.ranges[0].end, severity = .Error, message = message, label = "windows"}}
 	result.files = {{file = file, problems = problems}}
 	checking.apply_elsewhere(&trial.board, result)
 }
