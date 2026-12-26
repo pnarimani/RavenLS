@@ -13,10 +13,11 @@ resolve_path :: proc(settings: ^Settings, directory, path: string, allocator := 
 
 directory_of :: proc(path: string) -> string {
 	folder, _ := os.split_path(path)
-	if trimmed := strings.trim_right(folder, `/\`); trimmed != "" {
-		return trimmed
+	trimmed := strings.trim_right(folder, `/\`)
+	if trimmed == "" || (ODIN_OS == .Windows && len(trimmed) == 2 && trimmed[1] == ':') {
+		return folder
 	}
-	return folder
+	return trimmed
 }
 
 exists :: proc(path: string) -> bool {

@@ -846,3 +846,16 @@ a_link_stands_for_the_folder_or_file_it_points_to :: proc(t: ^testing.T) {
 	testing.expect_value(t, testkit.create_link(testkit.path_in(folder, "main.odin"), file_link), nil)
 	testing.expect_value(t, workspace.canonical_path(file_link), workspace.canonical_path(testkit.path_in(folder, "main.odin")))
 }
+
+@(test)
+walking_up_from_a_path_ends_at_the_root_of_its_drive :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	directory := testkit.create_directory(nil)
+	defer testkit.remove_directory(directory)
+	start := workspace.canonical_path(directory)
+	previous: string
+	for folder := start; folder != previous; folder = workspace.directory_of(folder) {
+		testing.expectf(t, os.is_absolute_path(folder), "%q is not an absolute path", folder)
+		previous = folder
+	}
+}
