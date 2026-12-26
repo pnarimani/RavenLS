@@ -45,8 +45,12 @@ packages :: proc(snapshot: ^Snapshot, prefix: string, allocator := context.alloc
 }
 
 find_package :: proc(snapshot: ^Snapshot, directory: string) -> (found: Package, ok: bool) {
+	key := hash_text(directory)
 	#reverse for part in snapshot.parts {
 		segment := part.segment
+		if !slice.contains(segment.package_keys, key) {
+			continue
+		}
 		for file, i in segment.files {
 			if is_hidden(part, File_Id(i)) || text_of(segment, segment.packages[file.pkg].directory) != directory {
 				continue
