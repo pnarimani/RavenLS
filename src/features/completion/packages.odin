@@ -5,6 +5,7 @@ import "../../lsp"
 import "../../request"
 import "../../sema"
 import "../../syntax"
+import "../../trace"
 import "../../workspace"
 import "core:odin/ast"
 import "core:strings"
@@ -46,6 +47,7 @@ is_index_ready :: proc(c: ^Completer) -> bool {
 
 @(private)
 offer_other_packages :: proc(c: ^Completer) {
+	trace.zone("completion: offer other packages")
 	if c.prefix == "" {
 		c.is_incomplete = true
 		return
@@ -155,6 +157,7 @@ deprecated_penalty :: proc(declaration: ^index.Declaration) -> i32 {
 
 @(private = "file")
 offer_packages :: proc(c: ^Completer) {
+	trace.zone("completion: offer packages")
 	for &pkg in index.packages(c.ctx.view.index, c.prefix, context.temp_allocator) {
 		if !is_importable(c, &pkg) || !request.is_package_compiled_here(c.ctx, pkg.directory) {
 			continue
@@ -169,6 +172,7 @@ offer_packages :: proc(c: ^Completer) {
 
 @(private)
 offer_names_of_missing_package :: proc(c: ^Completer, operand: ^ast.Ident) {
+	trace.zone("completion: offer names of missing package")
 	if !is_index_ready(c) {
 		return
 	}
@@ -242,6 +246,7 @@ access_to :: proc(c: ^Completer, pkg: ^index.Package) -> (access: Access) {
 
 @(private)
 find_imports :: proc(c: ^Completer) {
+	trace.zone("completion: find imports")
 	c.imports = request.read_import_names(c.ctx, c.ctx.file)
 	own_directory := workspace.directory_of(c.ctx.file.path)
 	c.importers = index.importers_of(c.ctx.view.index, own_directory, context.temp_allocator)

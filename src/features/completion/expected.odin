@@ -2,6 +2,7 @@ package completion
 
 import "../../sema"
 import "../../syntax"
+import "../../trace"
 import "core:odin/ast"
 import "core:slice"
 import "core:strings"
@@ -17,6 +18,7 @@ VARIANT_BONUS :: 400
 
 @(private)
 offer_selectors :: proc(c: ^Completer) {
+	trace.zone("completion: offer selectors")
 	dot := c.lexemes[len(c.lexemes) - 1].start
 	c.expected = expected_type(c, len(c.lexemes) - 2, dot)
 	offer_expected_values(c, dot)
@@ -24,6 +26,7 @@ offer_selectors :: proc(c: ^Completer) {
 
 @(private)
 expected_type :: proc(c: ^Completer, last, position: int) -> ^sema.Type {
+	trace.zone("completion: expected type")
 	starts_element := kind_at(c, last) == .Comma || kind_at(c, last) == .Open_Brace
 	if literal := enclosing_literal(c); literal != nil && starts_element {
 		operand, _ := sema.operand_between(c.session, c.ctx.file, literal.pos.offset, literal.end.offset)
@@ -39,6 +42,7 @@ expected_type :: proc(c: ^Completer, last, position: int) -> ^sema.Type {
 
 @(private)
 offer_expected_values :: proc(c: ^Completer, position: int) {
+	trace.zone("completion: offer expected values")
 	handled := handled_values(c, position)
 	for value, i in selectable_values(c, c.expected) {
 		if value.name in handled {
@@ -173,6 +177,7 @@ enclosing_cases :: proc(c: ^Completer) -> []^ast.Case_Clause {
 
 @(private)
 offer_fields_to_measure :: proc(c: ^Completer) -> (is_measuring: bool) {
+	trace.zone("completion: offer fields to measure")
 	level := innermost(c)
 	if level.commas != 1 || level.opening == 0 || text_of(c, c.lexemes[level.opening - 1]) != "offset_of" {
 		return false
@@ -197,6 +202,7 @@ offer_fields_to_measure :: proc(c: ^Completer) -> (is_measuring: bool) {
 
 @(private)
 offer_unroll_parameters :: proc(c: ^Completer) {
+	trace.zone("completion: offer unroll parameters")
 	level := innermost(c)
 	if level.bracket != .Directive_Call || level.opening == 0 || text_of(c, c.lexemes[level.opening - 1]) != "unroll" {
 		return
@@ -218,6 +224,7 @@ offer_unroll_parameters :: proc(c: ^Completer) {
 
 @(private)
 offer_fields :: proc(c: ^Completer) -> (are_values_excluded: bool) {
+	trace.zone("completion: offer fields")
 	literal := enclosing_literal(c)
 	if literal == nil {
 		return false
@@ -311,6 +318,7 @@ is_in_type_switch :: proc(c: ^Completer) -> bool {
 
 @(private)
 offer_missing_variants :: proc(c: ^Completer) -> (has_variants: bool) {
+	trace.zone("completion: offer missing variants")
 	statement := enclosing_switch(c).derived.(^ast.Type_Switch_Stmt)
 	tag, is_tag := statement.tag.derived.(^ast.Assign_Stmt)
 	if !is_tag || len(tag.rhs) == 0 {

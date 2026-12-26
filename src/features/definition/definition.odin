@@ -4,6 +4,7 @@ import "../../lsp"
 import "../../request"
 import "../../sema"
 import "../../syntax"
+import "../../trace"
 import "core:odin/ast"
 
 FEATURE := request.Feature {
@@ -24,6 +25,7 @@ METHODS := []request.Method {
 
 @(private)
 find_definition :: proc(ctx: ^request.Context, params: lsp.Text_Document_Position_Params) -> []lsp.Location {
+	trace.zone("definition: find definition")
 	session := &ctx.resolver
 	offset := request.offset_at(ctx, params.position)
 	locations := make([dynamic]lsp.Location)

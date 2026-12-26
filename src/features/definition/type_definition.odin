@@ -4,9 +4,11 @@ import "../../lsp"
 import "../../request"
 import "../../sema"
 import "../../syntax"
+import "../../trace"
 
 @(private)
 find_type_definition :: proc(ctx: ^request.Context, params: lsp.Text_Document_Position_Params) -> []lsp.Location {
+	trace.zone("definition: find type definition")
 	sites := sema.type_sites(&ctx.resolver, type_at(ctx, request.offset_at(ctx, params.position)))
 	locations := make([]lsp.Location, len(sites))
 	for site, i in sites {

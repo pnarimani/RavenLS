@@ -2,6 +2,7 @@ package hover
 
 import "../../sema"
 import "../../syntax"
+import "../../trace"
 import "core:fmt"
 import "core:odin/ast"
 import "core:strings"
@@ -23,6 +24,7 @@ explain_config :: proc(sheet: ^Sheet, subject: ^Subject) -> bool {
 
 @(private)
 explain_expression :: proc(sheet: ^Sheet, subject: ^Subject) {
+	trace.zone("hover: explain expression")
 	if len(subject.path) == 0 {
 		return
 	}

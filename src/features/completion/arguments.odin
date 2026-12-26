@@ -1,6 +1,7 @@
 package completion
 
 import "../../sema"
+import "../../trace"
 import "core:odin/ast"
 import "core:slice"
 import "core:strings"
@@ -10,6 +11,7 @@ PARAMETER_BONUS :: 30
 
 @(private)
 offer_parameters :: proc(c: ^Completer) {
+	trace.zone("completion: offer parameters")
 	call := sema.call_at(c.session, c.ctx.file, c.start)
 	if call.node == nil || call.node.open.offset != c.lexemes[innermost(c).opening].start {
 		return

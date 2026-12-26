@@ -5,6 +5,7 @@ import "../../lsp"
 import "../../request"
 import "../../sema"
 import "../../syntax"
+import "../../trace"
 import "core:odin/ast"
 import "core:os"
 import "core:strings"
@@ -30,6 +31,7 @@ Subject :: struct {
 
 @(private = "file")
 explain :: proc(ctx: ^request.Context, params: lsp.Text_Document_Position_Params) -> Maybe(lsp.Hover) {
+	trace.zone("hover: explain")
 	subject := Subject {
 		ctx    = ctx,
 		offset = request.offset_at(ctx, params.position),

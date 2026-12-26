@@ -2,6 +2,7 @@ package completion
 
 import "../../lsp"
 import "../../sema"
+import "../../trace"
 
 @(private = "file")
 BONUS_OF_ORIGIN := [sema.Origin]i32 {
@@ -36,6 +37,7 @@ bonus_of_type :: proc(c: ^Completer, symbol: ^sema.Symbol) -> i32 {
 
 @(private)
 offer_names :: proc(c: ^Completer) {
+	trace.zone("completion: offer names")
 	c.purpose = c.slot
 	c.expected = expected_type(c, len(c.lexemes) - 1, c.start) if c.slot != .Type else nil
 	offer_expected_values(c, c.start)
@@ -104,6 +106,7 @@ fits_slot :: proc(c: ^Completer, symbol: ^sema.Symbol) -> bool {
 
 @(private)
 offer_libraries :: proc(c: ^Completer) {
+	trace.zone("completion: offer libraries")
 	for visible in sema.visible_names(c.session, c.ctx.file, c.start, context.temp_allocator) {
 		if visible.symbol.kind == .Library {
 			offer(c, {label = visible.symbol.name, kind = .Module, symbol = visible.symbol})
