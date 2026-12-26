@@ -282,7 +282,7 @@ check_selector :: proc(c: ^Program, scope: ^Scope, node: ^ast.Selector_Expr) -> 
 		}
 	}
 	record(c, scope, node.field, operand, nil)
-	return operand
+	return constant_member(c, left, operand, node.field.name)
 }
 
 @(private)

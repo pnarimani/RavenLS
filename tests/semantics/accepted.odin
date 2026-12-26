@@ -19,6 +19,7 @@ Reason :: enum {
 	Number_Format,
 	Compound_Constant,
 	Type_Style,
+	Generic_Alias,
 }
 
 Comparison :: struct {
@@ -114,6 +115,13 @@ ACCEPTED := [Reason]Accepted {
 		aspects = {.Value},
 		applies = proc(name: Comparison) -> bool {
 			return strings.contains(name.ours[.Value], "{") && strings.contains(name.theirs[.Value], "{")
+		},
+	},
+	.Generic_Alias = {
+		reason = "a use of an alias of a polymorphic type: the compiler reports the type itself, we the alias",
+		aspects = {.Declaration},
+		applies = proc(name: Comparison) -> bool {
+			return name.symbol != nil && name.symbol.kind == .Type && name.symbol.alias != nil && name.symbol.generic != nil && name.symbol.generic != name.symbol
 		},
 	},
 	.Type_Style = {

@@ -619,8 +619,9 @@ check_index :: proc(c: ^Program, scope: ^Scope, node: ^ast.Index_Expr) -> Operan
 		check_value(c, scope, node.index, variant.key)
 		return {mode = .Optional_Ok, type = variant.value}
 	case Enumerated_Array:
-		check_value(c, scope, node.index, variant.index)
-		return {mode = .Variable, type = variant.element}
+		return constant_item(c, operand, check_value(c, scope, node.index, variant.index), variant.element)
+	case Array:
+		return constant_item(c, operand, check_value(c, scope, node.index), variant.element)
 	case Basic:
 		check_value(c, scope, node.index)
 		if .String in variant.families {
