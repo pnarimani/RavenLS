@@ -6,6 +6,7 @@ import "../snapshot"
 import "../syntax"
 import "core:odin/ast"
 import "core:slice"
+import "core:strings"
 
 Rule :: enum u8 {
 	Pending_Defer,
@@ -18,6 +19,22 @@ Rule :: enum u8 {
 	Escaping_Memory,
 	Outlived_Memory,
 	Busy_Loop,
+}
+
+@(private = "file")
+FIXABLE := [?]string {
+	"This is skipped if the coroutine is stopped",
+	"may be reused while",
+	"uses another allocator than this memory",
+}
+
+is_fixable :: proc(message: string) -> bool {
+	for part in FIXABLE {
+		if strings.contains(message, part) {
+			return true
+		}
+	}
+	return false
 }
 
 HINTS :: bit_set[Rule]{.Escaping_Memory, .Outlived_Memory, .Busy_Loop}

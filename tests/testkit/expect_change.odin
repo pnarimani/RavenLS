@@ -343,6 +343,9 @@ code_action_params :: proc(session: ^Session, loc: runtime.Source_Code_Location)
 		range         = {position_in(session.client, source.text, start), position_in(session.client, source.text, end)},
 	}
 	params.ctx.diagnostics = session.client.diagnostics[session.main.path].items
+	if session.client.probes_warnings {
+		params.ctx.diagnostics = request_result(session.client, "test/coroutineWarnings", lsp.Text_Document_Position_Params{text_document = params.text_document}, []lsp.Diagnostic, loc) or_return
+	}
 	return params, true
 }
 

@@ -32,7 +32,7 @@ Fix :: struct {
 
 @(private = "file")
 offer :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> []lsp.Code_Action {
-	if !request.is_code_action_wanted(lsp.QUICK_FIX, params.ctx.only) {
+	if !request.is_code_action_wanted(lsp.QUICK_FIX, params.ctx.only) || !shows_fixable_warning(params) {
 		return nil
 	}
 	start, end := request.offset_at(ctx, params.range.start), request.offset_at(ctx, params.range.end)
@@ -66,6 +66,16 @@ offer :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> []lsp.Co
 		append(&actions, action)
 	}
 	return actions[:]
+}
+
+@(private = "file")
+shows_fixable_warning :: proc(params: lsp.Code_Action_Params) -> bool {
+	for diagnostic in params.ctx.diagnostics {
+		if coroutines.is_fixable(diagnostic.message) {
+			return true
+		}
+	}
+	return false
 }
 
 @(private = "file")

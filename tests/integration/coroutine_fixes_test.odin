@@ -6,7 +6,7 @@ import "core:testing"
 
 @(private = "file")
 open_coroutines :: proc(t: ^testing.T, code: string) -> ^testkit.Client {
-	return start_indexed_server(t, strings.concatenate({code, testkit.COROUTINE_LIBRARY}, context.temp_allocator), odin_root = ODIN_ROOT)
+	return testkit.start_coroutine_server(t, strings.concatenate({code, testkit.COROUTINE_LIBRARY}, context.temp_allocator))
 }
 
 @(test)
@@ -707,10 +707,11 @@ typing :: proc() {
 	co.wait(
 }
 `, testkit.COROUTINE_LIBRARY}))
-	options := testkit.with_index(testkit.default_options())
+	options := testkit.with_index(testkit.default_options(), testkit.WARNING_PROBE)
 	options.eager_code_actions = true
 	options.odin_root = ODIN_ROOT
 	client := testkit.start_in_process_server(t, project, options)
+	client.probes_warnings = true
 	defer testkit.disconnect(client)
 	testkit.wait_for_index(client)
 	TITLE :: "Use 'co.on_exit' to run this when the coroutine ends"
@@ -755,7 +756,7 @@ typing :: proc() {
 
 @(test)
 no_fixes_for_coroutines_if_the_warnings_are_off :: proc(t: ^testing.T) {
-	client := start_indexed_server(t, strings.concatenate({`
+	client := testkit.start_coroutine_server(t, strings.concatenate({`
 === main.odin
 package game
 
@@ -767,7 +768,7 @@ run :: proc() {
 	defer close()
 	co.wait(1)
 }
-`, testkit.COROUTINE_LIBRARY}, context.temp_allocator), settings = `"warn_about_coroutines": false`, odin_root = ODIN_ROOT)
+`, testkit.COROUTINE_LIBRARY}, context.temp_allocator), settings = `"warn_about_coroutines": false`)
 	defer testkit.disconnect(client)
 	expect_no_code_action(client, "Use 'co.on_exit' to run this when the coroutine ends", `
 === main.odin
@@ -782,4 +783,24 @@ run :: proc() {
 	co.wait(1)
 }
 `)
+}
+
+@(test)
+a_coroutine_fix_is_only_looked_for_where_the_editor_shows_a_warning :: proc(t: ^testing.T) {
+	CODE :: `
+=== main.odin
+package game
+
+import "co"
+
+close :: proc() {}
+
+run :: proc() {
+	def<|>er close()
+	co.wait(1)
+}
+`
+	client := start_indexed_server(t, strings.concatenate({CODE, testkit.COROUTINE_LIBRARY}, context.temp_allocator), odin_root = ODIN_ROOT)
+	defer testkit.disconnect(client)
+	expect_no_code_action(client, "Use 'co.on_exit' to run this when the coroutine ends", CODE)
 }
