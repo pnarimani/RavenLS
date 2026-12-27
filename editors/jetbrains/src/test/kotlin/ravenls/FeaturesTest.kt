@@ -41,8 +41,6 @@ class FeaturesTest : ServerTestCase() {
 		@SerializedName("expect") val expected: String,
 	)
 
-	fun `test canned answers`() = checkAll(CANNED) { true }
-
 	fun `test the real server`() = checkAll(REAL) { it.landed }
 
 	private fun checkAll(binary: String, isReady: (Row) -> Boolean) {

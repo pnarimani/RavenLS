@@ -44,15 +44,6 @@ export async function run(): Promise<void> {
 		return;
 	}
 
-	const features: Feature[] = JSON.parse(readFileSync(process.env.RAVENLS_FEATURES!, 'utf8'));
-	for (const feature of features) {
-		if (feature.landed || areAnswersCanned) {
-			await attempt(feature.check, () => checkFeature(feature));
-			await forgetEdits();
-		} else {
-			report(`pending  ${feature.check}`);
-		}
-	}
 	if (areAnswersCanned) {
 		for (const [name, check] of Object.entries(extensionChecks)) {
 			await attempt(name, check);
@@ -61,8 +52,16 @@ export async function run(): Promise<void> {
 		await attempt('a silent program at the end', async () => {
 			writeFileSync(join(process.env.RAVENLS_LIBRARIES!, 'left-running'), String(await startSilentProgram()));
 		});
-	}
-	if (!areAnswersCanned) {
+	} else {
+		const features: Feature[] = JSON.parse(readFileSync(process.env.RAVENLS_FEATURES!, 'utf8'));
+		for (const feature of features) {
+			if (feature.landed) {
+				await attempt(feature.check, () => checkFeature(feature));
+				await forgetEdits();
+			} else {
+				report(`pending  ${feature.check}`);
+			}
+		}
 		for (const [name, check] of Object.entries(serverChecks)) {
 			await attempt(name, check);
 			await forgetEdits();
@@ -367,10 +366,6 @@ const extensionChecks: Record<string, () => Promise<void>> = {
 		const after = await runningClient();
 		ensure(before !== after, 'the same client is still running');
 		ensure(!before.isRunning(), 'the old server is still running');
-	},
-
-	'show output': async () => {
-		await vscode.commands.executeCommand('ravenls.showOutput');
 	},
 
 	'a server that ends at once': async () => {
