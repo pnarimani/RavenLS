@@ -136,6 +136,7 @@ blank_lines_after_control_flow_are_a_minimum_under_the_limit :: proc(t: ^testing
  	a()
  	for {}
 
+
 -
  	b()
  }
