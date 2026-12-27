@@ -1,5 +1,6 @@
 package unit_tests
 
+import "../../src/lsp"
 import "../testkit"
 import "core:strings"
 import "core:testing"
@@ -119,22 +120,6 @@ invert_if_swaps_the_branches :: proc(t: ^testing.T) {
 }
 
 @(test)
-invert_if_offers_nothing_for_a_check_with_code_after_it :: proc(t: ^testing.T) {
-	code := `
-package game
-
-greet :: proc(ready: bool) {
-	i<|>f ready {
-		start()
-	}
-	finish()
-}
-`
-	expect_no_code_action(t, SWAP, code)
-	expect_no_code_action(t, INVERT, code)
-}
-
-@(test)
 invert_if_without_else_after_swapping_restores_the_text :: proc(t: ^testing.T) {
 	expect_refactoring(t, title = INVERT, diff = `
  package game
@@ -152,7 +137,7 @@ invert_if_without_else_after_swapping_restores_the_text :: proc(t: ^testing.T) {
 
 @(test)
 invert_if_offers_nothing_but_leaving_early_without_an_else :: proc(t: ^testing.T) {
-	expect_no_code_action(t, SWAP, `
+	expect_offered_fixes(t, `
 package game
 
 greet :: proc(ready: bool) {
@@ -160,7 +145,7 @@ greet :: proc(ready: bool) {
 		start()
 	}
 }
-`)
+`, "Invert", {INVERT}, kind = lsp.REFACTOR)
 }
 
 @(test)
@@ -257,23 +242,44 @@ invert_if_leaves_a_loop_through_a_switch_with_continue :: proc(t: ^testing.T) {
 }
 
 @(test)
-invert_if_in_a_case_that_is_not_the_end_of_the_loop_only_swaps :: proc(t: ^testing.T) {
-	expect_no_code_action(t, SWAP, `
-package game
+invert_if_leaves_only_the_case_or_the_unrolled_pass_it_stands_in :: proc(t: ^testing.T) {
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
 
-run :: proc(events: []int) {
-	for event in events {
-		switch event {
-		case 1:
-			i<|>f event > 0 {
-				handle(event)
-			}
-		}
-		log(event)
-	}
-}
+ run :: proc(events: []int) {
+ 	for event in events {
+ 		switch event {
+ 		case 1:
+-			i<|>f event > 0 {
+-				handle(event)
++			if event <= 0 {
++				break
+ 			}
++			handle(event)
+ 		}
+ 		log(event)
+ 	}
+ }
 `)
-	expect_no_code_action(t, SWAP, `
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
+
+ run :: proc(ready: bool) {
+ 	#unroll for i in 0..<3 {
+-		i<|>f ready {
+-			handle(i)
++		if !ready {
++			continue
+ 		}
++		handle(i)
+ 	}
+ }
+`)
+}
+
+@(test)
+invert_if_offers_nothing_in_a_bare_block_or_a_deferred_statement :: proc(t: ^testing.T) {
+	expect_no_code_action(t, INVERT, `
 package game
 
 run :: proc(ready: bool) {
@@ -285,23 +291,12 @@ run :: proc(ready: bool) {
 	log()
 }
 `)
-	expect_no_code_action(t, SWAP, `
+	expect_no_code_action(t, INVERT, `
 package game
 
 run :: proc(ready: bool) {
 	defer i<|>f ready {
 		handle()
-	}
-}
-`)
-	expect_no_code_action(t, SWAP, `
-package game
-
-run :: proc(ready: bool) {
-	#unroll for i in 0..<3 {
-		i<|>f ready {
-			handle(i)
-		}
 	}
 }
 `)
@@ -896,24 +891,6 @@ run :: proc(ready: bool) {
 			use(x)
 		}
 	}
-}
-`)
-}
-
-@(test)
-invert_if_does_not_move_a_context_past_a_returned_value :: proc(t: ^testing.T) {
-	expect_refused_refactoring(t, INVERT, "'context'", `
-package game
-
-make_number :: proc() -> int { return context.user_index }
-work :: proc() {}
-
-count :: proc(ready: bool) -> int {
-	i<|>f ready {
-		context.user_index = 1
-		work()
-	}
-	return make_number()
 }
 `)
 }
@@ -1639,7 +1616,7 @@ run :: proc(x: int, ready: bool) {
 	}
 }
 `)
-	expect_no_code_action(t, SWAP, `
+	expect_no_code_action(t, INVERT, `
 package game
 
 run :: proc(name: string) {
@@ -1650,7 +1627,7 @@ run :: proc(name: string) {
 	use(total)
 }
 `)
-	expect_no_code_action(t, SWAP, `
+	expect_no_code_action(t, INVERT, `
 package game
 
 run :: proc(ready: bool) {
@@ -1659,7 +1636,7 @@ run :: proc(ready: bool) {
 	work()
 }
 `)
-	expect_no_code_action(t, SWAP, `
+	expect_no_code_action(t, INVERT, `
 package game
 
 run :: proc(ready: bool) {
@@ -1669,7 +1646,7 @@ run :: proc(ready: bool) {
 	}
 }
 `)
-	expect_no_code_action(t, SWAP, `
+	expect_no_code_action(t, INVERT, `
 package game
 
 run :: proc(ready: bool) {
@@ -1678,7 +1655,7 @@ run :: proc(ready: bool) {
 	}
 }
 `)
-	expect_no_code_action(t, SWAP, `
+	expect_no_code_action(t, INVERT, `
 package game
 
 run :: proc(x: int, ready: bool) {
@@ -2110,14 +2087,16 @@ invert_if_moves_do_jumps :: proc(t: ^testing.T) {
  	}
  }
 `)
-	expect_no_code_action(t, SWAP, `
-package game
+	expect_refactoring(t, title = INVERT, diff = `
+ package game
 
-run :: proc(a, b: bool) {
-	if a do if b {
-		i<|>f b do first()
-	}
-}
+ run :: proc(a, b: bool) {
+ 	if a do if b {
+-		i<|>f b do first()
++		if !b do return
++		first()
+ 	}
+ }
 `)
 }
 

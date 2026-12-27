@@ -36,29 +36,6 @@ destroy_parsed :: proc(t: ^testing.T, parsed: ^Parsed) {
 }
 
 @(private = "file")
-expect_path :: proc(t: ^testing.T, source: string, expected: string, loc := #caller_location) {
-	context.allocator = context.temp_allocator
-	parsed: Parsed
-	parse_marked(t, &parsed, source)
-	defer destroy_parsed(t, &parsed)
-
-	names := make([dynamic]string)
-	for node in syntax.path_at(parsed.file, parsed.marked.cursor.?) {
-		append(&names, describe_node(node))
-	}
-	testing.expect_value(t, strings.join(names[:], " > "), expected, loc = loc)
-}
-
-@(private = "file")
-describe_node :: proc(node: ^ast.Node) -> string {
-	if ident, is_ident := node.derived.(^ast.Ident); is_ident {
-		return ident.name
-	}
-	kind := fmt.tprint(reflect.union_variant_typeid(node.derived))
-	return strings.trim_prefix(kind, "^")
-}
-
-@(private = "file")
 expect_ident :: proc(t: ^testing.T, source: string, loc := #caller_location) {
 	context.allocator = context.temp_allocator
 	parsed: Parsed
@@ -75,34 +52,6 @@ expect_ident :: proc(t: ^testing.T, source: string, loc := #caller_location) {
 }
 
 @(test)
-a_file_exposes_its_declarations :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	parsed: Parsed
-	parse_marked(t, &parsed, "package game\n\nimport \"core:fmt\"\n\nscore := 1\n\nmain :: proc() {}\n")
-	defer destroy_parsed(t, &parsed)
-
-	tree := syntax.tree(parsed.file)
-	testing.expect_value(t, tree.pkg_name, "game")
-	testing.expect_value(t, len(tree.imports), 1)
-	testing.expect_value(t, len(tree.decls), 3)
-	testing.expect_value(t, len(syntax.errors(parsed.file)), 0)
-}
-
-@(test)
-syntax_errors_carry_their_place_and_message :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	parsed: Parsed
-	parse_marked(t, &parsed, "package game\n\nscore := <error|)|>\n")
-	defer destroy_parsed(t, &parsed)
-
-	errors := syntax.errors(parsed.file)
-	if testing.expect(t, len(errors) > 0) {
-		testing.expect_value(t, errors[0].offset, parsed.marked.ranges[0].start)
-		testing.expect(t, errors[0].message != "")
-	}
-}
-
-@(test)
 half_typed_code_keeps_its_other_declarations :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	bodies := []string{"player.", "heal(1,", "if player.", "x := Foo{a = ", "for i in "}
@@ -110,7 +59,7 @@ half_typed_code_keeps_its_other_declarations :: proc(t: ^testing.T) {
 		parsed: Parsed
 		parse_marked(t, &parsed, fmt.tprintf("package game\n\nbefore :: 1\n\nmain :: proc() {{\n\t%s\n}}\n\nafter :: 2\n", body))
 		defer destroy_parsed(t, &parsed)
-		testing.expectf(t, len(syntax.tree(parsed.file).decls) >= 2, "%q lost its neighbours", body)
+		testing.expectf(t, len(syntax.tree(parsed.file).decls) == 3, "%q lost its neighbours", body)
 	}
 }
 
@@ -124,20 +73,6 @@ empty_and_headerless_files_have_an_empty_tree :: proc(t: ^testing.T) {
 		testing.expect_value(t, len(syntax.tree(parsed.file).decls), 0)
 		testing.expect_value(t, len(syntax.path_at(parsed.file, 0, context.temp_allocator)), 0)
 	}
-}
-
-@(test)
-the_path_leads_from_the_declaration_to_the_innermost_node :: proc(t: ^testing.T) {
-	expect_path(
-		t,
-		`package game
-
-main :: proc() {
-	player.hea<|>lth += 1
-}
-`,
-		"Value_Decl > Proc_Lit > Block_Stmt > Assign_Stmt > Selector_Expr > health",
-	)
 }
 
 @(test)

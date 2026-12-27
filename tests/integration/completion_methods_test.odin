@@ -51,8 +51,8 @@ builtins_come_before_packages_that_need_an_import :: proc(t: ^testing.T) {
 the_members_of_a_builtin_group_come_after_everything_else :: proc(t: ^testing.T) {
 	labels := labels_at(t, "package game\n\napply :: proc(x: ^[dynamic]int) {}\n\nmain :: proc() {\n\tx: [dynamic]int\n\tx.ap<|>\n}\n")
 	member, is_offered := slice.linear_search(labels, "append_elem")
-	other, _ := slice.linear_search(labels, "apply")
-	testing.expectf(t, !is_offered || member > other, "append_elem is at %d and apply at %d: %v", member, other, labels)
+	other, is_other_offered := slice.linear_search(labels, "apply")
+	testing.expectf(t, is_offered && is_other_offered && member > other, "append_elem does not come after apply: %v", labels)
 }
 
 @(test)
@@ -195,12 +195,12 @@ package game
 
 main :: proc() {
 	mask: u64
-	mask.u64eq<|>
+	mask.u64<|>
 }
 `
 	client := start_indexed_server(t, source, odin_root = ODIN_ROOT)
 	defer stop_server(client)
-	expect_completions(client, source, nil, {"u64_eq", "u64_neq"})
+	expect_completions(client, source, {"add_u64"}, {"u64_eq", "u64_neq"})
 }
 
 @(test)

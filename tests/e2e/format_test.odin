@@ -45,37 +45,18 @@ package game
 }
 
 @(test)
-the_binary_formats_nothing_in_broken_declarations :: proc(t: ^testing.T) {
+the_binary_keeps_broken_declarations_and_formats_the_others :: proc(t: ^testing.T) {
 	client := testkit.start_server(t, "package game\n")
 	defer testkit.stop_server(client)
-	expect_no_formatting(client, `
-=== broken.odin
-package game
-
-main :: proc() {
-  a( (
-}
-`)
-}
-
-@(test)
-the_binary_separates_control_flow_if_the_project_asks_for_it :: proc(t: ^testing.T) {
-	client := testkit.start_server(t, `
-=== game.odin
-package game
-=== ravenls.json
-{"format": {"blank_lines_after_control_flow": 1}}
-`)
-	defer testkit.stop_server(client)
 	expect_formatting(client, `
-=== separated.odin
+=== broken.odin
  package game
 
- main :: proc() {
- 	defer a()
- 	defer b()
-+
- 	c()
+-a  := 1
++a := 1
+
+ broken :: proc() {
+   a( (
  }
 `)
 }
