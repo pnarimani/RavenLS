@@ -108,6 +108,7 @@ Package :: struct {
 	body_memory:  syntax.Body_Memory,
 	methods:      map[string][dynamic]Method_Place,
 	notes:        map[Note_Key]rawptr,
+	stamp:        workspace.Stamp,
 	knows_methods: bool,
 	last_used:    int,
 	sources:      []^syntax.File,
@@ -204,10 +205,18 @@ is_current :: proc(c: ^Program, package_: ^Package, now: time.Tick) -> bool {
 		return true
 	}
 	trace.zone("sema: compare files", package_.directory)
+	changes, stamp := package_.changes, package_.stamp
 	note_check(c, package_, now)
+	is_reported := c.session.trusts_reports && !package_.is_library && changes == package_.changes && stamp == package_.stamp
 	count := 0
 	for path in snapshot.package_files(c.session.files.view, package_.directory) {
-		file := snapshot.hold_file(c.session.files, path)
+		file: ^syntax.File
+		if is_reported && count < len(package_.files) && package_.files[count].file.path == path {
+			open := snapshot.find_open_file(c.session.files.view, path)
+			file = open if open != nil else package_.files[count].file
+		} else {
+			file = snapshot.hold_file(c.session.files, path)
+		}
 		if file == nil {
 			continue
 		}
@@ -235,6 +244,7 @@ note_check :: proc(c: ^Program, package_: ^Package, now: time.Tick) {
 	package_.checked_at = now
 	package_.changes = workspace.changes_in(c.session.files.view.sources, package_.directory)
 	package_.has_open = has_open_file(c, package_)
+	package_.stamp, _ = workspace.stamp_of(package_.directory)
 }
 
 @(private = "file")

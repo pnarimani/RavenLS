@@ -124,6 +124,9 @@ read_changes :: proc(job: ^Update_Job, stop: ^cancellation.Token) {
 	if len(job.paths) > 0 && !job.is_large {
 		job.update = index.plan_update(job.host.index_pool, job.base, job.paths, reading.drafts[:], job.host.allocator)
 		job.next = index.apply_update(job.host.index_pool, job.base, job.update)
+		if job.next != nil {
+			index.prepare(job.next)
+		}
 	}
 	service.post_to_owner(job.host, publish_update, job, release_job)
 }

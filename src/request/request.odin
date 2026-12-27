@@ -1,7 +1,6 @@
 package request
 
 import "../cancellation"
-import "../index"
 import "../lsp"
 import "../sema"
 import "../snapshot"
@@ -42,7 +41,6 @@ Context :: struct {
 	file:         ^syntax.File,
 	resolver:     sema.Session,
 	failure:      Failure,
-	drafts:       map[Draft_Of]index.Draft,
 	follows:      Follows,
 	branch:       Maybe(int),
 }
@@ -113,7 +111,6 @@ pause :: proc(ctx: ^Context) {
 	ctx.file = nil
 	syntax.drop_holds(&ctx.holds)
 	snapshot.drop_files(&ctx.files)
-	ctx.drafts = nil
 	ctx.needs_turn = false
 }
 

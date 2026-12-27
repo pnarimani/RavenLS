@@ -1,5 +1,6 @@
 package index
 
+import "base:intrinsics"
 import "../arenas"
 import "../text"
 import "../trace"
@@ -87,6 +88,7 @@ Segment :: struct {
 	names:           []String_Id,
 	letters:         []u64,
 	name_shapes:     []Name_Shape,
+	by_initial:      [64][]Name_Id,
 	first_symbols:   []Symbol_Id,
 	symbols:         []Symbol,
 	receivers:       []Keyed_Symbol,
@@ -376,7 +378,34 @@ rank_names :: proc(segment: ^Segment, names: []string, strings_seen: ^String_Tab
 		segment.name_shapes[rank] = shape_of_name(entry.name)
 		ranks[entry.number] = Name_Id(rank)
 	}
+	list_initials(segment, allocator)
 	return ranks
+}
+
+@(private = "file")
+list_initials :: proc(segment: ^Segment, allocator := context.allocator) {
+	counts: [64]int
+	for &shape in segment.name_shapes {
+		for initials := initials_of(&shape); initials != 0; initials &= initials - 1 {
+			counts[intrinsics.count_trailing_zeros(initials)] += 1
+		}
+	}
+	for count, initial in counts {
+		segment.by_initial[initial] = make([]Name_Id, count, allocator)
+	}
+	filled: [64]int
+	for &shape, id in segment.name_shapes {
+		for initials := initials_of(&shape); initials != 0; initials &= initials - 1 {
+			initial := intrinsics.count_trailing_zeros(initials)
+			segment.by_initial[initial][filled[initial]] = Name_Id(id)
+			filled[initial] += 1
+		}
+	}
+}
+
+@(private = "file")
+initials_of :: proc(shape: ^Name_Shape) -> u64 {
+	return shape.word_starts | letter_bit(shape.first_letter)
 }
 
 @(private = "file")

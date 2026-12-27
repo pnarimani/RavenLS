@@ -5,7 +5,6 @@ import "../../lsp"
 import "../../request"
 import "../../sema"
 import "../../trace"
-import "core:fmt"
 import "core:slice"
 import "core:strings"
 
@@ -14,6 +13,9 @@ MAX_ITEMS :: 1_000
 
 @(private)
 DEPRECATED_PENALTY :: 40
+
+@(private = "file")
+SORT_KEY_LENGTH :: 3
 
 Candidate :: struct {
 	label:       string,
@@ -86,13 +88,21 @@ finish :: proc(c: ^Completer) -> (list: lsp.Completion_List) {
 	list.is_incomplete = c.is_incomplete || len(c.candidates) > MAX_ITEMS
 	list.items = make([]lsp.Completion_Item, min(len(c.candidates), MAX_ITEMS))
 	range := request.range_of(c.ctx, c.ctx.file, c.start, c.end)
+	keys := make([]byte, len(list.items) * SORT_KEY_LENGTH)
 	for &item, i in list.items {
 		candidate := &c.candidates[i]
 		end := candidate.end if candidate.end != 0 else c.end
 		item = item_of(c, candidate, range if candidate.start == c.start && end == c.end else request.range_of(c.ctx, c.ctx.file, candidate.start, end))
-		item.sort_text = fmt.aprintf("%03x", i)
+		item.sort_text = sort_key(keys[i * SORT_KEY_LENGTH:][:SORT_KEY_LENGTH], i)
 	}
 	return
+}
+
+@(private = "file")
+sort_key :: proc(key: []byte, position: int) -> string {
+	HEX := "0123456789abcdef"
+	key[0], key[1], key[2] = HEX[position >> 8 & 15], HEX[position >> 4 & 15], HEX[position & 15]
+	return string(key)
 }
 
 @(private = "file")

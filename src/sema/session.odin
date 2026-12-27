@@ -5,10 +5,11 @@ import "../snapshot"
 import "../syntax"
 
 Session :: struct {
-	files:   ^snapshot.Request_Files,
-	cache:   ^Cache,
-	token:   ^cancellation.Token,
-	program: ^Program,
+	files:          ^snapshot.Request_Files,
+	cache:          ^Cache,
+	token:          ^cancellation.Token,
+	program:        ^Program,
+	trusts_reports: bool,
 }
 
 begin :: proc(files: ^snapshot.Request_Files, cache: ^Cache, token: ^cancellation.Token) -> Session {
