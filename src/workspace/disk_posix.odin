@@ -1,11 +1,13 @@
 #+build darwin, linux, freebsd, openbsd, netbsd
 package workspace
 
+import "../trace"
 import "core:os"
 import "core:strings"
 import "core:sys/posix"
 
 stamp_of :: proc(path: string) -> (stamp: Stamp, ok: bool) {
+	trace.count(.Stats)
 	buffer: [posix.PATH_MAX]byte
 	if len(path) >= len(buffer) {
 		return
@@ -20,6 +22,7 @@ stamp_of :: proc(path: string) -> (stamp: Stamp, ok: bool) {
 
 @(private)
 resolve_links :: proc(path: string, allocator := context.allocator) -> (resolved: string, ok: bool) {
+	trace.count(.Stats)
 	buffer: [posix.PATH_MAX]byte
 	name := strings.clone_to_cstring(path, context.temp_allocator)
 	if posix.realpath(name, &buffer[0]) == nil {
@@ -30,6 +33,7 @@ resolve_links :: proc(path: string, allocator := context.allocator) -> (resolved
 
 @(private)
 is_link :: proc(path: string) -> bool {
+	trace.count(.Stats)
 	status: posix.stat_t
 	name := strings.clone_to_cstring(path, context.temp_allocator)
 	return posix.lstat(name, &status) == .OK && posix.S_ISLNK(status.st_mode)

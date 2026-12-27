@@ -15,6 +15,7 @@ import "core:mem/virtual"
 import "core:os"
 import "core:slice"
 import "core:strings"
+import "core:time"
 
 @(private)
 Phase :: enum {
@@ -58,6 +59,8 @@ own_state :: proc(server: ^Server) {
 
 	for server.state.phase != .Exited && take_all(&server.inbox, &batch) {
 		for incoming in batch {
+			started := time.tick_now() if trace.COUNTS else {}
+			defer note_turn(started)
 			switch {
 			case server.state.phase == .Exited:
 				discard(server, incoming)
@@ -71,6 +74,8 @@ own_state :: proc(server: ^Server) {
 			}
 		}
 		if server.state.phase != .Exited && is_empty(&server.inbox) {
+			started := time.tick_now() if trace.COUNTS else {}
+			defer note_turn(started)
 			parse_ahead(server)
 			load_ahead(server)
 		}
@@ -84,6 +89,13 @@ own_state :: proc(server: ^Server) {
 	discard_waiting(server)
 	stop_watching(server)
 	destroy_state(server)
+}
+
+@(private = "file")
+note_turn :: proc(started: time.Tick) {
+	when trace.COUNTS {
+		trace.record_longest(.Longest_Owner_Turn, i64(time.tick_since(started) / time.Microsecond))
+	}
 }
 
 @(private = "file")

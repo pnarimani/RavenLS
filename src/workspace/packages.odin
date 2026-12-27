@@ -100,6 +100,7 @@ type_of_entry :: proc(directory: string, entry: os.File_Info) -> os.File_Type {
 	if entry.type != .Symlink {
 		return entry.type
 	}
+	trace.count(.Stats)
 	followed, error := os.stat(join(directory, entry.name, context.temp_allocator), context.temp_allocator)
 	return .Undetermined if error != nil else followed.type
 }
@@ -123,6 +124,7 @@ path_of_entry :: proc(directory: string, entry: os.File_Info, allocator := conte
 
 @(private)
 read_directory :: proc(directory: string) -> []os.File_Info {
+	trace.count(.Lists)
 	entries, _ := os.read_all_directory_by_path(directory, context.temp_allocator)
 	return entries
 }
