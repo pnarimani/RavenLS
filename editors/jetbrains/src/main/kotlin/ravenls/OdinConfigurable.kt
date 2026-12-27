@@ -24,7 +24,7 @@ class OdinConfigurable : Configurable {
 			row("Language server:") {
 				cell(path)
 					.align(AlignX.FILL)
-					.comment("The RavenLS program. A bare name is searched on the PATH, a relative path starts at the project folder, and ~ is your home folder.")
+					.comment("The RavenLS program. Leave it empty to use the one that comes with the plugin, or else the one on the PATH. A bare name is searched on the PATH, a relative path starts at the project folder, and ~ is your home folder.")
 			}
 			row("Arguments:") {
 				cell(arguments)

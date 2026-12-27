@@ -25,8 +25,34 @@ class LocateServerTest : TestCase() {
 		return path
 	}
 
-	private fun locate(setting: String, vararg searchPath: String, project: Path? = null) =
-		locateServer(setting, Surroundings(project, home, searchPath.joinToString(File.pathSeparator), isWindows = false))
+	private fun locate(setting: String, vararg searchPath: String, project: Path? = null, bundled: Path? = null) =
+		locateServer(setting, Surroundings(project, home, searchPath.joinToString(File.pathSeparator), isWindows = false, bundled))
+
+	fun `test an empty setting means the server that the plugin brings`() {
+		val bundled = program("plugin/server/ravenls")
+		program("tools/ravenls")
+		assertEquals(bundled, locate("", "$home/tools", bundled = bundled))
+		assertEquals(bundled, locate("  ", bundled = bundled))
+	}
+
+	fun `test a setting wins over the server that the plugin brings`() {
+		val bundled = program("plugin/server/ravenls")
+		val chosen = program("tools/ravenls")
+		assertEquals(chosen, locate("ravenls", "$home/tools", bundled = bundled))
+		assertNull(locate("missing", bundled = bundled))
+	}
+
+	fun `test without a brought server an empty setting means the path`() {
+		val expected = program("tools/ravenls")
+		assertEquals(expected, locate("", "$home/tools", bundled = home.resolve("absent")))
+	}
+
+	fun `test a brought server that lost its right to run gets it back`() {
+		val bundled = program("plugin/server/ravenls")
+		assertTrue(bundled.toFile().setExecutable(false))
+		assertEquals(bundled, locate("", bundled = bundled))
+		assertTrue(Files.isExecutable(bundled))
+	}
 
 	fun `test a bare name is searched on the path`() {
 		val expected = program("second/ravenls")

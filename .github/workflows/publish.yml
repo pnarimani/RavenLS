@@ -1,0 +1,56 @@
+name: Publish
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release to publish, such as v0.1.0
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  vscode:
+    if: vars.PUBLISH_VSCODE == 'true' && !github.event.release.prerelease
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 25
+      - run: npm ci --prefix editors/vscode --ignore-scripts --no-audit --no-fund
+      - name: Download the extensions of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: gh release download "$TAG" --pattern 'ravenls-*.vsix' --dir bin
+      - name: Publish to the Visual Studio Marketplace
+        working-directory: editors/vscode
+        run: npx --no-install vsce publish --oidc --skip-duplicate --packagePath ../../bin/ravenls-*.vsix
+
+  jetbrains:
+    if: vars.PUBLISH_JETBRAINS == 'true' && !github.event.release.prerelease
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Download the plugin of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern ravenls-jetbrains.zip --dir bin
+      - name: Upload to the JetBrains Marketplace
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+        run: >
+          curl --fail-with-body --silent --show-error
+          --header "Authorization: Bearer $PUBLISH_TOKEN"
+          --form xmlId=ravenls
+          --form file=@bin/ravenls-jetbrains.zip
+          https://plugins.jetbrains.com/api/updates/upload

@@ -5,10 +5,11 @@ import java.nio.file.Files
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
 
-class Surroundings(val project: Path?, val home: Path, val searchPath: String, val isWindows: Boolean)
+class Surroundings(val project: Path?, val home: Path, val searchPath: String, val isWindows: Boolean, val bundled: Path? = null)
 
 fun locateServer(setting: String, surroundings: Surroundings): Path? {
 	val project = surroundings.project
+	if (setting.isBlank()) surroundings.bundled?.let(::runnable)?.let { return it }
 	val wanted = setting.trim().ifEmpty { "ravenls" }
 		.replace("\${workspaceFolder}", project?.toString() ?: ".")
 	val isBareName = wanted.none { it == '/' || it == '\\' }
@@ -23,6 +24,11 @@ fun locateServer(setting: String, surroundings: Surroundings): Path? {
 		.flatMap { path -> endings.map { path + it } }
 		.mapNotNull { program(folder, it) }
 		.firstOrNull()
+}
+
+private fun runnable(path: Path): Path? {
+	if (!Files.isRegularFile(path)) return null
+	return path.takeIf { Files.isExecutable(it) || it.toFile().setExecutable(true) }
 }
 
 private fun isAbsolute(text: String) = try {

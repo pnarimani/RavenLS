@@ -4,7 +4,13 @@
 	"description": "Odin language support with the RavenLS language server",
 	"version": "0.1.0",
 	"publisher": "ravenls",
-	"private": true,
+	"license": "Zlib",
+	"icon": "icon.png",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/pnarimani/RavenLS.git",
+		"directory": "editors/vscode"
+	},
 	"categories": [
 		"Programming Languages"
 	],
@@ -83,9 +89,9 @@
 			"properties": {
 				"ravenls.server.path": {
 					"type": "string",
-					"default": "ravenls",
+					"default": "",
 					"scope": "machine-overridable",
-					"markdownDescription": "The `ravenls` program. A bare name is searched on the PATH, a relative path starts at the workspace folder, and `~` is your home folder."
+					"markdownDescription": "The `ravenls` program. Leave it empty to use the one that comes with the extension, or else the one on the PATH. A bare name is searched on the PATH, a relative path starts at the workspace folder, and `~` is your home folder."
 				},
 				"ravenls.trace.server": {
 					"type": "string",
@@ -106,7 +112,7 @@
 		"build": "esbuild src/extension.ts --bundle --platform=node --target=node20 --external:vscode --minify --metafile=out/bundle.json --outfile=dist/extension.js && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON licences.ts",
 		"build-tests": "esbuild tests/smoke.ts --bundle --platform=node --target=node20 --external:vscode --outfile=out/smoke.js",
 		"unit": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/*_test.ts",
-		"package": "vsce package --no-dependencies --allow-missing-repository --skip-license",
+		"package": "vsce package --no-dependencies",
 		"vscode:prepublish": "npm run check && npm run build"
 	},
 	"devDependencies": {

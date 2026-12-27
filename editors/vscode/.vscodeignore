@@ -5,3 +5,8 @@
 !language-configuration.json
 !syntaxes/**
 !schemas/**
+!server/ravenls
+!icon.png
+!README.md
+!CHANGELOG.md
+!LICENSE

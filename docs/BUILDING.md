@@ -20,7 +20,7 @@ This creates `bin/ravenls`. Put it on your `PATH`, or [tell your editor](EDITORS
 
 ## VS Code extension
 
-Needs Node.js 24 or newer. Creates `bin/ravenls.vsix`.
+Needs Node.js 24 or newer. Creates `bin/ravenls-<platform>.vsix`, such as `bin/ravenls-darwin-arm64.vsix`, with the server inside.
 
 ```sh
 make vsix
@@ -28,7 +28,7 @@ make vsix
 
 ## JetBrains plugin
 
-Needs IntelliJ IDEA 2026.1, which also brings Java. Creates `bin/ravenls-jetbrains.zip`.
+Needs IntelliJ IDEA 2026.1, which also brings Java. Creates `bin/ravenls-jetbrains.zip`, with the server inside.
 
 ```sh
 DOWNLOAD=1 make jetbrains-zip
