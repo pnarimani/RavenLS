@@ -38,3 +38,8 @@ A Language Server for [Odin](https://odin-lang.org).
 | [Formatting](docs/formatting.md) | What the formatter changes and what it leaves alone |
 | [Checking](docs/CHECK.md) | Checking a project from the command line, also with coding agents |
 | [Coroutines](docs/COROUTINES.md) | Which mistakes with coroutines are found, and how a library supports this |
+| [Releasing](docs/RELEASING.md) | Publishing the server and the editor plugins |
+
+## Licence
+
+[zlib](LICENSE). The parser and tokenizer are [altered copies](src/syntax/parser/LICENSE) of those in Odin.

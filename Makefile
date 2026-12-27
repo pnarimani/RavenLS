@@ -12,6 +12,14 @@ ASAN_LINK := -extra-linker-flags:$(CURDIR)/$(ASAN_STUB)
 SYMBOLIZER := $(lastword $(shell command -v llvm-symbolizer) $(wildcard /usr/local/opt/llvm*/bin/llvm-symbolizer /opt/homebrew/opt/llvm*/bin/llvm-symbolizer))
 endif
 
+ifeq ($(shell uname),Darwin)
+RELEASE_TARGET := -minimum-os-version:11.0.0
+endif
+
+PLATFORM  := $(shell editors/platform.sh 2>/dev/null)
+PLATFORMS ?= $(PLATFORM)
+SERVERS   := $(if $(PREBUILT),,host-server)
+
 comma := ,
 define check_test_names
 	$(if $(PART),,@for name in $(subst $(comma), ,$(ONLY)); do \
@@ -19,7 +27,7 @@ define check_test_names
 	done)
 endef
 
-.PHONY: all debug release spall trace-report check-references unit integration e2e test libraries asan asan-probe asan-unit asan-integration asan-e2e tsan tsan-unit tsan-integration tsan-e2e semantics editors canned-server nvim-test vscode-test vsix jetbrains-test jetbrains-zip clean
+.PHONY: all debug release host-server package-test spall trace-report check-references unit integration e2e test libraries asan asan-probe asan-unit asan-integration asan-e2e tsan tsan-unit tsan-integration tsan-e2e semantics editors canned-server nvim-test vscode-test vsix jetbrains-test jetbrains-zip clean
 
 all: debug test asan tsan
 
@@ -32,7 +40,7 @@ debug: | bin
 	$(ODIN) build src $(VET) -debug -out:bin/ravenls-debug
 
 release: | bin
-	$(ODIN) build src $(VET) -o:speed -out:bin/ravenls
+	$(ODIN) build src $(VET) -o:speed $(RELEASE_TARGET) -out:bin/ravenls
 
 spall: | bin
 	$(ODIN) build src $(VET) -o:speed -define:SPALL=true -out:bin/ravenls-spall
@@ -91,7 +99,14 @@ tsan-e2e: | bin
 	$(ODIN) build tests/probes/echo_server $(VET) -debug -sanitize:thread -out:bin/echo-server-tsan
 	RAVENLS_BINARY=bin/ravenls-tsan ECHO_SERVER_BINARY=bin/echo-server-tsan $(ODIN) test tests/e2e $(TESTS) -out:bin/e2e-tsan
 
-editors: nvim-test vscode-test vsix jetbrains-test jetbrains-zip
+editors: nvim-test vscode-test vsix jetbrains-test jetbrains-zip package-test
+
+package-test: vsix jetbrains-zip
+	editors/tests/package_test.sh
+
+host-server: release
+	mkdir -p bin/servers/$(PLATFORM)
+	cp bin/ravenls bin/servers/$(PLATFORM)/ravenls
 
 canned-server: | bin
 	$(ODIN) build editors/tests/canned_server $(VET) -out:bin/canned-server
@@ -109,24 +124,33 @@ $(VSCODE_PACKAGES): $(VSCODE)/package-lock.json
 	npm ci --prefix $(VSCODE) --ignore-scripts --no-audit --no-fund
 	touch $@
 
-vscode-test: release canned-server $(VSCODE_PACKAGES)
+vscode-test: host-server canned-server $(VSCODE_PACKAGES)
+	mkdir -p $(VSCODE)/server && cp bin/ravenls $(VSCODE)/server/ravenls
 	cd $(VSCODE) && npm run check && npm run unit && npm run build && npm run build-tests
 	editors/tests/copy_test.sh
 	editors/tests/run.sh vscode bin/canned-server canned
 	editors/tests/run.sh vscode bin/canned-server untrusted
 	editors/tests/run.sh vscode bin/ravenls
 
-vsix: $(VSCODE_PACKAGES) | bin
-	cd $(VSCODE) && npm run package -- --out $(CURDIR)/bin/ravenls.vsix
+vsix: $(VSCODE_PACKAGES) $(SERVERS) | bin
+	cp LICENSE $(VSCODE)/LICENSE
+	for platform in $(PLATFORMS); do \
+		rm -rf $(VSCODE)/server && \
+		mkdir -p $(VSCODE)/server && \
+		cp bin/servers/$$platform/ravenls $(VSCODE)/server/ravenls && \
+		chmod +x $(VSCODE)/server/ravenls && \
+		(cd $(VSCODE) && npm run package -- --target $$platform --out $(CURDIR)/bin/ravenls-$$platform.vsix) || exit 1; \
+	done
+	rm -rf $(VSCODE)/server
 else
 vscode-test vsix:
 	@echo "SKIPPED: npm is not installed, so the VS Code extension was neither built nor tested"
 endif
 
-jetbrains-test: release canned-server
+jetbrains-test: host-server canned-server
 	editors/jetbrains/make.sh test
 
-jetbrains-zip: | bin
+jetbrains-zip: $(SERVERS) | bin
 	editors/jetbrains/make.sh zip
 
 LIBRARIES = $(shell cd "$$($(ODIN) root)" && find base/sanitizer core vendor -name '*.odin' ! -path '*/tests/*' | sed 's|/[^/]*$$||;s|/|:|' | sort -u)

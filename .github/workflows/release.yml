@@ -1,0 +1,61 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    strategy:
+      matrix:
+        system: [macos-15, ubuntu-22.04]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/odin
+      - run: .github/run.sh make host-server
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-${{ matrix.system }}
+          path: bin/servers
+
+  packages:
+    needs: server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag names the version of the packages
+        run: test "v$(node -p "require('./editors/vscode/package.json').version")" = "$GITHUB_REF_NAME"
+      - uses: ./.github/actions/odin
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 25
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: server-*
+          path: bin/servers
+          merge-multiple: true
+      - run: chmod +x bin/servers/*/ravenls
+      - run: .github/run.sh make vsix PREBUILT=1 PLATFORMS="darwin-arm64 linux-x64"
+      - run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/idea"
+          curl -fsSL --retry 3 https://download.jetbrains.com/idea/idea-2026.1.tar.gz | tar -xz --strip-components=1 -C "$RUNNER_TEMP/idea"
+          echo "IDEA=$RUNNER_TEMP/idea" >> "$GITHUB_ENV"
+      - run: DOWNLOAD=1 .github/run.sh make jetbrains-zip PREBUILT=1
+        env:
+          CERTIFICATE_CHAIN: ${{ secrets.CERTIFICATE_CHAIN }}
+          PRIVATE_KEY: ${{ secrets.PRIVATE_KEY }}
+          PRIVATE_KEY_PASSWORD: ${{ secrets.PRIVATE_KEY_PASSWORD }}
+      - run: editors/tests/package_test.sh
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes bin/ravenls-*.vsix bin/ravenls-jetbrains.zip

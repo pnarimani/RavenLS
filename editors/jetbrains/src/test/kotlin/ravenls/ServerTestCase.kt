@@ -22,6 +22,11 @@ import com.intellij.util.ui.UIUtil
 import java.nio.file.Files
 import java.nio.file.Path
 
+fun chooseNoServer() {
+	service<OdinSettings>().loadState(OdinSettings.Values())
+	service<OdinSettings>().serverPath = "/no/such/ravenls"
+}
+
 abstract class ServerTestCase : UsefulTestCase() {
 	protected lateinit var fixture: CodeInsightTestFixture
 	protected lateinit var folder: Path
@@ -45,7 +50,7 @@ abstract class ServerTestCase : UsefulTestCase() {
 	override fun tearDown() {
 		RunAll.runAll(
 			{ LspServerManager.getInstance(fixture.project).stopServers(OdinServerProvider::class.java) },
-			{ service<OdinSettings>().loadState(OdinSettings.Values()) },
+			{ chooseNoServer() },
 			{ fixture.tearDown() },
 			{ super.tearDown() },
 		)

@@ -12,6 +12,7 @@ class EditingTest : BasePlatformTestCase() {
 	override fun setUp() {
 		super.setUp()
 		VfsRootAccess.allowRootAccess(testRootDisposable, PathManager.getPluginsPath())
+		chooseNoServer()
 	}
 
 	fun `test odin files have their own type and icon`() {

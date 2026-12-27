@@ -17,13 +17,13 @@ enum class Trace {
 @State(name = "ravenls", storages = [Storage("ravenls.xml", roamingType = RoamingType.DISABLED)])
 class OdinSettings : SimplePersistentStateComponent<OdinSettings.Values>(Values()) {
 	class Values : BaseState() {
-		var serverPath by string("ravenls")
+		var serverPath by string("")
 		var serverArguments by string("")
 		var trace by enum(Trace.OFF)
 	}
 
 	var serverPath: String
-		get() = state.serverPath ?: "ravenls"
+		get() = state.serverPath.orEmpty()
 		set(value) {
 			state.serverPath = value
 		}
