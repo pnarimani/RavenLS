@@ -938,7 +938,7 @@ methods_of :: proc(c: ^Program, type: ^Type) -> []Method {
 	return methods[:]
 }
 
-@(private = "file")
+@(private)
 collect_methods :: proc(package_: ^Package) {
 	package_.knows_methods = true
 	for &file in package_.files {

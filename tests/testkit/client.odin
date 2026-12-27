@@ -43,6 +43,7 @@ Client :: struct {
 	inbox:        [dynamic]lsp.Message,
 	is_closed:    bool,
 	keeps_files:  bool,
+	answered_at:  map[i64]time.Tick,
 }
 
 Document :: struct {
@@ -121,6 +122,7 @@ create_client :: proc(t: ^testing.T, files: []Project_File, directory := "") -> 
 	client.documents = make(map[string]Document)
 	client.diagnostics = make(map[string]Published)
 	client.inbox = make([dynamic]lsp.Message)
+	client.answered_at = make(map[i64]time.Tick)
 	client.keeps_files = directory != ""
 	client.directory = strings.clone(directory) if client.keeps_files else create_directory(files)
 	return client
@@ -161,11 +163,15 @@ disconnect :: proc(client: ^Client) -> (exit_code: int) {
 }
 
 receive_body :: proc(data: rawptr, body: string) {
+	arrived := time.tick_now()
 	client := (^Client)(data)
 	context.allocator = client.allocator
 	message, problem := lsp.parse_message(fmt.aprint(body))
 	fmt.assertf(problem == nil, "the server sent an invalid message (%v): %s", problem, body)
 	sync.guard(&client.mutex)
+	if id, is_numbered := message.id.(i64); is_numbered && message.kind == .Response {
+		client.answered_at[id] = arrived
+	}
 	append(&client.inbox, message)
 	sync.broadcast(&client.arrived)
 }
