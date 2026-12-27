@@ -4,6 +4,7 @@ import "../index"
 import "../sema"
 import "../snapshot"
 import "../syntax"
+import "core:hash"
 import "core:odin/ast"
 import "core:slice"
 import "core:strings"
@@ -54,8 +55,9 @@ Finding :: struct {
 }
 
 Reach :: struct {
-	libraries: []string,
-	importers: []index.Importers,
+	libraries:   []string,
+	importers:   []index.Importers,
+	fingerprint: u64,
 }
 
 reach_of :: proc(indexed: ^index.Snapshot, allocator := context.allocator) -> (reach: Reach) {
@@ -66,6 +68,18 @@ reach_of :: proc(indexed: ^index.Snapshot, allocator := context.allocator) -> (r
 	reach.importers = make([]index.Importers, len(reach.libraries), allocator)
 	for library, i in reach.libraries {
 		reach.importers[i] = index.importers_of(indexed, library, allocator)
+		reach.fingerprint += fingerprint_of(library, reach.importers[i])
+	}
+	return
+}
+
+@(private = "file")
+fingerprint_of :: proc(library: string, importers: index.Importers) -> (fingerprint: u64) {
+	own := hash.fnv64a(transmute([]u8)library)
+	fingerprint = own
+	for importer in importers {
+		key := importer
+		fingerprint += hash.fnv64a(slice.to_bytes([]u64{key}), own)
 	}
 	return
 }
@@ -110,8 +124,10 @@ Pause :: struct {
 
 @(private)
 Summary :: struct {
+	procedure:      Procedure,
 	is_pause_known: bool,
-	is_asked:       bool,
+	is_open:        bool,
+	order, lowest:  int,
 	pause:          ^Pause,
 	is_flow_known:  bool,
 	used:           [MAX_PARAMETERS]^Pause,
@@ -130,8 +146,10 @@ Analysis :: struct {
 	session:         ^sema.Session,
 	reach:           Reach,
 	summaries:       map[Procedure_Key]^Summary,
-	tentative:       [dynamic]Procedure_Key,
-	depth:           int,
+	open:            [dynamic]^Summary,
+	lowest:          int,
+	asked:           int,
+	is_uncertain:    bool,
 	started:         map[Procedure_Key]bool,
 	findings:        [dynamic]Finding,
 }
@@ -151,7 +169,7 @@ find :: proc(session: ^sema.Session, file: ^syntax.File, reach: Reach, start := 
 		session   = session,
 		reach     = reach,
 		summaries = make(map[Procedure_Key]^Summary),
-		tentative = make([dynamic]Procedure_Key),
+		open = make([dynamic]^Summary),
 		started   = make(map[Procedure_Key]bool),
 		findings  = make([dynamic]Finding),
 	}
@@ -313,48 +331,6 @@ summary_of :: proc(analysis: ^Analysis, procedure: Procedure) -> ^Summary {
 	summary := new(Summary)
 	analysis.summaries[key] = summary
 	return summary
-}
-
-@(private = "file", rodata)
-THE_PAUSE := Pause{}
-
-@(private)
-pause_in :: proc(analysis: ^Analysis, procedure: Procedure) -> ^Pause {
-	if procedure.is_pause {
-		return &THE_PAUSE
-	}
-	if !procedure.has_body || !can_reach(analysis.reach, procedure.directory) {
-		return nil
-	}
-	summary := summary_of(analysis, procedure)
-	if summary.is_pause_known || summary.is_asked {
-		return summary.pause
-	}
-	summary.is_asked = true
-	analysis.depth += 1
-	if body := body_for(analysis, procedure); body != nil {
-		for call in body.calls {
-			if pause := pause_of(analysis, body, call); pause != nil {
-				summary.pause = pause
-				break
-			}
-		}
-	}
-	analysis.depth -= 1
-	summary.is_asked = false
-	summary.is_pause_known = true
-	if summary.pause == nil && analysis.depth > 0 {
-		append(&analysis.tentative, key_of(procedure))
-	}
-	if analysis.depth == 0 {
-		if summary.pause != nil {
-			for key in analysis.tentative {
-				analysis.summaries[key].is_pause_known = false
-			}
-		}
-		clear(&analysis.tentative)
-	}
-	return summary.pause
 }
 
 @(private)

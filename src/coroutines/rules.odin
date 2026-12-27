@@ -2,7 +2,7 @@ package coroutines
 
 import "core:fmt"
 
-@(private = "file")
+@(private)
 MAX_CAUSES :: 6
 
 @(private = "file")
