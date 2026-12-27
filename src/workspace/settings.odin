@@ -2,6 +2,7 @@ package workspace
 
 import "../arenas"
 import "../format"
+import "../syntax"
 import "../trace"
 import "core:encoding/json"
 import "core:fmt"
@@ -57,6 +58,17 @@ Settings :: struct {
 	arena:                  ^virtual.Arena,
 	pool:                   ^arenas.Pool,
 	reference_count:        int,
+	compiled:               Compiled_Files,
+}
+
+Compiled_Files :: struct {
+	mutex: sync.Mutex,
+	files: map[syntax.File_Id]Compiled_File,
+}
+
+Compiled_File :: struct {
+	is_active: bool,
+	names:     map[string]bool,
 }
 
 @(private)
@@ -347,4 +359,26 @@ list_defines :: proc(configured: map[string]json.Value, problems: ^[dynamic]stri
 		return a.name < b.name
 	})
 	return defines[:]
+}
+
+compiled_file :: proc(settings: ^Settings, file: syntax.File_Id) -> (found: Compiled_File, ok: bool) {
+	sync.guard(&settings.compiled.mutex)
+	return settings.compiled.files[file]
+}
+
+keep_compiled_file :: proc(settings: ^Settings, file: syntax.File_Id, compiled: Compiled_File) -> Compiled_File {
+	sync.guard(&settings.compiled.mutex)
+	if known, is_known := settings.compiled.files[file]; is_known {
+		return known
+	}
+	context.allocator = virtual.arena_allocator(settings.arena)
+	kept := Compiled_File{compiled.is_active, make(map[string]bool, len(compiled.names))}
+	for name, is_unconditional in compiled.names {
+		kept.names[strings.clone(name)] = is_unconditional
+	}
+	if settings.compiled.files == nil {
+		settings.compiled.files = make(map[syntax.File_Id]Compiled_File)
+	}
+	settings.compiled.files[file] = kept
+	return kept
 }

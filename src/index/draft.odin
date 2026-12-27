@@ -70,7 +70,7 @@ Collector :: struct {
 	elsewhere:   map[string]bool,
 }
 
-draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settings, allocator := context.allocator) -> Draft {
+draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settings, allocator := context.allocator, lists_imports := true) -> Draft {
 	trace.zone("index: draft file", file.path)
 	context.allocator = allocator
 	collector := Collector {
@@ -95,7 +95,9 @@ draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settin
 	if len(syntax.errors(file)) > 0 {
 		add_written_imports(&collector)
 	}
-	collector.draft.imports = keys_of_imports(&collector)
+	if lists_imports {
+		collector.draft.imports = keys_of_imports(&collector)
+	}
 	if !collector.is_active {
 		return collector.draft
 	}

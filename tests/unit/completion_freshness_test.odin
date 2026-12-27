@@ -62,3 +62,22 @@ completion_forgets_unsaved_text_of_a_closed_file :: proc(t: ^testing.T) {
 	testkit.close_document(client, "player.odin")
 	testing.expect(t, testkit.is_completion_offered(client, TYPED, "score_old"))
 }
+
+@(private = "file")
+PLATFORMS :: "\n=== main_windows.odin\npackage game\n\nmain :: proc() {\n\ttool\n}\n=== tools/tools.odin\npackage tools\n\ntool_old :: proc() {}\n=== uses.odin\npackage game\n\nimport \"tools\"\n\nuse :: proc() {\n\ttools.tool_old()\n}\n"
+
+@(test)
+completion_in_a_file_of_another_platform_sees_what_changed :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files, problem := testkit.parse_project(PLATFORMS)
+	testing.expect_value(t, problem, "")
+	client := testkit.start_indexed_project(t, files)
+	defer testkit.stop_server(client)
+	typed := "=== main_windows.odin\npackage game\n\nmain :: proc() {\n\ttool<|>\n}\n"
+	for _ in 0 ..< 3 {
+		testing.expect(t, testkit.is_completion_offered(client, typed, "tools.tool_old"))
+	}
+
+	testkit.change_on_disk(client, "tools/tools.odin", "package tools\n\nwhen ODIN_OS != .Windows {\n\ttool_old :: proc() {}\n}\n")
+	testing.expect(t, !testkit.is_completion_offered(client, typed, "tools.tool_old"))
+}
