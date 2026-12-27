@@ -48,6 +48,8 @@ code --install-extension ravenls-darwin-arm64.vsix
 
 To build it yourself instead, run `make vsix`, which puts it in `bin`.
 
+The extension can also [build and debug each profile](CONFIG.md#building-and-debugging-in-vs-code) of your `ravenls.json`.
+
 | Setting | Meaning | Default |
 | --- | --- | --- |
 | `ravenls.server.path` | The `ravenls` program: a name on the `PATH`, or a path. Relative paths start at the workspace folder, and `~` is your home folder. Empty means the one in the extension, or else on the `PATH` | |
