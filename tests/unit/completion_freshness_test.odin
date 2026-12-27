@@ -55,7 +55,9 @@ completion_forgets_unsaved_text_of_a_closed_file :: proc(t: ^testing.T) {
 	defer testkit.stop_server(client)
 
 	testkit.open_document(client, "player.odin", "package game\n\nscore_unsaved := 1\n")
-	testing.expect(t, testkit.is_completion_offered(client, TYPED, "score_unsaved"))
+	for _ in 0 ..< 3 {
+		testing.expect(t, testkit.is_completion_offered(client, TYPED, "score_unsaved"))
+	}
 
 	testkit.close_document(client, "player.odin")
 	testing.expect(t, testkit.is_completion_offered(client, TYPED, "score_old"))
