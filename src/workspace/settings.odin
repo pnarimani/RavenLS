@@ -52,6 +52,7 @@ Settings :: struct {
 	hints:                  Inlay_Hints,
 	greys_inactive:         bool,
 	warns_about_coroutines: bool,
+	builds:                 []Build,
 	check_delay:            Check_Delay,
 	problems:               []string,
 	is_readable:            bool,
@@ -86,6 +87,10 @@ Config_File :: struct {
 	grey_inactive_code:    bool,
 	warn_about_coroutines: bool,
 	check_delay:           json.Value,
+	package_path:          string `json:"package"`,
+	build_flags:           []string,
+	args:                  json.Value,
+	cwd:                   string,
 }
 
 @(private = "file")
@@ -142,6 +147,8 @@ load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
 	settings.defines = list_defines(config.defines, &problems)
 	settings.check_flags = config.check_flags
 	set_up_configurations(settings, config.profiles, config.default_profile, &problems)
+	top_build := Build_Config{config.package_path, config.build_flags, config.args, config.cwd}
+	set_up_builds(settings, config_directory, top_build, config.profiles, config.default_profile, &problems)
 	settings.style = read_style(config.format, &problems)
 	settings.excluded = list_excluded(config_directory, config.exclude)
 	settings.hints = read_hints(config.inlay_hints)

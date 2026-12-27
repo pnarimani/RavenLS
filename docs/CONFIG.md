@@ -4,7 +4,7 @@ RavenLS reads `ravenls.json` from the folder that you open in the editor. The fi
 
 ## Sample
 
-This contains every setting. Copy only what you need: `odin_root`, `collections`, `target`, `defines`, `check_flags`, `exclude`, `profiles` and `default_profile` are examples, and the rest are the defaults.
+This contains every setting. Copy only what you need: `odin_root`, `collections`, `target`, `defines`, `check_flags`, `exclude`, `profiles` and `default_profile` are examples (see [Building and debugging](#building-and-debugging-in-vs-code) for more), and the rest are the defaults.
 
 ```json5
 {
@@ -95,6 +95,37 @@ With profiles:
 - Only code that no profile compiles is greyed out.
 - Compiler errors from other profiles that compile an open file are listed with the profile's name, such as `[windows]`. They arrive after the active profile's errors.
 - Rename checks every profile, and a change is refused if it could change the meaning of code in one of them.
+
+## Building and debugging in VS Code
+
+The VS Code extension has a build task for every profile (**Tasks: Run Build Task**). A profile that can run on your computer also has a second task that builds for debugging, and a debug configuration in **Run and Debug**. Choose it once, and F5 builds and starts it. You need neither `tasks.json` nor `launch.json`.
+
+A profile for another system or processor, with a subtarget such as `linux_arm64:android`, or with a `-build-mode` other than `exe` is only built.
+
+These settings work in a profile, and outside of `profiles` for all of them:
+
+| Setting | Meaning | Default |
+| --- | --- | --- |
+| `package` | What to build: a package folder or a `.odin` file | The folder of `ravenls.json` |
+| `build_flags` | More flags for `odin build`. They replace `check_flags` of the same name | None |
+| `args` | Arguments of the program when you debug it | None |
+| `cwd` | The folder to start the program in | The folder of `ravenls.json` |
+
+```json5
+{
+	"package": "src",
+	"profiles": {
+		"game": {"args": ["--windowed"]},
+		"release": {"build_flags": ["-o:speed"]},
+		"android": {"target": "linux_arm64:android", "build_flags": ["-build-mode:shared"]}
+	},
+	"default_profile": "game"
+}
+```
+
+The program is written to `build/<profile>/`, or `build/<profile>/debug/` when built for debugging, unless `build_flags` has its own `-out`.
+
+Debugging needs a debugger extension: C/C++ or CodeLLDB on Windows, CodeLLDB on Linux and macOS.
 
 ## Editor
 

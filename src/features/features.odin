@@ -1,6 +1,7 @@
 package features
 
 import "../request"
+import "build_profiles"
 import "collections"
 import "completion"
 import "coroutine_fixes"
@@ -29,6 +30,7 @@ import "variables"
 import "workspace_symbols"
 
 ALL := []request.Feature{
+	build_profiles.FEATURE,
 	collections.FEATURE,
 	completion.FEATURE,
 	coroutine_fixes.FEATURE,
