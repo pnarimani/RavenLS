@@ -104,20 +104,20 @@ rank_words :: proc(search: ^Search, part_number: int, bonuses: []i32) #no_bounds
 	if lowest_useful_score(&search.ranking) > i32(Match.Prefix) * CLASS - CLASS / 4 {
 		return
 	}
-	for name_letters, id in segment.letters {
-		if id % NAMES_BETWEEN_CHECKS == 0 && is_time_to_stop(search, id) {
+	for id, step in segment.by_initial[first & 63] {
+		if step % NAMES_BETWEEN_CHECKS == 0 && is_time_to_stop(search, step) {
 			return
 		}
-		if name_letters & letters != letters || !can_match_words(&segment.name_shapes[id], search.text, first) {
+		if segment.letters[id] & letters != letters || !can_match_words(&segment.name_shapes[id], search.text, first) {
 			continue
 		}
 		highest := i32(Match.Words) * CLASS + highest_score(&segment.name_shapes[id], search.text)
-		if !can_rank(search, segment, Name_Id(id), highest, bonuses) {
+		if !can_rank(search, segment, id, highest, bonuses) {
 			continue
 		}
 		name := text_of(segment, segment.names[id])
 		if match_words(name, &search.pattern) && !has_folded_prefix(name, search.text) {
-			rank_symbols(search, part_number, Name_Id(id), i32(Match.Words) * CLASS + fuzzy_score(name, search.text), bonuses)
+			rank_symbols(search, part_number, id, i32(Match.Words) * CLASS + fuzzy_score(name, search.text), bonuses)
 		}
 	}
 }
