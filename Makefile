@@ -27,9 +27,9 @@ define check_test_names
 	done)
 endef
 
-.PHONY: all debug release host-server package-test spall bench-spall trace-report check-references unit integration e2e test libraries asan asan-probe asan-unit asan-integration asan-e2e tsan tsan-unit tsan-integration tsan-e2e bench semantics editors canned-server nvim-test vscode-test vsix jetbrains-test jetbrains-zip clean
+.PHONY: all debug release host-server package-test spall trace-report check-references unit integration e2e test libraries asan asan-probe asan-unit asan-integration asan-e2e tsan tsan-unit tsan-integration tsan-e2e semantics editors canned-server nvim-test vscode-test vsix jetbrains-test jetbrains-zip clean
 
-all: debug test asan tsan bench
+all: debug test asan tsan
 
 test: unit integration e2e
 
@@ -44,9 +44,6 @@ release: | bin
 
 spall: | bin
 	$(ODIN) build src $(VET) -o:speed -define:SPALL=true -out:bin/ravenls-spall
-
-bench-spall: | bin
-	$(ODIN) build bench $(VET) -o:speed -define:SPALL=true -out:bin/bench-spall
 
 trace-report: | bin
 	$(ODIN) build tools/trace_report $(VET) -o:speed -out:bin/trace-report
@@ -101,10 +98,6 @@ tsan-e2e: | bin
 	$(ODIN) build src $(VET) -debug -sanitize:thread -out:bin/ravenls-tsan
 	$(ODIN) build tests/probes/echo_server $(VET) -debug -sanitize:thread -out:bin/echo-server-tsan
 	RAVENLS_BINARY=bin/ravenls-tsan ECHO_SERVER_BINARY=bin/echo-server-tsan $(ODIN) test tests/e2e $(TESTS) -out:bin/e2e-tsan
-
-bench: | bin
-	$(ODIN) build bench $(VET) -o:speed -out:bin/bench
-	bin/bench '$(ONLY)'
 
 editors: nvim-test vscode-test vsix jetbrains-test jetbrains-zip package-test
 
