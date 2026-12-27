@@ -362,7 +362,7 @@ pause_of :: proc(analysis: ^Analysis, body: ^Body, call: ^Call) -> ^Pause {
 
 @(private)
 use_after_pause :: proc(analysis: ^Analysis, procedure: Procedure, parameter: int) -> ^Pause {
-	if parameter < 0 || parameter >= MAX_PARAMETERS || pause_in(analysis, procedure) == nil || is_library(analysis.reach, procedure.directory) {
+	if parameter < 0 || parameter >= MAX_PARAMETERS || !procedure.has_body || is_library(analysis.reach, procedure.directory) || !can_reach(analysis.reach, procedure.directory) {
 		return nil
 	}
 	summary := summary_of(analysis, procedure)
@@ -371,6 +371,9 @@ use_after_pause :: proc(analysis: ^Analysis, procedure: Procedure, parameter: in
 		if body := body_for(analysis, procedure); body != nil {
 			follow(analysis, body, summary, false)
 		}
+	}
+	if summary.used[parameter] == nil || pause_in(analysis, procedure) == nil {
+		return nil
 	}
 	return summary.used[parameter]
 }

@@ -37,8 +37,7 @@ causes_of_use :: proc(use: ^Pause) -> []Cause {
 @(private)
 inspect :: proc(analysis: ^Analysis, body: ^Body) {
 	first := len(analysis.findings)
-	follow(analysis, body, summary_of(analysis, body.procedure), true)
-	summary_of(analysis, body.procedure).is_flow_known = true
+	follow(analysis, body, nil, true)
 	inspect_loops(analysis, body)
 	kept := first
 	for finding in analysis.findings[first:] {
@@ -74,6 +73,28 @@ report_reused :: proc(flow: ^Flow, use: Use, pause: ^Pause) {
 	flow.reported[{-1, use.variable}] = true
 	name := fmt.aprintf("'%s'", use.name) if use.name != "" else "This"
 	report(flow, .Reused_Memory, use.start, use.end, fmt.aprintf("%s is in temporary memory, which may be reused while the coroutine is paused", name), causes_of(pause))
+}
+
+@(private)
+would_report_pause :: proc(flow: ^Flow) -> bool {
+	if !flow.reports {
+		return false
+	}
+	if is_main(flow.body) {
+		return true
+	}
+	for pending in flow.pending {
+		rule, start := Rule.Pending_Defer, 0
+		if pending.guard != nil {
+			rule, start = .Pending_Guard, pending.guard.start
+		} else {
+			start = pending.deferred.start
+		}
+		if !flow.reported[{int(rule), start}] {
+			return true
+		}
+	}
+	return false
 }
 
 @(private)
@@ -119,35 +140,43 @@ inspect_call :: proc(flow: ^Flow, call: ^Call) {
 
 @(private = "file")
 inspect_argument :: proc(flow: ^Flow, call: ^Call, argument: Argument) {
-	used: ^Pause
-	name := ""
+	callee: Procedure
+	parameter := -1
 	if call.role == .Start {
 		if argument.parameter > 0 && call.given.has_body && argument.name != "owner" && argument.name != "on" {
-			used = use_after_pause(flow.analysis, call.given, argument.parameter - 1)
-			name = call.given.name
+			callee, parameter = call.given, argument.parameter - 1
 		}
 	} else if len(call.callees) == 1 {
-		used = use_after_pause(flow.analysis, call.callees[0], argument.parameter)
-		name = call.callees[0].name
+		callee, parameter = call.callees[0], argument.parameter
 	}
-	if used == nil {
+	if parameter < 0 {
 		return
 	}
 	memory := resolve(flow, argument.origin)
-	for parameter in memory.parameters {
-		note_use(flow, parameter, argument.start, argument.end, used)
+	is_tracked := flow.summary != nil && memory.parameters != {}
+	is_reused := flow.reports && .Temporary in memory.traits && !flow.body.sets_temporary
+	is_outliving := flow.reports && call.role == .Start && memory.traits & {.Local_Address, .Coroutine} != {} && is_forgotten(flow, call)
+	if !is_tracked && !is_reused && !is_outliving {
+		return
+	}
+	used := use_after_pause(flow.analysis, callee, parameter)
+	if used == nil {
+		return
+	}
+	for tracked in memory.parameters {
+		note_use(flow, tracked, argument.start, argument.end, used)
 	}
 	if !flow.reports {
 		return
 	}
-	if .Temporary in memory.traits && !flow.body.sets_temporary {
-		paused := fmt.aprintf("'%s'", name) if name != "" else "the coroutine"
+	if is_reused {
+		paused := fmt.aprintf("'%s'", callee.name) if callee.name != "" else "the coroutine"
 		report(flow, .Reused_Memory, argument.start, argument.end, fmt.aprintf("This temporary memory may be reused while %s is paused", paused), causes_of_use(used))
 	}
-	if call.role == .Start && is_forgotten(flow, call) {
+	if is_outliving {
 		if .Local_Address in memory.traits {
 			report(flow, .Outlived_Memory, argument.start, argument.end, "The started coroutine may outlive this local variable", causes_of_use(used))
-		} else if .Coroutine in memory.traits {
+		} else {
 			report(flow, .Outlived_Memory, argument.start, argument.end, "The started coroutine may outlive this memory, which is freed when the current coroutine ends", causes_of_use(used))
 		}
 	}
@@ -200,7 +229,7 @@ inspect_escape :: proc(flow: ^Flow, escape: Escape) {
 
 @(private = "file")
 inspect_loops :: proc(analysis: ^Analysis, body: ^Body) {
-	if is_main(body) || pause_in(analysis, body.procedure) == nil && !analysis.started[key_of(body.procedure)] {
+	if is_main(body) || !has_loop_without_end(body) || pause_in(analysis, body.procedure) == nil && !analysis.started[key_of(body.procedure)] {
 		return
 	}
 	search: for loop in body.loops {
@@ -214,4 +243,14 @@ inspect_loops :: proc(analysis: ^Analysis, body: ^Body) {
 		}
 		append(&analysis.findings, Finding{.Busy_Loop, true, loop.start, loop.end, "This loop never ends and never pauses, so nothing else can run", nil})
 	}
+}
+
+@(private = "file")
+has_loop_without_end :: proc(body: ^Body) -> bool {
+	for loop in body.loops {
+		if loop.is_endless && !loop.has_endless {
+			return true
+		}
+	}
+	return false
 }
