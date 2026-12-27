@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import * as vscode from 'vscode';
 import type { TextDocumentPositionParams } from 'vscode-languageclient/node';
+import { registerBuilds } from './builds';
 import { locateServer } from './locate';
 import { Server } from './server';
 
@@ -20,6 +21,7 @@ export function activate(context: vscode.ExtensionContext): Extension {
 	bundled = context.asAbsolutePath('server/ravenls');
 	context.subscriptions.push(
 		output,
+		registerBuilds(() => lastChange.then(() => server), output),
 		vscode.commands.registerCommand('ravenls.restart', restart),
 		vscode.commands.registerCommand('ravenls.showOutput', () => output.show()),
 		vscode.commands.registerCommand('ravenls.rename', startRename),
