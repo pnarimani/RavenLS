@@ -40,3 +40,8 @@ It stays fast in large projects: most answers take [under 5 ms](docs/PERFORMANCE
 | [Checking](docs/CHECK.md) | Checking a project from the command line, also with coding agents |
 | [Coroutines](docs/COROUTINES.md) | Which mistakes with coroutines are found, and how a library supports this |
 | [Performance](docs/PERFORMANCE.md) | Targets and benchmark results |
+| [Releasing](docs/RELEASING.md) | Publishing the server and the editor plugins |
+
+## Licence
+
+[zlib](LICENSE). The parser and tokenizer are [altered copies](src/syntax/parser/LICENSE) of those in Odin.

@@ -9,7 +9,8 @@ const folder = mkdtempSync(join(tmpdir(), 'ravenls-locate-'));
 const project = join(folder, 'project');
 const home = join(folder, 'home');
 const tools = join(folder, 'tools');
-for (const directory of [project, home, tools]) {
+const bundle = join(folder, 'bundle');
+for (const directory of [project, home, tools, bundle]) {
 	mkdirSync(directory);
 	writeFileSync(join(directory, 'ravenls'), '');
 	chmodSync(join(directory, 'ravenls'), 0o755);
@@ -23,8 +24,20 @@ test('a bare name is searched on the PATH', () => {
 	assert.equal(locateServer('ravenls', surroundings), join(tools, 'ravenls'));
 });
 
-test('an empty setting means ravenls on the PATH', () => {
+test('an empty setting means ravenls on the PATH if the extension brings none', () => {
 	assert.equal(locateServer(' ', surroundings), join(tools, 'ravenls'));
+	assert.equal(locateServer('', { ...surroundings, bundled: join(folder, 'absent', 'ravenls') }), join(tools, 'ravenls'));
+});
+
+test('an empty setting means the server that the extension brings', () => {
+	assert.equal(locateServer('', { ...surroundings, bundled: join(bundle, 'ravenls') }), join(bundle, 'ravenls'));
+});
+
+test('a setting wins over the server that the extension brings', () => {
+	const bundled = join(bundle, 'ravenls');
+	assert.equal(locateServer('ravenls', { ...surroundings, bundled }), join(tools, 'ravenls'));
+	assert.equal(locateServer('~/ravenls', { ...surroundings, bundled }), join(home, 'ravenls'));
+	assert.equal(locateServer('missing', { ...surroundings, bundled }), undefined);
 });
 
 test('an absolute path is used as it is', () => {

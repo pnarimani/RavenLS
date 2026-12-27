@@ -1,8 +1,16 @@
 <idea-plugin>
 	<id>ravenls</id>
 	<name>Odin (RavenLS)</name>
-	<vendor>RavenLS</vendor>
-	<description><![CDATA[Support for the Odin programming language with the language server RavenLS, which has to be built separately.]]></description>
+	<vendor url="https://github.com/pnarimani/RavenLS">RavenLS</vendor>
+	<description><![CDATA[<p>Support for the Odin programming language with the language server RavenLS.</p>
+<ul>
+<li>Completion with auto-import, also in half-typed code</li>
+<li>Syntax errors on every keystroke, and compiler errors without saving</li>
+<li>Go to definition, find usages, rename, and hover with documentation and struct layout</li>
+<li>Refactorings, quick fixes and a formatter</li>
+</ul>
+<p>The plugin brings the language server for macOS on Apple silicon and Linux on x86-64. It needs the Odin compiler.</p>]]></description>
+	<change-notes><![CDATA[First release.]]></change-notes>
 	<depends>com.intellij.modules.json</depends>
 	<depends>com.intellij.modules.platform</depends>
 	<depends>com.intellij.modules.lsp</depends>
