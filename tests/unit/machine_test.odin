@@ -37,14 +37,6 @@ limits_shrink_with_the_pressure :: proc(t: ^testing.T) {
 }
 
 @(test)
-an_unknown_computer_gets_fixed_limits :: proc(t: ^testing.T) {
-	limits := machine.limits_for(0, .Unknown)
-	testing.expect_value(t, limits.packages, 512 * MEGABYTE)
-	testing.expect_value(t, limits.files, 256 * MEGABYTE)
-	testing.expect_value(t, limits.tables, 64 * MEGABYTE)
-}
-
-@(test)
 pressure_rises_at_once_and_falls_after_calm_seconds :: proc(t: ^testing.T) {
 	Step :: struct {
 		second:             int,

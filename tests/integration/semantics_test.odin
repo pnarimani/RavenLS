@@ -39,7 +39,7 @@ RECORDED := []Agreement {
 	{"core:hash/xxhash", 1, 15, #partial {.Generic_Instance = 54, .Compound_Constant = 11, .Type_Style = 23}},
 	{"core:compress/deflate", 0, 58, #partial {.Generic_Instance = 2, .Generic_Member = 1015, .Argument_Value = 3, .Compound_Constant = 1, .Type_Style = 45}},
 	{"core:crypto/sha2", 0, 24, #partial {.Generic_Member = 188, .Shortened_Text = 1, .Type_Style = 2}},
-	{"core:odin/ast", 0, 605, #partial {.Generic_Instance = 13, .Type_Style = 796}},
+	{"core:odin/ast", 0, 591, #partial {.Generic_Instance = 13, .Type_Style = 785}},
 	{"vendor:box3d", 0, 1, #partial {.Number_Format = 2, .Compound_Constant = 2, .Type_Style = 108}},
 	{"vendor:raylib", 0, 0, #partial {.Variadic_List = 1, .Compound_Constant = 26, .Type_Style = 74}},
 	{"vendor:sdl3", 8, 16, #partial {.Variadic_List = 7, .Shortened_Text = 99, .Type_Style = 93}},

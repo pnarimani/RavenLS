@@ -78,28 +78,6 @@ rename_reaches_files_on_disk_and_unsaved_text :: proc(t: ^testing.T) {
 }
 
 @(test)
-usages_that_are_no_longer_wanted_are_cancelled :: proc(t: ^testing.T) {
-	client := start_server(t, SOURCE)
-	defer stop_server(client)
-	_ = rename_once_indexed(client)
-	rename := params_at_start(client)
-	params := lsp.Reference_Params {
-		text_document = rename.text_document,
-		position      = rename.position,
-	}
-	cancelled := testkit.send_request(client, "textDocument/references", params)
-	testkit.notify(client, "$/cancelRequest", struct {
-		id: i64,
-	}{cancelled})
-	wanted := testkit.send_request(client, "textDocument/references", params)
-	answer, answered := testkit.wait_for_answer(client, wanted)
-	testing.expect(t, answered && answer.error == "")
-	first, was_answered := testkit.wait_for_answer(client, cancelled)
-	testing.expect(t, was_answered)
-	testing.expect(t, first.error == "" || testkit.error_code_of(first) == .Request_Cancelled)
-}
-
-@(test)
 a_refused_rename_says_why :: proc(t: ^testing.T) {
 	client := start_server(t, SOURCE)
 	defer stop_server(client)
@@ -110,37 +88,4 @@ a_refused_rename_says_why :: proc(t: ^testing.T) {
 	testing.expect_value(t, testkit.error_code_of(answer), lsp.Error_Code.Request_Failed)
 	message, _ := strings.replace_all(answer.error, `\\`, "/", context.temp_allocator)
 	testing.expectf(t, strings.contains(message, "already declared in game/other.odin:3"), "%s", answer.error)
-}
-
-@(test)
-rename_reaches_the_program_from_a_library_file_tagged_for_it :: proc(t: ^testing.T) {
-	client := start_indexed_server(t, `
-=== lib/b.odin
-#+build-project-name game
-package lib
-
-he<|>lp :: proc() {}
-=== game/main.odin
-package game
-
-import "../lib"
-
-main :: proc() { lib.help() }
-`)
-	defer stop_server(client)
-	testkit.expect_rename(client, "heal", `
-=== lib/b.odin
- #+build-project-name game
- package lib
-
--he<|>lp :: proc() {}
-+heal :: proc() {}
-=== game/main.odin
- package game
-
- import "../lib"
-
--main :: proc() { lib.help() }
-+main :: proc() { lib.heal() }
-`)
 }

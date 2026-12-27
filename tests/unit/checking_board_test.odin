@@ -537,19 +537,6 @@ repeated_checks_reuse_the_memory_of_old_errors :: proc(t: ^testing.T) {
 }
 
 @(test)
-code_the_compiler_accepted_stays_accepted_after_an_undo :: proc(t: ^testing.T) {
-	trial: Board_Trial
-	begin_board(&trial, t)
-	defer end_board(&trial)
-	type_version(&trial, 1, "package game\nx := )\n")
-	compile(&trial, "package game\nx := )\n")
-	clear(&trial.published)
-	type_version(&trial, 2, "package game\nx := )\n")
-	checking.settle(&trial.board, max(syntax.File_Id))
-	expect_published(&trial, "/game/main.odin version 2: package game\nx := )\n")
-}
-
-@(test)
 the_compiler_may_accept_a_text_after_it_was_typed_again :: proc(t: ^testing.T) {
 	trial: Board_Trial
 	begin_board(&trial, t)

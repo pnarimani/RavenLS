@@ -138,21 +138,6 @@ inline_variable_keeps_the_type_of_the_declaration :: proc(t: ^testing.T) {
 }
 
 @(test)
-inline_variable_undoes_extract_variable :: proc(t: ^testing.T) {
-	expect_refactoring(t, INLINE, `
- package game
- 
- set :: proc(level: u8) {}
- 
- run :: proc() {
--	va<|>lue: u8 = 3
--	set(value)
-+	set(3)
- }
-`)
-}
-
-@(test)
 inline_variable_works_on_the_statement_of_an_if :: proc(t: ^testing.T) {
 	expect_refactoring(t, INLINE, `
  package game

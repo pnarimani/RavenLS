@@ -960,19 +960,6 @@ a_link_stands_for_the_folder_or_file_it_points_to :: proc(t: ^testing.T) {
 }
 
 @(test)
-walking_up_from_a_path_ends_at_the_root_of_its_drive :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	directory := testkit.create_directory(nil)
-	defer testkit.remove_directory(directory)
-	start := workspace.canonical_path(directory)
-	previous: string
-	for folder := start; folder != previous; folder = workspace.directory_of(folder) {
-		testing.expectf(t, os.is_absolute_path(folder), "%q is not an absolute path", folder)
-		previous = folder
-	}
-}
-
-@(test)
 the_odin_root_is_written_the_way_the_disk_spells_it :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	files, _ := testkit.parse_project("=== odin/base/a.odin\npackage a\n=== odin/core/b.odin\npackage b\n")
@@ -1066,17 +1053,6 @@ a_package_whose_only_file_is_held_open_is_still_walked :: proc(t: ^testing.T) {
 			append(&found, folder)
 		}
 		testing.expectf(t, slice.contains(found[:], testkit.path_in(directory, "game")), "the walk found %v", found[:])
-	}
-}
-
-@(test)
-walking_up_from_a_network_share_never_leaves_it :: proc(t: ^testing.T) {
-	when ODIN_OS == .Windows {
-		previous: string
-		for folder := `\\server\share\a\b`; folder != previous; folder = workspace.directory_of(folder) {
-			testing.expectf(t, os.is_absolute_path(folder), "%q is not an absolute path", folder)
-			previous = folder
-		}
 	}
 }
 

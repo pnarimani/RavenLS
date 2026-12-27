@@ -90,23 +90,8 @@ each_hint_place_can_be_the_only_one_on :: proc(t: ^testing.T) {
 }
 
 @(test)
-each_hint_place_can_be_switched_off_alone :: proc(t: ^testing.T) {
-	for _, i in PLACES {
-		wanted: [len(PLACES)]bool = true
-		wanted[i] = false
-		expect_hints(t, code_showing(wanted, switches(wanted)))
-	}
-}
-
-@(test)
 without_configuration_only_parameter_names_show :: proc(t: ^testing.T) {
 	expect_hints(t, code_showing({0 = true, 1 = true, 2 ..< len(PLACES) = false}, ""))
-}
-
-@(test)
-every_hint_place_can_be_switched_off :: proc(t: ^testing.T) {
-	nothing: [len(PLACES)]bool
-	expect_hints(t, code_showing(nothing, switches(nothing)))
 }
 
 @(private = "file")

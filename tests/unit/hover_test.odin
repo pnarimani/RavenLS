@@ -25,6 +25,12 @@ main :: proc() {
 
 @(test)
 hover_finds_nothing_between_declarations :: proc(t: ^testing.T) {
+	expect_hover(t, `
+package game
+
+
+ma<|>in :: proc() {}
+`, "main :: proc()")
 	expect_no_hover(t, `
 package game
 

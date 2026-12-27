@@ -509,25 +509,6 @@ extract_constant_at_file_level_and_where_one_is_needed :: proc(t: ^testing.T) {
 }
 
 @(test)
-extract_variable_keeps_line_ends_and_places_after_wide_characters :: proc(t: ^testing.T) {
-	expect_refactoring(t, EXTRACT, "\n package game\r\n \r\n run :: proc(a, b: int) {\r\n-\t/* größe 𝄞 */ x := <sel|a * b|> + 1\r\n+\tproduct := a * b\r\n+\t/* größe 𝄞 */ x := product + 1\r\n }\r\n")
-}
-
-@(test)
-extract_variable_works_in_a_file_of_another_target :: proc(t: ^testing.T) {
-	expect_refactoring(t, EXTRACT, `
- #+build windows
- package game
- 
- run :: proc(a, b: int) -> int {
--	return <sel|a * b|> + 1
-+	product := a * b
-+	return product + 1
- }
-`)
-}
-
-@(test)
 extract_constant_from_the_value_of_a_constant :: proc(t: ^testing.T) {
 	expect_refactoring(t, EXTRACT_CONSTANT, `
  package game

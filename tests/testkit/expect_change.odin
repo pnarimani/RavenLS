@@ -183,7 +183,7 @@ without_unsent_files :: proc(target: Target, files: []Project_File) -> []Project
 	return sent[:]
 }
 
-expect_offered_fixes :: proc(target: Target, source: string, prefix: string, expected: []string, loc := #caller_location) {
+expect_offered_fixes :: proc(target: Target, source: string, prefix: string, expected: []string, loc := #caller_location, kind := lsp.QUICK_FIX) {
 	context.allocator = context.temp_allocator
 	t := tester_of(target)
 	session, ok := begin_indexed_session(target, parse_or_report(t, source, loc), loc)
@@ -195,7 +195,7 @@ expect_offered_fixes :: proc(target: Target, source: string, prefix: string, exp
 	if !has_place {
 		return
 	}
-	params.ctx.only = {lsp.QUICK_FIX}
+	params.ctx.only = {kind}
 	actions, answered := request_result(session.client, "textDocument/codeAction", params, []lsp.Code_Action, loc)
 	offered := make([dynamic]string)
 	for action in actions {

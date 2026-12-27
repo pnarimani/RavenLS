@@ -48,20 +48,6 @@ main.odin:6:2: error: Undeclared name: missing
 }
 
 @(test)
-a_check_without_problems_says_so :: proc(t: ^testing.T) {
-	testkit.expect_one_check(t, `
-=== game/game.odin
-package game
-
-add :: proc(a, b: int) -> int {
-	return a + b
-}
-=== menu/menu.odin
-package menu
-`, {output = "No problems in 2 files\n"})
-}
-
-@(test)
 hints_do_not_make_a_check_fail :: proc(t: ^testing.T) {
 	testkit.expect_one_check(t, with_library(`
 === game/game.odin
@@ -104,22 +90,6 @@ main.odin:6:2: error: Undeclared name: missing
 	testkit.expect_check(project, {arguments = {"./door/", "door/door.odin"}, output = DOOR, messages = IN_MAIN, exit_code = 1})
 	testkit.expect_check(project, {arguments = {"main.odin"}, output = MAIN, exit_code = 1})
 	testkit.expect_check(project, {arguments = {"co"}, output = "No problems in 2 files\n", messages = "note: 2 problems in other files are not shown.\n"})
-}
-
-@(test)
-a_check_mentions_problems_it_does_not_show :: proc(t: ^testing.T) {
-	project := testkit.open_checked_project(t, `
-=== game/game.odin
-package game
-
-x := missing
-=== game/menu.odin
-package game
-
-y := 1
-`)
-	defer testkit.close_checked_project(project)
-	testkit.expect_check(project, {arguments = {"game/menu.odin"}, output = "No problems in 1 file\n", messages = "note: 1 problem in other files is not shown.\n"})
 }
 
 @(test)

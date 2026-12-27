@@ -39,6 +39,27 @@ only_imports_that_the_compiler_calls_unused_are_removed_from_real_libraries :: p
 			}
 		}
 	}
+
+	for file, i in files {
+		control, was_added := strings.replace(file.code, "\nimport ", "\nimport unused_control \"core:strconv\"\nimport ", 1)
+		if !was_added || strings.contains(file.code, "core:strconv") {
+			continue
+		}
+		name := fmt.aprintf("control_%d.odin", i)
+		testkit.open_document(client, name, control)
+		params := lsp.Code_Action_Params {
+			text_document = {testkit.uri_in(client, name)},
+		}
+		params.ctx.only = {lsp.SOURCE_REMOVE_UNUSED_IMPORTS}
+		actions, _ := testkit.request_result(client, "textDocument/codeAction", params, []lsp.Code_Action)
+		if !testing.expectf(t, len(actions) == 1, "nothing removes the unused import added to %s", file.path) {
+			return
+		}
+		cleaned, _ := text.apply_edits(control, actions[0].edit.(lsp.Workspace_Edit).changes[params.text_document.uri], client.encoding)
+		testing.expectf(t, !strings.contains(cleaned, "unused_control"), "the unused import stays in %s", file.path)
+		return
+	}
+	testing.expect(t, false, "no real file has an import to add an unused one beside")
 }
 
 @(test)

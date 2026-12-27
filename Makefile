@@ -112,7 +112,6 @@ canned-server: | bin
 	$(ODIN) build editors/tests/canned_server $(VET) -out:bin/canned-server
 
 nvim-test: release canned-server
-	editors/tests/run_test.sh $(CURDIR)/bin/canned-server
 	editors/tests/run.sh nvim bin/canned-server canned
 	editors/tests/run.sh nvim bin/ravenls
 
@@ -127,7 +126,6 @@ $(VSCODE_PACKAGES): $(VSCODE)/package-lock.json
 vscode-test: host-server canned-server $(VSCODE_PACKAGES)
 	mkdir -p $(VSCODE)/server && cp bin/ravenls $(VSCODE)/server/ravenls
 	cd $(VSCODE) && npm run check && npm run unit && npm run build && npm run build-tests
-	editors/tests/copy_test.sh
 	editors/tests/run.sh vscode bin/canned-server canned
 	editors/tests/run.sh vscode bin/canned-server untrusted
 	editors/tests/run.sh vscode bin/ravenls

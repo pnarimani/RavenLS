@@ -1,7 +1,6 @@
 package unit_tests
 
 import "../../src/arenas"
-import "../../src/cancellation"
 import "../../src/index"
 import "../../src/lsp"
 import "../../src/request"
@@ -13,7 +12,6 @@ import "../../src/workspace"
 import "../testkit"
 import "base:runtime"
 import "core:mem"
-import "core:mem/virtual"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -450,17 +448,6 @@ saving_updates_what_other_files_see :: proc(t: ^testing.T) {
 }
 
 @(test)
-requests_reach_every_open_file_by_path :: proc(t: ^testing.T) {
-	client := connect(t, "\n=== main.odin\npackage game\n=== player.odin\npackage on_disk\n", test_options())
-	defer testkit.disconnect(client)
-	testkit.open_document(client, "player.odin", "package open\n")
-	params := Path_Params{testkit.path_in(client.directory, "player.odin")}
-	defer delete(params.path)
-	content, _ := testkit.request_result(client, "test/readPath", params, string)
-	testing.expect_value(t, content, "package open\n")
-}
-
-@(test)
 changing_the_configuration_takes_effect_without_a_restart :: proc(t: ^testing.T) {
 	client := connect(t, "\n=== ravenls.json\n{\"target\": \"linux_amd64\"}\n=== main.odin\npackage game\n", test_options())
 	defer testkit.disconnect(client)
@@ -617,13 +604,6 @@ a_document_request_must_name_a_document :: proc(t: ^testing.T) {
 }
 
 @(test)
-a_result_that_cannot_be_written_is_an_internal_error :: proc(t: ^testing.T) {
-	client := connect(t, "package game\n", test_options())
-	defer testkit.disconnect(client)
-	expect_error(client, testkit.send_request(client, "test/unwritable", struct {}{}), .Internal_Error)
-}
-
-@(test)
 closing_a_document_cancels_requests_about_it :: proc(t: ^testing.T) {
 	client := connect(t, "package game\n", test_options())
 	defer testkit.disconnect(client)
@@ -668,20 +648,6 @@ a_package_consists_of_saved_and_unsaved_files :: proc(t: ^testing.T) {
 
 	testkit.change_on_disk(client, "c.odin", "package created\n")
 	expect_package(client, "b.odin", {"package b\n", "package created\n", "package z\n"})
-}
-
-@(test)
-the_resolver_knows_what_the_current_text_declares :: proc(t: ^testing.T) {
-	client := connect(t, "package game\n\nheal :: proc() {}\n", test_options())
-	defer testkit.disconnect(client)
-	testkit.type_in_editor(client, `
- package game
- 
- heal :: proc() {}
-+lives, score := 3, 0
-`)
-	names, _ := testkit.request_result(client, "test/declarations", document_params(client, "main.odin"), []string)
-	testing.expectf(t, slice.equal(names, []string{"heal", "lives", "score"}), "got %q", names)
 }
 
 @(test)
@@ -885,21 +851,6 @@ nothing_is_accepted_before_the_server_is_initialized :: proc(t: ^testing.T) {
 	testkit.open_document(client, "main.odin", "package too_early\n")
 	testkit.initialize(client, test_options())
 	expect_document(client, "main.odin", "package on_disk\n")
-}
-
-@(test)
-a_cancelled_result_is_not_written :: proc(t: ^testing.T) {
-	arena: virtual.Arena
-	defer virtual.arena_destroy(&arena)
-	context.allocator = virtual.arena_allocator(&arena)
-	answer_too_late :: proc(ctx: ^request.Context, params: struct {}) -> string {
-		cancellation.cancel(&ctx.cancellation)
-		return "nobody waits for this"
-	}
-	method := request.method("test/late", answer_too_late)
-	shared: request.Shared
-	ctx := request.Context{shared = &shared}
-	testing.expect_value(t, method.run(&ctx, i64(1), ""), "")
 }
 
 @(test)

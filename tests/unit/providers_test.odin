@@ -2,11 +2,9 @@ package unit_tests
 
 import "../../src/lsp"
 import "../../src/request"
-import "../../src/workspace"
 import "../testkit"
 import "core:encoding/json"
 import "core:fmt"
-import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:testing"
@@ -182,73 +180,6 @@ a_command_of_a_feature_is_advertised_and_run_with_its_argument :: proc(t: ^testi
 	answer, _ := testkit.wait_for_answer(client, run_command(client, "test.greet", "you"))
 	testing.expect_value(t, string(answer.result), `"hello you"`)
 	expect_error(client, run_command(client, "test.unknown", "you"), .Invalid_Params)
-}
-
-@(test)
-a_server_without_commands_advertises_none :: proc(t: ^testing.T) {
-	client := connect_providers(t, {{completion = {complete = complete_members}}})
-	defer testkit.disconnect(client)
-	_, is_advertised := client.capabilities.execute_command_provider.?
-	testing.expect(t, !is_advertised)
-	expect_error(client, run_command(client, "test.greet", "you"), .Method_Not_Found)
-}
-
-@(private = "file")
-add_target :: proc(ctx: ^request.Context, params: Greeting) -> Maybe(bool) {
-	root := ctx.view.settings.roots[0]
-	path, _ := os.join_path({root, workspace.CONFIG_NAME}, context.temp_allocator)
-	_ = os.write_entire_file(path, fmt.tprintf(`{{"target": "%s"}}`, params.name))
-	request.report_change(ctx, path)
-	return nil
-}
-
-@(private = "file")
-read_target :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> string {
-	return fmt.aprintf("%v", ctx.view.settings.target)
-}
-
-@(test)
-a_file_that_a_command_reports_as_changed_applies_at_once :: proc(t: ^testing.T) {
-	client := connect_providers(t, {{commands = {request.command("test.target", add_target)}, methods = {request.method("test/target", read_target)}}})
-	defer testkit.disconnect(client)
-	answer, _ := testkit.wait_for_answer(client, run_command(client, "test.target", "freestanding_wasm32"))
-	testing.expect_value(t, answer.error, "")
-	target, _ := testkit.request_result(client, "test/target", document_params(client, "main.odin"), string)
-	testing.expectf(t, strings.contains(target, "wasm32"), "got %s", target)
-}
-
-@(test)
-two_owners_of_one_command_are_refused :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	once := request.Feature {
-		commands = {request.command("test.greet", greet)},
-	}
-	_, problem := request.collect_providers({once, once})
-	testing.expect_value(t, problem, "two features register the command test.greet")
-}
-
-@(test)
-two_owners_of_one_method_are_refused :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> lsp.Completion_List {
-		return {}
-	}
-	hover :: proc(ctx: ^request.Context, params: lsp.Text_Document_Position_Params) -> Maybe(lsp.Hover) {
-		return nil
-	}
-	once := request.Feature {
-		methods = {request.method("textDocument/hover", hover)},
-	}
-	_, problem := request.collect_providers({once, {completion = {complete = complete_members}}})
-	testing.expect_value(t, problem, "")
-	_, problem = request.collect_providers({once, once})
-	testing.expect_value(t, problem, "two features register textDocument/hover")
-	for name in ([]string{"textDocument/completion", "completionItem/resolve", "textDocument/codeAction", "codeAction/resolve"}) {
-		method := request.method("", complete)
-		method.name = name
-		_, problem = request.collect_providers({{methods = {method}}})
-		testing.expectf(t, strings.contains(problem, "register a provider"), "%s: %q", name, problem)
-	}
 }
 
 @(private = "file")

@@ -339,8 +339,27 @@ editor_checks['the leader key and f format the selection'] = function(buffer)
   end, 'main   :: proc() {\n\tgame.heal(5) // now')
 end
 
-editor_checks['completion opens while typing'] = function(buffer)
-  assert(#vim.api.nvim_get_autocmds({ event = 'InsertCharPre', buffer = buffer }) > 0, 'nothing listens to typed characters')
+local function in_child_editor(action)
+  local child = vim.fn.jobstart({ vim.v.progpath, '-n', '-i', 'NONE', '--clean', '--embed', '--headless', '-u', vim.env.RAVENLS_EDITORS .. '/tests/user_init.lua' }, { rpc = true, cwd = project })
+  local passed, problem = xpcall(function()
+    vim.rpcrequest(child, 'nvim_command', 'set completeopt=menu,menuone,noselect')
+    vim.rpcrequest(child, 'nvim_command', 'edit main.odin')
+    assert(vim.wait(patience_ms, function()
+      return vim.rpcrequest(child, 'nvim_exec_lua', 'return #vim.lsp.get_clients({ bufnr = 0, name = "ravenls" })', {}) > 0
+    end, 50), 'no ravenls client is attached')
+    action(child)
+  end, debug.traceback)
+  vim.fn.jobstop(child)
+  assert(passed, problem)
+end
+
+editor_checks['completion opens while typing'] = function()
+  in_child_editor(function(child)
+    vim.rpcrequest(child, 'nvim_input', 'Gogame.')
+    assert(vim.wait(patience_ms, function()
+      return vim.rpcrequest(child, 'nvim_exec_lua', 'return vim.fn.pumvisible()', {}) == 1
+    end, 20), 'no menu opens')
+  end)
 end
 
 editor_checks['mappings appear only if the server supports them'] = function(buffer, client)
@@ -527,19 +546,11 @@ local function accept(child, case)
 end
 
 server_checks['an accepted method is written as a call'] = function()
-  local child = vim.fn.jobstart({ vim.v.progpath, '-n', '-i', 'NONE', '--clean', '--embed', '--headless', '-u', vim.env.RAVENLS_EDITORS .. '/tests/user_init.lua' }, { rpc = true, cwd = project })
-  local passed, problem = xpcall(function()
-    vim.rpcrequest(child, 'nvim_command', 'set completeopt=menu,menuone,noselect')
-    vim.rpcrequest(child, 'nvim_command', 'edit main.odin')
-    assert(vim.wait(patience_ms, function()
-      return vim.rpcrequest(child, 'nvim_exec_lua', 'return #vim.lsp.get_clients({ bufnr = 0, name = "ravenls" })', {}) > 0
-    end, 50), 'no ravenls client is attached')
+  in_child_editor(function(child)
     for _, case in ipairs(accepted) do
       accept(child, case)
     end
-  end, debug.traceback)
-  vim.fn.jobstop(child)
-  assert(passed, problem)
+  end)
 end
 
 local failures = 0
@@ -553,16 +564,6 @@ local function run(name, action)
   forget_edits()
 end
 
-for _, row in ipairs(vim.json.decode(read(vim.env.RAVENLS_FEATURES))) do
-  if row.landed or is_canned then
-    run(row.check, function()
-      check(row)
-    end)
-  else
-    io.stdout:write(('pending  %s\n'):format(row.check))
-  end
-end
-
 if is_canned then
   for name, editor_check in vim.spairs(editor_checks) do
     run(name, function()
@@ -570,8 +571,16 @@ if is_canned then
       editor_check(buffer, attached_client(buffer))
     end)
   end
-end
-if not is_canned then
+else
+  for _, row in ipairs(vim.json.decode(read(vim.env.RAVENLS_FEATURES))) do
+    if row.landed then
+      run(row.check, function()
+        check(row)
+      end)
+    else
+      io.stdout:write(('pending  %s\n'):format(row.check))
+    end
+  end
   for name, server_check in vim.spairs(server_checks) do
     run(name, server_check)
   end

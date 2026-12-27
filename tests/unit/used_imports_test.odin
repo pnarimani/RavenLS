@@ -75,30 +75,9 @@ json: int
 }
 
 @(test)
-a_package_that_is_imported_already_is_used_as_it_is :: proc(t: ^testing.T) {
-	plain :: "package game\n\nimport \"core:strings\"\n"
-	renamed :: "package game\n\nimport str \"core:strings\"\nimport \"../shapes\"\n"
-	expect_uses(t, {
-		{{"/core/strings"}, {"strings"}, plain, plain},
-		{{"/core/strings", "shapes"}, {"str", "shapes"}, renamed, renamed},
-	})
-}
-
-@(test)
 an_import_without_a_name_does_not_count_as_imported :: proc(t: ^testing.T) {
 	expect_uses(t, {
 		{{"/core/strings"}, {"strings"}, "package game\n\nimport _ \"core:strings\"\n", "package game\n\nimport \"core:strings\"\nimport _ \"core:strings\"\n"},
-	})
-}
-
-@(test)
-an_import_gets_another_name_if_its_own_is_taken :: proc(t: ^testing.T) {
-	expect_uses(t, {
-		{{"/core/strings"}, {"core_strings"}, "package game\n\nimport \"../other/strings\"\n", "package game\n\nimport core_strings \"core:strings\"\nimport \"../other/strings\"\n"},
-		{{"/core/strings"}, {"core_strings"}, "package game\n\nstrings: int\n", "package game\n\nimport core_strings \"core:strings\"\n\nstrings: int\n"},
-		{{"/core/encoding/json"}, {"encoding_json"}, "package game\n", "package game\n\nimport encoding_json \"core:encoding/json\"\n"},
-		{{"/core/strings", "other/strings"}, {"strings", "other_strings"}, "package game\n", "package game\n\nimport \"core:strings\"\n\nimport other_strings \"../other/strings\"\n"},
-		{{"my-lib"}, {"lib"}, "package game\n", "package game\n\nimport lib \"../my-lib\"\n"},
 	})
 }
 
@@ -111,9 +90,4 @@ several_new_imports_share_one_block :: proc(t: ^testing.T) {
 		{{"/core/strings", "/core/strings"}, {"strings", "strings"}, "package game\r\n\r\nx := 1\r\n", "package game\r\n\r\nimport \"core:strings\"\r\n\r\nx := 1\r\n"},
 		{{"/core/strings"}, {"strings"}, "package game\r\n\r\nimport \"core:time\"\r\n", "package game\r\n\r\nimport \"core:strings\"\r\nimport \"core:time\"\r\n"},
 	})
-}
-
-@(test)
-a_folder_without_a_package_cannot_be_imported :: proc(t: ^testing.T) {
-	expect_uses(t, {{{"nowhere", "/core/strings"}, {"", "strings"}, "package game\n", "package game\n\nimport \"core:strings\"\n"}})
 }

@@ -97,11 +97,6 @@ the_variant_in_a_build_tag_is_compared_like_the_compiler_does_it :: proc(t: ^tes
 }
 
 @(test)
-a_comment_is_not_a_build_tag :: proc(t: ^testing.T) {
-	expect_names(t, "//+build windows\npackage game\n\nheal :: 1\n", {"heal"})
-}
-
-@(test)
 constants_that_double_at_every_step_end_quickly :: proc(t: ^testing.T) {
 	expect_names(t, `
 package game

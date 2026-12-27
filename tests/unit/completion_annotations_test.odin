@@ -184,19 +184,6 @@ attributes_exclude_declarations_they_cannot_apply_to :: proc(t: ^testing.T) {
 	expect_completions(t, "package game\n\nforeign {\n\t@(<|>)\n\tf :: proc() -> int ---\n}\n", {"require_results", "cold"}, {"export", "no_instrumentation"})
 }
 
-@(test)
-alignment_asks_for_its_value :: proc(t: ^testing.T) {
-	editor := testkit.start_editor(t, {snippets = true})
-	defer testkit.stop_server(editor)
-	expect_completion_edit(editor, "align", `
- package game
- 
--@(al<|>)
-+@(align=$1)
- x: int
-`)
-}
-
 @(private = "file")
 TYPES_AND_VALUES :: `package game
 

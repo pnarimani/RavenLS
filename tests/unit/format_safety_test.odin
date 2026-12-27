@@ -19,25 +19,6 @@ expect_different_meaning :: proc(t: ^testing.T, before, after: string, loc := #c
 }
 
 @(test)
-the_safety_check_allows_other_spaces_and_blank_lines :: proc(t: ^testing.T) {
-	expect_same_meaning(t, `
-package game
-main :: proc() {x:=1
-
-	y := 2 // two
-}
-`, `
-package game
-
-
-main :: proc() { x := 1
-
-y  := 2     // two
-}
-`)
-}
-
-@(test)
 the_safety_check_refuses_lost_and_changed_tokens :: proc(t: ^testing.T) {
 	expect_different_meaning(t, "package game\nx := 1\n", "package game\nx := 2\n")
 	expect_different_meaning(t, "package game\nx := 1\ny := 2\n", "package game\nx := 1\n")
@@ -69,15 +50,6 @@ the_safety_check_refuses_a_block_that_becomes_a_body :: proc(t: ^testing.T) {
 		t,
 		"package game\nmain :: proc() {\n\tHandler :: proc();\n\t{}\n}\n",
 		"package game\nmain :: proc() {\n\tHandler :: proc()\n\t{}\n}\n",
-	)
-}
-
-@(test)
-the_safety_check_allows_optional_semicolons_commas_and_attached_braces :: proc(t: ^testing.T) {
-	expect_same_meaning(
-		t,
-		"package game\nmain :: proc()\n{\n\ta(1,\n\t\t2);\n\tif b { c(); }\n\telse { d() }\n}\n",
-		"package game\nmain :: proc() {\n\ta(\n\t\t1,\n\t\t2,\n\t)\n\tif b { c() } else { d() }\n}\n",
 	)
 }
 

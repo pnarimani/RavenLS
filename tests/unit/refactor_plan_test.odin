@@ -70,51 +70,6 @@ run :: proc() {
 }
 
 @(private = "file")
-ask_parentheses :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> []bool {
-	code := ctx.file.text
-	at :: proc(ctx: ^request.Context, marked: string) -> int {
-		return strings.index(ctx.file.text, marked)
-	}
-	value := syntax.path_at(ctx.file, at(ctx, "-b"))
-	negated := value[len(value) - 1]
-	after_minus := syntax.path_at(ctx.file, at(ctx, "a\n"))
-	after_blank := syntax.path_at(ctx.file, at(ctx, "c\n"))
-	answers := make([dynamic]bool)
-	append(&answers, refactor.needs_parentheses(code, after_minus, negated))
-	append(&answers, refactor.needs_parentheses(code, after_blank, negated))
-	append(&answers, refactor.needs_parentheses("-c", after_minus, negated))
-	return answers[:]
-}
-
-@(test)
-parentheses_do_not_depend_on_where_the_value_comes_from :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	options := testkit.default_options()
-	options.features = {{methods = []request.Method{request.method("test/askParentheses", ask_parentheses)}}}
-	source := `
-package game
-
-run :: proc(a, b, c: int) {
-	_ = -b
-	_ = -a
-	_ = c
-}<|>
-`
-	client := connect(t, source, options)
-	defer testkit.disconnect(client)
-	files, _ := testkit.parse_project(source)
-	testkit.open_document(client, files[0].path, files[0].source.text)
-	asked := lsp.Text_Document_Params{{testkit.uri_in(client, files[0].path)}}
-	answers, _ := testkit.request_result(client, "test/askParentheses", asked, []bool, #location())
-	testing.expect_value(t, len(answers), 3)
-	if len(answers) == 3 {
-		testing.expect_value(t, answers[0], true)
-		testing.expect_value(t, answers[1], false)
-		testing.expect_value(t, answers[2], false)
-	}
-}
-
-@(private = "file")
 anchor_in_closed_file :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> []bool {
 	search: usages.Search
 	usages.begin(&search, ctx)

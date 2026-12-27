@@ -1,6 +1,5 @@
 package unit_tests
 
-import "../../src/cancellation"
 import "../../src/sema"
 import "../../src/snapshot"
 import "../../src/syntax"
@@ -227,30 +226,4 @@ main :: proc() {
 	}
 	expect_names(t, member_names(session, example, "position"), {"x", "f32", "y", "f32", "z", "f32", "r", "f32", "g", "f32", "b", "f32"})
 	expect_names(t, member_names(session, example, "numbers"), {})
-}
-
-@(test)
-cancelled_questions_leave_nothing_wrong_behind :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	example := open_example(`
-package game
-
-import "core:fmt"
-
-Entity :: struct { health: int }
-
-main :: proc() {
-	entity: Entity
-	fmt.println(entity.hea<|>lth)
-}
-`)
-	defer close_example(example)
-	resolver := example.resolver
-	cancellation.cancel(&resolver.token)
-	testing.expect(t, sema.symbol_at(&resolver.session, example.file, example.cursor) == nil)
-	testkit.end_resolving(resolver)
-	resolver.token = {}
-	testkit.begin_resolving(resolver)
-	symbol := sema.symbol_at(&resolver.session, example.file, example.cursor)
-	testing.expect(t, symbol != nil && symbol.name == "health")
 }

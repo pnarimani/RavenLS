@@ -52,9 +52,9 @@ package game
 import "base:runtime"
 
 main :: proc() {
-	convention: runtime.Calling_Convention = .CO<|>M
-	_ = convention
+	handle := runtime.uefi_image_ha<|>ndle
+	_ = handle
 }
 `
-	expect_hover(t, source, "COM")
+	expect_hover(t, source, "uefi_image_handle: rawptr")
 }

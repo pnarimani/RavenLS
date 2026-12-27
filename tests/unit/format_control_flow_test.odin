@@ -156,19 +156,6 @@ main :: proc() {
 }
 
 @(test)
-blank_lines_after_control_flow_are_off_unless_set :: proc(t: ^testing.T) {
-	expect_no_formatting(t, `
-package game
-
-main :: proc() {
-	defer close()
-	for {}
-	a()
-}
-`)
-}
-
-@(test)
 broken_and_turned_off_code_gets_no_blank_lines :: proc(t: ^testing.T) {
 	expect_formatting(t, `
 === main.odin

@@ -8,6 +8,59 @@ import "core:os"
 import "core:strconv"
 import "core:strings"
 
+@(private = "file")
+Target :: enum {
+	Darwin,
+	Linux,
+	Windows,
+}
+
+@(private = "file", rodata)
+TARGET_NAMES := [Target]string {
+	.Darwin  = "darwin_arm64",
+	.Linux   = "linux_amd64",
+	.Windows = "windows_amd64",
+}
+
+@(private = "file")
+Recorded :: struct {
+	package_name: string,
+	differences:  [Target]int,
+}
+
+@(private = "file", rodata)
+RECORDED := []Recorded {
+	{"core:crypto/_aes/hw", {.Darwin = 33, .Linux = 0, .Windows = 0}},
+	{"core:encoding/entity/example", {.Darwin = 3, .Linux = 3, .Windows = 3}},
+	{"core:encoding/uuid", {.Darwin = 2, .Linux = 2, .Windows = 2}},
+	{"core:hash/xxhash", {.Darwin = 1, .Linux = 1, .Windows = 1}},
+	{"core:http/server/examples/static_files", {.Darwin = 2, .Linux = 2, .Windows = 2}},
+	{"core:math", {.Darwin = 1, .Linux = 11, .Windows = 11}},
+	{"core:math/big", {.Darwin = 10, .Linux = 10, .Windows = 10}},
+	{"core:math/cmplx", {.Darwin = 10, .Linux = 10, .Windows = 10}},
+	{"core:math/linalg", {.Darwin = 7, .Linux = 7, .Windows = 7}},
+	{"core:math/linalg/glsl", {.Darwin = 5, .Linux = 5, .Windows = 5}},
+	{"core:math/linalg/hlsl", {.Darwin = 5, .Linux = 5, .Windows = 5}},
+	{"core:nbio", {.Darwin = 3, .Linux = 21, .Windows = 0}},
+	{"core:net", {.Darwin = 0, .Linux = 14, .Windows = 0}},
+	{"core:relative", {.Darwin = 4, .Linux = 4, .Windows = 4}},
+	{"core:simd", {.Darwin = 1, .Linux = 1, .Windows = 1}},
+	{"core:strconv", {.Darwin = 3, .Linux = 3, .Windows = 3}},
+	{"core:sync/chan", {.Darwin = 2, .Linux = 2, .Windows = 2}},
+	{"core:sys/android", {.Darwin = 0, .Linux = 6, .Windows = 0}},
+	{"core:sys/darwin", {.Darwin = 0, .Linux = 3, .Windows = 11}},
+	{"core:sys/windows", {.Darwin = 0, .Linux = 0, .Windows = 2}},
+	{"core:testing", {.Darwin = 9, .Linux = 9, .Windows = 9}},
+	{"vendor:android/java", {.Darwin = 0, .Linux = 23, .Windows = 0}},
+	{"vendor:kb_text_shape", {.Darwin = 2, .Linux = 2, .Windows = 2}},
+	{"vendor:microui", {.Darwin = 2, .Linux = 2, .Windows = 2}},
+	{"vendor:sdl2", {.Darwin = 2, .Linux = 2, .Windows = 2}},
+	{"vendor:sdl3", {.Darwin = 8, .Linux = 8, .Windows = 8}},
+}
+
+@(private = "file")
+UNCOMPARABLE :: "core:dynlib/example"
+
 main :: proc() {
 	if len(os.args) < 2 {
 		fmt.eprintln("usage: compare-semantics [-examples:<count>] [-target:<name>] <collection:package or directory> ...")
@@ -30,9 +83,13 @@ main :: proc() {
 	total: semantics.Counts
 	all := make([dynamic]semantics.Difference)
 	reasons: [semantics.Reason]int
+	failures := make([dynamic]string)
+	if target == "" {
+		target = workspace.host_target().name
+	}
 	project := testkit.create_directory(nil)
 	defer testkit.remove_directory(project)
-	testkit.write_file(project, workspace.CONFIG_NAME, fmt.aprintf(`{{"odin_root": %q, "target": %q}}`, root, target if target != "" else workspace.host_target().name))
+	testkit.write_file(project, workspace.CONFIG_NAME, fmt.aprintf(`{{"odin_root": %q, "target": %q}}`, root, target))
 	resolver := testkit.open_resolver(project)
 	fmt.printfln("%-40s %8s | %-35s | %-35s", "", "", "the same answer", "same or an accepted difference")
 	fmt.printfln("%-40s %8s | %8s %8s %8s %8s | %8s %8s %8s %8s", "package", "names", "declared", "kind", "type", "value", "declared", "kind", "type", "value")
@@ -45,9 +102,15 @@ main :: proc() {
 		free_all(context.temp_allocator)
 		if report.problem != "" {
 			fmt.printfln("%-40s %s", argument, report.problem)
+			if argument != UNCOMPARABLE {
+				append(&failures, fmt.aprintf("%s could not be compared", argument))
+			}
 			continue
 		}
 		print_counts(argument, report.counts)
+		if allowed := recorded_differences(argument, target); len(report.differences) > allowed {
+			append(&failures, fmt.aprintf("%s: %d differences, %d are recorded", argument, len(report.differences), allowed))
+		}
 		semantics.add_counts(&total, report.counts)
 		append(&all, ..report.differences[:])
 		for count, reason in report.accepted {
@@ -67,6 +130,27 @@ main :: proc() {
 			fmt.printfln("       %s %s\n         ours   %s\n         theirs %s", example.place, example.name, example.ours, example.theirs)
 		}
 	}
+	if len(failures) > 0 {
+		fmt.println("\nFAILED")
+		for failure in failures {
+			fmt.println(failure)
+		}
+		os.exit(1)
+	}
+}
+
+recorded_differences :: proc(package_name, target: string) -> int {
+	for recorded in RECORDED {
+		if recorded.package_name != package_name {
+			continue
+		}
+		for name, of in TARGET_NAMES {
+			if name == target {
+				return recorded.differences[of]
+			}
+		}
+	}
+	return 0
 }
 
 print_counts :: proc(name: string, counts: semantics.Counts) {

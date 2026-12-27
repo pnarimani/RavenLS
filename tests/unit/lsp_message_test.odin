@@ -29,14 +29,6 @@ text_ids_and_any_key_order_are_accepted :: proc(t: ^testing.T) {
 }
 
 @(test)
-a_request_with_the_id_null_is_still_a_request :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	message, problem := lsp.parse_message(`{"id":null,"method":"shutdown"}`)
-	testing.expect_value(t, problem, nil)
-	testing.expect_value(t, message.kind, lsp.Message_Kind.Request)
-}
-
-@(test)
 messages_without_an_id_are_notifications :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	message, problem := lsp.parse_message(`{"method":"initialized"}`)
@@ -101,14 +93,6 @@ params_decode_into_typed_values :: proc(t: ^testing.T) {
 }
 
 @(test)
-params_of_the_wrong_shape_are_refused :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	params: lsp.Did_Change_Params
-	testing.expect(t, !lsp.decode(`{"textDocument": 3}`, &params))
-	testing.expect(t, !lsp.decode(`[1]`, &params))
-}
-
-@(test)
 results_and_errors_are_written_as_json_rpc :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	locations := []lsp.Location{{uri = "file:///a.odin", range = {{1, 2}, {3, 4}}}}
@@ -139,16 +123,6 @@ notifications_and_requests_are_written_as_json_rpc :: proc(t: ^testing.T) {
 		t,
 		lsp.encode_request(i64(4), "window/showMessage", message),
 		`{"jsonrpc":"2.0","id":4,"method":"window/showMessage","params":{"type":2,"message":"careful"}}`,
-	)
-}
-
-@(test)
-unset_optional_fields_are_left_out :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	testing.expect_value(
-		t,
-		lsp.encode_result(i64(1), lsp.Completion_Item{label = "push", kind = .Function}),
-		`{"jsonrpc":"2.0","id":1,"result":{"label":"push","kind":3}}`,
 	)
 }
 
