@@ -2,7 +2,6 @@ package completion
 
 import "../../lsp"
 import "../../sema"
-import "core:fmt"
 import "core:strings"
 
 @(private)
@@ -92,7 +91,11 @@ snippet_with :: proc(names: []string) -> string {
 	b := strings.builder_make()
 	strings.write_byte(&b, '(')
 	for name, i in names {
-		fmt.sbprintf(&b, "%s${{%d:%s}}", ", " if i > 0 else "", i + 1, name)
+		strings.write_string(&b, ", ${" if i > 0 else "${")
+		strings.write_int(&b, i + 1)
+		strings.write_byte(&b, ':')
+		strings.write_string(&b, name)
+		strings.write_byte(&b, '}')
 	}
 	strings.write_string(&b, ")$0")
 	return strings.to_string(b)

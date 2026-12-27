@@ -8,7 +8,6 @@ import "../../syntax"
 import "../../trace"
 import "../../workspace"
 import "core:encoding/json"
-import "core:fmt"
 import "core:odin/ast"
 import "core:strconv"
 import "core:strings"
@@ -194,7 +193,8 @@ shortened :: proc(text: string) -> string {
 
 @(private = "file")
 origin_of :: proc(offset: int, name, path: string) -> json.String {
-	return json.String(fmt.aprintf("%d:%d:%s%s", offset, len(name), name, path))
+	start, length: [20]byte
+	return json.String(strings.concatenate({strconv.write_int(start[:], i64(offset), 10), ":", strconv.write_int(length[:], i64(len(name)), 10), ":", name, path}))
 }
 
 @(private = "file")

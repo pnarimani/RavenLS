@@ -5,7 +5,7 @@ import "core:strings"
 
 @(private)
 write_completion_list :: proc(output: ^strings.Builder, list: Completion_List) -> bool {
-	EXPECTED_ITEM_LENGTH :: 192
+	EXPECTED_ITEM_LENGTH :: 512
 	reserve(&output.buf, strings.builder_len(output^) + len(list.items) * EXPECTED_ITEM_LENGTH)
 	strings.write_string(output, `{"isIncomplete":true,"items":[` if list.is_incomplete else `{"isIncomplete":false,"items":[`)
 	for item, i in list.items {
