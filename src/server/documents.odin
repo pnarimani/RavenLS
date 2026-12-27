@@ -93,6 +93,7 @@ close_document :: proc(server: ^Server, uri: string) {
 	}
 	cancel_stale(&server.running, document.path)
 	delete_key(&server.state.documents, document.path)
+	workspace.forget_source(&server.sources, document.path)
 	drop_listings(&server.state)
 	drop_view(&server.state)
 	tell_file_changed(server, document.path)

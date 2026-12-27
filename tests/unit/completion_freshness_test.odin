@@ -1,0 +1,62 @@
+package unit_tests
+
+import "../testkit"
+import "core:testing"
+
+@(private = "file")
+PROJECT :: "\n=== main.odin\npackage game\n\nmain :: proc() {\n\tscore\n}\n=== player.odin\npackage game\n\nscore_old := 1\n"
+
+@(private = "file")
+TYPED :: "package game\n\nmain :: proc() {\n\tscore<|>\n}\n"
+
+@(private = "file")
+NEWER :: "package game\n\nscore_new := 1\n"
+
+@(private = "file")
+start :: proc(t: ^testing.T, watches_files: bool) -> ^testkit.Client {
+	files, problem := testkit.parse_project(PROJECT)
+	testing.expect_value(t, problem, "")
+	options := testkit.default_options()
+	options.watches_files = watches_files
+	return testkit.start_in_process_server(t, files, options)
+}
+
+@(test)
+completion_reads_a_file_again_only_when_the_editor_reports_it :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := start(t, true)
+	defer testkit.stop_server(client)
+	for _ in 0 ..< 3 {
+		testing.expect(t, testkit.is_completion_offered(client, TYPED, "score_old"))
+	}
+
+	testkit.write_file(client.directory, "player.odin", NEWER)
+	testing.expect(t, testkit.is_completion_offered(client, TYPED, "score_old"), "completion looked at the disk on its own")
+
+	testkit.tell_changed_on_disk(client, "player.odin")
+	testing.expect(t, testkit.is_completion_offered(client, TYPED, "score_new"))
+}
+
+@(test)
+completion_looks_at_the_disk_for_an_editor_that_watches_nothing :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := start(t, false)
+	defer testkit.stop_server(client)
+	testing.expect(t, testkit.is_completion_offered(client, TYPED, "score_old"))
+
+	testkit.write_file(client.directory, "player.odin", NEWER)
+	testing.expect(t, testkit.is_completion_offered(client, TYPED, "score_new"))
+}
+
+@(test)
+completion_forgets_unsaved_text_of_a_closed_file :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := start(t, true)
+	defer testkit.stop_server(client)
+
+	testkit.open_document(client, "player.odin", "package game\n\nscore_unsaved := 1\n")
+	testing.expect(t, testkit.is_completion_offered(client, TYPED, "score_unsaved"))
+
+	testkit.close_document(client, "player.odin")
+	testing.expect(t, testkit.is_completion_offered(client, TYPED, "score_old"))
+}

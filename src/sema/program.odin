@@ -204,10 +204,17 @@ is_current :: proc(c: ^Program, package_: ^Package, now: time.Tick) -> bool {
 		return true
 	}
 	trace.zone("sema: compare files", package_.directory)
+	is_reported := c.session.trusts_reports && !package_.is_library && package_.changes == workspace.changes_in(c.session.files.view.sources, package_.directory)
 	note_check(c, package_, now)
 	count := 0
 	for path in snapshot.package_files(c.session.files.view, package_.directory) {
-		file := snapshot.hold_file(c.session.files, path)
+		file: ^syntax.File
+		if is_reported && count < len(package_.files) && package_.files[count].file.path == path {
+			open := snapshot.find_open_file(c.session.files.view, path)
+			file = open if open != nil else package_.files[count].file
+		} else {
+			file = snapshot.hold_file(c.session.files, path)
+		}
 		if file == nil {
 			continue
 		}
