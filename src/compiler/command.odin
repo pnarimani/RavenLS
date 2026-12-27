@@ -80,23 +80,32 @@ command_for :: proc(compiler: string, settings: ^workspace.Settings, abilities: 
 	if check.overlay != "" {
 		append(&command, strings.concatenate({FLAGS[.Overlay], ":", check.overlay}, allocator))
 	}
-	if settings.target.name != workspace.host_target().name {
-		append(&command, strings.concatenate({"-target:", settings.target.name}, allocator))
-	}
-	for collection in settings.collections {
-		if !workspace.is_built_in_collection(collection.name) && os.is_directory(collection.path) {
-			append(&command, strings.concatenate({"-collection:", collection.name, "=", collection.path}, allocator))
-		}
-	}
-	for define in settings.defines {
-		append(&command, strings.concatenate({"-define:", define.name, "=", define.value}, allocator))
-	}
+	append_project_flags(&command, settings, settings.configuration, allocator)
 	for flag in settings.check_flags {
 		if is_allowed(flag) && !slice.contains(command[:], flag) {
 			append(&command, flag)
 		}
 	}
 	return command[:]
+}
+
+@(private)
+append_project_flags :: proc(command: ^[dynamic]string, settings: ^workspace.Settings, configuration: workspace.Configuration, allocator := context.allocator) {
+	if configuration.target.name != workspace.host_target().name {
+		platform, _, subtarget := strings.partition(configuration.target.name, ":")
+		append(command, strings.concatenate({"-target:", platform}, allocator))
+		if subtarget != "" && !slice.contains(configuration.check_flags, strings.concatenate({workspace.SUBTARGET_FLAG, subtarget}, context.temp_allocator)) {
+			append(command, strings.concatenate({workspace.SUBTARGET_FLAG, subtarget}, allocator))
+		}
+	}
+	for collection in settings.collections {
+		if !workspace.is_built_in_collection(collection.name) && os.is_directory(collection.path) {
+			append(command, strings.concatenate({"-collection:", collection.name, "=", collection.path}, allocator))
+		}
+	}
+	for define in configuration.defines {
+		append(command, strings.concatenate({"-define:", define.name, "=", define.value}, allocator))
+	}
 }
 
 ignored_flags :: proc(settings: ^workspace.Settings, allocator := context.allocator) -> []string {
@@ -109,7 +118,7 @@ ignored_flags :: proc(settings: ^workspace.Settings, allocator := context.alloca
 	return ignored[:]
 }
 
-@(private = "file")
+@(private)
 is_allowed :: proc(flag: string) -> bool {
 	name := flag_name(flag)
 	switch name {
@@ -127,7 +136,7 @@ limits_errors :: proc(flag: string) -> bool {
 	return flag_name(flag) == MAX_ERRORS_FLAG
 }
 
-@(private = "file")
+@(private)
 flag_name :: proc(flag: string) -> string {
 	name, _, _ := strings.partition(flag, ":")
 	return name

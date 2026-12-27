@@ -18,6 +18,12 @@
 		"vscode": "^1.91.0"
 	},
 	"main": "./dist/extension.js",
+	"activationEvents": [
+		"onTaskType:ravenls",
+		"onDebugResolve:ravenls",
+		"onDebugDynamicConfigurations:ravenls",
+		"workspaceContains:ravenls.json"
+	],
 	"capabilities": {
 		"untrustedWorkspaces": {
 			"supported": "limited",
@@ -53,6 +59,69 @@
 				"language": "odin",
 				"scopeName": "source.odin",
 				"path": "./syntaxes/odin.tmLanguage.json"
+			}
+		],
+		"taskDefinitions": [
+			{
+				"type": "ravenls",
+				"required": [
+					"profile"
+				],
+				"properties": {
+					"profile": {
+						"type": "string",
+						"description": "A build profile of ravenls.json"
+					},
+					"debug": {
+						"type": "boolean",
+						"description": "Whether to build for debugging"
+					}
+				}
+			}
+		],
+		"problemMatchers": [
+			{
+				"name": "ravenls",
+				"owner": "ravenls-build",
+				"fileLocation": "absolute",
+				"pattern": {
+					"regexp": "^(.+?\\.odin)\\((\\d+):(\\d+)\\)\\s+(?:Syntax )?(Error|Warning):\\s+(.*)$",
+					"file": 1,
+					"line": 2,
+					"column": 3,
+					"severity": 4,
+					"message": 5
+				}
+			}
+		],
+		"debuggers": [
+			{
+				"type": "ravenls",
+				"label": "RavenLS",
+				"languages": [
+					"odin"
+				],
+				"configurationAttributes": {
+					"launch": {
+						"properties": {
+							"profile": {
+								"type": "string",
+								"description": "A build profile of ravenls.json"
+							},
+							"args": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Arguments of the program, instead of those of the profile"
+							},
+							"cwd": {
+								"type": "string",
+								"description": "The folder to start the program in, instead of that of the profile"
+							}
+						}
+					}
+				}
 			}
 		],
 		"breakpoints": [

@@ -34,6 +34,29 @@
 			"items": {"type": "string"},
 			"examples": [["-vet", "-strict-style"]]
 		},
+		"profiles": {
+			"type": "object",
+			"description": "Ways in which the project is built, by name. Each gets a build task, and a debug configuration if it can run on this computer.",
+			"additionalProperties": {
+				"type": "object",
+				"additionalProperties": false,
+				"properties": {
+					"target": {"type": "string", "description": "Replaces the target outside of profiles.", "pattern": "^[a-z0-9]+_[a-z0-9_]+(:.+)?$"},
+					"defines": {"type": "object", "description": "Values for #config. They replace those of the same name.", "additionalProperties": {"type": ["string", "number", "boolean"]}},
+					"check_flags": {"type": "array", "description": "Added to the check_flags outside of profiles.", "items": {"type": "string"}},
+					"package": {"type": "string", "description": "What to build: a package folder or a .odin file. A relative path starts at this file. Without it, the folder of this file."},
+					"build_flags": {"type": "array", "description": "More flags for odin build, such as -o:speed. They replace check_flags of the same name.", "items": {"type": "string"}, "examples": [["-o:speed"]]},
+					"args": {"type": "array", "description": "Arguments of the program when it is debugged.", "items": {"type": "string"}},
+					"cwd": {"type": "string", "description": "The folder to start the program in when it is debugged. A relative path starts at this file."}
+				}
+			},
+			"examples": [{"release": {"build_flags": ["-o:speed"]}, "android": {"target": "linux_arm64:android", "build_flags": ["-build-mode:shared"]}}]
+		},
+		"default_profile": {"type": "string", "description": "The active profile."},
+		"package": {"type": "string", "description": "What to build: a package folder or a .odin file. A relative path starts at this file. Without it, the folder of this file."},
+		"build_flags": {"type": "array", "description": "More flags for odin build, such as -o:speed. They replace check_flags of the same name.", "items": {"type": "string"}, "examples": [["-o:speed"]]},
+		"args": {"type": "array", "description": "Arguments of the program when it is debugged.", "items": {"type": "string"}},
+		"cwd": {"type": "string", "description": "The folder to start the program in when it is debugged. A relative path starts at this file."},
 		"format": {
 			"type": "object",
 			"description": "How the formatter lays out code. Every setting is optional, and the defaults follow base, core and vendor. The tab size of the editor is ignored, so that everybody in a project gets the same result.",

@@ -18,7 +18,7 @@ Compiler :: struct {
 
 find :: proc(compiler: ^Compiler, settings: ^workspace.Settings, slot: ^Process_Slot, allocator := context.allocator) -> Maybe(Failure) {
 	trace.zone("compiler: find")
-	path := path_of(settings)
+	path := executable_of(settings)
 	stamp, exists := workspace.stamp_of(path)
 	if path == "" || !exists {
 		compiler.stamp = {}
@@ -35,8 +35,7 @@ find :: proc(compiler: ^Compiler, settings: ^workspace.Settings, slot: ^Process_
 	return nil if .Json_Errors in compiler.abilities else .Too_Old
 }
 
-@(private = "file")
-path_of :: proc(settings: ^workspace.Settings) -> string {
+executable_of :: proc(settings: ^workspace.Settings) -> string {
 	NAME :: "odin.exe" when ODIN_OS == .Windows else "odin"
 	if settings.odin_root == "" {
 		return ""
