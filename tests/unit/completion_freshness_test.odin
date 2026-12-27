@@ -1,7 +1,10 @@
 package unit_tests
 
 import "../testkit"
+import "core:os"
+import "core:strings"
 import "core:testing"
+import "core:time"
 
 @(private = "file")
 PROJECT :: "\n=== main.odin\npackage game\n\nmain :: proc() {\n\tscore\n}\n=== player.odin\npackage game\n\nscore_old := 1\n"
@@ -35,6 +38,21 @@ completion_reads_a_file_again_only_when_the_editor_reports_it :: proc(t: ^testin
 
 	testkit.tell_changed_on_disk(client, "player.odin")
 	testing.expect(t, testkit.is_completion_offered(client, TYPED, "score_new"))
+}
+
+@(test)
+completion_sees_a_file_replaced_on_disk_before_the_editor_reports_it :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := start(t, true)
+	defer testkit.stop_server(client)
+	for _ in 0 ..< 3 {
+		testing.expect(t, testkit.is_completion_offered(client, TYPED, "score_old"))
+	}
+	time.sleep(20 * time.Millisecond)
+
+	testing.expect(t, os.remove(strings.concatenate({client.directory, "/player.odin"})) == nil)
+	testkit.write_file(client.directory, "player.odin", NEWER)
+	testing.expect(t, testkit.is_completion_offered(client, TYPED, "score_new"), "completion kept what a replaced file held before")
 }
 
 @(test)
