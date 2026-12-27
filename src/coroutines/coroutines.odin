@@ -4,8 +4,10 @@ import "../index"
 import "../sema"
 import "../snapshot"
 import "../syntax"
+import "core:hash"
 import "core:odin/ast"
 import "core:slice"
+import "core:strings"
 
 Rule :: enum u8 {
 	Pending_Defer,
@@ -18,6 +20,22 @@ Rule :: enum u8 {
 	Escaping_Memory,
 	Outlived_Memory,
 	Busy_Loop,
+}
+
+@(private = "file")
+FIXABLE := [?]string {
+	"This is skipped if the coroutine is stopped",
+	"may be reused while",
+	"uses another allocator than this memory",
+}
+
+is_fixable :: proc(message: string) -> bool {
+	for part in FIXABLE {
+		if strings.contains(message, part) {
+			return true
+		}
+	}
+	return false
 }
 
 HINTS :: bit_set[Rule]{.Escaping_Memory, .Outlived_Memory, .Busy_Loop}
@@ -37,8 +55,9 @@ Finding :: struct {
 }
 
 Reach :: struct {
-	libraries: []string,
-	importers: []index.Importers,
+	libraries:   []string,
+	importers:   []index.Importers,
+	fingerprint: u64,
 }
 
 reach_of :: proc(indexed: ^index.Snapshot, allocator := context.allocator) -> (reach: Reach) {
@@ -49,6 +68,18 @@ reach_of :: proc(indexed: ^index.Snapshot, allocator := context.allocator) -> (r
 	reach.importers = make([]index.Importers, len(reach.libraries), allocator)
 	for library, i in reach.libraries {
 		reach.importers[i] = index.importers_of(indexed, library, allocator)
+		reach.fingerprint += fingerprint_of(library, reach.importers[i])
+	}
+	return
+}
+
+@(private = "file")
+fingerprint_of :: proc(library: string, importers: index.Importers) -> (fingerprint: u64) {
+	own := hash.fnv64a(transmute([]u8)library)
+	fingerprint = own
+	for importer in importers {
+		key := importer
+		fingerprint += hash.fnv64a(slice.to_bytes([]u64{key}), own)
 	}
 	return
 }
@@ -93,8 +124,10 @@ Pause :: struct {
 
 @(private)
 Summary :: struct {
+	procedure:      Procedure,
 	is_pause_known: bool,
-	is_asked:       bool,
+	is_open:        bool,
+	order, lowest:  int,
 	pause:          ^Pause,
 	is_flow_known:  bool,
 	used:           [MAX_PARAMETERS]^Pause,
@@ -113,8 +146,10 @@ Analysis :: struct {
 	session:         ^sema.Session,
 	reach:           Reach,
 	summaries:       map[Procedure_Key]^Summary,
-	tentative:       [dynamic]Procedure_Key,
-	depth:           int,
+	open:            [dynamic]^Summary,
+	lowest:          int,
+	asked:           int,
+	is_uncertain:    bool,
 	started:         map[Procedure_Key]bool,
 	findings:        [dynamic]Finding,
 }
@@ -134,7 +169,7 @@ find :: proc(session: ^sema.Session, file: ^syntax.File, reach: Reach, start := 
 		session   = session,
 		reach     = reach,
 		summaries = make(map[Procedure_Key]^Summary),
-		tentative = make([dynamic]Procedure_Key),
+		open = make([dynamic]^Summary),
 		started   = make(map[Procedure_Key]bool),
 		findings  = make([dynamic]Finding),
 	}
@@ -298,48 +333,6 @@ summary_of :: proc(analysis: ^Analysis, procedure: Procedure) -> ^Summary {
 	return summary
 }
 
-@(private = "file", rodata)
-THE_PAUSE := Pause{}
-
-@(private)
-pause_in :: proc(analysis: ^Analysis, procedure: Procedure) -> ^Pause {
-	if procedure.is_pause {
-		return &THE_PAUSE
-	}
-	if !procedure.has_body || !can_reach(analysis.reach, procedure.directory) {
-		return nil
-	}
-	summary := summary_of(analysis, procedure)
-	if summary.is_pause_known || summary.is_asked {
-		return summary.pause
-	}
-	summary.is_asked = true
-	analysis.depth += 1
-	if body := body_for(analysis, procedure); body != nil {
-		for call in body.calls {
-			if pause := pause_of(analysis, body, call); pause != nil {
-				summary.pause = pause
-				break
-			}
-		}
-	}
-	analysis.depth -= 1
-	summary.is_asked = false
-	summary.is_pause_known = true
-	if summary.pause == nil && analysis.depth > 0 {
-		append(&analysis.tentative, key_of(procedure))
-	}
-	if analysis.depth == 0 {
-		if summary.pause != nil {
-			for key in analysis.tentative {
-				analysis.summaries[key].is_pause_known = false
-			}
-		}
-		clear(&analysis.tentative)
-	}
-	return summary.pause
-}
-
 @(private)
 pause_of :: proc(analysis: ^Analysis, body: ^Body, call: ^Call) -> ^Pause {
 	if len(call.callees) == 0 {
@@ -362,7 +355,7 @@ pause_of :: proc(analysis: ^Analysis, body: ^Body, call: ^Call) -> ^Pause {
 
 @(private)
 use_after_pause :: proc(analysis: ^Analysis, procedure: Procedure, parameter: int) -> ^Pause {
-	if parameter < 0 || parameter >= MAX_PARAMETERS || pause_in(analysis, procedure) == nil || is_library(analysis.reach, procedure.directory) {
+	if parameter < 0 || parameter >= MAX_PARAMETERS || !procedure.has_body || is_library(analysis.reach, procedure.directory) || !can_reach(analysis.reach, procedure.directory) {
 		return nil
 	}
 	summary := summary_of(analysis, procedure)
@@ -371,6 +364,9 @@ use_after_pause :: proc(analysis: ^Analysis, procedure: Procedure, parameter: in
 		if body := body_for(analysis, procedure); body != nil {
 			follow(analysis, body, summary, false)
 		}
+	}
+	if summary.used[parameter] == nil || pause_in(analysis, procedure) == nil {
+		return nil
 	}
 	return summary.used[parameter]
 }

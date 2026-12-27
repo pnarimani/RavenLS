@@ -22,6 +22,15 @@ Memory :: struct {
 	parameters: bit_set[0 ..< MAX_PARAMETERS;u64],
 	overdue:    bit_set[0 ..< MAX_PARAMETERS;u64],
 	paused:     ^Pause,
+	unasked:    ^Unasked,
+}
+
+@(private = "file")
+Unasked :: struct {
+	call:          ^Call,
+	parameters:    bit_set[0 ..< MAX_PARAMETERS;u64],
+	is_temporary:  bool,
+	earlier, also: ^Unasked,
 }
 
 @(private)
@@ -115,7 +124,21 @@ merge_state :: proc(into: ^State, from: State) {
 		if known.paused == nil {
 			known.paused = memory.paused
 		}
+		known.unasked = join(known.unasked, memory.unasked)
 	}
+}
+
+@(private = "file")
+join :: proc(first, second: ^Unasked) -> ^Unasked {
+	if first == nil || first == second {
+		return second
+	}
+	if second == nil {
+		return first
+	}
+	joined := new(Unasked)
+	joined^ = {earlier = first, also = second}
+	return joined
 }
 
 @(private = "file")
@@ -311,6 +334,7 @@ run_use :: proc(flow: ^Flow, use: Use) {
 	if memory == nil {
 		return
 	}
+	settle(flow, memory)
 	if memory.paused != nil {
 		report_reused(flow, use, memory.paused)
 	}
@@ -336,16 +360,62 @@ note_use :: proc(flow: ^Flow, parameter, start, end: int, inner: ^Pause = nil) {
 @(private = "file")
 run_call :: proc(flow: ^Flow, call: ^Call) {
 	inspect_call(flow, call)
-	if pause := pause_of(flow.analysis, flow.body, call); pause != nil {
-		inspect_pause(flow, call, pause)
-		for &memory in flow.state.memories {
-			memory.overdue = memory.parameters
-			if .Temporary in memory.traits && memory.paused == nil {
-				memory.paused = pause
-			}
+	if would_report_pause(flow) {
+		if pause := pause_of(flow.analysis, flow.body, call); pause != nil {
+			inspect_pause(flow, call, pause)
 		}
 	}
+	remember_call(flow, call)
 	if call.is_guard {
 		append(&flow.pending, Pending{guard = call})
+	}
+}
+
+@(private = "file")
+remember_call :: proc(flow: ^Flow, call: ^Call) {
+	can_reuse := flow.reports && !flow.body.sets_temporary
+	for &memory in flow.state.memories {
+		is_tracked := flow.summary != nil && !(memory.parameters <= memory.overdue)
+		is_temporary := can_reuse && .Temporary in memory.traits && memory.paused == nil
+		if !is_tracked && !is_temporary {
+			continue
+		}
+		unasked := new(Unasked)
+		unasked^ = {call = call, parameters = memory.parameters, is_temporary = is_temporary, earlier = memory.unasked}
+		memory.unasked = unasked
+	}
+}
+
+@(private = "file")
+settle :: proc(flow: ^Flow, memory: ^Memory) {
+	if memory.unasked == nil {
+		return
+	}
+	asked := make(map[^Unasked]bool)
+	ask(flow, memory, memory.unasked, &asked)
+	memory.unasked = nil
+}
+
+@(private = "file")
+ask :: proc(flow: ^Flow, memory: ^Memory, unasked: ^Unasked, asked: ^map[^Unasked]bool) {
+	if unasked == nil || unasked in asked {
+		return
+	}
+	asked[unasked] = true
+	ask(flow, memory, unasked.earlier, asked)
+	ask(flow, memory, unasked.also, asked)
+	if unasked.call == nil {
+		return
+	}
+	teaches_parameters := !(unasked.parameters <= memory.overdue)
+	teaches_pause := unasked.is_temporary && memory.paused == nil
+	if !teaches_parameters && !teaches_pause {
+		return
+	}
+	if pause := pause_of(flow.analysis, flow.body, unasked.call); pause != nil {
+		memory.overdue += unasked.parameters
+		if unasked.is_temporary && memory.paused == nil {
+			memory.paused = pause
+		}
 	}
 }
