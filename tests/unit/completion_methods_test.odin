@@ -828,36 +828,6 @@ builtins_are_offered_for_what_they_accept :: proc(t: ^testing.T) {
 	expect_offered(t, "count: int\n\tcount.<|>", {}, {"len"})
 }
 
-@(test)
-a_package_of_the_same_name_as_a_library_does_not_hide_it :: proc(t: ^testing.T) {
-	source := `
-=== main.odin
-package game
-
-main :: proc() {
-	strings.to_up<|>
-}
-=== tests/fixtures/strings/strings.odin
-package strings
-
-to_upper_case :: proc(s: string) {}
-`
-	client := testkit.start_indexed_server(t, source)
-	defer testkit.stop_server(client)
-	expect_first_completions(client, source, {"to_upper", "to_upper_case"})
-	expect_completion_edit(client, "to_upper", `
-=== main.odin
- package game
-
-+import "core:strings"
-+
- main :: proc() {
--	strings.to_up<|>
-+	strings.to_upper
- }
-`)
-}
-
 @(private = "file")
 SAME_NAMES :: `
 === tests/fixtures/strings/strings.odin

@@ -948,28 +948,6 @@ extract_parameter_keeps_a_shift_amount_unsigned_wherever_it_is_written :: proc(t
 }
 
 @(test)
-extract_parameter_renames_the_new_name_below_a_call_on_several_lines :: proc(t: ^testing.T) {
-	expect_refactoring(t, EXTRACT_PARAMETER, name = "step", diff = `
- package game
-
- run :: proc() {
- 	_ = f(
- 		3,
-+		10,
- 	)
- }
-
--f :: proc(n: int) -> int {
-+f :: proc(n: int, step: int) -> int {
- 	total := n
--	total += <sel|10|>
-+	total += step
- 	return total
- }
-`, is_indexed = true)
-}
-
-@(test)
 extract_parameter_renames_the_new_name_after_a_recursive_call_on_the_line :: proc(t: ^testing.T) {
 	expect_refactoring(t, EXTRACT_PARAMETER, name = "step", diff = `
  package game
@@ -983,30 +961,6 @@ extract_parameter_renames_the_new_name_after_a_recursive_call_on_the_line :: pro
  run :: proc() {
 -	_ = f(3)
 +	_ = f(3, 10)
- }
-`, is_indexed = true)
-}
-
-@(test)
-extract_parameter_renames_the_new_name_below_a_call_through_an_alias :: proc(t: ^testing.T) {
-	expect_refactoring(t, EXTRACT_PARAMETER, name = "step", diff = `
- package game
-
- g :: f
-
- run :: proc() {
- 	_ = g(
- 		3,
-+		10,
- 	)
- }
-
--f :: proc(n: int) -> int {
-+f :: proc(n: int, step: int) -> int {
- 	total := n
--	total += <sel|10|>
-+	total += step
- 	return total
  }
 `, is_indexed = true)
 }

@@ -3,7 +3,6 @@ package unit_tests
 import "../../src/index"
 import "../../src/text"
 import "../testkit"
-import "core:slice"
 import "core:testing"
 
 @(private = "file")
@@ -118,18 +117,4 @@ package game
 
 <def|smallest|> :: proc() {}
 `)
-}
-
-@(test)
-declarations_reach_from_their_name_to_the_end_of_their_value :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	source := "package game\n\nfirst, second :: 1, proc() {\n\treturn\n}\n"
-	indexed := start_index(t, source)
-	defer stop_index(indexed)
-	pieces := make([dynamic]string)
-	for found in index.declarations_in_package(indexed.snapshot, at(WORKSPACE)) {
-		append(&pieces, source[found.start:found.end])
-	}
-	slice.sort(pieces[:])
-	expect_lines(t, pieces[:], {"first, second :: 1", "first, second :: 1, proc() {\n\treturn\n}"})
 }

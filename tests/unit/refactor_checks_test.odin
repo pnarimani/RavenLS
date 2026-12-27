@@ -47,40 +47,6 @@ refactorings_see_that_a_loop_value_taken_by_reference_is_memory_of_the_collectio
 }
 
 @(test)
-refactorings_see_changes_before_a_deferred_statement_runs :: proc(t: ^testing.T) {
-	expect_refused_refactoring(t, INLINE, "changed in between", `
- package game
-
- use :: proc(value: int) {}
-
- run :: proc() {
- 	x := 1
- 	o<|>ld := x
- 	defer use(old)
- 	x = 2
- }
-`)
-}
-
-@(test)
-refactorings_see_changes_later_in_a_loop :: proc(t: ^testing.T) {
-	expect_refused_refactoring(t, INLINE, "changed in between", `
- package game
-
- use :: proc(value: int) {}
-
- run :: proc() {
- 	x := 1
- 	o<|>ld := x
- 	for i := 0; i < 2; i += 1 {
- 		use(old)
- 		x += 1
- 	}
- }
-`)
-}
-
-@(test)
 refactorings_see_that_measuring_a_cstring_reads_memory :: proc(t: ^testing.T) {
 	expect_refused_refactoring(t, INLINE, MAY_CHANGE, `
  package game

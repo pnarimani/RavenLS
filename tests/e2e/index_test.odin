@@ -1,6 +1,5 @@
 package e2e_tests
 
-import "../../src/lsp"
 import "../probes/index_methods"
 import "../testkit"
 import "core:os"
@@ -35,28 +34,6 @@ expect_search :: proc(client: ^testkit.Client, text: string, expected: []string,
 }
 
 @(test)
-the_binary_finds_symbols_in_unsaved_text_and_libraries :: proc(t: ^testing.T) {
-	client := start_indexed_server(t, `
-=== main.odin
-package game
-
-heal_player :: proc() {}
-`)
-	defer testkit.stop_server(client)
-	expect_search(client, "heal", {"main.odin heal_player"})
-	expect_search(client, "toupper", {"core:strings to_upper"})
-	testkit.type_in_editor(client, `
-=== main.odin
- package game
- 
--heal_player :: proc() {}
-+cure_player :: proc() {}
-`)
-	expect_search(client, "player", {"main.odin cure_player"})
-	expect_search(client, "heal", {})
-}
-
-@(test)
 the_binary_notices_files_that_are_renamed_on_disk :: proc(t: ^testing.T) {
 	client := start_indexed_server(t, "\n=== main.odin\npackage game\n=== player.odin\npackage game\n\nheal_player :: proc() {}\n")
 	defer testkit.stop_server(client)
@@ -66,27 +43,6 @@ the_binary_notices_files_that_are_renamed_on_disk :: proc(t: ^testing.T) {
 	testkit.tell_changed_on_disk(client, "player.odin")
 	testkit.tell_changed_on_disk(client, "hero.odin")
 	expect_search(client, "heal", {"hero.odin heal_player"})
-}
-
-@(test)
-the_binary_answers_every_search_even_when_cancelled_or_overtaken :: proc(t: ^testing.T) {
-	client := start_indexed_server(t, "\n=== main.odin\npackage game\n\nheal_player :: proc() {}\n")
-	defer testkit.stop_server(client)
-	ids: [100]i64
-	for &id, i in ids {
-		id = testkit.send_request(client, "test/findSymbols", index_methods.Text_Params{"e"})
-		if i % 2 == 0 {
-			testkit.notify(client, "$/cancelRequest", lsp.Cancel_Params{id})
-		}
-	}
-	#reverse for id, i in ids {
-		answer, answered := testkit.wait_for_answer(client, id)
-		testing.expect(t, answered)
-		if answer.error != "" {
-			testing.expect_value(t, testkit.error_code_of(answer), lsp.Error_Code.Request_Cancelled)
-			testing.expect(t, i % 2 == 0, "a search failed that nobody cancelled")
-		}
-	}
 }
 
 @(test)

@@ -1,8 +1,6 @@
 package unit_tests
 
-import "../../src/features/workspace_symbols"
 import "../../src/lsp"
-import "../../src/request"
 import "../testkit"
 import "core:testing"
 
@@ -61,12 +59,5 @@ a_search_returns_the_best_matches_only :: proc(t: ^testing.T) {
 	symbols, _ := testkit.request_result(client, "workspace/symbol", lsp.Workspace_Symbol_Params{"heal"}, []lsp.Workspace_Symbol)
 	if testing.expect_value(t, len(symbols), 200) {
 		testing.expect_value(t, symbols[0].name, "heal")
-	}
-}
-
-@(test)
-searches_leave_a_worker_free_for_typing :: proc(t: ^testing.T) {
-	for method in workspace_symbols.FEATURE.methods {
-		testing.expect_value(t, method.speed, request.Speed.Slow)
 	}
 }

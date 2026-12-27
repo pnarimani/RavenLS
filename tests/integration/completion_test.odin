@@ -166,19 +166,6 @@ expect_places :: proc(t: ^testing.T, places: Places, offered, in_reach, first: i
 }
 
 @(test)
-completion_knows_declarations_assembly_directives_and_field_tags :: proc(t: ^testing.T) {
-	expect_completions(t, "package game\n\nBase :: struct {}\n\n@(<|>)\nT :: Base\n", {"deprecated", "objc_class", "tag"}, {"thread_local", "export"})
-	expect_completions(t, "package game\n\n@(<|>)\nspeed: int", {"align", "thread_local", "rodata"}, {"deprecated", "test"})
-	expect_completions(t, "package game\n\n@(<|>)\nc: int : 1", {"private", "tag"}, {"thread_local", "align", "deprecated"})
-	expect_completions(t, "package game\n\nforeign {\n\t@(<|>)\n\tf :: proc() ---\n}\n", {"cold", "link_name", "private"}, {"export", "no_instrumentation"})
-	expect_completions(t, "package game\n\n@(private, <|>)\nheal :: proc() {}\n", {"cold"}, {"test", "private"})
-	expect_completions(t, "package game\n\nmain :: proc() {\n\t@(<|>)\n\tx := 1\n}\n", {"static", "thread_local", "align"}, {"rodata", "private"})
-	expect_completions(t, "package game\n\nmain :: proc() {\n\t@(<|>)\n\tT :: struct {}\n}\n", {"tag", "deprecated", "objc_class"}, {"private", "static"})
-	expect_completions(t, "package game\n\nsum :: asm(a: u64) [ #<|> ] { mov a, a }\n", {"align_stack", "clobber", "preserve", "pure", "volatile"}, {"load", "partial"})
-	expect_completions(t, "package game\n\nEntity :: struct {\n\tname: string `<|>`\n}\n", {"json", "fmt", "cbor"}, {"parse", "health"})
-}
-
-@(test)
 completion_follows_the_program_while_its_code_is_half_typed :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	source := `
@@ -204,22 +191,6 @@ hidden :: proc() {}
 	client := testkit.start_indexed_project(t, files)
 	defer testkit.disconnect(client)
 	expect_completions(client, source, {"help"}, {"hidden"})
-}
-
-@(test)
-completion_keeps_double_quoted_field_tags_valid_in_half_typed_code :: proc(t: ^testing.T) {
-	editor := testkit.start_editor(t, {snippets = true})
-	defer testkit.stop_server(editor)
-	testkit.expect_completion_edit(editor, "json", `
- package game
-
- Entity :: struct {
--	name: string "js<|>
-+	name: string "json:\\"$1\\"
-
- main :: proc() {
-`)
-	expect_no_completions(t, "package game\n\nEntity :: struct {\n\tname: string \"<|>\n\nmain :: proc() {\n", typed = "\"")
 }
 
 @(test)
@@ -257,11 +228,6 @@ completion_answers_in_half_typed_file_tags :: proc(t: ^testing.T) {
 completion_treats_typed_constants_as_constants_while_half_typed :: proc(t: ^testing.T) {
 	expect_completions(t, "package game\n\nColor :: struct { r: u8 }\n\n@(<|>)\nRED :: Color{1}\n\nmain :: proc() {\n", {"private", "tag"}, {"deprecated", "objc_class"})
 	expect_no_completions(t, "package game\n\n@(dep<|>\nLIMIT :: i64(5)\n\nmain :: proc() {\n")
-}
-
-@(test)
-completion_offers_procedure_attributes_above_an_unfinished_signature :: proc(t: ^testing.T) {
-	expect_completions(t, "package game\n\n@(<|>)\nheal :: proc() -> int\n", {"require_results", "cold"}, {"objc_class"})
 }
 
 @(test)

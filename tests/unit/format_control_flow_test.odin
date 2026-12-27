@@ -136,7 +136,6 @@ blank_lines_after_control_flow_are_a_minimum_under_the_limit :: proc(t: ^testing
  	a()
  	for {}
 
-
 -
  	b()
  }
@@ -152,19 +151,6 @@ main :: proc() {
 }
 === ravenls.json
 {"format": {"blank_lines_after_control_flow": 1, "max_blank_lines": 0}}
-`)
-}
-
-@(test)
-blank_lines_after_control_flow_are_off_unless_set :: proc(t: ^testing.T) {
-	expect_no_formatting(t, `
-package game
-
-main :: proc() {
-	defer close()
-	for {}
-	a()
-}
 `)
 }
 

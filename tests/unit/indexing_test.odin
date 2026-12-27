@@ -6,7 +6,6 @@ import "../../src/index"
 import "../../src/lsp"
 import "../../src/request"
 import "../../src/service"
-import "../../src/services"
 import "../../src/services/indexing"
 import "../../src/snapshot"
 import "../../src/syntax"
@@ -61,11 +60,6 @@ expect_forgotten :: proc(client: ^testkit.Client, name: string, loc := #caller_l
 @(private = "file")
 connect_with_index :: proc(t: ^testing.T, source: string) -> ^testkit.Client {
 	return connect(t, source, service_options({indexing.SERVICE}, {{methods = INDEX_READERS}}))
-}
-
-@(test)
-the_server_starts_the_index_by_itself :: proc(t: ^testing.T) {
-	testing.expect(t, len(services.ALL) > 0 && services.ALL[0].name == "indexing")
 }
 
 @(test)

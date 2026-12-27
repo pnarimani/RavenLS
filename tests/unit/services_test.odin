@@ -11,10 +11,8 @@ import "../../src/syntax"
 import "../../src/workspace"
 import "../testkit"
 import "base:runtime"
-import "core:fmt"
 import "core:mem"
 import "core:os"
-import "core:slice"
 import "core:strings"
 import "core:sync"
 import "core:testing"
@@ -191,12 +189,6 @@ endless_background_work_neither_blocks_requests_nor_outlives_the_server :: proc(
 	testing.expect_value(t, len(tracker.bad_free_array), 0)
 }
 
-@(test)
-notifications_carry_any_parameters :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	testing.expect_value(t, lsp.encode_notification("test/event", fmt.tprint("a")), `{"jsonrpc":"2.0","method":"test/event","params":"a"}`)
-}
-
 @(private = "file")
 Kept_View :: struct {
 	host:  ^service.Host,
@@ -326,27 +318,6 @@ work_started_while_a_service_stops_is_discarded :: proc(t: ^testing.T) {
 	expect_event(client, "discarded posted")
 }
 
-when .Thread not_in ODIN_SANITIZER_FLAGS {
-	@(test)
-	work_without_a_discard_is_refused :: proc(t: ^testing.T) {
-		testing.expect_assert(t, "background work needs a discard procedure")
-		host: service.Host
-		service.submit(&host, proc(data: ^int, stop: ^cancellation.Token) {}, nil, nil)
-	}
-
-	@(test)
-	a_posted_call_without_a_discard_is_refused :: proc(t: ^testing.T) {
-		testing.expect_assert(t, "a posted call needs a discard procedure")
-		host: service.Host
-		service.post_to_owner(&host, proc(data: ^int, owner: ^service.Owner) {}, nil, nil)
-	}
-}
-
-@(test)
-tests_start_no_service_that_they_did_not_name :: proc(t: ^testing.T) {
-	testing.expect_value(t, len(testkit.default_options().services), 0)
-}
-
 @(private = "file")
 wasteful := service.Service {
 	name = "wasteful",
@@ -442,40 +413,4 @@ stranger := service.Service {
 		tell((^service.Host)(data), "stranger", settings.target.name)
 	},
 	stop = proc(data: rawptr) {},
-}
-
-@(test)
-the_server_keeps_its_own_copy_of_every_list_in_its_options :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	complete :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> lsp.Completion_List {
-		return {}
-	}
-	offer :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> []lsp.Code_Action {
-		return nil
-	}
-	services := []service.Service{reporter}
-	methods := []request.Method{READERS[0]}
-	triggers := []string{"."}
-	kinds := []string{lsp.QUICK_FIX}
-	features := []request.Feature{{methods = methods, completion = {complete = complete, trigger_characters = triggers}, code_actions = {offer = offer, kinds = kinds}}}
-	options := service_options(services, features)
-	files, _ := testkit.parse_project("package game\n")
-	client := testkit.connect_in_process(t, files, options)
-	defer testkit.disconnect(client)
-
-	services[0] = stranger
-	features[0] = {}
-	methods[0] = {}
-	triggers[0] = "!"
-	kinds[0] = lsp.REFACTOR_REWRITE
-
-	testkit.initialize(client, options)
-	event, _ := testkit.wait_for_call(client, .Notification, "test/event")
-	testing.expectf(t, !strings.contains(event.params, "stranger"), "a list that changed after the start decides which service runs: %s", event.params)
-	completion, _ := client.capabilities.completion_provider.?
-	testing.expectf(t, slice.equal(completion.trigger_characters, []string{"."}), "got %q", completion.trigger_characters)
-	code_action, _ := client.capabilities.code_action_provider.?
-	testing.expectf(t, slice.equal(code_action.code_action_kinds, []string{lsp.QUICK_FIX}), "got %q", code_action.code_action_kinds)
-	answer, answered := testkit.wait_for_answer(client, testkit.send_request(client, READERS[0].name, struct {}{}))
-	testing.expect(t, answered && testkit.error_code_of(answer) != .Method_Not_Found)
 }

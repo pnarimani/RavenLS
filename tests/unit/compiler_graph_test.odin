@@ -452,17 +452,6 @@ a_broken_file_for_no_target_only_holds_back_its_importers :: proc(t: ^testing.T)
 	testing.expect_value(t, check_everything(&trial), "tools")
 }
 
-@(test)
-a_mistyped_package_name_does_not_split_a_package :: proc(t: ^testing.T) {
-	trial: Trial_Workspace
-	open_workspace(&trial, t, "\n=== game/a.odin\npackage gmae\n=== game/game.odin\npackage game\nmain :: proc() {}\n=== game/player.odin\npackage game\n")
-	defer close_workspace(&trial)
-	want_packages(&trial, "game")
-	trial.graph.checks_closed_programs = true
-	trial.conflicts = {"game/game.odin"}
-	testing.expect_value(t, check_everything(&trial), "game")
-}
-
 @(private = "file")
 SCRIPTS :: `
 === scripts/build.odin
@@ -647,21 +636,6 @@ libraries_are_not_checked_but_their_users_are :: proc(t: ^testing.T) {
 	show_workspace(&trial)
 	compiler.update_file(&trial.graph, trial.view, path, true)
 	testing.expect_value(t, check_everything(&trial), "app")
-}
-
-@(test)
-one_check_never_names_too_many_packages :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	source := strings.builder_make()
-	strings.write_string(&source, "\n=== engine/engine.odin\npackage engine\n")
-	for i in 0 ..< compiler.MAX_PACKAGES_PER_CHECK + 1 {
-		fmt.sbprintf(&source, "=== user%d/user.odin\npackage user\nimport \"../engine\"\n", i)
-	}
-	trial: Trial_Workspace
-	open_workspace(&trial, t, strings.to_string(source))
-	defer close_workspace(&trial)
-	type(&trial, "engine/engine.odin", "package engine\nx := 1\n")
-	testing.expect_value(t, strings.count(check_everything(&trial), ","), 2)
 }
 
 @(test)

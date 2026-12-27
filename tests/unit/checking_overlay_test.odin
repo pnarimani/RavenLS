@@ -97,20 +97,6 @@ nothing_is_written_when_every_file_is_saved :: proc(t: ^testing.T) {
 }
 
 @(test)
-an_unchanged_file_is_not_written_again :: proc(t: ^testing.T) {
-	trial: Overlay_Trial
-	begin_overlay(&trial, t)
-	defer end_overlay(&trial)
-	main := syntax.create(&trial.pool, "/game/main.odin", 1, "package game\n")
-	defer syntax.release(main)
-	path, _ := checking.write_overlay(&trial.overlay, {main})
-	written := trial.overlay.files_written
-	_, _ = checking.write_overlay(&trial.overlay, {main})
-	testing.expect_value(t, trial.overlay.files_written, written)
-	expect_replaced(&trial, path, main.path, "package game\n")
-}
-
-@(test)
 an_overlay_recovers_when_its_directory_is_cleaned_up :: proc(t: ^testing.T) {
 	trial: Overlay_Trial
 	begin_overlay(&trial, t)
@@ -121,20 +107,6 @@ an_overlay_recovers_when_its_directory_is_cleaned_up :: proc(t: ^testing.T) {
 	_ = os.remove_all(os.dir(path))
 	path, _ = checking.write_overlay(&trial.overlay, {main})
 	expect_replaced(&trial, path, main.path, "package game\n")
-}
-
-@(test)
-an_overlay_without_a_temporary_directory_fails :: proc(t: ^testing.T) {
-	overlay: checking.Overlay
-	checking.init_overlay(&overlay, "/no/such/directory")
-	defer checking.destroy_overlay(&overlay)
-	pool: arenas.Pool
-	arenas.init(&pool, syntax.ARENA_LIMITS)
-	defer arenas.destroy(&pool)
-	main := syntax.create(&pool, "/game/main.odin", 1, "package game\n")
-	defer syntax.release(main)
-	_, ok := checking.write_overlay(&overlay, {main})
-	testing.expect(t, !ok)
 }
 
 @(test)

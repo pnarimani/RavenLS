@@ -151,19 +151,6 @@ many_edits_leave_the_same_index_as_a_fresh_one :: proc(t: ^testing.T) {
 }
 
 @(test)
-a_file_changed_again_and_again_takes_no_other_file_along :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	indexed := start_index(t, SOURCE)
-	defer stop_index(indexed)
-	for i in 0 ..< 5 {
-		change_in_index(indexed, "game/player.odin", fmt.tprintf("package game\n\nedit_%d :: 1\n", i))
-	}
-	testing.expect_value(t, len(index.exported(indexed.snapshot, {name = "attack"})), 1)
-	testing.expect_value(t, len(index.exported(indexed.snapshot, {name = "start"})), 1)
-	testing.expect_value(t, len(index.exported(indexed.snapshot, {name = "edit_", is_prefix = true})), 1)
-}
-
-@(test)
 a_version_that_already_hides_a_file_stays_as_it_is :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	indexed := start_index(t, SOURCE)

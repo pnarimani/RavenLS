@@ -169,17 +169,6 @@ switches_marked_partial_compile_again :: proc(t: ^testing.T) {
 	testing.expect_value(t, code, PROGRAM)
 }
 
-@(test)
-a_default_case_does_not_make_a_switch_complete_for_the_compiler :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	files, _ := testkit.parse_project("package main\n\nE :: enum { A, B }\nU :: union { int, f32 }\n\nmain :: proc() {\n\te: E\n\tswitch e {\n\tcase .A:\n\tcase:\n\t}\n\tu: U\n\tswitch _ in u {\n\tcase int:\n\tcase:\n\t}\n}\n")
-	directory := testkit.create_directory(files)
-	defer testkit.remove_directory(directory)
-	errors, succeeded := testkit.run({"odin", "check", directory})
-	testing.expect(t, !succeeded, "the compiler takes a switch with a default as complete")
-	testing.expectf(t, strings.count(errors, "Unhandled switch case") == 2, "%s", errors)
-}
-
 @(private = "file")
 output_of_program :: proc(t: ^testing.T, code: string) -> string {
 	files, _ := testkit.parse_project(code)

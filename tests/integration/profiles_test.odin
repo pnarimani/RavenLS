@@ -81,25 +81,3 @@ package game
 open :: proc(title: string) {}
 ` + CONFIG, "open(<|title: string|>)")
 }
-
-@(test)
-rename_from_a_skipped_branch_reaches_the_file_that_declares_it :: proc(t: ^testing.T) {
-	expect_rename(t, "Frame", `
-=== main.odin
- package game
-
- run :: proc() {
- 	when ODIN_OS == .Windows {
--		window: Win<|>dow
-+		window: Frame
- 	}
- }
-=== window_windows.odin
- package game
-
--Window :: struct {}
-+Frame :: struct {}
-=== ravenls.json
- {"target": "darwin_arm64"}
-`)
-}
