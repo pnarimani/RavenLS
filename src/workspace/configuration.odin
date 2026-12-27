@@ -46,9 +46,13 @@ USUAL_TARGETS := []string{"windows_amd64", "linux_amd64", "darwin_arm64", "js_wa
 
 @(private)
 Profile_Config :: struct {
-	target:      string,
-	defines:     map[string]json.Value,
-	check_flags: []string,
+	target:       string,
+	defines:      map[string]json.Value,
+	check_flags:  []string,
+	package_path: string `json:"package"`,
+	build_flags:  []string,
+	args:         json.Value,
+	cwd:          string,
 }
 
 @(private)
