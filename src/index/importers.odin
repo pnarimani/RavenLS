@@ -152,29 +152,26 @@ is_importer :: proc(importers: Importers, directory: string) -> bool {
 
 imported_packages :: proc(snapshot: ^Snapshot, directories: []string, allocator := context.allocator) -> []Package {
 	trace.zone("index: imported packages")
+	tables := tables_of(snapshot)
 	reached := make(map[u64]bool, context.temp_allocator)
+	waiting := make([dynamic]u64, context.temp_allocator)
 	for directory in directories {
-		reached[hash_text(directory)] = true
+		key := hash_text(directory)
+		reached[key] = true
+		append(&waiting, key)
 	}
-	for has_grown := true; has_grown; {
-		has_grown = false
-		for part in snapshot.parts {
-			segment := part.segment
-			for row in segment.imports {
-				if row.key not_in reached && !is_hidden(part, row.file) && segment.files[row.file].is_active && segment.package_keys[segment.files[row.file].pkg] in reached {
-					reached[row.key] = true
-					has_grown = true
-				}
+	for len(waiting) > 0 {
+		for key in tables.imports[pop(&waiting)] {
+			if key not_in reached {
+				reached[key] = true
+				append(&waiting, key)
 			}
 		}
 	}
 	found := make([dynamic]Package, allocator)
-	for part in snapshot.parts {
-		segment := part.segment
-		for key, i in segment.package_keys {
-			if key in reached {
-				append(&found, package_of(segment, Package_Id(i)))
-			}
+	for row in tables.rows {
+		if row.key in reached {
+			append(&found, row.pkg)
 		}
 	}
 	return found[:]

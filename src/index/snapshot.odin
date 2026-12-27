@@ -19,6 +19,7 @@ Snapshot :: struct {
 	parts:           []Part,
 	is_complete:     bool,
 	reference_count: int,
+	tables:          Tables,
 }
 
 @(private)
