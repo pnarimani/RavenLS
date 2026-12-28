@@ -13,6 +13,7 @@ Stale_Policy :: enum {
 Speed :: enum {
 	Quick,
 	Slow,
+	Large,
 }
 
 Follows :: enum {

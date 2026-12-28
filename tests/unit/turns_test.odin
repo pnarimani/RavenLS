@@ -61,6 +61,26 @@ keep_the_turn :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -
 }
 
 @(private = "file")
+large_runs: int
+
+@(private = "file")
+count_large_runs :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> int {
+	sync.atomic_add(&large_runs, 1)
+	return sync.atomic_load(&large_runs) if request.take_turn(ctx) else 0
+}
+
+@(test)
+a_method_known_to_be_large_runs_only_once :: proc(t: ^testing.T) {
+	options := testkit.default_options()
+	options.features = {{methods = []request.Method{request.method("test/countLargeRuns", count_large_runs, speed = .Large)}}}
+	options.worker_count = 4
+	client := connect(t, "package game\n", options)
+	defer testkit.disconnect(client)
+	runs, _ := testkit.request_result(client, "test/countLargeRuns", document_params(client, "main.odin"), int, #location())
+	testing.expect_value(t, runs, 1)
+}
+
+@(private = "file")
 search_one_file :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> string {
 	return ctx.file.text
 }
