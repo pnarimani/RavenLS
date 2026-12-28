@@ -7,6 +7,7 @@ Request_Files :: struct {
 	view:    ^View,
 	held:    [dynamic]^syntax.File,
 	by_path: map[string]^syntax.File,
+	pinned:  map[string]^syntax.File,
 	trusted: [dynamic]Trusted_Files,
 }
 
@@ -16,7 +17,7 @@ Trusted_Files :: struct {
 }
 
 begin_files :: proc(view: ^View, allocator := context.allocator) -> Request_Files {
-	return {view, make([dynamic]^syntax.File, allocator), make(map[string]^syntax.File, allocator), make([dynamic]Trusted_Files, allocator)}
+	return {view, make([dynamic]^syntax.File, allocator), make(map[string]^syntax.File, allocator), make(map[string]^syntax.File, allocator), make([dynamic]Trusted_Files, allocator)}
 }
 
 drop_files :: proc(files: ^Request_Files) {
@@ -29,6 +30,11 @@ drop_files :: proc(files: ^Request_Files) {
 
 end_files :: proc(files: ^Request_Files) {
 	drop_files(files)
+	for _, file in files.pinned {
+		syntax.release(file)
+	}
+	delete(files.pinned)
+	files.pinned = nil
 	delete(files.held)
 	delete(files.by_path)
 	delete(files.trusted)
@@ -52,6 +58,12 @@ hold_file :: proc(files: ^Request_Files, path: string) -> ^syntax.File {
 		files.by_path[file.path] = file
 	}
 	return file
+}
+
+pin_file :: proc(files: ^Request_Files, file: ^syntax.File) {
+	if file.path not_in files.pinned {
+		files.pinned[file.path] = syntax.retain(file)
+	}
 }
 
 trust_files :: proc(files: ^Request_Files, directory: string, trusted: []^syntax.File) {
@@ -83,6 +95,9 @@ visit_file :: proc(files: ^Request_Files, path: string, data: ^$T, visit: proc(f
 @(private = "file")
 find_held_file :: proc(files: ^Request_Files, path: string) -> ^syntax.File {
 	if file := find_open_file(files.view, path); file != nil {
+		return file
+	}
+	if file, is_pinned := files.pinned[path]; is_pinned {
 		return file
 	}
 	return files.by_path[path]

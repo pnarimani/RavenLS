@@ -71,7 +71,7 @@ check_file :: proc(result: ^Result, path: string) {
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 	plan := result.plan
 	old_file, new_file := usages.file_at(plan.search, path), usages.file_at(result.edited, path)
-	if old_file == nil || new_file == nil || !refactor.is_as_planned(plan, old_file) {
+	if old_file == nil || new_file == nil {
 		return
 	}
 	old_session, new_session := usages.session_for(plan.search, old_file), usages.session_for(result.edited, new_file)

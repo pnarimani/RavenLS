@@ -28,7 +28,7 @@ rename_command :: proc(uri: string, position: lsp.Position) -> lsp.Command {
 position_of_declared :: proc(plan: ^Plan, file: ^syntax.File, declared: Declared) -> (position: lsp.Position, ok: bool) {
 	sort(plan)
 	edits := plan.by_path[file.path]
-	if edits == nil || !is_as_planned(plan, file) {
+	if edits == nil {
 		return
 	}
 	added_lines := 0

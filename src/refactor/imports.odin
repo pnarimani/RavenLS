@@ -2,6 +2,7 @@ package refactor
 
 import "../index"
 import "../request"
+import "../snapshot"
 import "../syntax"
 import "../text"
 import "../usages"
@@ -56,6 +57,7 @@ imports_of_file :: proc(plan: ^Plan, file: ^syntax.File) -> ^File_Imports {
 	imports := new(File_Imports)
 	imports.path = strings.clone(file.path)
 	imports.names = request.read_import_names(plan.search.ctx, file)
+	snapshot.pin_file(plan.search.files, file)
 	imports.wanted = make([dynamic]request.New_Import)
 	append(&plan.imports, imports)
 	return imports

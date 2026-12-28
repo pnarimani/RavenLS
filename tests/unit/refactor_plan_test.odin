@@ -256,6 +256,10 @@ rename_across_a_rewrite :: proc(ctx: ^request.Context, params: lsp.Text_Document
 	refactor.replace(&plan, file, start, start + len("total"), "sum")
 	usages.release_packages(&search)
 	_ = os.write_entire_file(path, "package game\n\n\n\nx :: 1\n")
+	if reread := usages.file_at(&search, path); reread == nil || !strings.contains(reread.text, "total ::") {
+		request.fail(ctx, .Internal_Error, "a planned file was read again with other text")
+		return {}
+	}
 	return refactor.workspace_edit(ctx, &plan)
 }
 
