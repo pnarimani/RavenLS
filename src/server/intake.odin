@@ -255,6 +255,7 @@ apply_changes :: proc(data: rawptr, owner: ^service.Owner) {
 	state := &server.state
 	intake := &server.intake
 	intake.is_reading = false
+	revision_before := state.root.disk_revision
 	changed := adopt_facts(server, changes.walk.facts[:], false)
 	follow_directories(server, changes.walk.facts[:])
 
@@ -270,16 +271,20 @@ apply_changes :: proc(data: rawptr, owner: ^service.Owner) {
 		}
 	}
 	knows_every_file := state.root.is_scanned && state.index != nil && !is_any_service_busy(server)
-	reloads := false
+	reloads, is_reported_by_client := false, false
 	for waiting, i in changes.pending {
 		path := changes.paths[i]
 		is_config := os.base(path) == workspace.CONFIG_NAME
 		reloads ||= is_config && waiting.by_client
+		is_reported_by_client ||= waiting.by_client
 		is_code := is_config || strings.has_suffix(path, ".odin")
 		if waiting.by_client && path not_in seen && (is_code || !is_hidden_in_project(state.settings, path) && (changes.folders[i] || !knows_every_file && !changes.exists[i])) {
 			seen[path] = true
 			append(&told, path)
 		}
+	}
+	if is_reported_by_client || state.root.disk_revision != revision_before {
+		workspace.forget_resolved_imports(state.settings)
 	}
 	if len(told) > 0 {
 		tell_files_changed(server, told[:])

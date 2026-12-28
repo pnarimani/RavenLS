@@ -307,6 +307,35 @@ package hidden
 }
 
 @(test)
+imports_are_resolved_once_until_the_disk_changes :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	directory := testkit.create_directory({})
+	defer testkit.remove_directory(directory)
+	first := join(directory, "first")
+	second := join(directory, "second")
+	linked := join(directory, "linked")
+	testing.expect_value(t, os.make_directory(first), nil)
+	testing.expect_value(t, os.make_directory(second), nil)
+	testing.expect(t, testkit.create_link(first, linked) == nil)
+	pool: arenas.Pool
+	arenas.init(&pool, workspace.SETTINGS_ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+	settings := workspace.load_settings(&pool, {directory})
+	defer workspace.release_settings(settings)
+
+	before, _ := workspace.resolve_import(settings, directory, "linked")
+	testing.expect_value(t, os.remove(linked), nil)
+	testing.expect(t, testkit.create_link(second, linked) == nil)
+	remembered, _ := workspace.resolve_import(settings, directory, "linked")
+	workspace.forget_resolved_imports(settings)
+	after, _ := workspace.resolve_import(settings, directory, "linked")
+
+	testing.expect_value(t, before, first)
+	testing.expect_value(t, remembered, first)
+	testing.expect_value(t, after, second)
+}
+
+@(test)
 linked_directories_are_followed_without_going_in_circles :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	project, _ := testkit.parse_project("\n=== main.odin\npackage main\n=== game/player.odin\npackage game\n")

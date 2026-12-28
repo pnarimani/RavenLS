@@ -60,6 +60,15 @@ Settings :: struct {
 	pool:                   ^arenas.Pool,
 	reference_count:        int,
 	compiled:               Compiled_Files,
+	resolved:               Resolved_Imports,
+}
+
+MAX_RESOLVED_IMPORTS :: 4096
+
+Resolved_Imports :: struct {
+	mutex: sync.Mutex,
+	arena: virtual.Arena,
+	paths: map[string]string,
 }
 
 MAX_COMPILED_FILES :: 4096
@@ -214,6 +223,7 @@ release_settings :: proc(settings: ^Settings) {
 	owner := settings.owner if settings.owner != nil else settings
 	if sync.atomic_sub(&owner.reference_count, 1) == 1 {
 		virtual.arena_destroy(&owner.compiled.arena)
+		virtual.arena_destroy(&owner.resolved.arena)
 		arenas.release(owner.pool, owner.arena)
 	}
 }
@@ -221,14 +231,45 @@ release_settings :: proc(settings: ^Settings) {
 resolve_import :: proc(settings: ^Settings, importing_directory, import_path: string, allocator := context.allocator) -> (directory: string, ok: bool) {
 	colon := strings.index_byte(import_path, ':')
 	if colon < 0 {
-		return canonical_path(join(importing_directory, import_path, context.temp_allocator), allocator), true
+		return resolved_import(settings, join(importing_directory, import_path, context.temp_allocator), allocator), true
 	}
 	for collection in settings.collections {
 		if collection.name == import_path[:colon] {
-			return canonical_path(join(collection.path, import_path[colon + 1:], context.temp_allocator), allocator), true
+			return resolved_import(settings, join(collection.path, import_path[colon + 1:], context.temp_allocator), allocator), true
 		}
 	}
 	return "", false
+}
+
+forget_resolved_imports :: proc(settings: ^Settings) {
+	cache := &(settings.owner if settings.owner != nil else settings).resolved
+	sync.guard(&cache.mutex)
+	forget_all(cache)
+}
+
+@(private = "file")
+forget_all :: proc(cache: ^Resolved_Imports) {
+	virtual.arena_free_all(&cache.arena)
+	cache.paths = nil
+}
+
+@(private = "file")
+resolved_import :: proc(settings: ^Settings, path: string, allocator := context.allocator) -> string {
+	cache := &(settings.owner if settings.owner != nil else settings).resolved
+	sync.guard(&cache.mutex)
+	if found, is_known := cache.paths[path]; is_known {
+		return strings.clone(found, allocator)
+	}
+	if len(cache.paths) >= MAX_RESOLVED_IMPORTS {
+		forget_all(cache)
+	}
+	context.allocator = virtual.arena_allocator(&cache.arena)
+	if cache.paths == nil {
+		cache.paths = make(map[string]string)
+	}
+	found := canonical_path(path)
+	cache.paths[strings.clone(path)] = found
+	return strings.clone(found, allocator)
 }
 
 import_path_of :: proc(settings: ^Settings, directory: string, allocator := context.allocator) -> string {
