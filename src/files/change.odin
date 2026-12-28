@@ -264,6 +264,7 @@ adopt_listing :: proc(change: ^Change, fact: Fact) -> (is_changed: bool) {
 		release_listing(old)
 	}
 	entries := make([dynamic]^Entry, context.temp_allocator)
+	is_first_adopted := old != nil && is_late(change.root.late, fact.directory) && change.root.is_scanned
 	for found in fact.files {
 		known: ^Entry
 		if old != nil {
@@ -283,6 +284,9 @@ adopt_listing :: proc(change: ^Change, fact: Fact) -> (is_changed: bool) {
 			continue
 		}
 		is_same := known != nil && known.open == nil && known.stamp == found.stamp && !found.is_changed && (!known.is_racy || found.is_unchanged || !was_read(known.content))
+		if is_same && is_first_adopted {
+			append(&change.changed, strings.clone(found.path, change.changed.allocator))
+		}
 		if is_same && known.is_racy == found.is_racy {
 			append(&entries, retain_entry(known))
 			continue
@@ -335,7 +339,7 @@ adopt_listing :: proc(change: ^Change, fact: Fact) -> (is_changed: bool) {
 		}
 		return
 	}
-	is_news := !old_is_late || !slice.equal(old.entries, entries[:])
+	is_news := !old_is_late || is_first_adopted || !slice.equal(old.entries, entries[:])
 	put_listing(change, new_listing(store, fact.directory, entries[:], fact.folders, true))
 	return is_news
 }

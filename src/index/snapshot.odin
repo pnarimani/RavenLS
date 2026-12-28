@@ -39,11 +39,15 @@ create :: proc(pool: ^arenas.Pool, segments: []^Segment, revision := max(files.R
 }
 
 covers :: proc(snapshot: ^Snapshot, root: ^files.Root) -> bool {
-	return snapshot != nil && sync.atomic_load(&snapshot.revision) >= max(root.disk_revision, 1)
+	if snapshot == nil {
+		return false
+	}
+	revision := sync.atomic_load(&snapshot.revision)
+	return revision > 0 && revision >= root.disk_revision
 }
 
 cover :: proc(snapshot: ^Snapshot, revision: files.Revision) {
-	sync.atomic_store(&snapshot.revision, max(sync.atomic_load(&snapshot.revision), revision, 1))
+	sync.atomic_store(&snapshot.revision, max(sync.atomic_load(&snapshot.revision), revision))
 }
 
 covered_revision :: proc(snapshot: ^Snapshot) -> files.Revision {

@@ -540,3 +540,55 @@ a_request_waiting_for_the_index_can_be_cancelled_and_outlives_nothing :: proc(t:
 	}
 	testkit.send_request(client, "textDocument/rename", rename)
 }
+
+@(private = "file")
+Following :: struct {
+	host:     ^service.Host,
+	settings: int,
+}
+
+@(private = "file")
+following := service.Service {
+	name = "following",
+	start = proc(host: ^service.Host) -> rawptr {
+		made := new(Following, host.allocator)
+		made.host = host
+		return made
+	},
+	settings_changed = proc(data: rawptr, owner: ^service.Owner, settings: ^workspace.Settings) {
+		followed := (^Following)(data)
+		followed.settings += 1
+		if followed.settings == 1 {
+			service.publish_index(owner, index.create(followed.host.index_pool, nil, 0))
+		}
+	},
+	disk_advanced = proc(data: rawptr, owner: ^service.Owner) {
+		followed := (^Following)(data)
+		if followed.settings > 1 {
+			service.publish_index(owner, index.create(followed.host.index_pool, nil, service.current_view(owner).root.revision))
+		}
+	},
+	stop = proc(data: rawptr) {
+		followed := (^Following)(data)
+		free(followed, followed.host.allocator)
+	},
+}
+
+@(test)
+a_request_waiting_for_the_index_is_answered_after_the_folders_change :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	code := "package game\n\nstart :: proc() {}\n"
+	client := connect(t, "\n=== main.odin\npackage game\n\nstart :: proc() {}\n=== extra/e.odin\npackage extra\n", service_options({following}, features.ALL))
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "main.odin", code)
+	for i in 0 ..< 5 {
+		testkit.change_on_disk(client, "bump.odin", fmt.tprintf("package game\n\nbump_%d :: %d\n", i, i))
+	}
+	references := testkit.send_request(client, "textDocument/references", lsp.Reference_Params{text_document = {testkit.uri_in(client, "main.odin")}, position = testkit.position_in(client, code, strings.index(code, "start"))})
+	time.sleep(100 * time.Millisecond)
+
+	testkit.change_folders(client, {"extra"})
+
+	answer, answered := testkit.wait_for_answer(client, references, 5 * time.Second)
+	testing.expectf(t, answered && answer.error == "", "answered %v with %s", answered, answer.error)
+}

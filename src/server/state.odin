@@ -414,8 +414,9 @@ reload_settings :: proc(server: ^Server) {
 	state.settings = settings
 	drop_view(state)
 	if is_rescanned {
-		files.release(state.root)
-		state.root = files.create_root(&server.store)
+		previous := state.root
+		state.root = files.create_root(&server.store, previous)
+		files.release(previous)
 		clear(&server.intake.dirty)
 		for _, document in state.documents {
 			append(&server.intake.dirty, document)
