@@ -20,18 +20,19 @@ import "core:time"
 WAIT_LIMIT :: 10 * time.Minute
 
 Editor :: struct {
-	chosen:    Workspace,
-	client:    ^testkit.Client,
-	tester:    testing.T,
-	directory: string,
-	document:  string,
-	original:  string,
-	before:    string,
-	after:     string,
-	line:      int,
-	current:   string,
-	version:   int,
-	failure:   string,
+	chosen:      Workspace,
+	client:      ^testkit.Client,
+	tester:      testing.T,
+	directory:   string,
+	document:    string,
+	original:    string,
+	before:      string,
+	after:       string,
+	line:        int,
+	current:     string,
+	version:     int,
+	failure:     string,
+	index_cache: string,
 }
 
 open_editor :: proc(chosen: Workspace) -> ^Editor {
@@ -64,6 +65,7 @@ start_server :: proc(editor: ^Editor) {
 	options.services = services.ALL
 	options.worker_count = clamp(os.get_processor_core_count(), 2, 16)
 	options.reader = machine.THIS
+	options.index_cache = editor.index_cache
 	editor.client = testkit.connect_in_process(&editor.tester, nil, options, editor.directory)
 	if !testkit.initialize(editor.client, options) {
 		editor.failure = "the server did not initialize"
