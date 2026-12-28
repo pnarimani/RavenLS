@@ -477,3 +477,17 @@ a_new_file_read_about_before_the_scan_landed_is_not_told_as_changed :: proc(t: ^
 		files.release(after)
 	}
 }
+
+@(test)
+a_folder_listed_before_the_first_scan_is_left_to_the_scan :: proc(t: ^testing.T) {
+	disk: Disk
+	begin_disk(t, &disk, {"a/one.odin"})
+	defer end_disk(&disk)
+	unscanned := files.create_root(&disk.store)
+	defer files.release(unscanned)
+
+	listed := files.package_files(unscanned, in_disk(&disk, "a"), workspace.host_target(), context.temp_allocator)
+
+	testing.expect_value(t, len(listed), 1)
+	testing.expect(t, !files.has_pending(&disk.store), "the folder was reported although the scan will find it")
+}

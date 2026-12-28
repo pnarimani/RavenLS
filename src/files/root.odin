@@ -153,7 +153,9 @@ ensure_listing :: proc(root: ^Root, directory: string) -> ^Listing {
 		release_listing(made)
 		return winner
 	}
-	report(store, directory)
+	if root.is_scanned {
+		report(store, directory)
+	}
 	return made
 }
 
