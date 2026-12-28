@@ -91,6 +91,7 @@ own_state :: proc(server: ^Server) {
 		free_all(context.temp_allocator)
 	}
 
+	close_inbox(&server.inbox)
 	cancel_all(&server.running, .Cancelled)
 	server.intake.applied = server.intake.reported
 	server.state.settings_applied = server.state.settings_requested

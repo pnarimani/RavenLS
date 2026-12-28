@@ -696,3 +696,28 @@ reading_waits_while_the_owner_is_far_behind :: proc(t: ^testing.T) {
 	}
 	thread.join(sender)
 }
+
+@(test)
+reading_never_waits_for_an_owner_that_has_left :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := connect(t, "\n=== main.odin\npackage game\n", testkit.default_options())
+	defer testkit.disconnect(client)
+	testkit.notify(client, "exit", struct {}{})
+	time.sleep(100 * time.Millisecond)
+
+	flood := Flood{client = client, body = lsp.encode_notification("test/noise", struct{ text: string }{strings.repeat("x", 1 << 20)})}
+	sender := thread.create_and_start_with_data(&flood, proc(data: rawptr) {
+		flood := (^Flood)(data)
+		for _ in 0 ..< 70 {
+			testkit.send_raw(flood.client, flood.body)
+		}
+		sync.post(&flood.sent)
+	})
+
+	is_sent := sync.sema_wait_with_timeout(&flood.sent, 10 * time.Second)
+	testing.expect(t, is_sent, "reading waited for an owner that had left")
+	if is_sent {
+		thread.join(sender)
+		thread.destroy(sender)
+	}
+}
