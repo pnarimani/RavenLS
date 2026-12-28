@@ -29,6 +29,12 @@ Search :: struct {
 	load:        Load,
 	scopes:      [dynamic]^Scope,
 	seeks_doubts: bool,
+	surveys:      [Outside_Code]Maybe([]workspace.Surveyed_Package),
+}
+
+Outside_Code :: enum {
+	Excluded,
+	Collections,
 }
 
 Usage :: struct {
