@@ -421,12 +421,13 @@ run_posted_calls :: proc(fake: ^Fake_Server) {
 }
 
 @(private = "file")
-use_settings :: proc(fake: ^Fake_Server, workspace_path, library_path: string, check_flags: []string = nil) {
+use_settings :: proc(fake: ^Fake_Server, workspace_path, library_path: string, check_flags: []string = nil, excluded: []string = nil) {
 	settings := workspace.load_settings(&fake.settings, {workspace_path})
 	defer workspace.release_settings(settings)
 	library := workspace.canonical_path(library_path, context.temp_allocator)
 	settings.collections = slice.clone([]workspace.Collection{{"core", library}}, context.temp_allocator)
 	settings.check_flags = check_flags
+	settings.excluded = excluded
 	indexing.SERVICE.settings_changed(fake.service, &fake.owner, settings)
 }
 
@@ -434,6 +435,27 @@ use_settings :: proc(fake: ^Fake_Server, workspace_path, library_path: string, c
 create_project :: proc(source: string) -> string {
 	files, _ := testkit.parse_project(source)
 	return testkit.create_directory(files)
+}
+
+@(test)
+settings_that_only_change_the_workspace_keep_the_libraries :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project := create_project("=== main.odin\npackage main\n\nstart :: 1\n=== skipped/s.odin\npackage skipped\n\nskipped_name :: 1\n")
+	defer testkit.remove_directory(project)
+	library := create_project("=== fmt/fmt.odin\npackage fmt\n\nbefore :: 1\n")
+	defer testkit.remove_directory(library)
+	fake := start_fake_server()
+	defer stop_fake_server(t, fake)
+	use_settings(fake, project, library)
+	run_all_work(fake)
+	testkit.write_file(library, "fmt/fmt.odin", "package fmt\n\nafter :: 1\n")
+
+	use_settings(fake, project, library, excluded = {testkit.path_in(workspace.canonical_path(project), "skipped")})
+	run_all_work(fake)
+
+	testing.expect_value(t, len(index.exported(fake.latest, {name = "before"})), 1)
+	testing.expect_value(t, len(index.exported(fake.latest, {name = "start"})), 1)
+	testing.expect_value(t, len(index.exported(fake.latest, {name = "skipped_name"})), 0)
 }
 
 @(test)

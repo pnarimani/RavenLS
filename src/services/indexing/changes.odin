@@ -158,6 +158,7 @@ publish_update :: proc(job: ^Update_Job, owner: ^service.Owner) {
 	defer release_job(job)
 	indexing := job.indexing
 	if indexing.current != job.base || indexing.build != nil {
+		take_back(indexing, owner, job)
 		return
 	}
 	indexing.is_updating = false
@@ -173,6 +174,22 @@ publish_update :: proc(job: ^Update_Job, owner: ^service.Owner) {
 	cover_if_idle(indexing, owner, next)
 	if job.next != nil {
 		replace_index(indexing, owner, index.retain(job.next))
+	}
+	start_update(indexing, owner)
+}
+
+@(private = "file")
+take_back :: proc(indexing: ^Indexing, owner: ^service.Owner, job: ^Update_Job) {
+	root := service.current_view(owner).root
+	for path in job.pending {
+		if path not_in indexing.pending && is_carried(indexing, path) {
+			remember(indexing, path, files.open_file(root, path))
+		}
+	}
+	for path in job.left {
+		if path not_in indexing.pending && is_carried(indexing, path) {
+			remember(indexing, path, files.open_file(root, path))
+		}
 	}
 	start_update(indexing, owner)
 }

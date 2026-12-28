@@ -25,6 +25,8 @@ SERVICE := service.Service {
 Indexing :: struct {
 	host:        ^service.Host,
 	settings:    ^workspace.Settings,
+	built:       ^workspace.Settings,
+	kept:        map[string]bool,
 	build:       ^Build,
 	current:     ^index.Snapshot,
 	pending:     map[string]^syntax.File,
@@ -53,6 +55,10 @@ stop :: proc(data: rawptr) {
 	if indexing.settings != nil {
 		workspace.release_settings(indexing.settings)
 	}
+	if indexing.built != nil {
+		workspace.release_settings(indexing.built)
+	}
+	forget_kept(indexing)
 	free(indexing, indexing.host.allocator)
 }
 
@@ -82,7 +88,7 @@ rebuild :: proc(indexing: ^Indexing, owner: ^service.Owner) {
 		index.uncover(indexing.current)
 	}
 	indexing.build = start_build(indexing)
-	forget_pending(indexing)
+	forget_pending(indexing, true)
 	for file in service.current_view(owner).open_files {
 		remember(indexing, file.path, file)
 	}
@@ -165,14 +171,36 @@ remember :: proc(indexing: ^Indexing, path: string, file: ^syntax.File) {
 }
 
 @(private)
-forget_pending :: proc(indexing: ^Indexing) {
-	for path, file in indexing.pending {
+forget_pending :: proc(indexing: ^Indexing, keeps_carried := false) {
+	dropped := make([dynamic]string, context.temp_allocator)
+	for path in indexing.pending {
+		if !keeps_carried || !is_carried(indexing, path) {
+			append(&dropped, path)
+		}
+	}
+	for path in dropped {
+		kept, file := delete_key(&indexing.pending, path)
 		if file != nil {
 			syntax.release(file)
 		}
-		delete(path, indexing.host.allocator)
+		delete(kept, indexing.host.allocator)
 	}
-	clear(&indexing.pending)
+}
+
+@(private)
+forget_kept :: proc(indexing: ^Indexing) {
+	for group in indexing.kept {
+		delete(group, indexing.host.allocator)
+	}
+	delete(indexing.kept)
+	indexing.kept = nil
+}
+
+@(private)
+is_carried :: proc(indexing: ^Indexing, path: string) -> bool {
+	build := indexing.build
+	kept := build.kept if build != nil else indexing.kept
+	return len(kept) > 0 && index.group_of(indexing.settings, workspace.directory_of(path), false) in kept
 }
 
 @(private = "file")

@@ -7,6 +7,7 @@ import "../../service"
 import "../../trace"
 import "../../workspace"
 import "core:mem/virtual"
+import "core:strings"
 import "core:sync"
 
 @(private)
@@ -14,6 +15,8 @@ Build :: struct {
 	indexing:         ^Indexing,
 	host:             ^service.Host,
 	settings:         ^workspace.Settings,
+	carried:          ^index.Snapshot,
+	kept:             map[string]bool,
 	token:            cancellation.Token,
 	reader:           workspace.Bulk_Reader,
 	arena:            virtual.Arena,
@@ -39,6 +42,12 @@ start_build :: proc(indexing: ^Indexing) -> ^Build {
 	build.host = indexing.host
 	build.settings = workspace.retain_settings(indexing.settings)
 	build.reference_count = 2
+	if indexing.current != nil && indexing.built != nil {
+		build.kept = index.kept_groups(indexing.built, build.settings, virtual.arena_allocator(&build.arena))
+		if len(build.kept) > 0 {
+			build.carried = index.retain(indexing.current)
+		}
+	}
 	workspace.init_bulk_reader(&build.reader, machine.limits_now(build.host.machine).reading, allocator = indexing.host.allocator)
 	service.submit(build.host, divide_work, build, release_build, .Requested)
 	return build
@@ -56,6 +65,9 @@ release_build :: proc(build: ^Build) {
 	}
 	workspace.destroy_bulk_reader(&build.reader)
 	workspace.release_settings(build.settings)
+	if build.carried != nil {
+		index.release(build.carried)
+	}
 	virtual.arena_destroy(&build.arena)
 	free(build, build.host.allocator)
 }
@@ -70,7 +82,13 @@ divide_work :: proc(build: ^Build, stop: ^cancellation.Token) {
 	trace.zone("indexing: divide work")
 	defer release_build(build)
 	allocator := virtual.arena_allocator(&build.arena)
-	sources := index.find_sources(build.settings, build.settings.collections, stop, allocator)
+	collections := make([dynamic]workspace.Collection, context.temp_allocator)
+	for collection in build.settings.collections {
+		if index.group_of(build.settings, collection.path, false) not_in build.kept {
+			append(&collections, collection)
+		}
+	}
+	sources := index.find_sources(build.settings, collections[:], stop, allocator)
 	if is_stopped(build, stop) {
 		return
 	}
@@ -142,6 +160,15 @@ publish_everything :: proc(build: ^Build, owner: ^service.Owner) {
 		return
 	}
 	indexing.build = nil
+	if indexing.built != nil {
+		workspace.release_settings(indexing.built)
+	}
+	indexing.built = workspace.retain_settings(build.settings)
+	forget_kept(indexing)
+	indexing.kept = make(map[string]bool, build.host.allocator)
+	for group in build.kept {
+		indexing.kept[strings.clone(group, build.host.allocator)] = true
+	}
 	next := create_snapshot(build, build.chunks)
 	cover_if_idle(indexing, owner, next)
 	replace_index(indexing, owner, next)
@@ -154,6 +181,9 @@ create_snapshot :: proc(build: ^Build, chunks: []Chunk) -> ^index.Snapshot {
 	segments := make([]^index.Segment, len(chunks), context.temp_allocator)
 	for chunk, i in chunks {
 		segments[i] = chunk.segment
+	}
+	if build.carried != nil {
+		return index.create_carrying(build.host.index_pool, build.carried, build.settings, build.kept, segments, 0)
 	}
 	return index.create(build.host.index_pool, segments, 0)
 }
