@@ -248,6 +248,12 @@ restamp :: proc(change: ^Change, index: int, stamp: workspace.Stamp) -> ^Entry {
 }
 
 @(private = "file")
+was_read :: proc(found: ^Content) -> bool {
+	_, has_hash := hash_of(found)
+	return has_hash
+}
+
+@(private = "file")
 adopt_listing :: proc(change: ^Change, fact: Fact) -> (is_changed: bool) {
 	store := change.root.store
 	old := listing(change.root, fact.directory)
@@ -276,7 +282,7 @@ adopt_listing :: proc(change: ^Change, fact: Fact) -> (is_changed: bool) {
 			is_changed |= known == nil
 			continue
 		}
-		is_same := known != nil && known.open == nil && known.stamp == found.stamp && !found.is_changed && (!known.is_racy || found.is_unchanged)
+		is_same := known != nil && known.open == nil && known.stamp == found.stamp && !found.is_changed && (!known.is_racy || found.is_unchanged || !was_read(known.content))
 		if is_same && known.is_racy == found.is_racy {
 			append(&entries, retain_entry(known))
 			continue

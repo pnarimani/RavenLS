@@ -456,3 +456,24 @@ a_folder_that_cannot_be_read_keeps_what_was_known :: proc(t: ^testing.T) {
 		}
 	}
 }
+
+@(test)
+a_new_file_read_about_before_the_scan_landed_is_not_told_as_changed :: proc(t: ^testing.T) {
+	disk: Disk
+	begin_disk(t, &disk, {"a.odin"})
+	defer end_disk(&disk)
+	unscanned := files.scan_now(&disk.store, {})
+	defer files.release(unscanned)
+	walk: files.Walk
+	files.init_walk(&walk, {disk.directory}, allocator = context.temp_allocator)
+	files.gather(&walk, unscanned, {in_disk(&disk, "a.odin")})
+	scanned := files.scan_now(&disk.store, {disk.directory})
+	defer files.release(scanned)
+
+	after, changed := files.apply(scanned, walk.facts[:], allocator = context.temp_allocator)
+
+	testing.expectf(t, len(changed) == 0, "told about %v", changed)
+	if after != nil {
+		files.release(after)
+	}
+}
