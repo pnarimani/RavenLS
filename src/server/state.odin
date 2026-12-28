@@ -393,7 +393,6 @@ path_of_change :: proc(server: ^Server, directories: ^map[string]string, uri: st
 file_changed_on_disk :: proc(server: ^Server, path: string) {
 	trace.zone("server: file changed on disk", path)
 	workspace.forget_source(&server.sources, path)
-	drop_listings(&server.state)
 	drop_view(&server.state)
 	tell_file_changed(server, path)
 	if os.base(path) == workspace.CONFIG_NAME {
