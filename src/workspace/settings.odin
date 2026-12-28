@@ -66,9 +66,10 @@ Settings :: struct {
 MAX_RESOLVED_IMPORTS :: 4096
 
 Resolved_Imports :: struct {
-	mutex: sync.Mutex,
-	arena: virtual.Arena,
-	paths: map[string]string,
+	mutex:      sync.Mutex,
+	arena:      virtual.Arena,
+	paths:      map[string]string,
+	generation: int,
 }
 
 MAX_COMPILED_FILES :: 4096
@@ -251,25 +252,40 @@ forget_resolved_imports :: proc(settings: ^Settings) {
 forget_all :: proc(cache: ^Resolved_Imports) {
 	virtual.arena_free_all(&cache.arena)
 	cache.paths = nil
+	cache.generation += 1
 }
 
 @(private = "file")
 resolved_import :: proc(settings: ^Settings, path: string, allocator := context.allocator) -> string {
 	cache := &(settings.owner if settings.owner != nil else settings).resolved
+	known, generation, is_known := recall_import(cache, path, allocator)
+	if is_known {
+		return known
+	}
+	found := canonical_path(path, allocator)
 	sync.guard(&cache.mutex)
-	if found, is_known := cache.paths[path]; is_known {
-		return strings.clone(found, allocator)
+	if generation == cache.generation {
+		if len(cache.paths) >= MAX_RESOLVED_IMPORTS {
+			forget_all(cache)
+		}
+		context.allocator = virtual.arena_allocator(&cache.arena)
+		if cache.paths == nil {
+			cache.paths = make(map[string]string)
+		}
+		cache.paths[strings.clone(path)] = strings.clone(found)
 	}
-	if len(cache.paths) >= MAX_RESOLVED_IMPORTS {
-		forget_all(cache)
+	return found
+}
+
+@(private = "file")
+recall_import :: proc(cache: ^Resolved_Imports, path: string, allocator := context.allocator) -> (found: string, generation: int, is_known: bool) {
+	sync.guard(&cache.mutex)
+	stored: string
+	stored, is_known = cache.paths[path]
+	if is_known {
+		found = strings.clone(stored, allocator)
 	}
-	context.allocator = virtual.arena_allocator(&cache.arena)
-	if cache.paths == nil {
-		cache.paths = make(map[string]string)
-	}
-	found := canonical_path(path)
-	cache.paths[strings.clone(path)] = found
-	return strings.clone(found, allocator)
+	return found, cache.generation, is_known
 }
 
 import_path_of :: proc(settings: ^Settings, directory: string, allocator := context.allocator) -> string {
