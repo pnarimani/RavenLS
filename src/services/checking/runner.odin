@@ -27,6 +27,7 @@ Runner :: struct {
 	shown_failures:     bit_set[compiler.Failure],
 	shown_for_profiles: bit_set[compiler.Failure],
 	asked:              trace.Moment,
+	elsewhere:          map[string]Cached,
 }
 
 @(private)
@@ -50,6 +51,9 @@ run_requests :: proc(checking: ^Checking) {
 	init_overlay(&runner.overlay)
 	defer destroy_overlay(&runner.overlay)
 	defer delete(runner.tool.path)
+	runner.elsewhere = make(map[string]Cached)
+	defer delete(runner.elsewhere)
+	defer forget_elsewhere(runner)
 
 	for {
 		request := take_request(checking) or_break
@@ -103,6 +107,7 @@ run_request :: proc(runner: ^Runner, request: Request) -> Progress {
 	runner.asked = request.asked
 	if request.has_changed_settings {
 		post_event(checking, {kind = .Forgotten})
+		forget_elsewhere(runner)
 		adopt_settings(runner, view)
 	}
 	failure := compiler.find(&runner.tool, view.settings, &checking.help_slot)

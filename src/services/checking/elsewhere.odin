@@ -2,12 +2,14 @@ package checking
 
 import "../../cancellation"
 import "../../compiler"
+import "../../files"
 import "../../snapshot"
 import "../../syntax"
 import "../../trace"
 import "../../workspace"
 import "base:runtime"
 import "core:fmt"
+import "core:hash/xxhash"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -22,6 +24,19 @@ Found :: struct {
 }
 
 @(private)
+Cached :: struct {
+	key:    u64,
+	result: Result,
+}
+
+@(private = "file")
+Job :: struct {
+	id:    string,
+	view:  ^snapshot.View,
+	check: compiler.Check,
+}
+
+@(private)
 check_elsewhere :: proc(runner: ^Runner, view: ^snapshot.View) -> Progress {
 	trace.zone("checking: check other profiles")
 	settings := view.settings
@@ -29,94 +44,178 @@ check_elsewhere :: proc(runner: ^Runner, view: ^snapshot.View) -> Progress {
 		return .Done
 	}
 	context.allocator = context.temp_allocator
-	combined := begin_result(runner.checking)
-	found := Found{make([dynamic]^syntax.File), make(map[string][dynamic]compiler.Problem)}
-	is_posted := false
-	defer if !is_posted {
-		for file in found.files {
-			syntax.release(file)
-		}
-		destroy_event(runner.checking, {result = combined})
+	others := make([dynamic]^snapshot.View)
+	defer for other in others {
+		snapshot.release(other)
 	}
+	jobs := make([dynamic]Job)
 	for i in 0 ..< settings.project_count {
 		if i == settings.configuration_index || workspace.is_same_build(settings.configuration, settings.configurations[i]) {
 			continue
 		}
 		other := snapshot.reconfigured(view, i)
-		defer snapshot.release(other)
-		if progress := check_profile(runner, other, &found, allocator_of(combined)); progress != .Done {
+		append(&others, other)
+		for check in checks_of(runner, other) {
+			checked := check.single_file if check.single_file != "" else check.packages[0]
+			append(&jobs, Job{fmt.aprintf("%d:%s", i, checked), other, check})
+		}
+	}
+	keep_only_jobs(runner, jobs[:])
+	is_posted := false
+	for job in jobs {
+		if cancellation.is_cancelled(&runner.checking.has_news) || cancellation.is_cancelled(&runner.checking.interrupt) {
+			return .Interrupted
+		}
+		has_run, progress := run_job(runner, job)
+		if progress != .Done {
 			return progress
 		}
+		if has_run {
+			post_elsewhere(runner, view, jobs[:])
+			is_posted = true
+		}
 	}
-	files := make([]compiler.File_Problems, len(found.files), allocator_of(combined))
-	for file, i in found.files {
-		files[i] = {file, workspace.is_library(settings, os.dir(file.path)), found.problems[file.path][:]}
+	if !is_posted {
+		post_elsewhere(runner, view, jobs[:])
 	}
-	combined.files = files
-	post_event(runner.checking, {kind = .Checked_Elsewhere, result = combined})
-	is_posted = true
 	return .Done
 }
 
-@(private = "file")
-check_profile :: proc(runner: ^Runner, view: ^snapshot.View, found: ^Found, allocator: runtime.Allocator) -> Progress {
-	trace.zone("checking: check profile", view.settings.profile)
-	checking := runner.checking
-	for check in checks_of(runner, view) {
-		if cancellation.is_cancelled(&checking.has_news) || cancellation.is_cancelled(&checking.interrupt) {
-			return .Interrupted
-		}
-		result := begin_result(checking)
-		defer destroy_event(checking, {result = result})
-		covered := make([]string, 1, allocator_of(result))
-		covered[0] = strings.clone(os.dir(check.single_file) if check.single_file != "" else check.packages[0], allocator_of(result))
-		result.covered = covered
-		stamps := stamps_of(runner, view, covered[0])
+@(private)
+forget_elsewhere :: proc(runner: ^Runner) {
+	for id, cached in runner.elsewhere {
+		destroy_event(runner.checking, {result = cached.result})
+		delete(id, runner.checking.host.allocator)
+	}
+	clear(&runner.elsewhere)
+}
 
-		check := check
-		if runner.uses_overlay {
-			check.overlay = active_overlay(&runner.overlay)
-		}
-		settings := view.settings
-		program := compiler.Program {
-			command   = compiler.command_for(runner.tool.path, settings, runner.tool.abilities, check),
-			directory = settings.roots[0] if len(settings.roots) > 0 else "",
-			odin_root = settings.odin_root,
-		}
-		outcome := compiler.run_program(&checking.elsewhere_slot, program, compiler.CHECK_LIMITS, runtime.heap_allocator())
-		defer delete(outcome.output, runtime.heap_allocator())
-		if outcome.ending == .Cancelled {
-			return .Interrupted
-		}
-		report, failure, detail := compiler.judge(outcome)
-		if problem, has_failed := failure.?; has_failed {
-			if problem == .Rejected {
-				show_failure(runner, problem, fmt.aprintf("(%s profile) %s", view.settings.profile, detail), is_of_a_profile = true)
+@(private = "file")
+forget_job :: proc(runner: ^Runner, id: string) {
+	if kept, cached := delete_key(&runner.elsewhere, id); kept != "" {
+		destroy_event(runner.checking, {result = cached.result})
+		delete(kept, runner.checking.host.allocator)
+	}
+}
+
+@(private = "file")
+keep_only_jobs :: proc(runner: ^Runner, jobs: []Job) {
+	gone := make([dynamic]string)
+	next_id: for id in runner.elsewhere {
+		for job in jobs {
+			if job.id == id {
+				continue next_id
 			}
-			continue
 		}
-		reading := compiler.Reading{&runner.graph, view, runner.uses_overlay, checking.host.client.encoding}
-		collected := compiler.collect_problems(reading, covered, report, stamps, allocator_of(result))
+		append(&gone, id)
+	}
+	for id in gone {
+		forget_job(runner, id)
+	}
+}
+
+@(private = "file")
+run_job :: proc(runner: ^Runner, job: Job) -> (has_run: bool, progress: Progress) {
+	trace.zone("checking: check profile", job.view.settings.profile)
+	checking := runner.checking
+	view := job.view
+	check := job.check
+	key := key_of(runner, view, check)
+	if cached, is_known := runner.elsewhere[job.id]; is_known && key != 0 && cached.key == key {
+		return false, .Done
+	}
+	if runner.uses_overlay {
+		check.overlay = active_overlay(&runner.overlay)
+	}
+	run := compiler.Run {
+		reading   = {&runner.graph, view, runner.uses_overlay, checking.host.client.encoding},
+		compiler  = runner.tool,
+		directory = view.settings.roots[0] if len(view.settings.roots) > 0 else "",
+		slot      = &checking.elsewhere_slot,
+	}
+	prepared := compiler.prepare(run, check)
+	outcome := compiler.run_program(run.slot, prepared.program, compiler.CHECK_LIMITS, runtime.heap_allocator())
+	defer delete(outcome.output, runtime.heap_allocator())
+	if outcome.ending == .Cancelled {
+		return false, .Interrupted
+	}
+	result := begin_result(checking)
+	report, failure, detail := compiler.judge(outcome)
+	if problem, has_failed := failure.?; has_failed {
+		if problem != .Rejected {
+			destroy_event(checking, {result = result})
+			forget_job(runner, job.id)
+			return true, .Done
+		}
+		show_failure(runner, problem, fmt.aprintf("(%s profile) %s", view.settings.profile, detail), is_of_a_profile = true)
+	} else {
+		own := make([]string, 1)
+		own[0] = os.dir(check.single_file) if check.single_file != "" else check.packages[0]
+		collected := compiler.collect_problems(run.reading, own, report, prepared.stamps, allocator_of(result))
 		if len(collected.outdated) > 0 {
-			return .Interrupted
+			destroy_event(checking, {result = result})
+			return false, .Interrupted
 		}
 		result.files = collected.files
-		for reported in result.files {
-			merge(found, reported, view.settings.profile, allocator)
-		}
 	}
-	return .Done
+	forget_job(runner, job.id)
+	runner.elsewhere[strings.clone(job.id, checking.host.allocator)] = {key, result}
+	return true, .Done
 }
 
 @(private = "file")
-stamps_of :: proc(runner: ^Runner, view: ^snapshot.View, directory: string) -> map[string]workspace.Stamp {
-	stamps := make(map[string]workspace.Stamp, context.temp_allocator)
-	for file in compiler.find_node(&runner.graph, directory).files {
-		if !runner.uses_overlay || snapshot.find_open_file(view, file.path) == nil {
-			stamps[file.path], _ = workspace.stamp_of(file.path)
+key_of :: proc(runner: ^Runner, view: ^snapshot.View, check: compiler.Check) -> u64 {
+	if !runner.uses_overlay {
+		return 0
+	}
+	key := strings.builder_make()
+	fmt.sbprint(&key, runner.tool.stamp)
+	for part in compiler.command_for(runner.tool.path, view.settings, runner.tool.abilities, check) {
+		strings.write_string(&key, part)
+		strings.write_byte(&key, 0)
+	}
+	for directory in compiler.covered_directories(&runner.graph, check) {
+		for file in compiler.find_node(&runner.graph, directory).files {
+			note_content(&key, view, file.path)
 		}
 	}
-	return stamps
+	if check.single_file != "" {
+		note_content(&key, view, check.single_file)
+	}
+	for file in view.open_files {
+		if workspace.is_library(view.settings, os.dir(file.path)) {
+			note_content(&key, view, file.path)
+		}
+	}
+	return xxhash.XXH3_64(key.buf[:])
+}
+
+@(private = "file")
+note_content :: proc(key: ^strings.Builder, view: ^snapshot.View, path: string) {
+	if open := snapshot.find_open_file(view, path); open != nil {
+		fmt.sbprintf(key, "%s open %d\n", path, open.id)
+	} else {
+		fmt.sbprintf(key, "%s %d\n", path, files.content_of(view.root, path))
+	}
+}
+
+@(private = "file")
+post_elsewhere :: proc(runner: ^Runner, view: ^snapshot.View, jobs: []Job) {
+	combined := begin_result(runner.checking)
+	allocator := allocator_of(combined)
+	found := Found{make([dynamic]^syntax.File), make(map[string][dynamic]compiler.Problem)}
+	for job in jobs {
+		cached := runner.elsewhere[job.id] or_continue
+		for reported in cached.result.files {
+			merge(&found, reported, job.view.settings.profile, allocator)
+		}
+	}
+	reported := make([]compiler.File_Problems, len(found.files), allocator)
+	for file, i in found.files {
+		reported[i] = {file, workspace.is_library(view.settings, os.dir(file.path)), found.problems[file.path][:]}
+	}
+	combined.files = reported
+	post_event(runner.checking, {kind = .Checked_Elsewhere, result = combined})
 }
 
 @(private = "file")
@@ -137,14 +236,20 @@ checks_of :: proc(runner: ^Runner, view: ^snapshot.View) -> []compiler.Check {
 		if !compiler.read_header(file.text, target, project = workspace.project_name_of(directory)).is_included {
 			continue
 		}
-		if node := compiler.find_node(&runner.graph, directory); node != nil && node.is_script {
-			append(&checks, compiler.Check{single_file = file.path})
+		node := compiler.find_node(&runner.graph, directory)
+		if node == nil {
+			continue
+		}
+		nodes := make([]^compiler.Node, 1)
+		nodes[0] = node
+		if node.is_script {
+			append(&checks, compiler.Check{single_file = file.path, nodes = nodes})
 			continue
 		}
 		if !is_listed(checks[:], directory) {
 			packages := make([]string, 1)
 			packages[0] = directory
-			append(&checks, compiler.Check{packages = packages})
+			append(&checks, compiler.Check{packages = packages, nodes = nodes})
 		}
 	}
 	return checks[:]

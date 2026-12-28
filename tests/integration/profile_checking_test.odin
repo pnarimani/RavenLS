@@ -134,3 +134,70 @@ a_refused_profile_does_not_hide_that_the_active_build_is_refused_too :: proc(t: 
 	answering(client, refused_with("-active"), "exit 0", CODE + "\n\n")
 	expect_refusal(client, "-active")
 }
+
+@(private = "file")
+TWO_PACKAGES :: `
+=== a/a.odin
+package a
+=== b/b.odin
+package b
+=== ravenls.json
+{"odin_root": "odin", "profiles": {"editor": {"defines": {"EDITOR": true}}}}
+`
+
+@(private = "file")
+editor_runs_of :: proc(client: ^testkit.Client, directory: string) -> (count: int) {
+	for run in testkit.compiler_runs(client) {
+		if strings.contains(run, "-define:EDITOR=true") && strings.contains(run, fmt.tprintf("/%s ", directory)) {
+			count += 1
+		}
+	}
+	return
+}
+
+@(private = "file")
+wait_for_editor_runs :: proc(client: ^testkit.Client, directory: string, count: int, loc := #caller_location) {
+	started := time.tick_now()
+	for editor_runs_of(client, directory) < count {
+		if time.tick_since(started) > testkit.ANSWER_TIMEOUT {
+			testing.expectf(client.t, false, "the other profile checked %s %d times, not %d", directory, editor_runs_of(client, directory), count, loc = loc)
+			return
+		}
+		time.sleep(time.Millisecond)
+	}
+}
+
+@(test)
+another_profile_checks_again_only_the_packages_that_changed :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := open_profiled(t, TWO_PACKAGES)
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "b/b.odin", "package b\n")
+	wait_for_editor_runs(client, "a", 1)
+	wait_for_editor_runs(client, "b", 1)
+	testkit.expect_no_diagnostics(client, "=== b/b.odin\npackage b\n")
+	time.sleep(testkit.QUIET_TIME)
+	before := editor_runs_of(client, "b")
+
+	testkit.change_document(client, "a/a.odin", "package a\n\nx := 1\n")
+	wait_for_editor_runs(client, "a", editor_runs_of(client, "a") + 1)
+	time.sleep(testkit.QUIET_TIME)
+
+	testing.expect_value(t, editor_runs_of(client, "b"), before)
+}
+
+@(test)
+another_profile_shows_each_package_once_it_is_checked :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := open_profiled(t, TWO_PACKAGES)
+	defer testkit.disconnect(client)
+	wait_for_editor_runs(client, "a", 1)
+	editor := testkit.compiler_error(client, "a/a.odin", "package a\n\n<error|x|> := 1\n", "Broken")
+	testkit.replace_fake_compiler(client, fmt.tprintf("case \"$*\" in\n*-define:EDITOR=true*)\ncase \"$*\" in\n*/b\\ *)\nsleep 1000\n;;\n*)\n%s\n;;\nesac\n;;\nesac", editor))
+	testkit.open_document(client, "b/b.odin", "package b\n")
+
+	testkit.change_document(client, "a/a.odin", "package a\n\nx := 1\n")
+
+	expect_diagnostics(client, "=== a/a.odin\npackage a\n\n<error: [editor] Broken|x|> := 1\n")
+}
+
