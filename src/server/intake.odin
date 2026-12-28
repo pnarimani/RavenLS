@@ -310,7 +310,8 @@ apply_changes :: proc(data: rawptr, owner: ^service.Owner) {
 	}
 	revision_before := state.root.disk_revision
 	changed := changes.changed
-	if state.root != changes.root {
+	is_same_disk := changes.next == nil && state.root.disk_revision == changes.root.disk_revision
+	if state.root != changes.root && !is_same_disk {
 		changed = adopt_facts(server, changes.walk.facts[:], false)
 	} else if changes.next != nil {
 		adopt_root(server, changes.next)
