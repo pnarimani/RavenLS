@@ -841,3 +841,80 @@ a_save_that_changes_nothing_does_not_grey_again :: proc(t: ^testing.T) {
 	testing.expect_value(t, times_greyed(main), before)
 }
 
+@(test)
+a_compiler_that_runs_far_longer_than_before_is_stopped_by_an_edit :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := open_with_compiler(t, "if [ -e slow ]; then sleep 30; fi")
+	defer testkit.disconnect(client)
+	expect_no_diagnostics(client, "package game\n")
+	testkit.write_file(client.directory, "odin/slow", "")
+	testkit.change_document(client, "main.odin", "package game\n\nx := 1\n")
+	testkit.wait_for_compiler_runs(client, 2)
+
+	time.sleep(time.Second)
+	edited := time.tick_now()
+	testkit.change_document(client, "main.odin", "package game\n\nx := 2\n")
+
+	testkit.wait_for_compiler_runs(client, 3)
+	testing.expectf(t, time.tick_since(edited) < 10 * time.Second, "the next check started after %v", time.tick_since(edited))
+}
+
+@(test)
+a_check_that_stopped_at_the_syntax_does_not_count_as_how_long_a_check_takes :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := open_with_compiler(t, "sleep 1; echo $$ >> finished")
+	defer testkit.disconnect(client)
+	expect_no_diagnostics(client, "package game\n")
+	broken := testkit.compiler_error(client, "main.odin", "package game\n\nx := <error|)|>\n", "Syntax Error: Expected an operand")
+	testkit.replace_fake_compiler(client, broken)
+	testkit.change_document(client, "main.odin", "package game\n\nx := )\n")
+	testkit.wait_for_compiler_runs(client, 2)
+	time.sleep(testkit.QUIET_TIME)
+
+	testkit.replace_fake_compiler(client, "sleep 1; echo $$ >> finished")
+	testkit.change_document(client, "main.odin", "package game\n\nx := 1\n")
+	testkit.wait_for_compiler_runs(client, 3)
+	nearly_done := process_of(testkit.compiler_runs(client)[2])
+	time.sleep(700 * time.Millisecond)
+	testkit.change_document(client, "main.odin", "package game\n\nx := 2\n")
+	testkit.wait_for_compiler_runs(client, 4)
+
+	finished := testkit.read_file(client.directory, "odin/finished")
+	testing.expectf(t, strings.contains(finished, fmt.tprintf("%d", nearly_done)), "compiler %d was stopped: %s", nearly_done, finished)
+}
+
+@(test)
+an_edit_spared_by_the_running_compiler_is_checked_before_anything_older :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := open_with_compiler(t, "sleep 1", `
+=== a/a.odin
+package a
+import "../lib"
+=== b/b.odin
+package b
+import "../lib"
+x := )
+=== lib/lib.odin
+package lib
+`)
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "b/b.odin", "package b\nimport \"../lib\"\nx := )\n")
+	testkit.open_document(client, "lib/lib.odin", "package lib\n")
+	time.sleep(4 * time.Second)
+	before := len(testkit.compiler_runs(client))
+
+	testkit.change_document(client, "lib/lib.odin", "package lib\ny := 1\n")
+	testkit.wait_for_compiler_runs(client, before + 1)
+	time.sleep(700 * time.Millisecond)
+	testkit.change_document(client, "b/b.odin", "package b\nimport \"../lib\"\nx := )\nz := 1\n")
+	time.sleep(4 * time.Second)
+
+	checked := 0
+	for run in testkit.compiler_runs(client)[before:] {
+		if strings.contains(run, "/b ") {
+			checked += 1
+		}
+	}
+	testing.expectf(t, checked == 1, "b was checked %d times: %v", checked, testkit.compiler_runs(client)[before:])
+}
+

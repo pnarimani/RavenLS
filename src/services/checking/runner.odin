@@ -156,7 +156,7 @@ run_request :: proc(runner: ^Runner, request: Request) -> Progress {
 		if progress := run_checks(runner, view, checks, request.due); progress != .Done {
 			return progress
 		}
-		if brings_new_work(runner) {
+		if cancellation.is_cancelled(&checking.interrupt) || brings_new_work(runner) {
 			return .Interrupted
 		}
 	}
@@ -315,17 +315,17 @@ run_compiler :: proc(started: ^Started) {
 	trace.zone("checking: run compiler")
 	began := time.tick_now()
 	if started.last_run > 0 {
-		spare_after(started.checking, started.number, time.tick_add(began, started.last_run / 2))
+		spare_within(started.checking, started.number, {time.tick_add(began, started.last_run / 2), time.tick_add(began, 2 * started.last_run)})
 	}
 	started.outcome = compiler.run_program(started.run.slot, started.prepared.program, compiler.CHECK_LIMITS, runtime.heap_allocator())
 	started.duration = time.tick_since(began)
-	spare_after(started.checking, started.number, {})
+	spare_within(started.checking, started.number, {})
 }
 
 @(private = "file")
-spare_after :: proc(checking: ^Checking, number: int, moment: time.Tick) {
+spare_within :: proc(checking: ^Checking, number: int, window: Window) {
 	sync.guard(&checking.mutex)
-	checking.spare_after[number] = moment
+	checking.spared[number] = window
 }
 
 @(private = "file")
@@ -373,10 +373,10 @@ conclude_check :: proc(runner: ^Runner, view: ^snapshot.View, started: ^Started)
 			destroy_event(checking, {result = result})
 		}
 	}
-	if started.outcome.ending != .Cancelled {
-		note_duration(checking, check, started.duration)
-	}
 	performed := compiler.conclude(started.run, started.prepared, started.outcome, allocator_of(result))
+	if (performed.verdict == .Checked || performed.verdict == .Outdated) && !performed.is_syntax_only {
+		note_duration(runner.checking, check, started.duration)
+	}
 	switch performed.verdict {
 	case .Cancelled:
 		return .Interrupted

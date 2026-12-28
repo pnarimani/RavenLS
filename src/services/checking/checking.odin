@@ -57,7 +57,7 @@ Checking :: struct {
 	interrupt:         cancellation.Token,
 	has_news:          cancellation.Token,
 	slots:             [PARALLEL_CHECKS]compiler.Process_Slot,
-	spare_after:       [PARALLEL_CHECKS]time.Tick,
+	spared:            [PARALLEL_CHECKS]Window,
 	durations:         map[string]time.Duration,
 	help_slot:         compiler.Process_Slot,
 	elsewhere_slot:    compiler.Process_Slot,
@@ -321,7 +321,8 @@ interrupt :: proc(checking: ^Checking, spares_nearly_done := false) {
 	cancellation.cancel(&checking.interrupt)
 	now := time.tick_now()
 	for &slot, i in checking.slots {
-		is_nearly_done := checking.spare_after[i] != {} && time.tick_diff(checking.spare_after[i], now) > 0
+		window := checking.spared[i]
+		is_nearly_done := window != {} && time.tick_diff(window.from, now) > 0 && time.tick_diff(now, window.until) > 0
 		if !spares_nearly_done || !is_nearly_done {
 			compiler.cancel_process(&slot)
 		}
