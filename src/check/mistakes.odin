@@ -50,7 +50,7 @@ build_index :: proc(job: ^Job) -> ^index.Snapshot {
 			}
 			known[pkg.directory] = true
 			for file in pkg.files {
-				append(sources, index.Source{{directory = pkg.directory, is_in_workspace = is_checked, is_outside = true}, file.path, file.size})
+				append(sources, index.Source{{directory = pkg.directory, is_in_workspace = is_checked, is_outside = true}, file.path, file.size, ""})
 			}
 		}
 	}

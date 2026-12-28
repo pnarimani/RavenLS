@@ -25,12 +25,13 @@ Service :: struct {
 }
 
 Host :: struct {
-	client:     ^lsp.Client,
-	allocator:  runtime.Allocator,
-	index_pool: ^arenas.Pool,
-	machine:    ^machine.State,
-	server:     rawptr,
-	procedures: Host_Procedures,
+	client:          ^lsp.Client,
+	allocator:       runtime.Allocator,
+	index_pool:      ^arenas.Pool,
+	machine:         ^machine.State,
+	server:          rawptr,
+	procedures:      Host_Procedures,
+	cache_directory: string,
 }
 
 Span :: struct {

@@ -438,6 +438,37 @@ create_project :: proc(source: string) -> string {
 }
 
 @(test)
+libraries_are_loaded_from_the_cache_until_a_file_of_theirs_changes :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project := create_project("package main\n")
+	defer testkit.remove_directory(project)
+	library := create_project("=== fmt/fmt.odin\npackage fmt\n\nfirst :: 1\n")
+	defer testkit.remove_directory(library)
+	cache := create_project("")
+	defer testkit.remove_directory(cache)
+	source := testkit.path_in(library, "fmt/fmt.odin")
+	long_ago := time.time_add(time.now(), -time.Hour)
+	testing.expect_value(t, os.change_times(source, long_ago, long_ago), nil)
+
+	index_once :: proc(t: ^testing.T, project, library, cache, expected: string, loc := #caller_location) {
+		fake := start_fake_server()
+		defer stop_fake_server(t, fake)
+		fake.host.cache_directory = cache
+		use_settings(fake, project, library)
+		run_all_work(fake)
+		testing.expect_value(t, len(index.exported(fake.latest, {name = expected})), 1, loc = loc)
+	}
+
+	index_once(t, project, library, cache, "first")
+	testkit.write_file(library, "fmt/fmt.odin", "package fmt\n\nother :: 1\n")
+	testing.expect_value(t, os.change_times(source, long_ago, long_ago), nil)
+	index_once(t, project, library, cache, "first")
+	testkit.write_file(library, "fmt/fmt.odin", "package fmt\n\nother :: 1\n")
+	index_once(t, project, library, cache, "other")
+	index_once(t, project, library, cache, "other")
+}
+
+@(test)
 settings_that_only_change_the_workspace_keep_the_libraries :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	project := create_project("=== main.odin\npackage main\n\nstart :: 1\n=== skipped/s.odin\npackage skipped\n\nskipped_name :: 1\n")

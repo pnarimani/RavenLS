@@ -38,6 +38,7 @@ Options :: struct {
 	output:       Output,
 	reader:       machine.Reader,
 	watches_disk: bool,
+	index_cache:  string,
 }
 
 Server :: struct {
