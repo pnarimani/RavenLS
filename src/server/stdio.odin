@@ -15,9 +15,19 @@ run_stdio :: proc(features: []request.Feature, services: []service.Service) -> (
 	worker_count := clamp(os.get_processor_core_count(), 2, 16)
 	end_on_signals()
 	output: Standard_Output
-	server := start({features, services, worker_count, {&output, write_frame}, machine.THIS, true})
+	server := start({features, services, worker_count, {&output, write_frame}, machine.THIS, true, index_cache()})
 	output.server = server
 	return serve(server, standard_input())
+}
+
+@(private = "file")
+index_cache :: proc() -> string {
+	directory, error := os.user_cache_dir(context.allocator)
+	if error != nil {
+		return ""
+	}
+	joined, _ := os.join_path({directory, "ravenls", "index"}, context.allocator)
+	return joined
 }
 
 serve :: proc(server: ^Server, input: Input) -> (exit_code: int) {

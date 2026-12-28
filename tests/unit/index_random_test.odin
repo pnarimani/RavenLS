@@ -37,7 +37,7 @@ SETTINGS := []string {
 @(private = "file")
 everything_in_index :: proc(ctx: ^request.Context, params: struct {}) -> []string {
 	lines := make([dynamic]string)
-	if ctx.view.index == nil || !ctx.view.index.is_complete {
+	if ctx.view.index == nil || !index.covers(ctx.view.index, ctx.view.root) {
 		return nil
 	}
 	for pkg in index.packages(ctx.view.index, "") {

@@ -15,7 +15,8 @@ packages :: proc(snapshot: ^Snapshot, prefix: string, allocator := context.alloc
 }
 
 find_package :: proc(snapshot: ^Snapshot, directory: string) -> (found: Package, ok: bool) {
-	return tables_of(snapshot).latest[directory]
+	described := tables_of(snapshot).directories[directory] or_return
+	return described.latest, true
 }
 
 @(private)

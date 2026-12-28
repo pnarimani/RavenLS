@@ -38,30 +38,33 @@ Options :: struct {
 	output:       Output,
 	reader:       machine.Reader,
 	watches_disk: bool,
+	index_cache:  string,
 }
 
 Server :: struct {
-	options:      Options,
-	allocator:    runtime.Allocator,
-	providers:    request.Providers,
-	trees:        arenas.Pool,
-	messages:     arenas.Pool,
-	indexes:      arenas.Pool,
-	store:        files.Store,
-	intake:       Intake,
-	semantics:    sema.Cache,
-	machine:      machine.State,
-	watch:        Watch,
-	host:         service.Host,
-	services:     []Running_Service,
-	workers:      tasks.Pool,
-	inbox:        Inbox,
-	output_mutex: sync.Mutex,
-	running:      Running_Requests,
-	turns:        [request.Turn]Line,
-	results:      request.Token_Results,
-	owner:        ^threads.Thread,
-	state:        State,
+	options:            Options,
+	allocator:          runtime.Allocator,
+	providers:          request.Providers,
+	trees:              arenas.Pool,
+	messages:           arenas.Pool,
+	indexes:            arenas.Pool,
+	store:              files.Store,
+	intake:             Intake,
+	semantics:          sema.Cache,
+	machine:            machine.State,
+	watch:              Watch,
+	host:               service.Host,
+	services:           []Running_Service,
+	workers:            tasks.Pool,
+	inbox:              Inbox,
+	output_mutex:       sync.Mutex,
+	running:            Running_Requests,
+	turns:              [request.Turn]Line,
+	waiting_for_index:  [dynamic]^Job,
+	waiting_for_verify: [dynamic]^Job,
+	results:            request.Token_Results,
+	owner:              ^threads.Thread,
+	state:              State,
 }
 
 start :: proc(options: Options, allocator := context.allocator) -> ^Server {
@@ -90,6 +93,8 @@ start :: proc(options: Options, allocator := context.allocator) -> ^Server {
 	request.init_token_results(&server.results)
 	init_state(server)
 	init_intake(server)
+	server.waiting_for_index = make([dynamic]^Job, server.allocator)
+	server.waiting_for_verify = make([dynamic]^Job, server.allocator)
 	init_host(server)
 	server.owner = threads.start(server, own_state)
 	return server
@@ -120,6 +125,8 @@ destroy :: proc(server: ^Server) {
 	discard_waiting(server)
 	destroy_inbox(&server.inbox)
 	delete(server.running.jobs)
+	delete(server.waiting_for_index)
+	delete(server.waiting_for_verify)
 	for line in server.turns {
 		delete(line.waiting)
 	}

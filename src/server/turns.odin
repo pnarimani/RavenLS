@@ -84,6 +84,10 @@ wait_for_turn :: proc(job: ^Job) {
 
 @(private)
 wake_cancelled :: proc(job: ^Job) {
+	if leave_owner(job) {
+		submit_job(job)
+		return
+	}
 	for &line in job.server.turns {
 		if leave(&line, job) {
 			submit_job(job)

@@ -3,7 +3,7 @@ package snapshot
 import "../index"
 import "core:strings"
 
-files_mentioning :: proc(view: ^View, name: string, allocator := context.allocator) -> (files: []index.Indexed_File, is_complete: bool) {
+files_mentioning :: proc(view: ^View, name: string, allocator := context.allocator) -> (files: []index.Indexed_File, is_covering: bool) {
 	found := make([dynamic]index.Indexed_File, allocator)
 	for file in view.open_files {
 		if index.has_word(file.text, name) {
@@ -18,5 +18,5 @@ files_mentioning :: proc(view: ^View, name: string, allocator := context.allocat
 			append(&found, indexed)
 		}
 	}
-	return found[:], view.index.is_complete
+	return found[:], index.covers(view.index, view.root)
 }

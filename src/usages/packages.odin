@@ -62,8 +62,8 @@ visit_package :: proc(search: ^Search, subject: ^Subject, visitor: Visitor) -> (
 		}
 		trim(search, file)
 	}
-	found, is_complete := snapshot.files_mentioning(search.view, longest_word(os.base(subject.directory)))
-	search.is_complete &&= is_complete
+	found, is_covering := snapshot.files_mentioning(search.view, longest_word(os.base(subject.directory)))
+	search.is_complete &&= is_covering
 	for candidate in found {
 		if request.is_cancelled(search.ctx) {
 			return false

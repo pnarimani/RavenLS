@@ -58,6 +58,9 @@ rename :: proc(ctx: ^request.Context, params: lsp.Rename_Params) -> Maybe(lsp.Wo
 	if params.new_name == subject.name {
 		return lsp.Workspace_Edit{}
 	}
+	if subject.reach != .File && !(request.need_verified(ctx) && request.need_index(ctx)) {
+		return nil
+	}
 	if !is_small_search(&search, &subject, params.new_name) && !request.take_turn(ctx) {
 		return nil
 	}

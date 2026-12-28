@@ -243,9 +243,12 @@ first_completion :: proc(editor: ^Editor) -> time.Tick {
 @(private = "file")
 measure_starts :: proc(editor: ^Editor, chosen: Workspace, kind: Kind, samples: ^Samples) {
 	if kind == .Second_Start_To_Index {
+		editor.index_cache, _ = os.join_path({editor.directory, "..", "index_cache"}, context.allocator)
+		os.remove_all(editor.index_cache)
 		start_server(editor)
 		open_document(editor, chosen.edits.completion[0])
 		wait_for_index(editor)
+		time.sleep(2 * time.Second)
 		stop_server(editor)
 	}
 	for _ in 0 ..< chosen.start_runs {

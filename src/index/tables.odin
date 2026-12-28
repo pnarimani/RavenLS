@@ -3,22 +3,32 @@ package index
 import "../trace"
 import "core:mem/virtual"
 import "core:slice"
+import "core:strings"
 import "core:sync"
 
 @(private)
 Tables :: struct {
-	once:    sync.Once,
-	listed:  []Package,
-	latest:  map[string]Package,
-	rows:    []Keyed_Package,
-	imports: map[u64][]u64,
-	files:   map[string][]File_Place,
+	once:        sync.Once,
+	listed:      []Package,
+	rows:        []Keyed_Package,
+	imports:     map[u64][]u64,
+	directories: map[string]Directory,
+}
+
+@(private)
+Directory :: struct {
+	places: []File_Place,
+	listed: Package,
+	latest: Package,
+	rows:   []Keyed_Package,
+	key:    u64,
+	imports: []u64,
 }
 
 @(private)
 File_Place :: struct {
-	part: int,
-	file: File_Id,
+	segment: ^Segment,
+	file:    File_Id,
 }
 
 @(private)
@@ -37,132 +47,192 @@ tables_of :: proc(snapshot: ^Snapshot) -> ^Tables {
 	return &snapshot.tables
 }
 
+@(private)
+carry_tables :: proc(previous, next: ^Snapshot, update: Update) {
+	Carried :: struct {
+		previous, next: ^Snapshot,
+		update:         Update,
+	}
+	carried := Carried{previous, next, update}
+	sync.once_do(&next.tables.once, proc(data: rawptr) {
+		carried := (^Carried)(data)
+		change_tables(carried.previous, carried.next, carried.update)
+	}, &carried)
+}
+
 @(private = "file")
 build_tables :: proc(data: rawptr) {
 	trace.zone("index: build tables")
 	snapshot := (^Snapshot)(data)
 	context.allocator = virtual.arena_allocator(snapshot.arena)
-	list_packages(snapshot)
-	find_latest_packages(snapshot)
-	key_packages(snapshot)
-	gather_imports(snapshot)
-	place_files(snapshot)
-}
-
-@(private = "file")
-list_packages :: proc(snapshot: ^Snapshot) {
-	found := make([dynamic]Package)
-	numbers := make(map[string]int, context.temp_allocator)
+	gathered := make(map[string][dynamic]File_Place, context.temp_allocator)
 	for part in snapshot.parts {
 		segment := part.segment
-		for file, i in segment.files {
-			if is_hidden(part, File_Id(i)) {
-				continue
+		for _, i in segment.files {
+			if !is_hidden(part, File_Id(i)) {
+				gather_place(&gathered, segment, File_Id(i))
 			}
-			row := segment.packages[file.pkg]
-			directory := text_of(segment, row.directory)
-			if number, is_known := numbers[directory]; is_known {
-				if found[number].name == "" {
-					found[number].name = text_of(segment, row.name)
-				}
-				found[number].is_for_target ||= file.is_active
-				continue
-			}
-			numbers[directory] = len(found)
-			pkg := package_of(segment, file.pkg)
-			pkg.is_for_target = file.is_active
-			append(&found, pkg)
 		}
 	}
-	slice.sort_by(found[:], proc(a, b: Package) -> bool {
-		if a.is_in_workspace != b.is_in_workspace {
-			return a.is_in_workspace
-		}
-		return a.directory < b.directory
-	})
-	snapshot.tables.listed = found[:]
+	snapshot.tables.directories = make(map[string]Directory, len(gathered))
+	describe_directories(snapshot, &gathered)
+	assemble(snapshot)
 }
 
 @(private = "file")
-find_latest_packages :: proc(snapshot: ^Snapshot) {
-	snapshot.tables.latest = make(map[string]Package)
-	#reverse for part in snapshot.parts {
+change_tables :: proc(previous, next: ^Snapshot, update: Update) {
+	trace.zone("index: change tables")
+	context.allocator = virtual.arena_allocator(next.arena)
+	shown := make(map[^Segment]Part, len(next.parts), context.temp_allocator)
+	for part in next.parts {
+		shown[part.segment] = part
+	}
+
+	dirty := make(map[string]bool, context.temp_allocator)
+	for part in previous.parts {
 		segment := part.segment
-		for file, i in segment.files {
-			if is_hidden(part, File_Id(i)) {
-				continue
+		if segment not_in shown {
+			for row in segment.packages {
+				dirty[text_of(segment, row.directory)] = true
 			}
+			continue
+		}
+		for path in update.changed_paths {
+			if id, is_found := find_file(segment, path); is_found {
+				dirty[text_of(segment, segment.packages[segment.files[id].pkg].directory)] = true
+			}
+		}
+	}
+	added := make(map[string][dynamic]File_Place, context.temp_allocator)
+	for segment in update.added {
+		for file, i in segment.files {
 			directory := text_of(segment, segment.packages[file.pkg].directory)
-			known, is_known := &snapshot.tables.latest[directory]
-			if !is_known {
-				pkg := package_of(segment, file.pkg)
-				pkg.is_for_target = file.is_active
-				snapshot.tables.latest[directory] = pkg
-			} else if file.is_active {
-				known.is_for_target = true
+			dirty[directory] = true
+			gather_place(&added, segment, File_Id(i))
+		}
+	}
+
+	next.tables.directories = make(map[string]Directory, len(previous.tables.directories) + len(added))
+	for directory, known in previous.tables.directories {
+		if directory in dirty {
+			continue
+		}
+		kept := known
+		kept.places = slice.clone(known.places)
+		kept.rows = slice.clone(known.rows)
+		kept.imports = slice.clone(known.imports)
+		next.tables.directories[kept.latest.directory] = kept
+	}
+
+	gathered := make(map[string][dynamic]File_Place, context.temp_allocator)
+	for directory in dirty {
+		if known, is_known := previous.tables.directories[directory]; is_known {
+			for place in known.places {
+				if part, is_shown := shown[place.segment]; is_shown && !is_hidden(part, place.file) {
+					gather_place(&gathered, place.segment, place.file)
+				}
 			}
 		}
-	}
-}
-
-@(private = "file")
-key_packages :: proc(snapshot: ^Snapshot) {
-	rows := make([dynamic]Keyed_Package)
-	for part in snapshot.parts {
-		segment := part.segment
-		for key, i in segment.package_keys {
-			append(&rows, Keyed_Package{key, package_of(segment, Package_Id(i))})
+		for place in added[directory] or_else {} {
+			gather_place(&gathered, place.segment, place.file)
 		}
 	}
-	snapshot.tables.rows = rows[:]
+	describe_directories(next, &gathered)
+	assemble(next)
 }
 
 @(private = "file")
-gather_imports :: proc(snapshot: ^Snapshot) {
-	gathered := make(map[u64][dynamic]u64, context.temp_allocator)
-	for part in snapshot.parts {
-		segment := part.segment
+gather_place :: proc(gathered: ^map[string][dynamic]File_Place, segment: ^Segment, file: File_Id) {
+	directory := text_of(segment, segment.packages[segment.files[file].pkg].directory)
+	places := &gathered[directory]
+	if places == nil {
+		gathered[directory] = make([dynamic]File_Place, context.temp_allocator)
+		places = &gathered[directory]
+	}
+	append(places, File_Place{segment, file})
+}
+
+@(private = "file")
+describe_directories :: proc(snapshot: ^Snapshot, gathered: ^map[string][dynamic]File_Place) {
+	wanted := make(map[File_Place]string, context.temp_allocator)
+	segments := make(map[^Segment]bool, context.temp_allocator)
+	for directory, places in gathered {
+		for place in places {
+			wanted[place] = directory
+			segments[place.segment] = true
+		}
+	}
+
+	imports := make(map[string][dynamic]u64, context.temp_allocator)
+	for segment in segments {
 		for row in segment.imports {
-			if is_hidden(part, row.file) || !segment.files[row.file].is_active {
+			directory := wanted[File_Place{segment, row.file}] or_continue
+			if !segment.files[row.file].is_active {
 				continue
 			}
-			importer := segment.package_keys[segment.files[row.file].pkg]
-			imported := &gathered[importer]
+			imported := &imports[directory]
 			if imported == nil {
-				gathered[importer] = make([dynamic]u64, context.temp_allocator)
-				imported = &gathered[importer]
+				imports[directory] = make([dynamic]u64, context.temp_allocator)
+				imported = &imports[directory]
 			}
 			if !slice.contains(imported[:], row.key) {
 				append(imported, row.key)
 			}
 		}
 	}
-	snapshot.tables.imports = make(map[u64][]u64, len(gathered))
-	for importer, imported in gathered {
-		snapshot.tables.imports[importer] = slice.clone(imported[:])
+
+	for directory, places in gathered {
+		described := Directory{places = slice.clone(places[:])}
+		rows := make([dynamic]Keyed_Package, context.temp_allocator)
+		latest_segment: ^Segment
+		for place, i in places {
+			segment := place.segment
+			file := segment.files[place.file]
+			if i == 0 {
+				described.listed = package_of(segment, file.pkg)
+				described.key = segment.package_keys[file.pkg]
+			} else if described.listed.name == "" {
+				described.listed.name = text_of(segment, segment.packages[file.pkg].name)
+			}
+			described.listed.is_for_target ||= file.is_active
+			if segment != latest_segment {
+				latest_segment = segment
+				for_target := described.latest.is_for_target
+				described.latest = package_of(segment, file.pkg)
+				described.latest.is_for_target = for_target
+				append(&rows, Keyed_Package{segment.package_keys[file.pkg], package_of(segment, file.pkg)})
+			}
+			described.latest.is_for_target ||= file.is_active
+		}
+		described.rows = slice.clone(rows[:])
+		if found, has_imports := imports[directory]; has_imports {
+			described.imports = slice.clone(found[:])
+		}
+		snapshot.tables.directories[described.latest.directory] = described
 	}
 }
 
 @(private = "file")
-place_files :: proc(snapshot: ^Snapshot) {
-	gathered := make(map[string][dynamic]File_Place, context.temp_allocator)
-	for part, p in snapshot.parts {
-		segment := part.segment
-		for file, i in segment.files {
-			if is_hidden(part, File_Id(i)) {
-				continue
-			}
-			directory := text_of(segment, segment.packages[file.pkg].directory)
-			places := &gathered[directory]
-			if places == nil {
-				gathered[directory] = make([dynamic]File_Place, context.temp_allocator)
-				places = &gathered[directory]
-			}
-			append(places, File_Place{p, File_Id(i)})
+assemble :: proc(snapshot: ^Snapshot) {
+	listed := make([dynamic]Package, 0, len(snapshot.tables.directories))
+	rows := make([dynamic]Keyed_Package, 0, len(snapshot.tables.directories))
+	snapshot.tables.imports = make(map[u64][]u64, len(snapshot.tables.directories))
+	for _, described in snapshot.tables.directories {
+		append(&listed, described.listed)
+		append(&rows, ..described.rows)
+		if len(described.imports) > 0 {
+			snapshot.tables.imports[described.key] = described.imports
 		}
 	}
-	snapshot.tables.files = make(map[string][]File_Place, len(gathered))
-	for directory, places in gathered {
-		snapshot.tables.files[directory] = slice.clone(places[:])
-	}
+	slice.sort_by(listed[:], proc(a, b: Package) -> bool {
+		if a.is_in_workspace != b.is_in_workspace {
+			return a.is_in_workspace
+		}
+		return a.directory < b.directory
+	})
+	slice.sort_by(rows[:], proc(a, b: Keyed_Package) -> bool {
+		return strings.compare(a.pkg.directory, b.pkg.directory) < 0
+	})
+	snapshot.tables.listed = listed[:]
+	snapshot.tables.rows = rows[:]
 }

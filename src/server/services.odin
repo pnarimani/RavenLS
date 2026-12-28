@@ -35,6 +35,7 @@ init_host :: proc(server: ^Server) {
 		client = &server.state.client,
 		allocator = server.allocator,
 		index_pool = &server.indexes,
+		cache_directory = server.options.index_cache,
 		machine = &server.machine,
 		server = server,
 		procedures = {coroutine_problems = find_coroutine_problems, inactive_code = find_inactive_code, submit = submit_background_work, submit_urgent = submit_urgent_work, notify = notify_client, request = request_of_client, post_to_owner = post_call},
@@ -122,6 +123,17 @@ tell_files_changed :: proc(server: ^Server, paths: []string) {
 		if running.files_changed != nil {
 			trace.zone("service: files changed", running.name)
 			running.files_changed(running.data, &owner, paths)
+		}
+	}
+}
+
+@(private)
+tell_disk_advanced :: proc(server: ^Server) {
+	owner := owner_of(server)
+	for running in server.services {
+		if running.disk_advanced != nil {
+			trace.zone("service: disk advanced", running.name)
+			running.disk_advanced(running.data, &owner)
 		}
 	}
 }

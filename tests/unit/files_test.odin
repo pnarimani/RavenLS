@@ -491,3 +491,30 @@ a_folder_listed_before_the_first_scan_is_left_to_the_scan :: proc(t: ^testing.T)
 	testing.expect_value(t, len(listed), 1)
 	testing.expect(t, !files.has_pending(&disk.store), "the folder was reported although the scan will find it")
 }
+
+@(test)
+a_folder_listed_for_a_request_is_told_as_changed_only_once :: proc(t: ^testing.T) {
+	disk: Disk
+	begin_disk(t, &disk, {"a/one.odin", "b/two.odin"})
+	defer end_disk(&disk)
+	scanned := files.scan_now(&disk.store, {in_disk(&disk, "a")})
+	defer files.release(scanned)
+	listed := files.package_files(scanned, in_disk(&disk, "b"), workspace.host_target(), context.temp_allocator)
+	testing.expect_value(t, len(listed), 1)
+	walk: files.Walk
+	files.init_walk(&walk, {disk.directory}, allocator = context.temp_allocator)
+	files.gather(&walk, scanned, {in_disk(&disk, "b")})
+
+	adopted, first := files.apply(scanned, walk.facts[:], allocator = context.temp_allocator)
+	testing.expect_value(t, len(first), 1)
+	if !testing.expect(t, adopted != nil) {
+		return
+	}
+	defer files.release(adopted)
+	again, second := files.apply(adopted, walk.facts[:], allocator = context.temp_allocator)
+
+	testing.expectf(t, len(second) == 0, "told again about %v", second)
+	if again != nil {
+		files.release(again)
+	}
+}

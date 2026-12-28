@@ -29,7 +29,7 @@ Found_Symbol :: struct {
 
 @(private)
 is_index_complete :: proc(ctx: ^request.Context, params: struct {}) -> bool {
-	return ctx.view.index != nil && ctx.view.index.is_complete
+	return index.covers(ctx.view.index, ctx.view.root)
 }
 
 @(private)

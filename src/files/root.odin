@@ -74,8 +74,10 @@ Root :: struct {
 	reference_count: int,
 }
 
-create_root :: proc(store: ^Store) -> ^Root {
+create_root :: proc(store: ^Store, replaced: ^Root = nil) -> ^Root {
 	root := new(Root, store.allocator)
+	root.revision = replaced.revision + 1 if replaced != nil else 1
+	root.disk_revision = root.revision
 	root.store = store
 	root.late = create_late(store)
 	root.reference_count = 1
