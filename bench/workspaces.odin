@@ -61,7 +61,7 @@ WORKSPACES := []Workspace {
 	{"small", Shape{20, 15, 200}, generator.APP_FILE, GENERATED_EDITS, GENERATED_REFERENCED, 10},
 	{"large", Shape{250, 20, 300}, generator.APP_FILE, GENERATED_EDITS, GENERATED_REFERENCED, 10},
 	{"huge", Shape{1000, 20, 300}, generator.APP_FILE, GENERATED_EDITS, GENERATED_REFERENCED, 5},
-	{"odin", nil, "core/encoding/json/unmarshal.odin", ODIN_EDITS, {"core/unicode/utf8/utf8.odin", "decode_rune_in_string :: proc", 0}, 5},
+	{"odin", nil, "core/encoding/json/unmarshal.odin", ODIN_EDITS, {"core/unicode/utf8/utf8.odin", "decode_rune_in_string ::", 0}, 5},
 }
 
 find_workspace :: proc(name: string) -> (found: Workspace, ok: bool) {
