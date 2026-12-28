@@ -20,6 +20,12 @@ stamp_of :: proc(path: string) -> (stamp: Stamp, ok: bool) {
 	return {i64(status.st_size), i64(status.st_mtim.tv_sec), i64(status.st_mtim.tv_nsec), u64(status.st_ino)}, true
 }
 
+is_folder :: proc(path: string) -> bool {
+	status: posix.stat_t
+	name := strings.clone_to_cstring(path, context.temp_allocator)
+	return posix.stat(name, &status) == .OK && posix.S_ISDIR(status.st_mode)
+}
+
 @(private)
 resolve_links :: proc(path: string, allocator := context.allocator) -> (resolved: string, ok: bool) {
 	trace.count(.Stats)

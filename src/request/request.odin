@@ -77,6 +77,12 @@ close_reading :: proc(ctx: ^Context) {
 	snapshot.release(ctx.view)
 }
 
+replace_view :: proc(ctx: ^Context, view: ^snapshot.View) {
+	cache := ctx.resolver.cache
+	close_reading(ctx)
+	open_reading(ctx, view, cache)
+}
+
 end :: proc(ctx: ^Context) {
 	end_readers(ctx)
 	close_reading(ctx)
@@ -189,6 +195,9 @@ run :: proc(ctx: ^Context, method: Method, id: lsp.Request_Id, params, path: str
 	}
 	if !is_cancelled(ctx) && ctx.failure.code == .None {
 		response = method.run(ctx, id, params)
+	}
+	if was_changed(ctx) {
+		return lsp.encode_error(id, .Content_Modified, "a file changed on disk while the request was running")
 	}
 	switch cancellation.reason_of(&ctx.cancellation) {
 	case .Cancelled:

@@ -15,7 +15,7 @@ SERVICE := service.Service {
 	start            = start,
 	settings_changed = settings_changed,
 	document_changed = document_changed,
-	file_changed     = file_changed,
+	files_changed    = files_changed,
 	is_busy          = is_busy,
 	stop             = stop,
 }
@@ -92,12 +92,14 @@ document_changed :: proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File
 }
 
 @(private)
-file_changed :: proc(data: rawptr, owner: ^service.Owner, path: string) {
+files_changed :: proc(data: rawptr, owner: ^service.Owner, paths: []string) {
 	indexing := (^Indexing)(data)
-	if snapshot.find_open_file(service.current_view(owner), path) != nil {
-		return
+	view := service.current_view(owner)
+	for path in paths {
+		if snapshot.find_open_file(view, path) == nil {
+			remember(indexing, path, nil)
+		}
 	}
-	remember(indexing, path, nil)
 	start_update(indexing, owner)
 }
 

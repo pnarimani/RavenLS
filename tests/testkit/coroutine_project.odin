@@ -49,6 +49,10 @@ edit_coroutine_file :: proc(project: ^Coroutine_Project, path, text: string) {
 			file.source.text = strings.clone(text)
 		}
 	}
+	full, _ := os.join_path({project.resolver.directory, path}, context.temp_allocator)
+	end_resolving(project.resolver)
+	report_changes(project.resolver, full)
+	begin_resolving(project.resolver)
 	index_project(project.resolver, project.files, &project.indexes)
 }
 
@@ -58,7 +62,7 @@ check_coroutine_file :: proc(project: ^Coroutine_Project, path: string) -> (chec
 	end_resolving(resolver)
 	begin_resolving(resolver)
 	full, _ := os.join_path({resolver.directory, path}, context.temp_allocator)
-	file := snapshot.hold_file(&resolver.files, full)
+	file := snapshot.hold_file(&resolver.held, full)
 	if file == nil {
 		return
 	}

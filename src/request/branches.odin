@@ -60,6 +60,19 @@ reader_for :: proc(ctx: ^Context, configuration: int) -> ^Context {
 }
 
 @(private)
+was_changed :: proc(ctx: ^Context) -> bool {
+	if ctx.files.was_changed {
+		return true
+	}
+	for reader in ctx.readers {
+		if reader.files.was_changed {
+			return true
+		}
+	}
+	return false
+}
+
+@(private)
 end_readers :: proc(ctx: ^Context) {
 	for reader in ctx.readers {
 		close_reading(reader)

@@ -24,7 +24,7 @@ SERVICE := service.Service {
 	settings_changed = settings_changed,
 	document_changed = document_changed,
 	document_saved   = document_saved,
-	file_changed     = file_changed,
+	files_changed    = files_changed,
 	index_changed    = index_changed,
 	stop             = stop,
 }
@@ -188,17 +188,19 @@ document_saved :: proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File) 
 }
 
 @(private)
-file_changed :: proc(data: rawptr, owner: ^service.Owner, path: string) {
+files_changed :: proc(data: rawptr, owner: ^service.Owner, paths: []string) {
 	checking := (^Checking)(data)
-	if !is_odin_code(path) {
-		return
-	}
-
+	is_code := false
 	{
 		sync.guard(&checking.mutex)
-		add_path(checking, path, false)
+		for path in paths {
+			if is_odin_code(path) {
+				add_path(checking, path, false)
+				is_code = true
+			}
+		}
 	}
-	if !checking.is_refresh_posted {
+	if is_code && !checking.is_refresh_posted {
 		checking.is_refresh_posted = true
 		refresh := new(Refresh, checking.host.allocator)
 		refresh^ = {checking, checking.host}

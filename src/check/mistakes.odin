@@ -1,5 +1,6 @@
 package check
 
+import "../files"
 import "../cancellation"
 import "../compiler"
 import "../coroutines"
@@ -138,9 +139,7 @@ search_package :: proc(data: rawptr) {
 		if search.is_named && path not_in job.selected {
 			continue
 		}
-		listings := workspace.create_listings(&job.listings, job.settings.target, nil, {search.directory, path})
-		defer workspace.release_listings(listings)
-		view := snapshot.create({settings = job.settings, listings = listings, sources = &job.sources, index = shared.index})
+		view := snapshot.create({settings = job.settings, root = shared.root, lone_file = {search.directory, path}, index = shared.index})
 		defer snapshot.release(view)
 		search_files(job, view, search.directory, paths[i:i + 1])
 	}
@@ -151,7 +150,7 @@ holds_programs :: proc(job: ^Job, directory: string, paths: []string) -> bool {
 	project := workspace.project_name_of(directory)
 	seen: compiler.Programs
 	for path in paths {
-		if file := workspace.load_source(&job.sources, path); file != nil {
+		if file, _ := files.read(job.view.root, path); file != nil {
 			compiler.count_program(&seen, compiler.read_header(file.text, job.settings.target, project = project))
 			syntax.release(file)
 		}

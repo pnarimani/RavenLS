@@ -40,7 +40,7 @@ main :: proc() {
 
 @(private = "file")
 expect_signature :: proc(t: ^testing.T, resolver: ^testkit.Resolver, usage, expected: string, loc := #caller_location) {
-	file := snapshot.hold_file(&resolver.files, testkit.path_in(resolver.directory, "main.odin"))
+	file := snapshot.hold_file(&resolver.held, testkit.path_in(resolver.directory, "main.odin"))
 	symbol := sema.symbol_at(&resolver.session, file, strings.last_index(file.text, usage) + strings.last_index_byte(usage, '.') + 1)
 	signature, ok := sema.signature_of(&resolver.session, sema.type_of(&resolver.session, symbol))
 	testing.expect_value(t, signature.text if ok else "no signature", expected, loc = loc)
@@ -77,7 +77,7 @@ parameters_know_their_place_in_the_signature :: proc(t: ^testing.T) {
 	resolver := testkit.open_resolver(directory)
 	defer testkit.close_resolver(resolver)
 	session := &resolver.session
-	file := snapshot.hold_file(&resolver.files, testkit.path_in(resolver.directory, "main.odin"))
+	file := snapshot.hold_file(&resolver.held, testkit.path_in(resolver.directory, "main.odin"))
 
 	signature, ok := sema.signature_of(session, sema.type_of(session, sema.symbol_at(session, file, strings.index(file.text, "write ::"))))
 	testing.expect(t, ok)

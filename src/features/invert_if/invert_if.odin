@@ -176,7 +176,7 @@ is_parsed_again :: proc(ctx: ^request.Context, declaration: ^ast.Node, edit: Edi
 	end = max(end, edit.end)
 	code := ctx.file.text
 	result := strings.concatenate({HEADER, code[start:edit.start], edit.text, code[edit.end:end], "\n"})
-	parsed := syntax.create(ctx.view.sources.pool, ctx.file.path, ctx.file.version, result)
+	parsed := syntax.create(ctx.view.root.store.pool, ctx.file.path, ctx.file.version, result)
 	defer syntax.release(parsed)
 	return len(syntax.errors(parsed)) == 0
 }

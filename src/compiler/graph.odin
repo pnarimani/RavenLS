@@ -1,5 +1,6 @@
 package compiler
 
+import "../files"
 import "../cancellation"
 import "../snapshot"
 import "../syntax"
@@ -230,7 +231,7 @@ fingerprint_of :: proc(code: string) -> u64 {
 }
 
 is_saved :: proc(view: ^snapshot.View, file: ^syntax.File) -> bool {
-	saved := workspace.load_source(view.sources, file.path)
+	saved, _ := files.read_saved(view.root, file.path)
 	if saved == nil {
 		return false
 	}

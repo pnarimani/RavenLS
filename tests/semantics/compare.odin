@@ -53,7 +53,7 @@ compare_package :: proc(resolver: ^testkit.Resolver, name, directory: string, ta
 	}
 	for exported in answers.exported {
 		path := answers.files[exported.file]
-		file := snapshot.hold_file(&resolver.files, path)
+		file := snapshot.hold_file(&resolver.held, path)
 		if file == nil {
 			append(&report.differences, Difference{place = path, cause = "unreadable file"})
 			continue

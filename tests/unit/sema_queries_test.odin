@@ -22,7 +22,7 @@ open_example :: proc(source: string) -> Example {
 	directory := testkit.create_directory(files)
 	testkit.configure_odin_root(directory, ODIN_ROOT)
 	resolver := testkit.open_resolver(directory)
-	file := snapshot.hold_file(&resolver.files, testkit.path_in(resolver.directory, files[0].path))
+	file := snapshot.hold_file(&resolver.held, testkit.path_in(resolver.directory, files[0].path))
 	return {resolver, file, files[0].source.cursor.? or_else 0, directory}
 }
 

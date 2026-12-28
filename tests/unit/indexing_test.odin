@@ -1,5 +1,6 @@
 package unit_tests
 
+import "../../src/files"
 import "../../src/arenas"
 import "../../src/cancellation"
 import "../../src/index"
@@ -243,11 +244,12 @@ files_and_folders_on_disk_come_and_go :: proc(t: ^testing.T) {
 	old, new := testkit.path_in(client.directory, "game", context.temp_allocator), testkit.path_in(client.directory, "play", context.temp_allocator)
 	testing.expect(t, os.rename(old, new) == nil)
 	testkit.tell_changed_on_disk(client, "game")
-	expect_forgotten(client, "heal")
-	expect_forgotten(client, "attack")
 	testkit.tell_changed_on_disk(client, "play")
 	expect_indexed(client, "heal")
 	expect_indexed(client, "attack")
+	delete_on_disk(client, "play")
+	expect_forgotten(client, "heal")
+	expect_forgotten(client, "attack")
 }
 
 @(test)
@@ -292,6 +294,7 @@ Fake_Server :: struct {
 	indexes:   arenas.Pool,
 	settings:  arenas.Pool,
 	sources:   arenas.Pool,
+	store:     files.Store,
 	submitted: [dynamic]Work,
 	published: [dynamic]string,
 	latest:    ^index.Snapshot,
@@ -309,6 +312,8 @@ start_fake_server :: proc() -> ^Fake_Server {
 	arenas.init(&fake.indexes, index.ARENA_LIMITS)
 	arenas.init(&fake.settings, workspace.SETTINGS_ARENA_LIMITS)
 	arenas.init(&fake.sources, syntax.ARENA_LIMITS)
+	files.init_store(&fake.store, &fake.sources)
+	fake.view.root = files.create_root(&fake.store)
 	fake.submitted = make([dynamic]Work)
 	fake.published = make([dynamic]string)
 	fake.posted = make([dynamic]Posted_Call)
@@ -376,6 +381,9 @@ stop_fake_server :: proc(t: ^testing.T, fake: ^Fake_Server, loc := #caller_locat
 	if fake.latest != nil {
 		index.release(fake.latest)
 	}
+	files.release(fake.view.root)
+	delete(fake.view.open_files)
+	files.destroy_store(&fake.store)
 	testing.expect_value(t, arenas.live_count(&fake.indexes), 0, loc = loc)
 	testing.expect_value(t, arenas.live_count(&fake.settings), 0, loc = loc)
 	testing.expect_value(t, arenas.live_count(&fake.sources), 0, loc = loc)
@@ -535,7 +543,7 @@ the_index_never_waits_behind_other_programs :: proc(t: ^testing.T) {
 	run_work(fake, 0)
 	expect_urgent(t, fake)
 	run_all_work(fake)
-	indexing.SERVICE.file_changed(fake.service, &fake.owner, "/anywhere/file.odin")
+	indexing.SERVICE.files_changed(fake.service, &fake.owner, {"/anywhere/file.odin"})
 	expect_urgent(t, fake)
 }
 
@@ -596,7 +604,7 @@ events_for_a_folder_and_what_is_inside_index_every_file_once :: proc(t: ^testing
 	clear(&fake.published)
 	root := workspace.canonical_path(project)
 	for folder in ([]string{"main.odin", "a/b", "a"}) {
-		indexing.SERVICE.file_changed(fake.service, &fake.owner, testkit.path_in(root, folder))
+		indexing.SERVICE.files_changed(fake.service, &fake.owner, {testkit.path_in(root, folder)})
 	}
 	run_all_work(fake)
 	expect_lines(t, fake.published[:], {"deep saved", "deep saved"})
@@ -639,7 +647,7 @@ a_linked_file_belongs_to_one_package :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(index.exported(fake.latest, {name = "shared"})), 0)
 
 	_ = link(t, outside, "late.odin", project, "a")
-	indexing.SERVICE.file_changed(fake.service, &fake.owner, home)
+	indexing.SERVICE.files_changed(fake.service, &fake.owner, {home})
 	run_all_work(fake)
 	expect_home(t, fake, "late", home)
 }
@@ -672,7 +680,7 @@ the_owner_only_swaps_the_index_after_an_edit :: proc(t: ^testing.T) {
 	use_settings(fake, project, library)
 	run_all_work(fake)
 	fake.arenas_made_by_owner = 0
-	indexing.SERVICE.file_changed(fake.service, &fake.owner, testkit.path_in(workspace.canonical_path(project), "a/one.odin"))
+	indexing.SERVICE.files_changed(fake.service, &fake.owner, {testkit.path_in(workspace.canonical_path(project), "a/one.odin")})
 	run_all_work(fake)
 	testing.expect_value(t, fake.arenas_made_by_owner, 0)
 }
@@ -692,17 +700,21 @@ a_change_of_many_files_is_shared_by_all_workers :: proc(t: ^testing.T) {
 		root := workspace.canonical_path(project)
 		open := syntax.create(&fake.sources, testkit.path_in(root, "main.odin"), 1, "package main\n\ntyped :: 1\n")
 		defer syntax.release(open)
-		snapshot.use_open_files(&fake.view, slice.clone([]^syntax.File{open}))
+		opened := files.open_document(fake.view.root, open)
+		files.release(fake.view.root)
+		fake.view.root = opened
+		delete(fake.view.open_files)
+		fake.view.open_files = files.open_files(opened, runtime.heap_allocator())
 		indexing.SERVICE.document_changed(fake.service, &fake.owner, open)
 		for i in 0 ..< 500 {
 			path := fmt.tprintf("many/%d/file_%d.odin", i % 5, i)
 			testkit.write_file(project, path, fmt.tprintf("package many\n\nname_%d :: 1\n", i))
 			if !tells_folder {
-				indexing.SERVICE.file_changed(fake.service, &fake.owner, testkit.path_in(root, path))
+				indexing.SERVICE.files_changed(fake.service, &fake.owner, {testkit.path_in(root, path)})
 			}
 		}
 		if tells_folder {
-			indexing.SERVICE.file_changed(fake.service, &fake.owner, testkit.path_in(root, "many"))
+			indexing.SERVICE.files_changed(fake.service, &fake.owner, {testkit.path_in(root, "many")})
 		}
 		for len(fake.submitted) == 1 {
 			run_work(fake, 0)
@@ -764,7 +776,7 @@ an_update_of_an_old_index_is_not_published :: proc(t: ^testing.T) {
 		use_settings(fake, projects.project, projects.old)
 		run_all_work(fake)
 		clear(&fake.published)
-		indexing.SERVICE.file_changed(fake.service, &fake.owner, testkit.path_in(workspace.canonical_path(projects.project), "main.odin"))
+		indexing.SERVICE.files_changed(fake.service, &fake.owner, {testkit.path_in(workspace.canonical_path(projects.project), "main.odin")})
 		update := fake.submitted[0]
 		clear(&fake.submitted)
 		use_settings(fake, projects.project, projects.latest)

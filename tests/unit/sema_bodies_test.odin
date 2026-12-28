@@ -42,7 +42,7 @@ open_bodies_project :: proc() -> (project: Bodies_Project) {
 	project.directory = testkit.create_directory(files)
 	testkit.configure_odin_root(project.directory, ODIN_ROOT)
 	project.resolver = testkit.open_resolver(project.directory)
-	project.shapes = snapshot.hold_file(&project.resolver.files, testkit.path_in(project.resolver.directory, "shapes/shapes.odin"))
+	project.shapes = snapshot.hold_file(&project.resolver.held, testkit.path_in(project.resolver.directory, "shapes/shapes.odin"))
 	return
 }
 

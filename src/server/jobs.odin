@@ -58,7 +58,9 @@ start_job :: proc(server: ^Server, method: request.Method, message: lsp.Message,
 		sync.guard(&server.running.mutex)
 		append(&server.running.jobs, job)
 	}
-	submit_job(job)
+	if !wait_for_changes(server, job) {
+		submit_job(job)
+	}
 }
 
 @(private)
@@ -124,7 +126,7 @@ change_from_request :: proc(data: rawptr, path: string) {
 @(private = "file")
 apply_change :: proc(data: rawptr, owner: ^service.Owner) {
 	change := (^Reported_Change)(data)
-	file_changed_on_disk(change.server, change.path)
+	report_from_client(change.server, change.path)
 	discard_change(data)
 }
 

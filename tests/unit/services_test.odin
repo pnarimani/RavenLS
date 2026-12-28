@@ -18,6 +18,7 @@ import "core:strings"
 import "core:sync"
 import "core:testing"
 import "core:thread"
+import "core:time"
 
 tell :: proc(host: ^service.Host, event, detail: string) {
 	service.notify(host, "test/event", strings.concatenate({event, " ", detail}, context.temp_allocator))
@@ -52,8 +53,10 @@ reporter := service.Service {
 	document_saved = proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File) {
 		tell((^service.Host)(data), "saved", file.text)
 	},
-	file_changed = proc(data: rawptr, owner: ^service.Owner, path: string) {
-		tell((^service.Host)(data), "file", os.base(path))
+	files_changed = proc(data: rawptr, owner: ^service.Owner, paths: []string) {
+		for path in paths {
+			tell((^service.Host)(data), "file", os.base(path))
+		}
 	},
 	stop = proc(data: rawptr) {},
 }
@@ -325,10 +328,10 @@ wasteful := service.Service {
 	start = proc(host: ^service.Host) -> rawptr {
 		return host
 	},
-	file_changed = proc(data: rawptr, owner: ^service.Owner, path: string) {
+	files_changed = proc(data: rawptr, owner: ^service.Owner, paths: []string) {
 		in_use := temporary_memory_in_use()
 		_ = make([]byte, 1 << 20, context.temp_allocator)
-		tell((^service.Host)(data), os.base(path), "clean" if in_use < 1 << 20 else "wasted")
+		tell((^service.Host)(data), os.base(paths[0]), "clean" if in_use < 1 << 20 else "wasted")
 	},
 	stop = proc(data: rawptr) {},
 }
@@ -359,7 +362,7 @@ owner_blocker := service.Service {
 		blocked_owner.host = host
 		return nil
 	},
-	file_changed = proc(data: rawptr, owner: ^service.Owner, path: string) {
+	files_changed = proc(data: rawptr, owner: ^service.Owner, paths: []string) {
 		sync.post(&blocked_owner.entered)
 		sync.wait(&blocked_owner.open)
 	},
@@ -423,7 +426,7 @@ deleted_files_that_are_no_code_never_reach_the_services :: proc(t: ^testing.T) {
 		text: string
 		lsp.decode(event.params, &text, client.allocator)
 		if !arrived || strings.has_prefix(text, "file ") {
-			testing.expect_value(t, text, "file gone")
+			testing.expect_value(t, text, "file code.odin")
 			break
 		}
 	}
@@ -463,4 +466,40 @@ stranger := service.Service {
 		tell((^service.Host)(data), "stranger", settings.target.name)
 	},
 	stop = proc(data: rawptr) {},
+}
+
+@(private = "file")
+stalling := service.Service {
+	name = "stalling",
+	start = proc(host: ^service.Host) -> rawptr {
+		work := new(Endless_Work, host.allocator)
+		work.host = host
+		service.submit(host, proc(work: ^Endless_Work, stop: ^cancellation.Token) {
+			tell(work.host, "working", "")
+			for !cancellation.is_cancelled(stop) {
+				thread.yield()
+			}
+			service.post_to_owner(work.host, proc(work: ^Endless_Work, owner: ^service.Owner) {
+				forget_work(work)
+			}, work, forget_work)
+		}, work, forget_work)
+		return nil
+	},
+	stop = proc(data: rawptr) {},
+}
+
+@(test)
+a_reported_change_does_not_wait_for_a_pass_that_verifies_the_files :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	options := service_options({stalling}, {{methods = READERS}})
+	client := connect(t, "package game\n", options)
+	defer testkit.disconnect(client)
+	expect_event(client, "working ")
+	time.sleep(2100 * time.Millisecond)
+	testkit.request_result(client, "test/readText", document_params(client, "main.odin"), string)
+
+	testkit.change_on_disk(client, "main.odin", "package changed\n")
+	content, _ := testkit.request_result(client, "test/readText", document_params(client, "main.odin"), string, timeout = 5 * time.Second)
+
+	testing.expect_value(t, content, "package changed\n")
 }

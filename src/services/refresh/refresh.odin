@@ -16,7 +16,7 @@ SERVICE := service.Service {
 	start            = start,
 	settings_changed = settings_changed,
 	document_changed = document_changed,
-	file_changed     = file_changed,
+	files_changed    = files_changed,
 	stop             = stop,
 }
 
@@ -106,16 +106,23 @@ document_changed :: proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File
 }
 
 @(private)
-file_changed :: proc(data: rawptr, owner: ^service.Owner, path: string) {
+files_changed :: proc(data: rawptr, owner: ^service.Owner, paths: []string) {
 	refreshing := (^Refreshing)(data)
 	view := service.current_view(owner)
-	if refreshing.thread == nil || snapshot.find_open_file(view, path) != nil {
+	if refreshing.thread == nil {
 		return
 	}
-	if key, _ := delete_key(&refreshing.declarations, path); key != "" {
-		delete(key, refreshing.host.allocator)
+	is_wanted := false
+	for path in paths {
+		if snapshot.find_open_file(view, path) != nil {
+			continue
+		}
+		if key, _ := delete_key(&refreshing.declarations, path); key != "" {
+			delete(key, refreshing.host.allocator)
+		}
+		is_wanted ||= is_another_open(view, path)
 	}
-	if is_another_open(view, path) {
+	if is_wanted {
 		want_refresh(refreshing)
 	}
 }

@@ -1,6 +1,7 @@
 package server
 
 import "../arenas"
+import "../files"
 import "../index"
 import "../lsp"
 import "../machine"
@@ -11,7 +12,6 @@ import "../syntax"
 import "../tasks"
 import "../threads"
 import "../trace"
-import "../workspace"
 import "base:runtime"
 import "core:mem/virtual"
 import "core:slice"
@@ -37,17 +37,18 @@ Options :: struct {
 	worker_count: int,
 	output:       Output,
 	reader:       machine.Reader,
+	watches_disk: bool,
 }
 
 Server :: struct {
 	options:      Options,
 	allocator:    runtime.Allocator,
 	providers:    request.Providers,
-	files:        arenas.Pool,
+	trees:        arenas.Pool,
 	messages:     arenas.Pool,
-	listings:     arenas.Pool,
 	indexes:      arenas.Pool,
-	sources:      workspace.Sources,
+	store:        files.Store,
+	intake:       Intake,
 	semantics:    sema.Cache,
 	machine:      machine.State,
 	watch:        Watch,
@@ -74,11 +75,10 @@ start :: proc(options: Options, allocator := context.allocator) -> ^Server {
 	problem: string
 	server.providers, problem = request.collect_providers(options.features)
 	assert(problem == "", problem)
-	arenas.init(&server.files, syntax.ARENA_LIMITS)
+	arenas.init(&server.trees, syntax.ARENA_LIMITS)
 	arenas.init(&server.messages, MESSAGE_ARENA_LIMITS)
-	arenas.init(&server.listings, workspace.LISTINGS_ARENA_LIMITS)
 	arenas.init(&server.indexes, index.ARENA_LIMITS)
-	workspace.init_sources(&server.sources, &server.files)
+	files.init_store(&server.store, &server.trees)
 	sema.init_cache(&server.semantics)
 	start_watching(server)
 	tasks.start(&server.workers, options.worker_count)
@@ -89,6 +89,7 @@ start :: proc(options: Options, allocator := context.allocator) -> ^Server {
 	}
 	request.init_token_results(&server.results)
 	init_state(server)
+	init_intake(server)
 	init_host(server)
 	server.owner = threads.start(server, own_state)
 	return server
@@ -114,9 +115,9 @@ wait :: proc(server: ^Server) -> (exit_code: int) {
 destroy :: proc(server: ^Server) {
 	context.allocator = server.allocator
 	threads.destroy(server.owner)
-	for message in server.inbox.waiting {
-		arenas.release(&server.messages, message.arena)
-	}
+	files.stop_watcher(server.intake.watcher)
+	server.intake.watcher = nil
+	discard_waiting(server)
 	destroy_inbox(&server.inbox)
 	delete(server.running.jobs)
 	for line in server.turns {
@@ -126,9 +127,10 @@ destroy :: proc(server: ^Server) {
 	request.destroy_providers(server.providers)
 	delete(server.options.services)
 	arenas.destroy(&server.messages)
-	arenas.destroy(&server.listings)
 	arenas.destroy(&server.indexes)
-	arenas.destroy(&server.files)
+	destroy_intake(server)
+	files.destroy_store(&server.store)
+	arenas.destroy(&server.trees)
 	free(server)
 }
 

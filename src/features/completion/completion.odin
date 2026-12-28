@@ -10,7 +10,6 @@ FEATURE := request.Feature {
 }
 
 begin :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> Completer {
-	ctx.resolver.trusts_reports = ctx.client.capabilities.workspace.did_change_watched_files.dynamic_registration
 	place := find_place(ctx.file, request.offset_at(ctx, params.position))
 	c := Completer {
 		ctx        = ctx,

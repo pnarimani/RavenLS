@@ -7,12 +7,10 @@ import "../workspace"
 import "base:runtime"
 import "core:mem/virtual"
 import "core:sync"
-import "core:time"
 
 TABLE_BUDGET :: 64 << 20
 MAX_IDLE_PROGRAMS :: 2
 PROGRAM_BUDGET :: 512 << 20
-LIBRARY_INTERVAL :: 5 * time.Second
 
 @(private = "file")
 TABLES_IN_BATCH :: 16
@@ -39,7 +37,6 @@ Cache :: struct {
 	budget:           int,
 	max_idle:         int,
 	step_limit:       int,
-	library_interval: time.Duration,
 }
 
 @(private)
@@ -66,7 +63,6 @@ init_cache :: proc(cache: ^Cache, table_budget := TABLE_BUDGET, budget := PROGRA
 	cache.budget = budget
 	cache.max_idle = MAX_IDLE_PROGRAMS
 	cache.step_limit = MAX_STEPS
-	cache.library_interval = LIBRARY_INTERVAL
 	cache.known = make(map[syntax.File_Id]^Known_Table, allocator)
 	cache.newest = make(map[string]syntax.File_Id, allocator)
 	cache.idle = make([dynamic]^Program, allocator)

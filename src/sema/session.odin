@@ -9,7 +9,6 @@ Session :: struct {
 	cache:          ^Cache,
 	token:          ^cancellation.Token,
 	program:        ^Program,
-	trusts_reports: bool,
 }
 
 begin :: proc(files: ^snapshot.Request_Files, cache: ^Cache, token: ^cancellation.Token) -> Session {
@@ -25,7 +24,6 @@ end_within :: proc(session: ^Session, budget: int) {
 	if session.program != nil {
 		return_program(session.cache, session.program, min(budget, budget_of(session)))
 		session.program = nil
-		snapshot.forget_trusted_files(session.files)
 	}
 }
 

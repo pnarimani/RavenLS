@@ -1,6 +1,7 @@
 package bench
 
 import "../src/sema"
+import "../src/snapshot"
 import "../src/workspace"
 import "../tests/testkit"
 import "core:fmt"
@@ -85,7 +86,7 @@ seal :: proc(sealer: ^Sealer, directory: string) {
 		fmt.eprintfln("%s could not be resolved completely", directory)
 	}
 	if name, is_measured := sealer.measured[directory]; is_measured {
-		files := len(workspace.package_files(sealer.resolver.view.listings, directory))
+		files := len(snapshot.package_files(sealer.resolver.view, directory))
 		append(&sealer.results, Sealing{name, files, symbols, time.duration_milliseconds(elapsed), is_complete})
 	}
 }

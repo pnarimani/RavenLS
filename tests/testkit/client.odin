@@ -68,6 +68,7 @@ Options :: struct {
 	worker_count:           int,
 	position_encodings:     []string,
 	watches_files:          bool,
+	watches_disk:           bool,
 	versions_edits:         bool,
 	markup:                 []string,
 	wants_flat_symbols:     bool,
@@ -150,6 +151,7 @@ connect_in_process :: proc(t: ^testing.T, files: []Project_File, options: Option
 		worker_count = options.worker_count,
 		output       = {client, receive_body},
 		reader       = options.reader,
+		watches_disk = options.watches_disk,
 	}
 	client.transport = {
 		data = server.start(server_options, options.allocator),

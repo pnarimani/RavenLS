@@ -71,7 +71,7 @@ Search :: struct {
 
 insert_half_typed_code :: proc(resolver: ^testkit.Resolver, path: string, sample_count: int) -> (survivals: []Survival) {
 	survivals = make([]Survival, len(HALF_TYPED))
-	file := snapshot.hold_file(&resolver.files, path)
+	file := snapshot.hold_file(&resolver.held, path)
 	code := strings.clone(file.text)
 	receivers := find_receivers(file)
 	known := 0
@@ -115,7 +115,7 @@ types_in_version :: proc(resolver: ^testkit.Resolver, path, code: string, starts
 	original := resolver.view
 	testkit.end_resolving(resolver)
 	file := syntax.create(&resolver.documents, path, 1, code)
-	resolver.view = snapshot.create({settings = original.settings, listings = original.listings, sources = original.sources, open_files = {file}})
+	resolver.view = snapshot.create({settings = original.settings, root = original.root, open_files = {file}})
 	testkit.begin_resolving(resolver)
 	for start, i in starts {
 		type := sema.type_between(&resolver.session, file, start, start + length)

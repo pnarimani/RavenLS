@@ -1,5 +1,6 @@
 package refactor
 
+import "../files"
 import "../arenas"
 import "../lsp"
 import "../request"
@@ -103,11 +104,11 @@ is_still_current :: proc(view: ^snapshot.View, source: ^syntax.File) -> bool {
 	if snapshot.find_open_file(view, source.path) != nil {
 		return true
 	}
-	current := workspace.load_source(view.sources, source.path)
-	if current == nil {
+	current, is_read := files.read_saved(view.root, source.path)
+	if !is_read {
 		return false
 	}
-	defer workspace.return_source(view.sources, current)
+	defer syntax.release(current)
 	return current.id == source.id || current.text == source.text
 }
 
@@ -221,7 +222,7 @@ write_edited :: proc(code: []byte, source: string, edits: ^File_Edits) -> (lengt
 
 edited_texts :: proc(plan: ^Plan) -> usages.Edited_Texts {
 	sort(plan)
-	return {is_edited, create_edited_file, plan}
+	return {is_edited = is_edited, create = create_edited_file, data = plan}
 }
 
 @(private = "file")
