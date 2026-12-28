@@ -270,7 +270,7 @@ visit_workspace :: proc(found: ^Inlining, value: ^Value_Info) -> bool {
 		refactor.refuse(plan, "it is declared in a library")
 	case len(subject.declarations) > 1 || !found.is_local && is_declared_again(found, &subject):
 		refactor.refuse(plan, "it has several declarations, for different targets or settings")
-	case subject.reach != .File && !(request.need_index(search.ctx) && request.take_turn(search.ctx)):
+	case subject.reach != .File && !(request.need_verified(search.ctx) && request.need_index(search.ctx) && request.take_turn(search.ctx)):
 		return false
 	}
 	if plan.reason != "" {

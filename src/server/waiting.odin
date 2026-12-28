@@ -25,8 +25,15 @@ park_job :: proc(data: rawptr, owner: ^service.Owner) {
 		submit_job(job)
 		return
 	}
-	job.needed = u64(job.server.state.root.disk_revision)
-	append(&job.server.waiting_for_index, job)
+	server := job.server
+	if job.ctx.waits == .Verified {
+		job.needed = u64(server.intake.verifications + 1)
+		server.intake.must_verify = true
+		append(&server.waiting_for_verify, job)
+		return
+	}
+	job.needed = u64(server.state.root.disk_revision)
+	append(&server.waiting_for_index, job)
 }
 
 @(private = "file")
@@ -41,10 +48,26 @@ discard_parked :: proc(data: rawptr) {
 
 @(private)
 leave_owner :: proc(job: ^Job) -> bool {
-	waiting := &job.server.waiting_for_index
-	at := slice.linear_search(waiting[:], job) or_return
-	ordered_remove(waiting, at)
-	return true
+	for waiting in ([]^[dynamic]^Job{&job.server.waiting_for_verify, &job.server.waiting_for_index}) {
+		if at, is_waiting := slice.linear_search(waiting[:], job); is_waiting {
+			ordered_remove(waiting, at)
+			return true
+		}
+	}
+	return false
+}
+
+@(private)
+resume_verified :: proc(server: ^Server, verification: int) {
+	#reverse for job, i in server.waiting_for_verify {
+		if u64(verification) < job.needed {
+			continue
+		}
+		ordered_remove(&server.waiting_for_verify, i)
+		job.ctx.is_verified = true
+		request.replace_view(&job.ctx, snapshot.retain(current_view(server)))
+		submit_job(job)
+	}
 }
 
 @(private)

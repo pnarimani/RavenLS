@@ -71,7 +71,7 @@ names_that_are_taken_are_refused_or_keep_every_meaning :: proc(t: ^testing.T) {
 }
 
 @(test)
-a_rename_is_refused_after_a_closed_file_was_rewritten_unnoticed :: proc(t: ^testing.T) {
+a_rename_includes_what_was_written_to_a_closed_file_unnoticed :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	for is_read_before in ([]bool{false, true}) {
 		rename_past_an_unnoticed_rewrite(t, is_read_before)
@@ -103,10 +103,16 @@ rename_past_an_unnoticed_rewrite :: proc(t: ^testing.T, is_read_before: bool) {
 		testing.expect_value(t, len(found), 2)
 	}
 
-	testkit.write_file(client.directory, "other.odin", "package game\n\nheal :: proc() {\n\tamount := 1\n\thealth += amount\n}\n")
-	answer, answered := testkit.wait_for_answer(client, testkit.send_request(client, "textDocument/rename", params))
+	testkit.write_file(client.directory, "other.odin", "package game\n\nheal :: proc() {\n\tamount := health\n\thealth += amount\n}\n")
+	renamed, answered := testkit.request_result(client, "textDocument/rename", params, lsp.Workspace_Edit)
 
-	testing.expectf(t, answered && strings.contains(answer.error, "a file changed"), "read before: %v, got result %s, error %s", is_read_before, answer.result, answer.error)
+	changed := renamed.changes[testkit.uri_in(client, "other.odin")]
+	for document in renamed.document_changes {
+		if document.text_document.uri == testkit.uri_in(client, "other.odin") {
+			changed = document.edits
+		}
+	}
+	testing.expectf(t, answered && len(changed) == 2, "read before: %v, got %v", is_read_before, renamed)
 }
 
 @(private = "file")

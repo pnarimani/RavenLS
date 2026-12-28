@@ -26,22 +26,23 @@ VERIFY_LIBRARIES :: 30 * time.Second
 
 @(private)
 Intake :: struct {
-	reported:    int,
-	applied:     int,
-	is_reading:  bool,
-	is_checking: bool,
-	batches:     int,
-	wake_posted: bool,
-	scan:        int,
-	scans_left:  int,
-	parked:      [dynamic]Parked,
-	saved:       [dynamic]string,
-	dirty:       [dynamic]^Document,
-	watcher:     ^files.Watcher,
-	verified:    time.Tick,
-	must_verify: bool,
-	libraries:   time.Tick,
-	during_scan: [dynamic]string,
+	reported:      int,
+	applied:       int,
+	is_reading:    bool,
+	is_checking:   bool,
+	batches:       int,
+	verifications: int,
+	wake_posted:   bool,
+	scan:          int,
+	scans_left:    int,
+	parked:        [dynamic]Parked,
+	saved:         [dynamic]string,
+	dirty:         [dynamic]^Document,
+	watcher:       ^files.Watcher,
+	verified:      time.Tick,
+	must_verify:   bool,
+	libraries:     time.Tick,
+	during_scan:   [dynamic]string,
 }
 
 @(private)
@@ -64,6 +65,7 @@ Changes :: struct {
 	covers:    int,
 	verifies:  bool,
 	after:     int,
+	number:    int,
 	libraries: bool,
 }
 
@@ -203,11 +205,14 @@ start_intake :: proc(server: ^Server) {
 		changes := new_changes(server)
 		changes.verifies = true
 		changes.after = intake.batches
-		changes.libraries = time.tick_since(intake.libraries) >= VERIFY_LIBRARIES
+		intake.verifications += 1
+		changes.number = intake.verifications
+		is_waited_for := len(server.waiting_for_verify) > 0
+		changes.libraries = !is_waited_for && time.tick_since(intake.libraries) >= VERIFY_LIBRARIES
 		if changes.libraries {
 			intake.libraries = intake.verified
 		}
-		tasks.submit(&server.workers, .Background, read_changes, changes, discard_changes)
+		tasks.submit(&server.workers, .Interactive if is_waited_for else .Background, read_changes, changes, discard_changes)
 	}
 }
 
@@ -326,7 +331,9 @@ apply_changes :: proc(data: rawptr, owner: ^service.Owner) {
 	if reloads {
 		reload_settings(server)
 	}
-	if !changes.verifies {
+	if changes.verifies {
+		resume_verified(server, changes.number)
+	} else {
 		intake.applied = changes.covers
 		release_parked(server)
 	}

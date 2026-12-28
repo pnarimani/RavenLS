@@ -124,6 +124,18 @@ take_turn :: proc(ctx: ^Context, turn := Turn.Large_Search) -> bool {
 	return ctx.has_turn
 }
 
+need_verified :: proc(ctx: ^Context) -> bool {
+	if ctx.needs_turn {
+		return false
+	}
+	if ctx.turns.take == nil || ctx.is_listing || ctx.is_verified {
+		return true
+	}
+	ctx.needs_turn = true
+	ctx.waits = .Verified
+	return false
+}
+
 need_index :: proc(ctx: ^Context) -> bool {
 	if ctx.needs_turn {
 		return false
