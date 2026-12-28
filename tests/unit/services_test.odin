@@ -430,6 +430,30 @@ deleted_files_that_are_no_code_never_reach_the_services :: proc(t: ^testing.T) {
 }
 
 @(private = "file")
+always_busy := service.Service {
+	name = "always busy",
+	start = proc(host: ^service.Host) -> rawptr {
+		return nil
+	},
+	is_busy = proc(data: rawptr) -> bool {
+		return true
+	},
+	stop = proc(data: rawptr) {},
+}
+
+@(test)
+missing_paths_reach_the_services_while_one_of_them_is_busy :: proc(t: ^testing.T) {
+	options := testkit.with_index(service_options(nil))
+	options.services = {indexing.SERVICE, reporter, always_busy}
+	client := connect(t, "package game\n", options)
+	defer testkit.disconnect(client)
+	testkit.wait_for_index(client)
+	events := []lsp.File_Event{{testkit.uri_in(client, "never_indexed"), .Deleted}}
+	testkit.notify(client, "workspace/didChangeWatchedFiles", lsp.Did_Change_Watched_Files_Params{events})
+	expect_event(client, "file never_indexed")
+}
+
+@(private = "file")
 stranger := service.Service {
 	name = "stranger",
 	start = proc(host: ^service.Host) -> rawptr {

@@ -343,9 +343,10 @@ changes_that_can_affect_code :: proc(server: ^Server, changes: []lsp.File_Event)
 			append(&missing, paths[i])
 		}
 	}
+	knows_every_file := server.state.index != nil && !is_any_service_busy(server)
 	holding: map[string]bool
-	if len(missing) > 0 && server.state.index != nil {
-		holding = index.holding_files(server.state.index, missing[:], context.temp_allocator)
+	if len(missing) > 0 && knows_every_file {
+		holding = index.holding_directories(server.state.index, missing[:], context.temp_allocator)
 	}
 	affecting := make([dynamic]string, context.temp_allocator)
 	for path, i in paths {
@@ -354,7 +355,7 @@ changes_that_can_affect_code :: proc(server: ^Server, changes: []lsp.File_Event)
 		case .Some:
 			append(&affecting, path)
 		case .If_Code_Was_Under_It:
-			if server.state.index == nil || path in holding {
+			if !knows_every_file || path in holding {
 				append(&affecting, path)
 			}
 		}
