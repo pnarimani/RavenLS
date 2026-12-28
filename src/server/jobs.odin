@@ -6,6 +6,7 @@ import "../lsp"
 import "../request"
 import "../service"
 import "../snapshot"
+import "../tasks"
 import "../trace"
 import "../workspace"
 import "core:mem/virtual"
@@ -61,8 +62,43 @@ start_job :: proc(server: ^Server, method: request.Method, message: lsp.Message,
 		sync.guard(&server.running.mutex)
 		append(&server.running.jobs, job)
 	}
+	if method.replaces {
+		replace_older(server, job)
+	}
 	if !wait_for_changes(server, job) {
 		submit_job(job)
+	}
+}
+
+@(private = "file")
+replace_older :: proc(server: ^Server, newer: ^Job) {
+	older := make([dynamic]^Job, context.temp_allocator)
+	{
+		sync.guard(&server.running.mutex)
+		for job in server.running.jobs {
+			if job != newer && job.method.name == newer.method.name && job.path == newer.path && job.unresolved == newer.unresolved {
+				append(&older, job)
+			}
+		}
+	}
+	for job in older {
+		if tasks.remove(&server.workers, job) || leave_intake(server, job) || leave_line(job) {
+			drop_replaced(job)
+		}
+	}
+}
+
+@(private = "file")
+drop_replaced :: proc(job: ^Job) {
+	server := job.server
+	send(server, lsp.encode_error(job.id, .Request_Cancelled, "a newer request replaced this one"))
+	remove_job(&server.running, job)
+	had_turn, turn := job.ctx.has_turn, job.ctx.turn
+	arena := job.arena
+	request.end(&job.ctx)
+	arenas.release(&server.messages, arena)
+	if had_turn {
+		give_turn_back(server, turn)
 	}
 }
 

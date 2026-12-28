@@ -174,6 +174,17 @@ wait_for_changes :: proc(server: ^Server, job: ^Job) -> bool {
 }
 
 @(private)
+leave_intake :: proc(server: ^Server, job: ^Job) -> bool {
+	for parked, i in server.intake.parked {
+		if parked.job == job {
+			ordered_remove(&server.intake.parked, i)
+			return true
+		}
+	}
+	return false
+}
+
+@(private)
 release_parked :: proc(server: ^Server) {
 	intake := &server.intake
 	if is_loading_settings(&server.state) && server.state.phase == .Running {

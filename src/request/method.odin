@@ -29,6 +29,7 @@ Method :: struct {
 	stale:          Stale_Policy,
 	speed:          Speed,
 	needs_document: bool,
+	replaces:       bool,
 	run:            proc(ctx: ^Context, id: lsp.Request_Id, params: string) -> (response: string),
 }
 
@@ -55,6 +56,7 @@ method :: proc "contextless" (
 	stale := Stale_Policy.Cancel,
 	speed := Speed.Quick,
 	follows := Follows.Nothing,
+	replaces := false,
 ) -> Method {
 	run :: proc(ctx: ^Context, id: lsp.Request_Id, raw_params: string) -> (response: string) {
 		params: P
@@ -79,5 +81,5 @@ method :: proc "contextless" (
 		trace.zone("request: encode")
 		return lsp.encode_result(id, result)
 	}
-	return {follows, name, stale, speed, intrinsics.type_has_field(P, "text_document"), run}
+	return {follows, name, stale, speed, intrinsics.type_has_field(P, "text_document"), replaces, run}
 }

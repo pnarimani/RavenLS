@@ -319,3 +319,52 @@ decorations_do_not_wait_behind_a_large_search :: proc(t: ^testing.T) {
 	sync.post(&held.open)
 	expect_text(client, search)
 }
+
+@(private = "file")
+latest: Waiting_Line
+
+@(private = "file")
+hold_for_the_latest :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> string {
+	sync.post(&latest.holding)
+	sync.wait(&latest.release)
+	return ctx.file.text
+}
+
+@(private = "file")
+echo_text :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> string {
+	return ctx.file.text
+}
+
+@(test)
+a_newer_request_replaces_one_that_has_not_started :: proc(t: ^testing.T) {
+	methods := []request.Method {
+		request.method("test/holdAWorker", hold_for_the_latest),
+		request.method("test/latestWins", echo_text, replaces = true),
+		request.method("test/everyOne", echo_text),
+	}
+	options := testkit.default_options()
+	options.features = []request.Feature{{methods = methods}}
+	options.worker_count = 2
+	client := connect(t, "\n=== main.odin\npackage game\n=== other.odin\npackage game\n", options)
+	defer testkit.disconnect(client)
+	document := document_params(client, "main.odin")
+	held: [2]i64
+	for &id in held {
+		id = testkit.send_request(client, "test/holdAWorker", document)
+		sync.wait(&latest.holding)
+	}
+
+	older := testkit.send_request(client, "test/latestWins", document)
+	kept := testkit.send_request(client, "test/everyOne", document)
+	elsewhere := testkit.send_request(client, "test/latestWins", document_params(client, "other.odin"))
+	newer := testkit.send_request(client, "test/latestWins", document)
+	expect_error(client, older, .Request_Cancelled)
+
+	sync.post(&latest.release, len(held))
+	for id in held {
+		expect_text(client, id)
+	}
+	expect_text(client, kept)
+	expect_text(client, elsewhere)
+	expect_text(client, newer)
+}

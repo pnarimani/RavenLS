@@ -88,12 +88,19 @@ wake_cancelled :: proc(job: ^Job) {
 		submit_job(job)
 		return
 	}
+	if leave_line(job) {
+		submit_job(job)
+	}
+}
+
+@(private)
+leave_line :: proc(job: ^Job) -> bool {
 	for &line in job.server.turns {
 		if leave(&line, job) {
-			submit_job(job)
-			return
+			return true
 		}
 	}
+	return false
 }
 
 @(private = "file")
