@@ -57,7 +57,7 @@ Server :: struct {
 	inbox:              Inbox,
 	outbox:             Outbox,
 	running:            Running_Requests,
-	turns:              [request.Turn]Line,
+	turns:              Lines,
 	waiting_for_index:  [dynamic]^Job,
 	waiting_for_verify: [dynamic]^Job,
 	results:            request.Token_Results,
@@ -86,9 +86,7 @@ start :: proc(options: Options, allocator := context.allocator) -> ^Server {
 	init_inbox(&server.inbox)
 	start_writer(server)
 	server.running.jobs = make([dynamic]^Job)
-	for &line in server.turns {
-		line.waiting = make([dynamic]^Job)
-	}
+	init_lines(&server.turns)
 	request.init_token_results(&server.results)
 	init_state(server)
 	init_intake(server)
@@ -128,9 +126,7 @@ destroy :: proc(server: ^Server) {
 	delete(server.running.jobs)
 	delete(server.waiting_for_index)
 	delete(server.waiting_for_verify)
-	for line in server.turns {
-		delete(line.waiting)
-	}
+	destroy_lines(&server.turns)
 	request.destroy_token_results(&server.results)
 	request.destroy_providers(server.providers)
 	delete(server.options.services)

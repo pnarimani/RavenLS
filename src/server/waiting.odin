@@ -13,7 +13,7 @@ wait_for_owner :: proc(job: ^Job) {
 	request.pause(&job.ctx)
 	if job.ctx.has_turn {
 		job.ctx.has_turn = false
-		give_turn_back(server, job.ctx.turn)
+		give_turn_back(server, job.ctx.turn, job.path)
 	}
 	deliver(&server.inbox, {call = {park_job, discard_parked, job}})
 }

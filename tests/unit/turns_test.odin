@@ -368,3 +368,37 @@ a_newer_request_replaces_one_that_has_not_started :: proc(t: ^testing.T) {
 	expect_text(client, elsewhere)
 	expect_text(client, newer)
 }
+
+@(private = "file")
+decorating: Waiting_Line
+
+@(private = "file")
+hold_a_decoration :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> string {
+	if !request.take_turn(ctx, .Decoration) {
+		return ""
+	}
+	sync.post(&decorating.holding)
+	sync.wait(&decorating.release)
+	return ctx.file.text
+}
+
+@(test)
+decorating_one_document_does_not_wait_for_another :: proc(t: ^testing.T) {
+	methods := []request.Method{request.method("test/decorate", decorate), request.method("test/holdADecoration", hold_a_decoration)}
+	options := testkit.default_options()
+	options.features = []request.Feature{{methods = methods}}
+	options.worker_count = 2
+	client := connect(t, "\n=== main.odin\npackage game\n=== other.odin\npackage game\n", options)
+	defer testkit.disconnect(client)
+	held := testkit.send_request(client, "test/holdADecoration", document_params(client, "main.odin"))
+	sync.wait(&decorating.holding)
+	other := testkit.send_request(client, "test/decorate", document_params(client, "other.odin"))
+	same := testkit.send_request(client, "test/decorate", document_params(client, "main.odin"))
+	expect_text(client, other)
+	_, is_early := testkit.wait_for_answer(client, same, 100 * time.Millisecond)
+	testing.expect(t, !is_early, "two requests decorated one document at once")
+
+	sync.post(&decorating.release)
+	expect_text(client, held)
+	expect_text(client, same)
+}

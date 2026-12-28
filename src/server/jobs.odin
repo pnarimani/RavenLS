@@ -93,13 +93,12 @@ drop_replaced :: proc(job: ^Job) {
 	server := job.server
 	send(server, lsp.encode_error(job.id, .Request_Cancelled, "a newer request replaced this one"))
 	remove_job(&server.running, job)
-	had_turn, turn := job.ctx.has_turn, job.ctx.turn
 	arena := job.arena
 	request.end(&job.ctx)
-	arenas.release(&server.messages, arena)
-	if had_turn {
-		give_turn_back(server, turn)
+	if job.ctx.has_turn {
+		give_turn_back(server, job.ctx.turn, job.path)
 	}
+	arenas.release(&server.messages, arena)
 }
 
 @(private)
@@ -198,11 +197,10 @@ run_job :: proc(data: rawptr) {
 	send(server, response)
 	trace.note_since("server: answered after, µs", job.arrived)
 	request.end(&job.ctx)
-	had_turn, turn := job.ctx.has_turn, job.ctx.turn
-	arenas.release(&server.messages, arena)
-	if had_turn {
-		give_turn_back(server, turn)
+	if job.ctx.has_turn {
+		give_turn_back(server, job.ctx.turn, job.path)
 	}
+	arenas.release(&server.messages, arena)
 }
 
 @(private)
