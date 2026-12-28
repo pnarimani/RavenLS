@@ -168,7 +168,7 @@ brings_new_work :: proc(runner: ^Runner) -> bool {
 		if !os.is_absolute_path(path) {
 			continue
 		}
-		if node := compiler.find_node(&runner.graph, os.dir(path)); node == nil || node.state != .Wanted {
+		if node := compiler.find_node(&runner.graph, os.dir(path)); node == nil || node.state != .Wanted || !node.is_open {
 			return true
 		}
 	}
