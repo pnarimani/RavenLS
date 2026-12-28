@@ -193,6 +193,23 @@ forget_uninteresting :: proc(graph: ^Graph, view: ^snapshot.View, allocator := c
 }
 
 covered_directories :: proc(graph: ^Graph, check: Check, allocator := context.allocator) -> []string {
+	return marked_directories(graph, mark_compiled(graph, check), allocator)
+}
+
+reached_directories :: proc(graph: ^Graph, check: Check, allocator := context.allocator) -> []string {
+	mark := mark_compiled(graph, check)
+	directories := make([dynamic]string, allocator)
+	for directory, node in graph.nodes {
+		if node.mark == mark {
+			append(&directories, directory)
+		}
+	}
+	slice.sort(directories[:])
+	return directories[:]
+}
+
+@(private = "file")
+mark_compiled :: proc(graph: ^Graph, check: Check) -> int {
 	mark := next_mark(graph)
 	for node in check.nodes {
 		if check.single_file == "" {
@@ -204,7 +221,7 @@ covered_directories :: proc(graph: ^Graph, check: Check, allocator := context.al
 		}
 	}
 	mark_imported(graph, mark)
-	return marked_directories(graph, mark, allocator)
+	return mark
 }
 
 find_node :: proc(graph: ^Graph, directory: string) -> ^Node {

@@ -134,6 +134,9 @@ run_job :: proc(runner: ^Runner, job: Job) -> (has_run: bool, progress: Progress
 		slot      = &checking.elsewhere_slot,
 	}
 	prepared := compiler.prepare(run, check)
+	own := make([]string, 1)
+	own[0] = directory_checked(check)
+	compiler.note_stamps(run, &prepared.stamps, snapshot.package_files(view, own[0]))
 	outcome := compiler.run_program(run.slot, prepared.program, compiler.CHECK_LIMITS, runtime.heap_allocator())
 	defer delete(outcome.output, runtime.heap_allocator())
 	if outcome.ending == .Cancelled {
@@ -149,8 +152,6 @@ run_job :: proc(runner: ^Runner, job: Job) -> (has_run: bool, progress: Progress
 		}
 		show_failure(runner, problem, fmt.aprintf("(%s profile) %s", view.settings.profile, detail), is_of_a_profile = true)
 	} else {
-		own := make([]string, 1)
-		own[0] = os.dir(check.single_file) if check.single_file != "" else check.packages[0]
 		collected := compiler.collect_problems(run.reading, own, report, prepared.stamps, allocator_of(result))
 		if len(collected.outdated) > 0 {
 			destroy_event(checking, {result = result})
@@ -164,6 +165,11 @@ run_job :: proc(runner: ^Runner, job: Job) -> (has_run: bool, progress: Progress
 }
 
 @(private = "file")
+directory_checked :: proc(check: compiler.Check) -> string {
+	return os.dir(check.single_file) if check.single_file != "" else check.packages[0]
+}
+
+@(private = "file")
 key_of :: proc(runner: ^Runner, view: ^snapshot.View, check: compiler.Check) -> u64 {
 	if !runner.uses_overlay {
 		return 0
@@ -174,9 +180,12 @@ key_of :: proc(runner: ^Runner, view: ^snapshot.View, check: compiler.Check) -> 
 		strings.write_string(&key, part)
 		strings.write_byte(&key, 0)
 	}
-	for directory in compiler.covered_directories(&runner.graph, check) {
-		for file in compiler.find_node(&runner.graph, directory).files {
-			note_content(&key, view, file.path)
+	for directory in compiler.reached_directories(&runner.graph, check) {
+		if workspace.is_library(view.settings, directory) && workspace.is_inside(directory, view.settings.odin_root) {
+			continue
+		}
+		for path in snapshot.package_files(view, directory) {
+			note_content(&key, view, path)
 		}
 	}
 	if check.single_file != "" {
@@ -203,11 +212,20 @@ note_content :: proc(key: ^strings.Builder, view: ^snapshot.View, path: string) 
 post_elsewhere :: proc(runner: ^Runner, view: ^snapshot.View, jobs: []Job) {
 	combined := begin_result(runner.checking)
 	allocator := allocator_of(combined)
+	newest := make(map[string]^syntax.File)
+	for job in jobs {
+		cached := runner.elsewhere[job.id] or_continue
+		for reported in cached.result.files {
+			if known := newest[reported.file.path]; known == nil || known.id < reported.file.id {
+				newest[reported.file.path] = reported.file
+			}
+		}
+	}
 	found := Found{make([dynamic]^syntax.File), make(map[string][dynamic]compiler.Problem)}
 	for job in jobs {
 		cached := runner.elsewhere[job.id] or_continue
 		for reported in cached.result.files {
-			merge(&found, reported, job.view.settings.profile, allocator)
+			merge(&found, newest[reported.file.path], reported, job.view.settings.profile, allocator)
 		}
 	}
 	reported := make([]compiler.File_Problems, len(found.files), allocator)
@@ -266,14 +284,16 @@ is_listed :: proc(checks: []compiler.Check, directory: string) -> bool {
 }
 
 @(private = "file")
-merge :: proc(found: ^Found, reported: compiler.File_Problems, profile: string, allocator: runtime.Allocator) {
-	path := reported.file.path
+merge :: proc(found: ^Found, file: ^syntax.File, reported: compiler.File_Problems, profile: string, allocator: runtime.Allocator) {
+	path := file.path
 	if path not_in found.problems {
-		append(&found.files, syntax.retain(reported.file))
+		append(&found.files, syntax.retain(file))
 		found.problems[path] = make([dynamic]compiler.Problem, allocator)
 	}
 	problems := &found.problems[path]
-	for problem in reported.problems {
+	moved := slice.clone_to_dynamic(reported.problems, context.temp_allocator)
+	carry_over(&moved, reported.file.text, file.text)
+	for problem in moved {
 		known: ^compiler.Problem
 		for &candidate in problems {
 			if is_same_finding(candidate, problem) {
