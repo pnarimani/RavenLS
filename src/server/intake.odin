@@ -29,6 +29,8 @@ Intake :: struct {
 	reported:    int,
 	applied:     int,
 	is_reading:  bool,
+	is_checking: bool,
+	batches:     int,
 	wake_posted: bool,
 	scan:        int,
 	scans_left:  int,
@@ -61,6 +63,7 @@ Changes :: struct {
 	exists:    []bool,
 	covers:    int,
 	verifies:  bool,
+	after:     int,
 	libraries: bool,
 }
 
@@ -95,8 +98,7 @@ watch_disk :: proc(server: ^Server) {
 	if !server.options.watches_disk {
 		return
 	}
-	files.stop_watcher(server.intake.watcher)
-	server.intake.watcher = files.start_watcher(&server.store, directories_to_scan(server.state.settings), server.allocator)
+	server.intake.watcher = files.restart_watcher(server.intake.watcher, &server.store, directories_to_scan(server.state.settings), server.allocator)
 }
 
 @(private)
@@ -133,7 +135,6 @@ directories_to_scan :: proc(settings: ^workspace.Settings) -> []string {
 @(private)
 destroy_intake :: proc(server: ^Server) {
 	intake := &server.intake
-	files.stop_watcher(intake.watcher)
 	for path in intake.saved {
 		delete(path, server.allocator)
 	}
@@ -185,27 +186,39 @@ release_parked :: proc(server: ^Server) {
 @(private)
 start_intake :: proc(server: ^Server) {
 	intake := &server.intake
-	if intake.is_reading || server.state.phase != .Running || !intake.must_verify && !files.has_pending(&server.store) {
+	if server.state.phase != .Running {
 		return
 	}
-	intake.is_reading = true
-	changes := new(Changes, server.allocator)
-	if intake.must_verify {
-		changes.verifies = true
+	if !intake.is_reading && files.has_pending(&server.store) {
+		intake.is_reading = true
+		changes := new_changes(server)
+		changes.covers = intake.reported
+		changes.pending = files.take_pending(&server.store, virtual.arena_allocator(&changes.arena))
+		tasks.submit(&server.workers, .Interactive, read_changes, changes, discard_changes)
+	}
+	if !intake.is_checking && intake.must_verify {
+		intake.is_checking = true
 		intake.must_verify = false
 		intake.verified = time.tick_now()
+		changes := new_changes(server)
+		changes.verifies = true
+		changes.after = intake.batches
 		changes.libraries = time.tick_since(intake.libraries) >= VERIFY_LIBRARIES
 		if changes.libraries {
 			intake.libraries = intake.verified
 		}
+		tasks.submit(&server.workers, .Background, read_changes, changes, discard_changes)
 	}
+}
+
+@(private = "file")
+new_changes :: proc(server: ^Server) -> ^Changes {
+	changes := new(Changes, server.allocator)
 	changes.server = server
 	changes.root = files.retain(server.state.root)
 	changes.settings = workspace.retain_settings(server.state.settings)
-	changes.covers = intake.reported
-	changes.pending = files.take_pending(&server.store, virtual.arena_allocator(&changes.arena))
-	lane := tasks.Lane.Background if changes.verifies && !files.has_pending(&server.store) else tasks.Lane.Interactive
-	tasks.submit(&server.workers, lane, read_changes, changes, discard_changes)
+	changes.walk.watcher = server.intake.watcher
+	return changes
 }
 
 @(private = "file")
@@ -255,10 +268,18 @@ apply_changes :: proc(data: rawptr, owner: ^service.Owner) {
 	server := changes.server
 	state := &server.state
 	intake := &server.intake
-	intake.is_reading = false
+	if changes.verifies {
+		intake.is_checking = false
+		if changes.after != intake.batches {
+			intake.must_verify = true
+			return
+		}
+	} else {
+		intake.is_reading = false
+		intake.batches += 1
+	}
 	revision_before := state.root.disk_revision
 	changed := adopt_facts(server, changes.walk.facts[:], false)
-	follow_directories(server, changes.walk.facts[:])
 
 	told := make([dynamic]string, context.temp_allocator)
 	seen := make(map[string]bool, context.temp_allocator)
@@ -290,32 +311,22 @@ apply_changes :: proc(data: rawptr, owner: ^service.Owner) {
 	if len(told) > 0 {
 		tell_files_changed(server, told[:])
 	}
-	for path in intake.saved {
-		if document := state.documents[path]; document != nil {
-			tell_document_saved(server, current_file(server, document))
+	if !changes.verifies {
+		for path in intake.saved {
+			if document := state.documents[path]; document != nil {
+				tell_document_saved(server, current_file(server, document))
+			}
+			delete(path, server.allocator)
 		}
-		delete(path, server.allocator)
+		clear(&intake.saved)
 	}
-	clear(&intake.saved)
 	if reloads {
 		reload_settings(server)
 	}
-	intake.applied = changes.covers
-	release_parked(server)
-}
-
-@(private = "file")
-follow_directories :: proc(server: ^Server, facts: []files.Fact) {
-	if !files.is_watching(server.intake.watcher) {
-		return
+	if !changes.verifies {
+		intake.applied = changes.covers
+		release_parked(server)
 	}
-	directories := make([dynamic]string, context.temp_allocator)
-	for fact in facts {
-		if fact.exists {
-			append(&directories, fact.directory)
-		}
-	}
-	files.follow(server.intake.watcher, directories[:])
 }
 
 @(private = "file")
@@ -357,6 +368,7 @@ start_scan :: proc(server: ^Server) {
 		scan.settings = workspace.retain_settings(settings)
 		scan.number = intake.scan
 		scan.directory = strings.clone(directory, virtual.arena_allocator(&scan.arena))
+		scan.walk.watcher = server.intake.watcher
 		tasks.submit(&server.workers, .Slow, scan_directory, scan, discard_scan)
 	}
 }
@@ -389,11 +401,10 @@ apply_scan :: proc(data: rawptr, owner: ^service.Owner) {
 		return
 	}
 	server.intake.scans_left -= 1
-	follow_directories(server, scan.walk.facts[:])
 	adopt_facts(server, scan.walk.facts[:], server.intake.scans_left == 0)
 	if server.intake.scans_left == 0 {
 		for path in server.intake.during_scan {
-			files.report(&server.store, path)
+			files.report(&server.store, path, true)
 		}
 		forget_reports_during_scan(server)
 	}

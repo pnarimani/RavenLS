@@ -17,7 +17,8 @@ Watcher :: struct {
 	stop:      [2]linux.Fd,
 	mutex:     sync.Mutex,
 	watched:   map[linux.Wd]string,
-	known:     map[string]bool,
+	known:     map[string]linux.Wd,
+	is_full:   bool,
 	thread:    ^threads.Thread,
 	allocator: runtime.Allocator,
 }
@@ -27,13 +28,9 @@ start_watcher :: proc(store: ^Store, directories: []string, allocator := context
 	watcher := new(Watcher, allocator)
 	watcher.store = store
 	watcher.allocator = allocator
-	roots := outermost(directories, context.temp_allocator)
-	watcher.roots = make([]string, len(roots), allocator)
-	for root, i in roots {
-		watcher.roots[i] = strings.clone(root, allocator)
-	}
+	keep_roots(watcher, directories)
 	watcher.watched = make(map[linux.Wd]string, allocator)
-	watcher.known = make(map[string]bool, allocator)
+	watcher.known = make(map[string]linux.Wd, allocator)
 	inotify, error := linux.inotify_init1({.CLOEXEC, .NONBLOCK})
 	if error != .NONE || linux.pipe2(&watcher.stop, {}) != .NONE {
 		return watcher
@@ -43,32 +40,75 @@ start_watcher :: proc(store: ^Store, directories: []string, allocator := context
 	return watcher
 }
 
-follow :: proc(watcher: ^Watcher, directories: []string) {
-	if !is_watching(watcher) {
-		return
+restart_watcher :: proc(watcher: ^Watcher, store: ^Store, directories: []string, allocator := context.allocator) -> ^Watcher {
+	if watcher == nil {
+		return start_watcher(store, directories, allocator)
 	}
 	sync.guard(&watcher.mutex)
-	for directory in directories {
-		if directory in watcher.known {
-			continue
-		}
-		path := strings.clone_to_cstring(directory, context.temp_allocator)
-		wd, error := linux.inotify_add_watch(watcher.inotify, path, EVENTS)
-		if error != .NONE {
-			continue
-		}
-		kept := strings.clone(directory, watcher.allocator)
-		if old, is_watched := watcher.watched[wd]; is_watched {
-			delete_key(&watcher.known, old)
-			delete(old, watcher.allocator)
-		}
-		watcher.watched[wd] = kept
-		watcher.known[kept] = true
+	forget_roots(watcher)
+	keep_roots(watcher, directories)
+	return watcher
+}
+
+@(private = "file")
+keep_roots :: proc(watcher: ^Watcher, directories: []string) {
+	roots := outermost(directories, context.temp_allocator)
+	watcher.roots = make([]string, len(roots), watcher.allocator)
+	for root, i in roots {
+		watcher.roots[i] = strings.clone(root, watcher.allocator)
 	}
 }
 
+@(private = "file")
+forget_roots :: proc(watcher: ^Watcher) {
+	for root in watcher.roots {
+		delete(root, watcher.allocator)
+	}
+	delete(watcher.roots, watcher.allocator)
+}
+
+@(private)
+follow :: proc(watcher: ^Watcher, directory: string) {
+	if watcher == nil || watcher.thread == nil {
+		return
+	}
+	sync.guard(&watcher.mutex)
+	path := strings.clone_to_cstring(directory, context.temp_allocator)
+	wd, error := linux.inotify_add_watch(watcher.inotify, path, EVENTS)
+	if error != .NONE {
+		if error == .ENOSPC {
+			sync.atomic_store(&watcher.is_full, true)
+		}
+		return
+	}
+	old, is_watched := watcher.watched[wd]
+	if is_watched && old == directory {
+		return
+	}
+	if is_watched {
+		forget_watch(watcher, wd)
+	}
+	if previous, is_known := watcher.known[directory]; is_known {
+		forget_watch(watcher, previous)
+	}
+	kept := strings.clone(directory, watcher.allocator)
+	watcher.watched[wd] = kept
+	watcher.known[kept] = wd
+}
+
+@(private = "file")
+forget_watch :: proc(watcher: ^Watcher, wd: linux.Wd) {
+	directory, is_watched := watcher.watched[wd]
+	if !is_watched {
+		return
+	}
+	delete_key(&watcher.watched, wd)
+	delete_key(&watcher.known, directory)
+	delete(directory, watcher.allocator)
+}
+
 is_watching :: proc(watcher: ^Watcher) -> bool {
-	return watcher != nil && watcher.thread != nil
+	return watcher != nil && watcher.thread != nil && !sync.atomic_load(&watcher.is_full)
 }
 
 stop_watcher :: proc(watcher: ^Watcher) {
@@ -89,10 +129,7 @@ stop_watcher :: proc(watcher: ^Watcher) {
 	}
 	delete(watcher.watched)
 	delete(watcher.known)
-	for root in watcher.roots {
-		delete(root, watcher.allocator)
-	}
-	delete(watcher.roots, watcher.allocator)
+	forget_roots(watcher)
 	free(watcher, watcher.allocator)
 }
 
@@ -119,6 +156,7 @@ receive_events :: proc(watcher: ^Watcher) {
 @(private = "file")
 receive_event :: proc(watcher: ^Watcher, event: ^linux.Inotify_Event) {
 	if .Q_OVERFLOW in event.mask {
+		sync.guard(&watcher.mutex)
 		for root in watcher.roots {
 			report(watcher.store, root)
 		}
@@ -132,9 +170,7 @@ receive_event :: proc(watcher: ^Watcher, event: ^linux.Inotify_Event) {
 			return
 		}
 		if .IGNORED in event.mask {
-			delete_key(&watcher.watched, event.wd)
-			delete_key(&watcher.known, known)
-			delete(known, watcher.allocator)
+			forget_watch(watcher, event.wd)
 			return
 		}
 		directory = strings.clone(known, context.temp_allocator)
@@ -147,6 +183,7 @@ receive_event :: proc(watcher: ^Watcher, event: ^linux.Inotify_Event) {
 		return
 	}
 	path := strings.concatenate({directory, "/", name}, context.temp_allocator)
+	sync.guard(&watcher.mutex)
 	if !is_hidden_below(watcher.roots, path) {
 		report(watcher.store, path)
 	}

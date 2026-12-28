@@ -128,9 +128,10 @@ ensure_listing :: proc(root: ^Root, directory: string) -> ^Listing {
 	walk: Walk
 	init_walk(&walk, allocator = context.temp_allocator)
 	list(&walk, directory)
+	listed := walk.facts[0] if len(walk.facts) > 0 else Fact{}
 	store := root.store
 	entries := make([dynamic]^Entry, context.temp_allocator)
-	for found in walk.facts[0].files {
+	for found in listed.files {
 		if index, is_open := find_entry(root.open, found.path); is_open {
 			append(&entries, retain_entry(root.open[index]))
 			continue
@@ -147,7 +148,7 @@ ensure_listing :: proc(root: ^Root, directory: string) -> ^Listing {
 			}
 		}
 	}
-	made := new_listing(store, directory, entries[:], walk.facts[0].folders, true)
+	made := new_listing(store, directory, entries[:], listed.folders, true)
 	if winner := keep_late(root.late, made); winner != made {
 		release_listing(made)
 		return winner

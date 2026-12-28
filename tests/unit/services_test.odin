@@ -18,6 +18,7 @@ import "core:strings"
 import "core:sync"
 import "core:testing"
 import "core:thread"
+import "core:time"
 
 tell :: proc(host: ^service.Host, event, detail: string) {
 	service.notify(host, "test/event", strings.concatenate({event, " ", detail}, context.temp_allocator))
@@ -465,4 +466,40 @@ stranger := service.Service {
 		tell((^service.Host)(data), "stranger", settings.target.name)
 	},
 	stop = proc(data: rawptr) {},
+}
+
+@(private = "file")
+stalling := service.Service {
+	name = "stalling",
+	start = proc(host: ^service.Host) -> rawptr {
+		work := new(Endless_Work, host.allocator)
+		work.host = host
+		service.submit(host, proc(work: ^Endless_Work, stop: ^cancellation.Token) {
+			tell(work.host, "working", "")
+			for !cancellation.is_cancelled(stop) {
+				thread.yield()
+			}
+			service.post_to_owner(work.host, proc(work: ^Endless_Work, owner: ^service.Owner) {
+				forget_work(work)
+			}, work, forget_work)
+		}, work, forget_work)
+		return nil
+	},
+	stop = proc(data: rawptr) {},
+}
+
+@(test)
+a_reported_change_does_not_wait_for_a_pass_that_verifies_the_files :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	options := service_options({stalling}, {{methods = READERS}})
+	client := connect(t, "package game\n", options)
+	defer testkit.disconnect(client)
+	expect_event(client, "working ")
+	time.sleep(2100 * time.Millisecond)
+	testkit.request_result(client, "test/readText", document_params(client, "main.odin"), string)
+
+	testkit.change_on_disk(client, "main.odin", "package changed\n")
+	content, _ := testkit.request_result(client, "test/readText", document_params(client, "main.odin"), string, timeout = 5 * time.Second)
+
+	testing.expect_value(t, content, "package changed\n")
 }

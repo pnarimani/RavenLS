@@ -86,11 +86,11 @@ file_at :: proc(search: ^Search, path: string) -> ^syntax.File {
 end :: proc(search: ^Search) {
 	made := search.edited.view.edits.made if search.edited != nil else nil
 	for world in search.worlds {
-		destroy_world(world)
+		destroy_world(world, search.ctx)
 	}
 	clear(&search.worlds)
 	if search.edited != nil {
-		destroy_world(search.edited)
+		destroy_world(search.edited, search.ctx)
 	}
 	if made != nil {
 		for _, file in made {

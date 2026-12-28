@@ -24,7 +24,8 @@ Surveyed_Package :: struct {
 list_package_files :: proc(directory: string, target: Target, allocator := context.allocator) -> []string {
 	files := make([dynamic]string, allocator)
 	canonical_directory := canonical_path(directory, context.temp_allocator)
-	for entry in read_directory(canonical_directory) {
+	listed, _ := read_directory(canonical_directory)
+	for entry in listed {
 		if is_package_file(entry.name, target) && is_file_entry(canonical_directory, entry) {
 			append(&files, path_of_entry(canonical_directory, entry, allocator))
 		}
@@ -68,7 +69,7 @@ collect_packages :: proc(search: ^Package_Search, directory, name: string) {
 		return
 	}
 	search.visited[directory] = true
-	entries := read_directory(directory)
+	entries, _ := read_directory(directory)
 	slice.sort_by(entries, proc(a, b: os.File_Info) -> bool {
 		return a.name < b.name
 	})
@@ -96,7 +97,7 @@ collect_packages :: proc(search: ^Package_Search, directory, name: string) {
 }
 
 list_directory :: proc(directory: string, excluded: []string, allocator := context.allocator) -> (files, folders: []string, exists: bool) {
-	entries := read_directory(directory)
+	entries, is_read := read_directory(directory)
 	found := make([dynamic]string, allocator)
 	inner := make([dynamic]string, allocator)
 	for entry in entries {
@@ -117,7 +118,7 @@ list_directory :: proc(directory: string, excluded: []string, allocator := conte
 	}
 	slice.sort(found[:])
 	slice.sort(inner[:])
-	return slice.unique(found[:]), slice.unique(inner[:]), true
+	return slice.unique(found[:]), slice.unique(inner[:]), is_read
 }
 
 @(private)
@@ -148,8 +149,8 @@ path_of_entry :: proc(directory: string, entry: os.File_Info, allocator := conte
 }
 
 @(private)
-read_directory :: proc(directory: string) -> []os.File_Info {
+read_directory :: proc(directory: string) -> (entries: []os.File_Info, is_read: bool) {
 	trace.count(.Lists)
-	entries, _ := os.read_all_directory_by_path(directory, context.temp_allocator)
-	return entries
+	found, error := os.read_all_directory_by_path(directory, context.temp_allocator)
+	return found, error == nil
 }

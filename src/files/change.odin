@@ -315,7 +315,7 @@ adopt_listing :: proc(change: ^Change, fact: Fact) -> (is_changed: bool) {
 				remaining[folder] = true
 			}
 			for folder in old.folders {
-				if folder not_in remaining {
+				if folder not_in remaining && workspace.directory_of(folder) == fact.directory {
 					is_changed |= remove_directory(change, folder)
 				}
 			}
@@ -344,7 +344,9 @@ remove_directory :: proc(change: ^Change, directory: string) -> (is_changed: boo
 	defer release_listing(old)
 	take_listing(change, directory)
 	for folder in old.folders {
-		remove_directory(change, folder)
+		if workspace.directory_of(folder) == directory {
+			remove_directory(change, folder)
+		}
 	}
 	kept := make([dynamic]^Entry, context.temp_allocator)
 	for entry in old.entries {

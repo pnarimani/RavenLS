@@ -61,7 +61,8 @@ create_world :: proc(view: ^snapshot.View, configuration: int, ctx: ^request.Con
 }
 
 @(private)
-destroy_world :: proc(world: ^World) {
+destroy_world :: proc(world: ^World, ctx: ^request.Context) {
+	ctx.files.was_changed ||= world.files.was_changed
 	sema.end(&world.session)
 	snapshot.end_files(&world.files)
 	sema.destroy_cache(&world.cache)
@@ -135,7 +136,7 @@ trim :: proc(search: ^Search, file: ^syntax.File) {
 	budget := world_budget(search.ctx)
 	trim_session(search.resolver, &search.load, path, budget)
 	for len(search.worlds) > MAX_WORLDS {
-		destroy_world(search.worlds[0])
+		destroy_world(search.worlds[0], search.ctx)
 		ordered_remove(&search.worlds, 0)
 	}
 	for world in search.worlds {
@@ -146,7 +147,7 @@ trim :: proc(search: ^Search, file: ^syntax.File) {
 release_packages :: proc(search: ^Search) {
 	sema.trim(search.resolver, 0)
 	for world in search.worlds {
-		destroy_world(world)
+		destroy_world(world, search.ctx)
 	}
 	clear(&search.worlds)
 	search.load = {}

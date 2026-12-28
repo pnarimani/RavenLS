@@ -17,6 +17,10 @@ stamp_of :: proc(path: string) -> (stamp: Stamp, ok: bool) {
 	return {info.size, nanos / 1_000_000_000, nanos % 1_000_000_000, u64(info.inode)}, true
 }
 
+is_folder :: proc(path: string) -> bool {
+	return os.is_directory(path)
+}
+
 @(private)
 resolve_links :: proc(path: string, allocator := context.allocator) -> (resolved: string, ok: bool) {
 	handle := windows.CreateFileW(long_path(path), 0, windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE | windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, nil)

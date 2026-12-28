@@ -101,6 +101,7 @@ read :: proc(root: ^Root, path: string) -> (^syntax.File, Read_Result) {
 	if file == nil {
 		if !workspace.exists(path) {
 			report(store, path)
+			return nil, .Changed
 		}
 		return nil, .Missing
 	}

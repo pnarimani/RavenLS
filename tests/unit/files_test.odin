@@ -4,6 +4,7 @@ import "../../src/arenas"
 import "../../src/files"
 import "../../src/syntax"
 import "../../src/workspace"
+import "../testkit"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -346,4 +347,112 @@ a_directory_outside_the_scan_is_listed_on_first_use :: proc(t: ^testing.T) {
 	found := files.package_files(root, elsewhere, workspace.host_target(), context.temp_allocator)
 	testing.expect_value(t, len(found), 1)
 	testing.expect(t, files.has_pending(&disk.store), "nothing asked for the directory to be followed")
+}
+
+@(test)
+a_change_in_an_excluded_folder_that_was_imported_is_noticed :: proc(t: ^testing.T) {
+	disk: Disk
+	begin_disk(t, &disk, {"main.odin", "vendor/kit/kit.odin"})
+	defer end_disk(&disk)
+	before := files.scan_now(&disk.store, {disk.directory}, {"vendor"})
+	defer files.release(before)
+	files.package_files(before, in_disk(&disk, "vendor/kit"), workspace.host_target(), context.temp_allocator)
+	old := read_text(t, &disk, before, "vendor/kit/kit.odin")
+	defer syntax.release(old)
+
+	write_in(t, &disk, "vendor/kit/kit.odin", "package renamed\n")
+	walk: files.Walk
+	files.init_walk(&walk, {disk.directory}, {"vendor"}, allocator = context.temp_allocator)
+	files.gather(&walk, before, {in_disk(&disk, "vendor/kit/kit.odin")})
+	after, changed := files.apply(before, walk.facts[:], allocator = context.temp_allocator)
+
+	testing.expect(t, after != nil && slice.contains(changed, in_disk(&disk, "vendor/kit/kit.odin")), "the change was skipped")
+	if after != nil {
+		defer files.release(after)
+		new := read_text(t, &disk, after, "vendor/kit/kit.odin")
+		defer syntax.release(new)
+		testing.expect_value(t, new.text, "package renamed\n")
+	}
+}
+
+@(test)
+removing_a_link_keeps_the_folder_it_pointed_to :: proc(t: ^testing.T) {
+	disk: Disk
+	begin_disk(t, &disk, {"a/one.odin", "b/two.odin"})
+	defer end_disk(&disk)
+	testing.expect(t, testkit.create_link(in_disk(&disk, "b"), in_disk(&disk, "a/link")) == nil)
+	before := files.scan_now(&disk.store, {disk.directory})
+	defer files.release(before)
+
+	testing.expect_value(t, os.remove(in_disk(&disk, "a/link")), nil)
+	after, changed := change_on(&disk, before, {"a/link"})
+
+	if after != nil {
+		defer files.release(after)
+		kept := files.listing(after, in_disk(&disk, "b"))
+		testing.expect(t, kept != nil && kept.is_listed, "the folder that still exists was dropped")
+	}
+	testing.expect(t, !slice.contains(changed, in_disk(&disk, "b/two.odin")))
+}
+
+@(test)
+a_file_that_vanished_unnoticed_counts_as_changed :: proc(t: ^testing.T) {
+	disk: Disk
+	begin_disk(t, &disk, {"a.odin"})
+	defer end_disk(&disk)
+	root := files.scan_now(&disk.store, {disk.directory})
+	defer files.release(root)
+
+	testing.expect_value(t, os.remove(in_disk(&disk, "a.odin")), nil)
+	file, result := files.read(root, in_disk(&disk, "a.odin"))
+
+	testing.expect(t, file == nil)
+	testing.expect_value(t, result, files.Read_Result.Changed)
+}
+
+@(test)
+verifying_notices_an_imported_folder_that_appears_later :: proc(t: ^testing.T) {
+	disk: Disk
+	begin_disk(t, &disk, {"project/main.odin"})
+	defer end_disk(&disk)
+	project := in_disk(&disk, "project")
+	before := files.scan_now(&disk.store, {project})
+	defer files.release(before)
+	shared := in_disk(&disk, "shared")
+	testing.expect_value(t, len(files.package_files(before, shared, workspace.host_target(), context.temp_allocator)), 0)
+
+	write_in(t, &disk, "shared/shared.odin", "package shared\n")
+	walk: files.Walk
+	files.init_walk(&walk, {project}, allocator = context.temp_allocator)
+	files.verify(&walk, before)
+	after, _ := files.apply(before, walk.facts[:], allocator = context.temp_allocator)
+
+	testing.expect(t, after != nil, "the folder was never looked at again")
+	if after != nil {
+		defer files.release(after)
+		testing.expect_value(t, len(files.package_files(after, shared, workspace.host_target(), context.temp_allocator)), 1)
+	}
+}
+
+@(test)
+a_folder_that_cannot_be_read_keeps_what_was_known :: proc(t: ^testing.T) {
+	when ODIN_OS != .Windows {
+		disk: Disk
+		begin_disk(t, &disk, {"a/one.odin"})
+		defer end_disk(&disk)
+		before := files.scan_now(&disk.store, {disk.directory})
+		defer files.release(before)
+		folder := in_disk(&disk, "a")
+
+		testing.expect_value(t, os.change_mode(folder, {}), nil)
+		after, changed := change_on(&disk, before, {"a"})
+		testing.expect_value(t, os.change_mode(folder, {.Read_User, .Write_User, .Execute_User}), nil)
+
+		testing.expect_value(t, len(changed), 0)
+		current := after if after != nil else before
+		testing.expect_value(t, len(files.listing(current, folder).entries), 1)
+		if after != nil {
+			files.release(after)
+		}
+	}
 }
