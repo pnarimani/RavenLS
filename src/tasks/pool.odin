@@ -76,6 +76,21 @@ submit :: proc(pool: ^Pool, lane: Lane, run: proc(data: rawptr), data: rawptr, d
 	sync.signal(&pool.wake)
 }
 
+remove :: proc(pool: ^Pool, data: rawptr) -> (is_removed: bool) {
+	sync.guard(&pool.mutex)
+	for &lane in pool.waiting {
+		for _ in 0 ..< queue.len(lane) {
+			task := queue.pop_front(&lane)
+			if task.data == data {
+				is_removed = true
+			} else {
+				queue.push_back(&lane, task)
+			}
+		}
+	}
+	return
+}
+
 @(private = "file")
 enqueue :: proc(pool: ^Pool, lane: Lane, task: Task) -> bool {
 	sync.guard(&pool.mutex)

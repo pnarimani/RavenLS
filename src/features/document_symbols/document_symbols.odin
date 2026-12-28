@@ -15,7 +15,7 @@ FEATURE := request.Feature {
 }
 
 @(private)
-METHODS := []request.Method{request.method("textDocument/documentSymbol", answer_symbols)}
+METHODS := []request.Method{request.method("textDocument/documentSymbol", answer_symbols, replaces = true)}
 
 @(private)
 Symbols :: [dynamic]lsp.Document_Symbol

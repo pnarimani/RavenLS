@@ -57,6 +57,7 @@ read_frames :: proc(reading: ^Reading) {
 	for {
 		length := lsp.read_frame_header(reader) or_break
 		trace.zone("server: read message")
+		wait_for_room(&server.inbox)
 		arena := arenas.acquire(&server.messages)
 		body, _ := make([]byte, length, virtual.arena_allocator(arena))
 		if !lsp.read_frame_body(reader, body) {
@@ -82,9 +83,7 @@ write_frame :: proc(data: rawptr, body: string) {
 	}
 	buffer: [64]byte
 	header := lsp.write_frame_header(buffer[:], len(body))
-	_, header_error := os.write_string(os.stdout, header)
-	_, body_error := os.write_string(os.stdout, body)
-	if header_error != nil || body_error != nil {
+	if !write_to_standard_output(string(header), body) {
 		output.is_closed = true
 		close_inbox(&output.server.inbox)
 	}

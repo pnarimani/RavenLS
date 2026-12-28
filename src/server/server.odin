@@ -3,7 +3,6 @@ package server
 import "../arenas"
 import "../files"
 import "../index"
-import "../lsp"
 import "../machine"
 import "../request"
 import "../sema"
@@ -15,7 +14,6 @@ import "../trace"
 import "base:runtime"
 import "core:mem/virtual"
 import "core:slice"
-import "core:sync"
 
 VERSION :: "0.1.0"
 
@@ -57,9 +55,9 @@ Server :: struct {
 	services:           []Running_Service,
 	workers:            tasks.Pool,
 	inbox:              Inbox,
-	output_mutex:       sync.Mutex,
+	outbox:             Outbox,
 	running:            Running_Requests,
-	turns:              [request.Turn]Line,
+	turns:              Lines,
 	waiting_for_index:  [dynamic]^Job,
 	waiting_for_verify: [dynamic]^Job,
 	results:            request.Token_Results,
@@ -86,10 +84,9 @@ start :: proc(options: Options, allocator := context.allocator) -> ^Server {
 	start_watching(server)
 	tasks.start(&server.workers, options.worker_count)
 	init_inbox(&server.inbox)
+	start_writer(server)
 	server.running.jobs = make([dynamic]^Job)
-	for &line in server.turns {
-		line.waiting = make([dynamic]^Job)
-	}
+	init_lines(&server.turns)
 	request.init_token_results(&server.results)
 	init_state(server)
 	init_intake(server)
@@ -101,6 +98,7 @@ start :: proc(options: Options, allocator := context.allocator) -> ^Server {
 }
 
 post :: proc(server: ^Server, body: string) {
+	wait_for_room(&server.inbox)
 	arena := arenas.acquire(&server.messages)
 	content := make([]byte, len(body), virtual.arena_allocator(arena))
 	copy(content, body)
@@ -114,6 +112,7 @@ stop :: proc(server: ^Server) -> (exit_code: int) {
 
 wait :: proc(server: ^Server) -> (exit_code: int) {
 	threads.join(server.owner)
+	finish_writing(server)
 	return server.state.exit_code
 }
 
@@ -124,12 +123,11 @@ destroy :: proc(server: ^Server) {
 	server.intake.watcher = nil
 	discard_waiting(server)
 	destroy_inbox(&server.inbox)
+	destroy_outbox(server)
 	delete(server.running.jobs)
 	delete(server.waiting_for_index)
 	delete(server.waiting_for_verify)
-	for line in server.turns {
-		delete(line.waiting)
-	}
+	destroy_lines(&server.turns)
 	request.destroy_token_results(&server.results)
 	request.destroy_providers(server.providers)
 	delete(server.options.services)
@@ -145,16 +143,4 @@ finish :: proc(server: ^Server) -> (exit_code: int) {
 	exit_code = stop(server)
 	destroy(server)
 	return
-}
-
-@(private)
-send :: proc(server: ^Server, body: string) {
-	trace.zone("server: send")
-	sync.guard(&server.output_mutex)
-	server.options.output.write(server.options.output.data, body)
-}
-
-@(private)
-show_message :: proc(server: ^Server, type: lsp.Message_Type, message: string) {
-	send(server, lsp.encode_notification("window/showMessage", lsp.Show_Message_Params{type, message}, context.temp_allocator))
 }

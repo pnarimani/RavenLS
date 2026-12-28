@@ -4,6 +4,7 @@ import "../arenas"
 import "../format"
 import "../syntax"
 import "../trace"
+import "base:runtime"
 import "core:encoding/json"
 import "core:fmt"
 import "core:mem/virtual"
@@ -335,13 +336,42 @@ find_odin_root :: proc(configured, environment: string, allocator := context.all
 	if environment != "" && is_odin_root(environment) {
 		return alias_of(join(environment, "", allocator), allocator), ""
 	}
+	reported, is_reported := root_on_path()
+	if !is_reported {
+		return {}, strings.clone("could not find Odin: put odin on the PATH, or set ODIN_ROOT or \"odin_root\" in " + CONFIG_NAME, allocator)
+	}
+	return alias_of(join(reported, "", allocator), allocator), ""
+}
+
+@(private = "file")
+Reported_Roots :: struct {
+	mutex:   sync.Mutex,
+	by_path: map[string]string,
+}
+
+@(private = "file")
+reported_roots: Reported_Roots
+
+@(private = "file")
+root_on_path :: proc() -> (root: string, ok: bool) {
+	path := os.get_env("PATH", context.temp_allocator)
+	sync.guard(&reported_roots.mutex)
+	if known, is_known := reported_roots.by_path[path]; is_known && is_odin_root(known) {
+		return known, true
+	}
 	state, output, errors, error := os.process_exec({command = {"odin", "root"}}, context.temp_allocator)
 	_ = errors
 	reported := strings.trim_space(string(output))
 	if error != nil || !state.success || !is_odin_root(reported) {
-		return {}, strings.clone("could not find Odin: put odin on the PATH, or set ODIN_ROOT or \"odin_root\" in " + CONFIG_NAME, allocator)
+		return
 	}
-	return alias_of(join(reported, "", allocator), allocator), ""
+	forever := runtime.heap_allocator()
+	if reported_roots.by_path == nil {
+		reported_roots.by_path = make(map[string]string, forever)
+	}
+	root = strings.clone(reported, forever)
+	reported_roots.by_path[strings.clone(path, forever)] = root
+	return root, true
 }
 
 @(private)

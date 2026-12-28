@@ -69,6 +69,8 @@ Changes :: struct {
 	after:     int,
 	number:    int,
 	libraries: bool,
+	next:      ^files.Root,
+	changed:   []string,
 }
 
 @(private)
@@ -166,7 +168,7 @@ report_from_client :: proc(server: ^Server, path: string) {
 
 @(private)
 wait_for_changes :: proc(server: ^Server, job: ^Job) -> bool {
-	if server.intake.reported == server.intake.applied {
+	if server.intake.reported == server.intake.applied && !is_loading_settings(&server.state) {
 		return false
 	}
 	append(&server.intake.parked, Parked{job, server.intake.reported})
@@ -174,8 +176,22 @@ wait_for_changes :: proc(server: ^Server, job: ^Job) -> bool {
 }
 
 @(private)
+leave_intake :: proc(server: ^Server, job: ^Job) -> bool {
+	for parked, i in server.intake.parked {
+		if parked.job == job {
+			ordered_remove(&server.intake.parked, i)
+			return true
+		}
+	}
+	return false
+}
+
+@(private)
 release_parked :: proc(server: ^Server) {
 	intake := &server.intake
+	if is_loading_settings(&server.state) && server.state.phase == .Running {
+		return
+	}
 	released := 0
 	for waiting in intake.parked {
 		if waiting.needs > intake.applied {
@@ -256,6 +272,7 @@ read_changes :: proc(data: rawptr) {
 	if changes.verifies {
 		files.verify(&changes.walk, changes.root, changes.libraries)
 	}
+	changes.next, changes.changed = files.apply(changes.root, changes.walk.facts[:], false, allocator)
 	deliver(&server.inbox, {call = {apply_changes, discard_changes, changes}})
 }
 
@@ -263,6 +280,9 @@ read_changes :: proc(data: rawptr) {
 discard_changes :: proc(data: rawptr) {
 	changes := (^Changes)(data)
 	files.release(changes.root)
+	if changes.next != nil {
+		files.release(changes.next)
+	}
 	workspace.release_settings(changes.settings)
 	virtual.arena_destroy(&changes.arena)
 	free(changes, changes.server.allocator)
@@ -289,7 +309,14 @@ apply_changes :: proc(data: rawptr, owner: ^service.Owner) {
 		intake.batches += 1
 	}
 	revision_before := state.root.disk_revision
-	changed := adopt_facts(server, changes.walk.facts[:], false)
+	changed := changes.changed
+	is_same_disk := changes.next == nil && state.root.disk_revision == changes.root.disk_revision
+	if state.root != changes.root && !is_same_disk {
+		changed = adopt_facts(server, changes.walk.facts[:], false)
+	} else if changes.next != nil {
+		adopt_root(server, changes.next)
+		changes.next = nil
+	}
 
 	told := make([dynamic]string, context.temp_allocator)
 	seen := make(map[string]bool, context.temp_allocator)
@@ -298,13 +325,9 @@ apply_changes :: proc(data: rawptr, owner: ^service.Owner) {
 		append(&told, path)
 	}
 	if intake.scans_left > 0 {
-		for path in changes.paths {
-			append(&intake.during_scan, strings.clone(path, server.allocator))
-		}
-	}
-	if intake.scans_left > 0 {
 		for path, i in changes.paths {
-			if (strings.has_suffix(path, ".odin") || changes.folders[i]) && path not_in seen {
+			append(&intake.during_scan, strings.clone(path, server.allocator))
+			if (strings.has_suffix(path, ".odin") || changes.folders[i] && !is_hidden_in_project(state.settings, path)) && path not_in seen {
 				seen[path] = true
 				append(&told, path)
 			}
@@ -342,7 +365,7 @@ apply_changes :: proc(data: rawptr, owner: ^service.Owner) {
 		tell_disk_advanced(server)
 	}
 	if reloads {
-		reload_settings(server)
+		request_settings(server)
 	}
 	if changes.verifies {
 		resume_verified(server, changes.number)
@@ -367,11 +390,16 @@ adopt_facts :: proc(server: ^Server, facts: []files.Fact, marks_scanned: bool) -
 	state := &server.state
 	next, changed := files.apply(state.root, facts, marks_scanned, context.temp_allocator)
 	if next != nil {
-		files.release(state.root)
-		state.root = next
-		drop_view(state)
+		adopt_root(server, next)
 	}
 	return changed
+}
+
+@(private = "file")
+adopt_root :: proc(server: ^Server, next: ^files.Root) {
+	files.release(server.state.root)
+	server.state.root = next
+	drop_view(&server.state)
 }
 
 @(private)

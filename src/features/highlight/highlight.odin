@@ -14,7 +14,7 @@ FEATURE := request.Feature {
 }
 
 @(private = "file")
-METHODS := []request.Method{request.method("textDocument/documentHighlight", find_highlights, follows = .Cursor)}
+METHODS := []request.Method{request.method("textDocument/documentHighlight", find_highlights, follows = .Cursor, replaces = true)}
 
 @(private = "file")
 Answer :: struct {
