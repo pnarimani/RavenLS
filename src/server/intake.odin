@@ -227,8 +227,9 @@ read_changes :: proc(data: rawptr) {
 	for path, i in changes.paths {
 		if !strings.has_suffix(path, ".odin") {
 			trace.count(.Stats)
-			changes.folders[i] = os.is_directory(path)
-			changes.exists[i] = changes.folders[i] || os.exists(path)
+			info, error := os.stat(path, context.temp_allocator)
+			changes.exists[i] = error == nil
+			changes.folders[i] = error == nil && info.type == .Directory
 		}
 	}
 	if changes.verifies {

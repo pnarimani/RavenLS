@@ -56,6 +56,7 @@ scan :: proc(walk: ^Walk, directory: string) {
 gather :: proc(walk: ^Walk, root: ^Root, paths: []string, rewritten: []bool = nil) -> (found: []string) {
 	trace.zone("files: gather changes")
 	canonical := make(map[string]string, context.temp_allocator)
+	parents := make(map[string]bool, context.temp_allocator)
 	found = make([]string, len(paths), walk.facts.allocator)
 	for given, i in paths {
 		path := workspace.canonical_path_of_change(&canonical, given, context.temp_allocator)
@@ -71,6 +72,10 @@ gather :: proc(walk: ^Walk, root: ^Root, paths: []string, rewritten: []bool = ni
 		} else if listing(root, path) != nil {
 			note_removed(walk, path)
 		}
+		if parent in parents {
+			continue
+		}
+		parents[parent] = true
 		if listing(root, parent) == nil && !is_in_roots(walk, parent) || is_skipped(walk, parent) {
 			continue
 		}

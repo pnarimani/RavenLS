@@ -309,9 +309,15 @@ adopt_listing :: proc(change: ^Change, fact: Fact) -> (is_changed: bool) {
 				append(&change.changed, strings.clone(entry.path, change.changed.allocator))
 			}
 		}
-		for folder in old.folders {
-			if !slice.contains(fact.folders, folder) {
-				is_changed |= remove_directory(change, folder)
+		if !slice.equal(old.folders, fact.folders) {
+			remaining := make(map[string]bool, len(fact.folders), context.temp_allocator)
+			for folder in fact.folders {
+				remaining[folder] = true
+			}
+			for folder in old.folders {
+				if folder not_in remaining {
+					is_changed |= remove_directory(change, folder)
+				}
 			}
 		}
 	}
