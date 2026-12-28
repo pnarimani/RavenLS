@@ -18,7 +18,12 @@ Build :: struct {
 	host:             ^service.Host,
 	settings:         ^workspace.Settings,
 	carried:          ^index.Snapshot,
+	candidates:       map[string]string,
 	kept:             map[string]bool,
+	described:        map[string]string,
+	wants_partial:    bool,
+	partial:          ^index.Snapshot,
+	next:             ^index.Snapshot,
 	token:            cancellation.Token,
 	reader:           workspace.Bulk_Reader,
 	arena:            virtual.Arena,
@@ -60,9 +65,18 @@ start_build :: proc(indexing: ^Indexing) -> ^Build {
 	build.host = indexing.host
 	build.settings = workspace.retain_settings(indexing.settings)
 	build.reference_count = 2
+	allocator := virtual.arena_allocator(&build.arena)
+	build.candidates = make(map[string]string, allocator)
+	build.kept = make(map[string]bool, allocator)
+	build.described = make(map[string]string, allocator)
+	build.wants_partial = indexing.current == nil
 	if indexing.current != nil && indexing.built != nil {
-		build.kept = index.kept_groups(indexing.built, build.settings, virtual.arena_allocator(&build.arena))
-		if len(build.kept) > 0 {
+		for group in index.kept_groups(indexing.built, build.settings, context.temp_allocator) {
+			if description, is_described := indexing.described[group]; is_described {
+				build.candidates[strings.clone(group, allocator)] = strings.clone(description, allocator)
+			}
+		}
+		if len(build.candidates) > 0 {
 			build.carried = index.retain(indexing.current)
 		}
 	}
@@ -87,8 +101,10 @@ release_build :: proc(build: ^Build) {
 	delete(build.loaded)
 	workspace.destroy_bulk_reader(&build.reader)
 	workspace.release_settings(build.settings)
-	if build.carried != nil {
-		index.release(build.carried)
+	for held in ([]^index.Snapshot{build.carried, build.partial, build.next}) {
+		if held != nil {
+			index.release(held)
+		}
 	}
 	virtual.arena_destroy(&build.arena)
 	free(build, build.host.allocator)
@@ -104,19 +120,11 @@ divide_work :: proc(build: ^Build, stop: ^cancellation.Token) {
 	trace.zone("indexing: divide work")
 	defer release_build(build)
 	allocator := virtual.arena_allocator(&build.arena)
-	collections := make([dynamic]workspace.Collection, context.temp_allocator)
-	for collection in build.settings.collections {
-		if index.group_of(build.settings, collection.path, false) not_in build.kept {
-			append(&collections, collection)
-		}
-	}
-	sources := index.find_sources(build.settings, collections[:], stop, allocator)
+	sources := index.find_sources(build.settings, build.settings.collections, stop, allocator)
 	if is_stopped(build, stop) {
 		return
 	}
-	if build.host.cache_directory != "" {
-		sources = load_cached(build, sources, allocator)
-	}
+	sources = take_known_groups(build, sources, allocator)
 	found, workspace_chunks := index.divide_sources(sources, context.temp_allocator)
 	build.workspace_chunks = workspace_chunks
 	build.chunks = make([]Chunk, len(found), allocator)
@@ -126,7 +134,7 @@ divide_work :: proc(build: ^Build, stop: ^cancellation.Token) {
 	build.left = len(build.chunks)
 	build.workspace_left = build.workspace_chunks
 	if len(build.chunks) == 0 {
-		post(build, publish_everything)
+		finish_build(build)
 		return
 	}
 	sync.atomic_add(&build.reference_count, len(build.chunks))
@@ -136,7 +144,7 @@ divide_work :: proc(build: ^Build, stop: ^cancellation.Token) {
 }
 
 @(private = "file")
-load_cached :: proc(build: ^Build, sources: []index.Source, allocator: runtime.Allocator) -> []index.Source {
+take_known_groups :: proc(build: ^Build, sources: []index.Source, allocator: runtime.Allocator) -> []index.Source {
 	build.loaded = make([dynamic]^index.Segment, build.host.allocator)
 	left := make([dynamic]index.Source, 0, len(sources), allocator)
 	to_store := make([dynamic]Stored_Group, allocator)
@@ -153,12 +161,19 @@ load_cached :: proc(build: ^Build, sources: []index.Source, allocator: runtime.A
 			continue
 		}
 		description := index.describe_group(build.settings, group, grouped, allocator)
-		if segments, is_cached := index.load_group(build.host.index_pool, build.host.cache_directory, group, description, context.temp_allocator); is_cached {
-			append(&build.loaded, ..segments)
+		build.described[group] = string(description)
+		if build.candidates[group] == string(description) {
+			build.kept[group] = true
 			continue
 		}
+		if build.host.cache_directory != "" {
+			if segments, is_cached := index.load_group(build.host.index_pool, build.host.cache_directory, group, description, context.temp_allocator); is_cached {
+				append(&build.loaded, ..segments)
+				continue
+			}
+			append(&to_store, Stored_Group{group, description})
+		}
 		append(&left, ..grouped)
-		append(&to_store, Stored_Group{group, description})
 	}
 	build.to_store = to_store[:]
 	return left[:]
@@ -221,10 +236,19 @@ read_chunk :: proc(chunk: ^Chunk, stop: ^cancellation.Token) {
 	is_workspace_read := is_in_workspace && sync.atomic_sub(&build.workspace_left, 1) == 1
 	is_everything_read := sync.atomic_sub(&build.left, 1) == 1
 	if is_everything_read {
-		post(build, publish_everything)
-	} else if is_workspace_read {
+		finish_build(build)
+	} else if is_workspace_read && build.wants_partial {
+		build.partial = create_snapshot(build, build.chunks[:build.workspace_chunks])
+		index.prepare(build.partial)
 		post(build, publish_workspace)
 	}
+}
+
+@(private = "file")
+finish_build :: proc(build: ^Build) {
+	build.next = create_snapshot(build, build.chunks)
+	index.prepare(build.next)
+	post(build, publish_everything)
 }
 
 @(private = "file")
@@ -239,7 +263,9 @@ publish_workspace :: proc(build: ^Build, owner: ^service.Owner) {
 	defer release_build(build)
 	indexing := build.indexing
 	if indexing.build == build && indexing.current == nil {
-		replace_index(indexing, owner, create_snapshot(build, build.chunks[:build.workspace_chunks]))
+		next := build.partial
+		build.partial = nil
+		replace_index(indexing, owner, next)
 	}
 }
 
@@ -262,7 +288,13 @@ publish_everything :: proc(build: ^Build, owner: ^service.Owner) {
 	for group in build.kept {
 		indexing.kept[strings.clone(group, build.host.allocator)] = true
 	}
-	next := create_snapshot(build, build.chunks)
+	forget_described(indexing)
+	indexing.described = make(map[string]string, build.host.allocator)
+	for group, description in build.described {
+		indexing.described[strings.clone(group, build.host.allocator)] = strings.clone(description, build.host.allocator)
+	}
+	next := build.next
+	build.next = nil
 	cover_if_idle(indexing, owner, next)
 	replace_index(indexing, owner, next)
 	release_build(build)

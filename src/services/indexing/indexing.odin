@@ -27,6 +27,7 @@ Indexing :: struct {
 	settings:    ^workspace.Settings,
 	built:       ^workspace.Settings,
 	kept:        map[string]bool,
+	described:   map[string]string,
 	build:       ^Build,
 	current:     ^index.Snapshot,
 	pending:     map[string]^syntax.File,
@@ -59,6 +60,7 @@ stop :: proc(data: rawptr) {
 		workspace.release_settings(indexing.built)
 	}
 	forget_kept(indexing)
+	forget_described(indexing)
 	free(indexing, indexing.host.allocator)
 }
 
@@ -197,10 +199,20 @@ forget_kept :: proc(indexing: ^Indexing) {
 }
 
 @(private)
+forget_described :: proc(indexing: ^Indexing) {
+	for group, description in indexing.described {
+		delete(group, indexing.host.allocator)
+		delete(description, indexing.host.allocator)
+	}
+	delete(indexing.described)
+	indexing.described = nil
+}
+
+@(private)
 is_carried :: proc(indexing: ^Indexing, path: string) -> bool {
 	build := indexing.build
-	kept := build.kept if build != nil else indexing.kept
-	return len(kept) > 0 && index.group_of(indexing.settings, workspace.directory_of(path), false) in kept
+	group := index.group_of(indexing.settings, workspace.directory_of(path), false)
+	return group in build.candidates if build != nil else group in indexing.kept
 }
 
 @(private = "file")

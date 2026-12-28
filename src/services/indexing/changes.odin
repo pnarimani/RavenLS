@@ -9,6 +9,7 @@ import "../../trace"
 import "../../workspace"
 import "core:mem/virtual"
 import "core:os"
+import "core:slice"
 import "core:strings"
 import "core:sync"
 
@@ -41,6 +42,7 @@ Update_Job :: struct {
 Target :: struct {
 	path:  string,
 	place: index.Place,
+	open:  ^syntax.File,
 }
 
 @(private = "file")
@@ -78,18 +80,26 @@ take_pending :: proc(indexing: ^Indexing) -> (taken: map[string]^syntax.File) {
 		return
 	}
 	taken = make(map[string]^syntax.File, indexing.host.allocator)
-	paths := make([dynamic]string, 0, MAX_PATHS_IN_UPDATE, context.temp_allocator)
+	paths := make([dynamic]string, 0, len(indexing.pending), context.temp_allocator)
 	for path in indexing.pending {
 		append(&paths, path)
-		if len(paths) == MAX_PATHS_IN_UPDATE {
-			break
-		}
 	}
-	for path in paths {
+	slice.sort_by(paths[:], is_before)
+	past := MAX_PATHS_IN_UPDATE
+	for past < len(paths) && workspace.directory_of(paths[past]) == workspace.directory_of(paths[past - 1]) {
+		past += 1
+	}
+	for path in paths[:past] {
 		kept, file := delete_key(&indexing.pending, path)
 		taken[kept] = file
 	}
 	return
+}
+
+@(private = "file")
+is_before :: proc(a, b: string) -> bool {
+	first, second := workspace.directory_of(a), workspace.directory_of(b)
+	return first < second || first == second && a < b
 }
 
 @(private = "file")
@@ -122,7 +132,9 @@ release_job :: proc(job: ^Update_Job) {
 	}
 	delete(job.pending)
 	files.release(job.root)
-	index.release(job.base)
+	if job.base != nil {
+		index.release(job.base)
+	}
 	workspace.release_settings(job.settings)
 	virtual.arena_destroy(&job.arena)
 	free(job, allocator)
@@ -133,7 +145,6 @@ Change_Reading :: struct {
 	job:     ^Update_Job,
 	visited: map[string]bool,
 	paths:   [dynamic]string,
-	drafts:  [dynamic]index.Draft,
 	targets: [dynamic]Target,
 }
 
@@ -144,7 +155,6 @@ read_changes :: proc(job: ^Update_Job, stop: ^cancellation.Token) {
 		job     = job,
 		visited = make(map[string]bool, context.temp_allocator),
 		paths   = make([dynamic]string, job.host.allocator),
-		drafts  = make([dynamic]index.Draft, context.temp_allocator),
 		targets = make([dynamic]Target, virtual.arena_allocator(&job.arena)),
 	}
 	directories := make([dynamic]string, context.temp_allocator)
@@ -156,7 +166,7 @@ read_changes :: proc(job: ^Update_Job, stop: ^cancellation.Token) {
 		case file != nil:
 			change(&reading, path)
 			if os.is_absolute_path(path) {
-				add_draft(&reading, file, place_of(job, path, workspace.directory_of(path)) or_else index.Place{directory = workspace.directory_of(path), is_in_workspace = true, is_outside = true})
+				add_target(&reading, place_of(job, path, workspace.directory_of(path)) or_else index.Place{directory = workspace.directory_of(path), is_in_workspace = true, is_outside = true}, file)
 			}
 		case strings.has_suffix(path, ".odin"):
 			read_again(&reading, path, workspace.directory_of(path))
@@ -171,30 +181,34 @@ read_changes :: proc(job: ^Update_Job, stop: ^cancellation.Token) {
 		return
 	}
 	if len(reading.targets) > FILES_IN_PART {
-		read_in_parts(job, reading.targets[:], reading.drafts[:])
+		read_in_parts(job, reading.targets[:])
 		return
 	}
-	read_targets(job, reading.targets[:], &reading.drafts)
+	drafts := make([dynamic]index.Draft, 0, len(reading.targets), context.temp_allocator)
+	read_targets(job, reading.targets[:], &drafts)
 	if len(job.paths) > 0 {
-		job.update = index.plan_update(job.host.index_pool, job.base, job.paths, reading.drafts[:], job.host.allocator)
+		job.update = index.plan_update(job.host.index_pool, job.base, job.paths, drafts[:], job.host.allocator)
 	}
 	finish_update(job)
 }
 
 @(private = "file")
-read_in_parts :: proc(job: ^Update_Job, targets: []Target, open: []index.Draft) {
+read_in_parts :: proc(job: ^Update_Job, targets: []Target) {
 	allocator := virtual.arena_allocator(&job.arena)
-	count := (len(targets) + FILES_IN_PART - 1) / FILES_IN_PART
-	job.parts = make([]Part, count, allocator)
-	job.segments = make([]^index.Segment, count + 1, allocator)
-	if len(open) > 0 {
-		job.segments[count] = index.patch_of(job.host.index_pool, job.base, job.paths, open)
+	slice.sort_by(targets, proc(a, b: Target) -> bool {
+		return a.place.directory < b.place.directory || a.place.directory == b.place.directory && a.path < b.path
+	})
+	parts := make([dynamic]Part, allocator)
+	first := 0
+	for i in 1 ..= len(targets) {
+		if i == len(targets) || i - first >= FILES_IN_PART && targets[i].place.directory != targets[i - 1].place.directory {
+			append(&parts, Part{job = job, targets = targets[first:i], number = len(parts)})
+			first = i
+		}
 	}
-	for &part, i in job.parts {
-		first := i * FILES_IN_PART
-		part = {job, targets[first:min(first + FILES_IN_PART, len(targets))], i, false}
-	}
-	job.unread = count
+	job.parts = parts[:]
+	job.segments = make([]^index.Segment, len(parts), allocator)
+	job.unread = len(parts)
 	for &part in job.parts {
 		service.submit(job.host, read_part, &part, discard_part, .Requested)
 	}
@@ -259,6 +273,10 @@ read_targets :: proc(job: ^Update_Job, targets: []Target, drafts: ^[dynamic]inde
 		drafts: ^[dynamic]index.Draft,
 	}
 	for target in targets {
+		if target.open != nil {
+			append(drafts, index.draft_file(target.open, target.place, job.settings, context.temp_allocator))
+			continue
+		}
 		placed := Placed{job, target.place, drafts}
 		workspace.visit_in_bulk(&reader, target.path, &placed, proc(file: ^syntax.File, placed: ^Placed) {
 			append(placed.drafts, index.draft_file(file, placed.place, placed.job.settings, context.temp_allocator))
@@ -276,6 +294,8 @@ publish_update :: proc(job: ^Update_Job, owner: ^service.Owner) {
 		return
 	}
 	indexing.is_updating = false
+	service.submit(job.host, release_base, job.base, discard_base)
+	job.base = nil
 	for path in job.left {
 		if path not_in indexing.pending {
 			remember(indexing, path, nil)
@@ -309,6 +329,16 @@ take_back :: proc(indexing: ^Indexing, owner: ^service.Owner, job: ^Update_Job) 
 }
 
 @(private = "file")
+release_base :: proc(base: ^index.Snapshot, stop: ^cancellation.Token) {
+	index.release(base)
+}
+
+@(private = "file")
+discard_base :: proc(base: ^index.Snapshot) {
+	index.release(base)
+}
+
+@(private = "file")
 change :: proc(reading: ^Change_Reading, path: string) {
 	kept := strings.clone(path, reading.job.host.allocator)
 	reading.visited[kept] = true
@@ -316,8 +346,13 @@ change :: proc(reading: ^Change_Reading, path: string) {
 }
 
 @(private = "file")
-add_draft :: proc(reading: ^Change_Reading, file: ^syntax.File, place: index.Place) {
-	append(&reading.drafts, index.draft_file(file, place, reading.job.settings, context.temp_allocator))
+add_target :: proc(reading: ^Change_Reading, place: index.Place, open: ^syntax.File = nil) {
+	allocator := virtual.arena_allocator(&reading.job.arena)
+	owned := place
+	owned.directory = strings.clone(place.directory, allocator)
+	owned.import_path = strings.clone(place.import_path, allocator)
+	owned.link = strings.clone(place.link, allocator)
+	append(&reading.targets, Target{reading.paths[len(reading.paths) - 1], owned, open})
 }
 
 @(private = "file")
@@ -328,11 +363,7 @@ read_again :: proc(reading: ^Change_Reading, path, directory: string) {
 	if !is_indexed || strings.has_prefix(strings.trim_left(name, `/\`), ".") {
 		return
 	}
-	allocator := virtual.arena_allocator(&reading.job.arena)
-	place.directory = strings.clone(place.directory, allocator)
-	place.import_path = strings.clone(place.import_path, allocator)
-	place.link = strings.clone(place.link, allocator)
-	append(&reading.targets, Target{reading.paths[len(reading.paths) - 1], place})
+	add_target(reading, place)
 }
 
 @(private = "file")
@@ -373,14 +404,20 @@ read_directories_again :: proc(reading: ^Change_Reading, directories: []string, 
 			}
 		}
 	}
+	slice.sort_by(found[:], proc(a, b: Found_File) -> bool {
+		return is_before(a.path, b.path)
+	})
+	last_directory: string
 	for file in found {
 		if is_up_to_date(reading, file.path) {
 			continue
 		}
-		if len(reading.paths) >= MAX_PATHS_IN_UPDATE {
+		directory := workspace.directory_of(file.path)
+		if len(reading.paths) >= MAX_PATHS_IN_UPDATE && directory != last_directory {
 			append(&reading.job.left, strings.clone(file.path, reading.job.host.allocator))
 			continue
 		}
+		last_directory = directory
 		if file.directory == "" {
 			change(reading, file.path)
 		} else {

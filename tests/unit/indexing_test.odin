@@ -468,10 +468,107 @@ libraries_are_loaded_from_the_cache_until_a_file_of_theirs_changes :: proc(t: ^t
 	index_once(t, project, library, cache, "other")
 }
 
+@(private = "file")
+use_collections :: proc(fake: ^Fake_Server, project: string, collections: []workspace.Collection, check_flags: []string = nil) {
+	settings := workspace.load_settings(&fake.settings, {project})
+	defer workspace.release_settings(settings)
+	settings.collections = slice.clone(collections, context.temp_allocator)
+	settings.odin_root = ""
+	settings.check_flags = check_flags
+	indexing.SERVICE.settings_changed(fake.service, &fake.owner, settings)
+}
+
 @(test)
-settings_that_only_change_the_workspace_keep_the_libraries :: proc(t: ^testing.T) {
+a_collection_added_beside_a_nested_one_indexes_nothing_twice :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
-	project := create_project("=== main.odin\npackage main\n\nstart :: 1\n=== skipped/s.odin\npackage skipped\n\nskipped_name :: 1\n")
+	project := create_project("package main\n")
+	defer testkit.remove_directory(project)
+	library := workspace.canonical_path(create_project("=== gfx/g.odin\npackage gfx\n\nnested_name :: 1\n=== snd/s.odin\npackage snd\n\nsnd_name :: 1\n"))
+	defer testkit.remove_directory(library)
+	fake := start_fake_server()
+	defer stop_fake_server(t, fake)
+	libs := workspace.Collection{"libs", library}
+	gfx := workspace.Collection{"gfx", testkit.path_in(library, "gfx")}
+	snd := workspace.Collection{"snd", testkit.path_in(library, "snd")}
+	use_collections(fake, project, {gfx, libs})
+	run_all_work(fake)
+	testing.expect_value(t, len(index.exported(fake.latest, {name = "nested_name"})), 1)
+	use_collections(fake, project, {gfx, libs, snd})
+	run_all_work(fake)
+	testing.expect_value(t, len(index.exported(fake.latest, {name = "nested_name"})), 1)
+}
+
+@(test)
+imports_follow_a_collection_that_is_pointed_elsewhere :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project := create_project("package main\n")
+	defer testkit.remove_directory(project)
+	a := workspace.canonical_path(create_project("=== x/x.odin\npackage x\n\nimport \"b:y\"\n\nuse :: proc(v: y.T) {}\n"))
+	defer testkit.remove_directory(a)
+	b1 := workspace.canonical_path(create_project("=== y/y.odin\npackage y\n\nT :: struct {}\n"))
+	defer testkit.remove_directory(b1)
+	b2 := workspace.canonical_path(create_project("=== y/y.odin\npackage y\n\nT :: struct {}\n"))
+	defer testkit.remove_directory(b2)
+	cache := create_project("")
+	defer testkit.remove_directory(cache)
+	{
+		fake := start_fake_server()
+		defer stop_fake_server(t, fake)
+		fake.host.cache_directory = cache
+		use_collections(fake, project, {{"a", a}, {"b", b1}})
+		run_all_work(fake)
+		testing.expect_value(t, len(index.files_importing(fake.latest, testkit.path_in(b1, "y"))), 1)
+		use_collections(fake, project, {{"a", a}, {"b", b2}})
+		run_all_work(fake)
+		testing.expectf(t, len(index.files_importing(fake.latest, testkit.path_in(b2, "y"))) == 1, "carried: import still points at the old folder: %v", len(index.files_importing(fake.latest, testkit.path_in(b1, "y"))))
+	}
+	fake := start_fake_server()
+	defer stop_fake_server(t, fake)
+	fake.host.cache_directory = cache
+	use_collections(fake, project, {{"a", a}, {"b", b2}})
+	run_all_work(fake)
+	testing.expectf(t, len(index.files_importing(fake.latest, testkit.path_in(b2, "y"))) == 1, "cached: import still points at the old folder: %v", len(index.files_importing(fake.latest, testkit.path_in(b1, "y"))))
+}
+
+@(test)
+a_large_update_knows_the_types_a_package_declares_again :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project := create_project("package main\n")
+	defer testkit.remove_directory(project)
+	library := create_project("=== fmt/fmt.odin\npackage fmt\n")
+	defer testkit.remove_directory(library)
+	types_of :: proc(fake: ^Fake_Server) -> (types: map[string]int) {
+		for found in index.exported(fake.latest, {name = "take_", is_prefix = true}) {
+			types[found.type] += 1
+		}
+		return
+	}
+	fake := start_fake_server()
+	defer stop_fake_server(t, fake)
+	use_settings(fake, project, library)
+	run_all_work(fake)
+	root := workspace.canonical_path(project)
+	paths := make([dynamic]string)
+	testkit.write_file(project, "many/types.odin", "package many\n\nMaybe :: struct {}\n")
+	append(&paths, testkit.path_in(root, "many/types.odin"))
+	for i in 0 ..< 200 {
+		path := fmt.tprintf("many/file_%d.odin", i)
+		testkit.write_file(project, path, fmt.tprintf("package many\n\ntake_%d :: proc(m: Maybe) {{}}\n", i))
+		append(&paths, testkit.path_in(root, path))
+	}
+	indexing.SERVICE.files_changed(fake.service, &fake.owner, paths[:])
+	run_all_work(fake)
+	fresh := start_fake_server()
+	defer stop_fake_server(t, fresh)
+	use_settings(fresh, project, library)
+	run_all_work(fresh)
+	testing.expectf(t, len(types_of(fake)) == len(types_of(fresh)), "updated %v, fresh %v", types_of(fake), types_of(fresh))
+}
+
+@(test)
+a_library_change_survives_settings_that_change_back_at_once :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project := create_project("package main\n")
 	defer testkit.remove_directory(project)
 	library := create_project("=== fmt/fmt.odin\npackage fmt\n\nbefore :: 1\n")
 	defer testkit.remove_directory(library)
@@ -480,6 +577,50 @@ settings_that_only_change_the_workspace_keep_the_libraries :: proc(t: ^testing.T
 	use_settings(fake, project, library)
 	run_all_work(fake)
 	testkit.write_file(library, "fmt/fmt.odin", "package fmt\n\nafter :: 1\n")
+	indexing.SERVICE.files_changed(fake.service, &fake.owner, {testkit.path_in(workspace.canonical_path(library), "fmt/fmt.odin")})
+	use_settings(fake, project, library, {"-debug"})
+	run_work(fake, 0)
+	use_settings(fake, project, library)
+	run_all_work(fake)
+	testing.expect_value(t, len(index.exported(fake.latest, {name = "after"})), 1)
+	testing.expect_value(t, len(index.exported(fake.latest, {name = "before"})), 0)
+}
+
+@(test)
+a_rebuild_reads_again_a_library_that_changed_unnoticed :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project := create_project("package main\n")
+	defer testkit.remove_directory(project)
+	library := create_project("=== fmt/fmt.odin\npackage fmt\n\nbefore :: 1\n")
+	defer testkit.remove_directory(library)
+	fake := start_fake_server()
+	defer stop_fake_server(t, fake)
+	use_settings(fake, project, library)
+	run_all_work(fake)
+	testkit.write_file(library, "fmt/fmt.odin", "package fmt\n\nafter_it_changed :: 1\n")
+
+	use_settings(fake, project, library, excluded = {testkit.path_in(workspace.canonical_path(project), "skipped")})
+	run_all_work(fake)
+
+	testing.expect_value(t, len(index.exported(fake.latest, {name = "after_it_changed"})), 1)
+}
+
+@(test)
+settings_that_only_change_the_workspace_keep_the_libraries :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project := create_project("=== main.odin\npackage main\n\nstart :: 1\n=== skipped/s.odin\npackage skipped\n\nskipped_name :: 1\n")
+	defer testkit.remove_directory(project)
+	library := create_project("=== fmt/fmt.odin\npackage fmt\n\nbefore :: 1\n")
+	defer testkit.remove_directory(library)
+	source := testkit.path_in(library, "fmt/fmt.odin")
+	long_ago := time.time_add(time.now(), -time.Hour)
+	testing.expect_value(t, os.change_times(source, long_ago, long_ago), nil)
+	fake := start_fake_server()
+	defer stop_fake_server(t, fake)
+	use_settings(fake, project, library)
+	run_all_work(fake)
+	testkit.write_file(library, "fmt/fmt.odin", "package fmt\n\nafter_ :: 1\n")
+	testing.expect_value(t, os.change_times(source, long_ago, long_ago), nil)
 
 	use_settings(fake, project, library, excluded = {testkit.path_in(workspace.canonical_path(project), "skipped")})
 	run_all_work(fake)

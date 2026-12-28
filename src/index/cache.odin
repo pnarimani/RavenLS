@@ -36,10 +36,8 @@ describe_group :: proc(settings: ^workspace.Settings, group: string, sources: []
 		put_text(&out, flag)
 	}
 	for collection in settings.collections {
-		if workspace.is_inside(collection.path, group) || workspace.is_inside(group, collection.path) {
-			put_text(&out, collection.name)
-			put_text(&out, collection.path)
-		}
+		put_text(&out, collection.name)
+		put_text(&out, collection.path)
 	}
 	ordered := slice.clone(sources, context.temp_allocator)
 	slice.sort_by(ordered, proc(a, b: Source) -> bool {

@@ -8,7 +8,7 @@ import "core:strings"
 
 kept_groups :: proc(before, after: ^workspace.Settings, allocator := context.allocator) -> map[string]bool {
 	kept := make(map[string]bool, allocator)
-	if !have_same_constants(before, after) {
+	if !have_same_constants(before, after) || !slice.equal(before.collections, after.collections) {
 		return kept
 	}
 	for collection in before.collections {
@@ -16,9 +16,7 @@ kept_groups :: proc(before, after: ^workspace.Settings, allocator := context.all
 		if group == "" || group in kept || overlaps_any(group, before.roots) || overlaps_any(group, after.roots) {
 			continue
 		}
-		if slice.equal(collections_of(before, group), collections_of(after, group)) {
-			kept[strings.clone(group, allocator)] = true
-		}
+		kept[strings.clone(group, allocator)] = true
 	}
 	return kept
 }
@@ -78,18 +76,4 @@ overlaps_any :: proc(group: string, roots: []string) -> bool {
 		}
 	}
 	return false
-}
-
-@(private = "file")
-collections_of :: proc(settings: ^workspace.Settings, group: string) -> []workspace.Collection {
-	found := make([dynamic]workspace.Collection, context.temp_allocator)
-	for collection in settings.collections {
-		if workspace.is_inside(collection.path, group) || workspace.is_inside(group, collection.path) {
-			append(&found, collection)
-		}
-	}
-	slice.sort_by(found[:], proc(a, b: workspace.Collection) -> bool {
-		return a.name < b.name
-	})
-	return found[:]
 }
