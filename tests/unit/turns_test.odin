@@ -402,3 +402,65 @@ decorating_one_document_does_not_wait_for_another :: proc(t: ^testing.T) {
 	expect_text(client, held)
 	expect_text(client, same)
 }
+
+@(private = "file")
+ranged: Waiting_Line
+
+@(private = "file")
+hold_for_a_range :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> string {
+	sync.post(&ranged.holding)
+	sync.wait(&ranged.release)
+	return ctx.file.text
+}
+
+@(private = "file")
+answer_range :: proc(ctx: ^request.Context, params: lsp.Inlay_Hint_Params) -> string {
+	return ctx.file.text
+}
+
+@(test)
+a_request_for_another_range_replaces_nothing :: proc(t: ^testing.T) {
+	methods := []request.Method{request.method("test/holdAWorker", hold_for_a_range), request.method("test/range", answer_range, replaces = true)}
+	options := testkit.default_options()
+	options.features = []request.Feature{{methods = methods}}
+	options.worker_count = 2
+	client := connect(t, "package game\n", options)
+	defer testkit.disconnect(client)
+	document := document_params(client, "main.odin")
+	held: [2]i64
+	for &id in held {
+		id = testkit.send_request(client, "test/holdAWorker", document)
+		sync.wait(&ranged.holding)
+	}
+	first := lsp.Inlay_Hint_Params{document.text_document, {{0, 0}, {10, 0}}}
+	second := lsp.Inlay_Hint_Params{document.text_document, {{20, 0}, {30, 0}}}
+
+	above := testkit.send_request(client, "test/range", first)
+	below := testkit.send_request(client, "test/range", second)
+	again := testkit.send_request(client, "test/range", second)
+	expect_error(client, below, .Request_Cancelled)
+
+	sync.post(&ranged.release, len(held))
+	for id in held {
+		expect_text(client, id)
+	}
+	expect_text(client, above)
+	expect_text(client, again)
+}
+
+@(test)
+replacing_requests_that_are_just_finishing_is_safe :: proc(t: ^testing.T) {
+	methods := []request.Method{request.method("test/latestWins", echo_text, replaces = true)}
+	options := testkit.default_options()
+	options.features = []request.Feature{{methods = methods}}
+	options.worker_count = 4
+	client := connect(t, "package game\n", options)
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "main.odin", "package game\n")
+	document := document_params(client, "main.odin")
+	last: i64
+	for _ in 0 ..< 8000 {
+		last = testkit.send_request(client, "test/latestWins", document)
+	}
+	expect_text(client, last)
+}

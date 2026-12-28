@@ -22,6 +22,7 @@ Job :: struct {
 	params:     string,
 	path:       string,
 	unresolved: string,
+	uri:        string,
 	shared:     request.Shared,
 	ctx:        request.Context,
 
@@ -51,7 +52,7 @@ start_job :: proc(server: ^Server, method: request.Method, message: lsp.Message,
 	job.params = message.params
 	job.arrived = arrived
 	if method.needs_document {
-		job.path, job.unresolved = document_in(server, message.params)
+		job.uri, job.path, job.unresolved = document_in(server, message.params)
 	}
 	request.begin(&job.ctx, &job.shared, &server.state.client, snapshot.retain(current_view(server)), &server.semantics, &server.providers)
 	job.ctx.output = {server, send_from_request, change_from_request}
@@ -76,16 +77,22 @@ replace_older :: proc(server: ^Server, newer: ^Job) {
 	{
 		sync.guard(&server.running.mutex)
 		for job in server.running.jobs {
-			if job != newer && job.method.name == newer.method.name && job.path == newer.path && job.unresolved == newer.unresolved {
+			if job != newer && asks_the_same(job, newer) && (tasks.remove(&server.workers, job) || leave_intake(server, job) || leave_line(job)) {
 				append(&older, job)
 			}
 		}
 	}
 	for job in older {
-		if tasks.remove(&server.workers, job) || leave_intake(server, job) || leave_line(job) {
-			drop_replaced(job)
-		}
+		drop_replaced(job)
 	}
+}
+
+@(private = "file")
+asks_the_same :: proc(older, newer: ^Job) -> bool {
+	if older.method.name != newer.method.name || older.uri != newer.uri {
+		return false
+	}
+	return !newer.method.has_range || older.params == newer.params
 }
 
 @(private = "file")
@@ -122,7 +129,7 @@ cancel_stale :: proc(running: ^Running_Requests, path: string) {
 	trace.zone("server: cancel stale", path)
 	sync.guard(&running.mutex)
 	for job in running.jobs {
-		if job.method.stale == .Cancel_For_Any_Document || job.method.stale == .Cancel && job.path == path {
+		if job.method.stale == .Cancel_For_Any_Document || job.method.stale == .Cancel && (job.path == path || job.unresolved == path) {
 			cancel_job(job, .Content_Modified)
 		}
 	}
@@ -215,19 +222,20 @@ remove_job :: proc(running: ^Running_Requests, job: ^Job) {
 }
 
 @(private = "file")
-document_in :: proc(server: ^Server, params: string) -> (path, unresolved: string) {
+document_in :: proc(server: ^Server, params: string) -> (uri, path, unresolved: string) {
 	named: lsp.Text_Document_Params
 	if !lsp.decode(params, &named) || named.text_document.uri == "" {
 		return
 	}
-	if document := find_exact_document(server, named.text_document.uri); document != nil {
-		return strings.clone(document.path), ""
+	uri = named.text_document.uri
+	if document := find_exact_document(server, uri); document != nil {
+		return uri, strings.clone(document.path), ""
 	}
-	given, is_file := workspace.path_from_uri(named.text_document.uri)
+	given, is_file := workspace.path_from_uri(uri)
 	if !is_file || given in server.state.documents {
-		return given, ""
+		return uri, given, ""
 	}
-	return "", given
+	return uri, "", given
 }
 
 @(private = "file")
