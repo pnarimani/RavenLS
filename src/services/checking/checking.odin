@@ -29,8 +29,10 @@ SERVICE := service.Service {
 	stop             = stop,
 }
 
-TYPING_PAUSE :: 150 * time.Millisecond
-PLUGGED_IN_PAUSE :: 50 * time.Millisecond
+TYPING_PAUSE :: 300 * time.Millisecond
+LONGEST_TYPING_PAUSE :: 2 * time.Second
+PLUGGED_IN_PAUSE :: 150 * time.Millisecond
+LONGEST_PLUGGED_IN_PAUSE :: time.Second
 OPENING_PAUSE :: 20 * time.Millisecond
 PARALLEL_CHECKS :: 4
 
@@ -51,6 +53,7 @@ Checking :: struct {
 	interrupt:         cancellation.Token,
 	has_news:          cancellation.Token,
 	slots:             [PARALLEL_CHECKS]compiler.Process_Slot,
+	durations:         map[string]time.Duration,
 	help_slot:         compiler.Process_Slot,
 	elsewhere_slot:    compiler.Process_Slot,
 
@@ -83,6 +86,7 @@ start :: proc(host: ^service.Host) -> rawptr {
 	checking.host = host
 	checking.open_files = make(map[string]Open_File)
 	checking.events = make([dynamic]Event)
+	checking.durations = make(map[string]time.Duration)
 	checking.request.paths = make(map[string]bool)
 	checking.greying.wanted = make(map[string]Wanted)
 	checking.greying.constants = make(map[string]u64)
@@ -125,6 +129,10 @@ stop :: proc(data: rawptr) {
 	delete(checking.events)
 	destroy_request(checking.request)
 	destroy_greying(&checking.greying)
+	for directory in checking.durations {
+		delete(directory)
+	}
+	delete(checking.durations)
 	for _, shown in checking.open_files {
 		syntax.release(shown.file)
 	}
@@ -263,14 +271,14 @@ request_check :: proc(checking: ^Checking, view: ^snapshot.View, path: string, i
 	if is_edit {
 		interrupt(checking)
 	}
-	schedule(checking, view, typing_pause(view.settings, machine.power_now(checking.host.machine)) if is_edit else OPENING_PAUSE)
+	schedule(checking, view, typing_pause(view.settings, machine.power_now(checking.host.machine), checking.durations[os.dir(path)]) if is_edit else OPENING_PAUSE)
 }
 
-typing_pause :: proc(settings: ^workspace.Settings, power: machine.Power) -> time.Duration {
+typing_pause :: proc(settings: ^workspace.Settings, power: machine.Power, last_run := time.Duration(0)) -> time.Duration {
 	if power == .Plugged_In {
-		return settings.check_delay.plugged_in.? or_else PLUGGED_IN_PAUSE
+		return settings.check_delay.plugged_in.? or_else clamp(last_run, PLUGGED_IN_PAUSE, LONGEST_PLUGGED_IN_PAUSE)
 	}
-	return settings.check_delay.battery.? or_else TYPING_PAUSE
+	return settings.check_delay.battery.? or_else clamp(2 * last_run, TYPING_PAUSE, LONGEST_TYPING_PAUSE)
 }
 
 @(private = "file")

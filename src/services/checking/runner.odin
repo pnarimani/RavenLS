@@ -245,6 +245,7 @@ keep_interesting :: proc(runner: ^Runner, view: ^snapshot.View) {
 
 @(private = "file")
 Started :: struct {
+	duration: time.Duration,
 	run:      compiler.Run,
 	prepared: compiler.Prepared,
 	result:   Result,
@@ -302,7 +303,31 @@ prepare_check :: proc(runner: ^Runner, view: ^snapshot.View, check: compiler.Che
 run_compiler :: proc(started: ^Started) {
 	trace.name_thread("compiler")
 	trace.zone("checking: run compiler")
+	began := time.tick_now()
 	started.outcome = compiler.run_program(started.run.slot, started.prepared.program, compiler.CHECK_LIMITS, runtime.heap_allocator())
+	started.duration = time.tick_since(began)
+}
+
+@(private = "file")
+directories_of :: proc(check: compiler.Check) -> []string {
+	if check.single_file == "" {
+		return check.packages
+	}
+	directories := make([]string, 1, context.temp_allocator)
+	directories[0] = os.dir(check.single_file)
+	return directories
+}
+
+@(private = "file")
+note_duration :: proc(checking: ^Checking, check: compiler.Check, duration: time.Duration) {
+	sync.guard(&checking.mutex)
+	for directory in directories_of(check) {
+		if directory in checking.durations {
+			checking.durations[directory] = duration
+		} else {
+			checking.durations[strings.clone(directory, checking.host.allocator)] = duration
+		}
+	}
 }
 
 @(private = "file")
@@ -318,6 +343,9 @@ conclude_check :: proc(runner: ^Runner, view: ^snapshot.View, started: ^Started)
 		if !is_posted {
 			destroy_event(checking, {result = result})
 		}
+	}
+	if started.outcome.ending != .Cancelled {
+		note_duration(checking, check, started.duration)
 	}
 	performed := compiler.conclude(started.run, started.prepared, started.outcome, allocator_of(result))
 	switch performed.verdict {
