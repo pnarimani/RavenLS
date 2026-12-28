@@ -77,7 +77,7 @@ begin_edited :: proc(search: ^Search, ctx: ^request.Context, texts: Edited_Texts
 	search.texts = new(workspace.Sources)
 	workspace.init_sources(search.texts, search.pool, EDITED_BUDGET, runtime.heap_allocator())
 	search.texts.edits = {ctx.view.sources, texts.data, texts.create}
-	view.open_files = open_files[:]
+	snapshot.use_open_files(&view, open_files[:])
 	view.sources = search.texts
 	search.edited = create_world(&view, ctx.view.settings.configuration_index, ctx)
 	search.view = &search.edited.view

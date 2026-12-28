@@ -103,7 +103,8 @@ unsaved_text_decides_whether_an_open_file_has_to_be_read :: proc(t: ^testing.T) 
 	defer for file in open {
 		syntax.release(file)
 	}
-	view := snapshot.View{settings = &indexed.settings, index = indexed.snapshot, open_files = open}
+	view := snapshot.View{settings = &indexed.settings, index = indexed.snapshot}
+	snapshot.use_open_files(&view, open)
 	expect_in_view(t, &view, "cure", {"/work/game/ignored.odin inactive", "/work/main.odin", "/work/new_windows.odin inactive"}, true)
 	expect_in_view(t, &view, "heal", {"/work/game/ignored.odin inactive", "/work/game/player.odin", "/work/game/player_windows.odin inactive"}, true)
 	view.index = nil

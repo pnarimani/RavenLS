@@ -6,6 +6,7 @@ import "../workspace"
 Request_Files :: struct {
 	view:    ^View,
 	held:    [dynamic]^syntax.File,
+	by_path: map[string]^syntax.File,
 	trusted: [dynamic]Trusted_Files,
 }
 
@@ -15,7 +16,7 @@ Trusted_Files :: struct {
 }
 
 begin_files :: proc(view: ^View, allocator := context.allocator) -> Request_Files {
-	return {view, make([dynamic]^syntax.File, allocator), make([dynamic]Trusted_Files, allocator)}
+	return {view, make([dynamic]^syntax.File, allocator), make(map[string]^syntax.File, allocator), make([dynamic]Trusted_Files, allocator)}
 }
 
 drop_files :: proc(files: ^Request_Files) {
@@ -23,13 +24,16 @@ drop_files :: proc(files: ^Request_Files) {
 		workspace.return_source(files.view.sources, file)
 	}
 	clear(&files.held)
+	clear(&files.by_path)
 }
 
 end_files :: proc(files: ^Request_Files) {
 	drop_files(files)
 	delete(files.held)
+	delete(files.by_path)
 	delete(files.trusted)
 	files.held = nil
+	files.by_path = nil
 	files.trusted = nil
 }
 
@@ -45,6 +49,7 @@ hold_file :: proc(files: ^Request_Files, path: string) -> ^syntax.File {
 	}
 	if file != nil {
 		append(&files.held, file)
+		files.by_path[file.path] = file
 	}
 	return file
 }
@@ -80,12 +85,7 @@ find_held_file :: proc(files: ^Request_Files, path: string) -> ^syntax.File {
 	if file := find_open_file(files.view, path); file != nil {
 		return file
 	}
-	for file in files.held {
-		if file.path == path {
-			return file
-		}
-	}
-	return nil
+	return files.by_path[path]
 }
 
 @(private = "file")

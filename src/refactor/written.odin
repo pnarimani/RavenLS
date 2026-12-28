@@ -16,7 +16,7 @@ check_written :: proc(plan: ^Plan, session: ^sema.Session, file: ^syntax.File) {
 
 	edited := syntax.create(ctx.view.sources.pool, file.path, file.version, code, file.uri)
 	defer syntax.release(edited)
-	view.open_files = with_file(view.open_files, edited)
+	snapshot.use_open_files(view, with_file(view.open_files, edited))
 	files := new_clone(snapshot.begin_files(view))
 	defer snapshot.end_files(files)
 	after := new_clone(sema.begin(files, cache, &ctx.cancellation))
