@@ -772,7 +772,7 @@ a_change_of_many_files_never_reads_the_libraries_again :: proc(t: ^testing.T) {
 			indexing.SERVICE.files_changed(fake.service, &fake.owner, {testkit.path_in(root, "many")})
 		}
 		jobs := 0
-		for ; len(fake.submitted) > 0 && jobs < 20; jobs += 1 {
+		for ; len(fake.submitted) > 0 && jobs < 200; jobs += 1 {
 			run_work(fake, 0)
 		}
 		testing.expect_value(t, len(fake.submitted), 0)

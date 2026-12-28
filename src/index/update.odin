@@ -9,7 +9,7 @@ import "core:sync"
 Update :: struct {
 	changed_paths: []string,
 	dropped:       []^Segment,
-	added:         ^Segment,
+	added:         []^Segment,
 }
 
 @(private = "file")
@@ -40,15 +40,26 @@ plan_update :: proc(pool: ^arenas.Pool, snapshot: ^Snapshot, changed_paths: []st
 		dropped       = dropped[:],
 	}
 	if len(merged) > 0 {
-		update.added = create_segment(pool, merged[:])
-		update.added.is_patch = true
+		added := create_segment(pool, merged[:])
+		added.is_patch = true
+		update.added = slice.clone([]^Segment{added}, allocator)
 	}
 	return update
 }
 
+patch_of :: proc(pool: ^arenas.Pool, snapshot: ^Snapshot, changed_paths: []string, drafts: []Draft) -> ^Segment {
+	if len(drafts) == 0 {
+		return nil
+	}
+	learn_redeclared_names(snapshot, changed_paths, drafts)
+	segment := create_segment(pool, drafts)
+	segment.is_patch = true
+	return segment
+}
+
 release_update :: proc(update: Update) {
-	if update.added != nil {
-		release_segment(update.added)
+	for segment in update.added {
+		release_segment(segment)
 	}
 }
 
@@ -64,8 +75,8 @@ apply_update :: proc(pool: ^arenas.Pool, current: ^Snapshot, update: Update) -> 
 			append(&parts, changed)
 		}
 	}
-	if update.added != nil {
-		append(&parts, Part{segment = update.added})
+	for segment in update.added {
+		append(&parts, Part{segment = segment})
 	}
 	next := create_from_parts(pool, parts[:], sync.atomic_load(&current.revision))
 	prepare(current)

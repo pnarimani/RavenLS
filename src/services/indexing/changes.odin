@@ -7,11 +7,15 @@ import "../../service"
 import "../../syntax"
 import "../../trace"
 import "../../workspace"
+import "core:mem/virtual"
 import "core:os"
 import "core:strings"
+import "core:sync"
 
 @(private = "file")
 MAX_PATHS_IN_UPDATE :: 512
+@(private = "file")
+FILES_IN_PART :: 32
 
 @(private)
 Update_Job :: struct {
@@ -27,6 +31,24 @@ Update_Job :: struct {
 	left:     [dynamic]string,
 	revision: files.Revision,
 	is_part:  bool,
+	arena:    virtual.Arena,
+	parts:    []Part,
+	segments: []^index.Segment,
+	unread:   int,
+}
+
+@(private = "file")
+Target :: struct {
+	path:  string,
+	place: index.Place,
+}
+
+@(private = "file")
+Part :: struct {
+	job:     ^Update_Job,
+	targets: []Target,
+	number:  int,
+	is_read: bool,
 }
 
 @(private)
@@ -74,6 +96,12 @@ take_pending :: proc(indexing: ^Indexing) -> (taken: map[string]^syntax.File) {
 release_job :: proc(job: ^Update_Job) {
 	allocator := job.host.allocator
 	index.release_update(job.update)
+	delete(job.update.added, allocator)
+	for segment in job.segments {
+		if segment != nil {
+			index.release_segment(segment)
+		}
+	}
 	if job.next != nil {
 		index.release(job.next)
 	}
@@ -96,16 +124,17 @@ release_job :: proc(job: ^Update_Job) {
 	files.release(job.root)
 	index.release(job.base)
 	workspace.release_settings(job.settings)
+	virtual.arena_destroy(&job.arena)
 	free(job, allocator)
 }
 
 @(private = "file")
 Change_Reading :: struct {
 	job:     ^Update_Job,
-	reader:  workspace.Bulk_Reader,
 	visited: map[string]bool,
 	paths:   [dynamic]string,
 	drafts:  [dynamic]index.Draft,
+	targets: [dynamic]Target,
 }
 
 @(private = "file")
@@ -116,10 +145,9 @@ read_changes :: proc(job: ^Update_Job, stop: ^cancellation.Token) {
 		visited = make(map[string]bool, context.temp_allocator),
 		paths   = make([dynamic]string, job.host.allocator),
 		drafts  = make([dynamic]index.Draft, context.temp_allocator),
+		targets = make([dynamic]Target, virtual.arena_allocator(&job.arena)),
 	}
 	directories := make([dynamic]string, context.temp_allocator)
-	workspace.init_bulk_reader(&reading.reader, allocator = job.host.allocator)
-	defer workspace.destroy_bulk_reader(&reading.reader)
 	for path, file in job.pending {
 		if cancellation.is_cancelled(stop) {
 			break
@@ -142,14 +170,100 @@ read_changes :: proc(job: ^Update_Job, stop: ^cancellation.Token) {
 		release_job(job)
 		return
 	}
+	if len(reading.targets) > FILES_IN_PART {
+		read_in_parts(job, reading.targets[:], reading.drafts[:])
+		return
+	}
+	read_targets(job, reading.targets[:], &reading.drafts)
 	if len(job.paths) > 0 {
 		job.update = index.plan_update(job.host.index_pool, job.base, job.paths, reading.drafts[:], job.host.allocator)
+	}
+	finish_update(job)
+}
+
+@(private = "file")
+read_in_parts :: proc(job: ^Update_Job, targets: []Target, open: []index.Draft) {
+	allocator := virtual.arena_allocator(&job.arena)
+	count := (len(targets) + FILES_IN_PART - 1) / FILES_IN_PART
+	job.parts = make([]Part, count, allocator)
+	job.segments = make([]^index.Segment, count + 1, allocator)
+	if len(open) > 0 {
+		job.segments[count] = index.patch_of(job.host.index_pool, job.base, job.paths, open)
+	}
+	for &part, i in job.parts {
+		first := i * FILES_IN_PART
+		part = {job, targets[first:min(first + FILES_IN_PART, len(targets))], i, false}
+	}
+	job.unread = count
+	for &part in job.parts {
+		service.submit(job.host, read_part, &part, discard_part, .Requested)
+	}
+}
+
+@(private = "file")
+read_part :: proc(part: ^Part, stop: ^cancellation.Token) {
+	trace.zone("indexing: read part")
+	job := part.job
+	if !cancellation.is_cancelled(stop) {
+		drafts := make([dynamic]index.Draft, 0, len(part.targets), context.temp_allocator)
+		read_targets(job, part.targets, &drafts)
+		job.segments[part.number] = index.patch_of(job.host.index_pool, job.base, job.paths, drafts[:])
+		part.is_read = true
+	}
+	if sync.atomic_sub(&job.unread, 1) != 1 {
+		return
+	}
+	for read in job.parts {
+		if !read.is_read {
+			release_job(job)
+			return
+		}
+	}
+	added := make([dynamic]^index.Segment, job.host.allocator)
+	for &segment in job.segments {
+		if segment != nil {
+			append(&added, segment)
+			segment = nil
+		}
+	}
+	job.update = {changed_paths = job.paths, added = added[:]}
+	finish_update(job)
+}
+
+@(private = "file")
+discard_part :: proc(part: ^Part) {
+	if sync.atomic_sub(&part.job.unread, 1) == 1 {
+		release_job(part.job)
+	}
+}
+
+@(private = "file")
+finish_update :: proc(job: ^Update_Job) {
+	if len(job.paths) > 0 {
 		job.next = index.apply_update(job.host.index_pool, job.base, job.update)
 		if job.next != nil {
 			index.prepare(job.next)
 		}
 	}
 	service.post_to_owner(job.host, publish_update, job, release_job)
+}
+
+@(private = "file")
+read_targets :: proc(job: ^Update_Job, targets: []Target, drafts: ^[dynamic]index.Draft) {
+	reader: workspace.Bulk_Reader
+	workspace.init_bulk_reader(&reader, allocator = job.host.allocator)
+	defer workspace.destroy_bulk_reader(&reader)
+	Placed :: struct {
+		job:    ^Update_Job,
+		place:  index.Place,
+		drafts: ^[dynamic]index.Draft,
+	}
+	for target in targets {
+		placed := Placed{job, target.place, drafts}
+		workspace.visit_in_bulk(&reader, target.path, &placed, proc(file: ^syntax.File, placed: ^Placed) {
+			append(placed.drafts, index.draft_file(file, placed.place, placed.job.settings, context.temp_allocator))
+		})
+	}
 }
 
 @(private = "file")
@@ -214,14 +328,11 @@ read_again :: proc(reading: ^Change_Reading, path, directory: string) {
 	if !is_indexed || strings.has_prefix(strings.trim_left(name, `/\`), ".") {
 		return
 	}
-	Placed :: struct {
-		reading: ^Change_Reading,
-		place:   index.Place,
-	}
-	placed := Placed{reading, place}
-	workspace.visit_in_bulk(&reading.reader, path, &placed, proc(file: ^syntax.File, placed: ^Placed) {
-		add_draft(placed.reading, file, placed.place)
-	})
+	allocator := virtual.arena_allocator(&reading.job.arena)
+	place.directory = strings.clone(place.directory, allocator)
+	place.import_path = strings.clone(place.import_path, allocator)
+	place.link = strings.clone(place.link, allocator)
+	append(&reading.targets, Target{reading.paths[len(reading.paths) - 1], place})
 }
 
 @(private = "file")

@@ -104,11 +104,11 @@ change_tables :: proc(previous, next: ^Snapshot, update: Update) {
 		}
 	}
 	added := make(map[string][dynamic]File_Place, context.temp_allocator)
-	if update.added != nil {
-		for file, i in update.added.files {
-			directory := text_of(update.added, update.added.packages[file.pkg].directory)
+	for segment in update.added {
+		for file, i in segment.files {
+			directory := text_of(segment, segment.packages[file.pkg].directory)
 			dirty[directory] = true
-			gather_place(&added, update.added, File_Id(i))
+			gather_place(&added, segment, File_Id(i))
 		}
 	}
 
@@ -128,7 +128,7 @@ change_tables :: proc(previous, next: ^Snapshot, update: Update) {
 	for directory in dirty {
 		if known, is_known := previous.tables.directories[directory]; is_known {
 			for place in known.places {
-				if part, is_shown := shown[place.segment]; is_shown && place.segment != update.added && !is_hidden(part, place.file) {
+				if part, is_shown := shown[place.segment]; is_shown && !is_hidden(part, place.file) {
 					gather_place(&gathered, place.segment, place.file)
 				}
 			}
