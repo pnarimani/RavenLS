@@ -126,14 +126,17 @@ directories_imported_by :: proc(outside: ^Outside_Search, directory: string) -> 
 		return known
 	}
 	directories := make([dynamic]string)
+	Imported :: struct {
+		search:      ^Search,
+		directories: ^[dynamic]string,
+	}
+	imported := Imported{outside.search, &directories}
 	for listed in outside.packages[directory].files {
-		file := file_at(outside.search, listed.path)
-		if file == nil {
-			continue
-		}
-		for imported in imports_of(outside.search, file) {
-			append(&directories, strings.clone(imported.directory))
-		}
+		snapshot.visit_file(outside.search.files, listed.path, &imported, proc(file: ^syntax.File, imported: ^Imported) {
+			for found in imports_of(imported.search, file) {
+				append(imported.directories, strings.clone(found.directory))
+			}
+		})
 	}
 	outside.imports[directory] = directories[:]
 	return directories[:]
