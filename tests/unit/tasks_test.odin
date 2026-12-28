@@ -114,7 +114,7 @@ background_work_never_occupies_every_worker :: proc(t: ^testing.T) {
 	for _ in 0 ..< 8 {
 		tasks.submit(&pool, .Background, blocked_task, &blocked)
 	}
-	wait_for_entries(t, &blocked, 1)
+	wait_for_entries(t, &blocked, 2)
 	testing.expect(t, !sync.wait_with_timeout(&blocked.entered, 50 * time.Millisecond), "background work took a worker kept for quick requests")
 	tasks.submit(&pool, .Interactive, count_task, &interactive)
 	testing.expect(t, sync.wait_with_timeout(&interactive.finished, PATIENCE), "the interactive task had to wait for background work")
@@ -131,11 +131,11 @@ background_work_never_occupies_every_worker :: proc(t: ^testing.T) {
 slow_requests_leave_room_for_quick_ones_and_for_background_work :: proc(t: ^testing.T) {
 	slow, background, interactive: Gate
 	pool: tasks.Pool
-	tasks.start(&pool, 8)
+	tasks.start(&pool, 4)
 	for _ in 0 ..< 16 {
 		tasks.submit(&pool, .Slow, blocked_task, &slow)
 	}
-	wait_for_entries(t, &slow, 4)
+	wait_for_entries(t, &slow, 2)
 	tasks.submit(&pool, .Background, blocked_task, &background)
 	wait_for_entries(t, &background, 1)
 	tasks.submit(&pool, .Interactive, count_task, &interactive)
