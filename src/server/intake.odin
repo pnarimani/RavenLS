@@ -69,6 +69,8 @@ Changes :: struct {
 	after:     int,
 	number:    int,
 	libraries: bool,
+	next:      ^files.Root,
+	changed:   []string,
 }
 
 @(private)
@@ -270,6 +272,7 @@ read_changes :: proc(data: rawptr) {
 	if changes.verifies {
 		files.verify(&changes.walk, changes.root, changes.libraries)
 	}
+	changes.next, changes.changed = files.apply(changes.root, changes.walk.facts[:], false, allocator)
 	deliver(&server.inbox, {call = {apply_changes, discard_changes, changes}})
 }
 
@@ -277,6 +280,9 @@ read_changes :: proc(data: rawptr) {
 discard_changes :: proc(data: rawptr) {
 	changes := (^Changes)(data)
 	files.release(changes.root)
+	if changes.next != nil {
+		files.release(changes.next)
+	}
 	workspace.release_settings(changes.settings)
 	virtual.arena_destroy(&changes.arena)
 	free(changes, changes.server.allocator)
@@ -303,7 +309,13 @@ apply_changes :: proc(data: rawptr, owner: ^service.Owner) {
 		intake.batches += 1
 	}
 	revision_before := state.root.disk_revision
-	changed := adopt_facts(server, changes.walk.facts[:], false)
+	changed := changes.changed
+	if state.root != changes.root {
+		changed = adopt_facts(server, changes.walk.facts[:], false)
+	} else if changes.next != nil {
+		adopt_root(server, changes.next)
+		changes.next = nil
+	}
 
 	told := make([dynamic]string, context.temp_allocator)
 	seen := make(map[string]bool, context.temp_allocator)
@@ -377,11 +389,16 @@ adopt_facts :: proc(server: ^Server, facts: []files.Fact, marks_scanned: bool) -
 	state := &server.state
 	next, changed := files.apply(state.root, facts, marks_scanned, context.temp_allocator)
 	if next != nil {
-		files.release(state.root)
-		state.root = next
-		drop_view(state)
+		adopt_root(server, next)
 	}
 	return changed
+}
+
+@(private = "file")
+adopt_root :: proc(server: ^Server, next: ^files.Root) {
+	files.release(server.state.root)
+	server.state.root = next
+	drop_view(&server.state)
 }
 
 @(private)
