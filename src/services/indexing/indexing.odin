@@ -131,11 +131,23 @@ is_busy :: proc(data: rawptr) -> bool {
 @(private)
 replace_index :: proc(indexing: ^Indexing, owner: ^service.Owner, next: ^index.Snapshot) {
 	trace.zone("indexing: replace index")
-	if indexing.current != nil {
-		index.release(indexing.current)
-	}
+	previous := indexing.current
 	indexing.current = next
 	service.publish_index(owner, index.retain(next))
+	if previous != nil {
+		service.submit(indexing.host, release_snapshot, previous, discard_snapshot)
+	}
+}
+
+@(private = "file")
+release_snapshot :: proc(previous: ^index.Snapshot, stop: ^cancellation.Token) {
+	trace.zone("indexing: release snapshot")
+	index.release(previous)
+}
+
+@(private = "file")
+discard_snapshot :: proc(previous: ^index.Snapshot) {
+	index.release(previous)
 }
 
 @(private)

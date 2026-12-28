@@ -20,7 +20,7 @@ Update_Job :: struct {
 	settings: ^workspace.Settings,
 	base:     ^index.Snapshot,
 	pending:  map[string]^syntax.File,
-	open:     map[string]bool,
+	root:     ^files.Root,
 	paths:    []string,
 	update:   index.Update,
 	next:     ^index.Snapshot,
@@ -39,14 +39,11 @@ start_update :: proc(indexing: ^Indexing, owner: ^service.Owner) {
 	job.host = indexing.host
 	job.settings = workspace.retain_settings(indexing.settings)
 	job.base = index.retain(indexing.current)
-	job.revision = service.current_view(owner).root.revision
 	job.is_part = len(indexing.pending) > MAX_PATHS_IN_UPDATE
 	job.pending = take_pending(indexing)
 	job.left = make([dynamic]string, indexing.host.allocator)
-	job.open = make(map[string]bool, indexing.host.allocator)
-	for file in service.current_view(owner).open_files {
-		job.open[strings.clone(file.path, indexing.host.allocator)] = true
-	}
+	job.root = files.retain(service.current_view(owner).root)
+	job.revision = job.root.revision
 	indexing.is_updating = true
 	service.submit(job.host, read_changes, job, release_job, .Requested)
 }
@@ -96,10 +93,7 @@ release_job :: proc(job: ^Update_Job) {
 		delete(path, allocator)
 	}
 	delete(job.pending)
-	for path in job.open {
-		delete(path, allocator)
-	}
-	delete(job.open)
+	files.release(job.root)
 	index.release(job.base)
 	workspace.release_settings(job.settings)
 	free(job, allocator)
@@ -269,7 +263,7 @@ read_directories_again :: proc(reading: ^Change_Reading, directories: []string, 
 
 @(private = "file")
 is_up_to_date :: proc(reading: ^Change_Reading, path: string) -> bool {
-	return path in reading.visited || path in reading.job.open
+	return path in reading.visited || files.open_file(reading.job.root, path) != nil
 }
 
 @(private = "file")
