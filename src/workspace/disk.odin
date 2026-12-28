@@ -16,12 +16,10 @@ Stamp :: struct {
 @(private)
 RACY_STAMP_NANOS :: 100_000_000
 
-@(private)
 read_clock :: proc() -> i64 {
 	return time.time_to_unix_nano(time.now())
 }
 
-@(private)
 is_racy :: proc(stamp: Stamp, read_at: i64) -> bool {
 	return abs(read_at - (stamp.seconds * 1_000_000_000 + stamp.nanoseconds)) <= RACY_STAMP_NANOS
 }

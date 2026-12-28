@@ -95,6 +95,31 @@ collect_packages :: proc(search: ^Package_Search, directory, name: string) {
 	}
 }
 
+list_directory :: proc(directory: string, excluded: []string, allocator := context.allocator) -> (files, folders: []string, exists: bool) {
+	entries := read_directory(directory)
+	found := make([dynamic]string, allocator)
+	inner := make([dynamic]string, allocator)
+	for entry in entries {
+		if strings.has_prefix(entry.name, ".") {
+			continue
+		}
+		#partial switch type_of_entry(directory, entry) {
+		case .Directory:
+			path := path_of_entry(directory, entry, allocator)
+			if !is_excluded_folder(excluded, entry.name, path) {
+				append(&inner, path)
+			}
+			continue
+		}
+		if strings.has_suffix(entry.name, ".odin") && is_file_entry(directory, entry) {
+			append(&found, path_of_entry(directory, entry, allocator))
+		}
+	}
+	slice.sort(found[:])
+	slice.sort(inner[:])
+	return slice.unique(found[:]), slice.unique(inner[:]), true
+}
+
 @(private)
 type_of_entry :: proc(directory: string, entry: os.File_Info) -> os.File_Type {
 	if entry.type != .Symlink {

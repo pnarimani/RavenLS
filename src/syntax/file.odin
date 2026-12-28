@@ -30,12 +30,14 @@ Error :: struct {
 }
 
 File_Id :: distinct u64
+Content_Id :: distinct u64
 
 @(private = "file")
 last_id: File_Id
 
 File :: struct {
 	id:              File_Id,
+	content:         Content_Id,
 	path:            string,
 	uri:             string,
 	version:         int,
