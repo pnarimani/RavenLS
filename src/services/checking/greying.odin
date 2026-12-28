@@ -164,6 +164,7 @@ check_coroutines :: proc(checking: ^Checking, view: ^snapshot.View, path: string
 @(private = "file")
 have_constants_changed :: proc(checking: ^Checking, file: ^syntax.File) -> bool {
 	constants := syntax.fingerprint_of(file, .Constants)
+	sync.guard(&checking.mutex)
 	previous, is_known := checking.greying.constants[file.path]
 	if !is_known {
 		checking.greying.constants[strings.clone(file.path, checking.host.allocator)] = constants
@@ -171,6 +172,13 @@ have_constants_changed :: proc(checking: ^Checking, file: ^syntax.File) -> bool 
 	}
 	checking.greying.constants[file.path] = constants
 	return previous != constants
+}
+
+@(private)
+forget_constants :: proc(checking: ^Checking, path: string) {
+	sync.guard(&checking.mutex)
+	key, _ := delete_key(&checking.greying.constants, path)
+	delete(key, checking.host.allocator)
 }
 
 @(private = "file")

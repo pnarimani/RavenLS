@@ -11,6 +11,7 @@ import "../testkit"
 import "core:fmt"
 import "core:os"
 import "core:slice"
+import "core:mem/virtual"
 import "core:strings"
 import "core:testing"
 
@@ -528,12 +529,12 @@ repeated_checks_reuse_the_memory_of_old_errors :: proc(t: ^testing.T) {
 	type_version(&trial, 1, "package game\nx: int = \"a\"\ny: int = \"b\"\n")
 	compile(&trial, "package game\nx: int = <error: Cannot convert|\"a\"|>\ny: int = <error: Cannot convert|\"b\"|>\n")
 	entry := trial.board.entries["/game/main.odin"]
-	after_one_check := entry.found.arena.total_used
+	after_one_check := virtual.arena_total_used(entry.arena)
 	for _ in 0 ..< 1_000 {
 		compile(&trial, "package game\nx: int = <error: Cannot convert|\"a\"|>\ny: int = <error: Cannot convert|\"b\"|>\n")
 		compile(&trial, "package game\nx: int = \"a\"\ny: int = <error: Expected|\"b\"|>\n", is_syntax_only = true)
 	}
-	testing.expect(t, entry.found.arena.total_used < 4 * after_one_check)
+	testing.expect(t, virtual.arena_total_used(entry.arena) < 4 * after_one_check)
 }
 
 @(test)
@@ -630,10 +631,10 @@ an_error_from_two_calls_is_shown_once_and_stays_until_both_are_checked :: proc(t
 	defer end_board(&trial)
 	check_generic(&trial, {"/game/lib", "/game/use"}, "/game/use/use.odin")
 	check_generic(&trial, {"/game/lib", "/game/tool"}, "/game/tool/tool.odin")
-	testing.expect_value(t, len(trial.board.entries[GENERIC].found.items), 1)
+	testing.expect_value(t, len(trial.board.entries[GENERIC].found), 1)
 	clear(&trial.published)
 	check_generic(&trial, {"/game/lib", "/game/use"})
-	testing.expect_value(t, len(trial.board.entries[GENERIC].found.items), 1)
+	testing.expect_value(t, len(trial.board.entries[GENERIC].found), 1)
 	check_generic(&trial, {"/game/lib", "/game/tool"})
 	testing.expect(t, GENERIC not_in trial.board.entries)
 }

@@ -122,6 +122,7 @@ run_request :: proc(runner: ^Runner, request: Request) -> Progress {
 			continue
 		}
 		if compiler.update_file(&runner.graph, view, path, uses_overlay, is_edited) == .Removed {
+			forget_constants(checking, path)
 			removed := begin_result(checking)
 			post_event(checking, {kind = .Removed, path = strings.clone(path, allocator_of(removed)), result = removed})
 		}
