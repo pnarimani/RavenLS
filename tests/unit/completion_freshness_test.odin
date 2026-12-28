@@ -1,5 +1,6 @@
 package unit_tests
 
+import "../../src/lsp"
 import "../testkit"
 import "core:os"
 import "core:strings"
@@ -27,9 +28,20 @@ start :: proc(t: ^testing.T, watches_files: bool, watches_disk := false) -> ^tes
 
 @(private = "file")
 is_offered_soon :: proc(client: ^testkit.Client, label: string) -> bool {
+	typed, _ := strings.remove(TYPED, "<|>", 1)
+	testkit.change_document(client, "main.odin", typed)
+	params := lsp.Completion_Params{text_document = {testkit.uri_in(client, "main.odin")}, position = {3, 6}}
 	for _ in 0 ..< 300 {
-		if testkit.is_completion_offered(client, TYPED, label) {
-			return true
+		answer, _ := testkit.wait_for_answer(client, testkit.send_request(client, "textDocument/completion", params))
+		list: lsp.Completion_List
+		if answer.error == "" && lsp.decode(answer.result, &list) {
+			for item in list.items {
+				if item.label == label {
+					return true
+				}
+			}
+		} else if answer.error != "" && testkit.error_code_of(answer) != .Content_Modified {
+			return false
 		}
 		time.sleep(20 * time.Millisecond)
 	}
