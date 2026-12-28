@@ -1,10 +1,12 @@
 package integration_tests
 
+import "../../src/lsp"
 import "../semantics"
 import "../testkit"
 import "core:os"
 import "core:strings"
 import "core:testing"
+import "core:time"
 
 @(private = "file")
 Recorded_Renames :: struct {
@@ -65,6 +67,45 @@ names_that_are_taken_are_refused_or_keep_every_meaning :: proc(t: ^testing.T) {
 		}
 		testing.expectf(t, report.renamed >= recorded.renamed && report.checks > report.renamed, "%s: only %d of %d names are renamed, with %d checks: %v", recorded.package_name, report.renamed, report.names, report.checks, report.refused)
 	}
+}
+
+@(test)
+a_rename_is_refused_after_a_closed_file_was_rewritten_unnoticed :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	for is_read_before in ([]bool{false, true}) {
+		rename_past_an_unnoticed_rewrite(t, is_read_before)
+	}
+}
+
+@(private = "file")
+rename_past_an_unnoticed_rewrite :: proc(t: ^testing.T, is_read_before: bool) {
+	files, _ := testkit.parse_project("=== main.odin\npackage game\n\nhealth := 10\n=== other.odin\npackage game\n\nheal :: proc() {\n\thealth += 1\n}\n")
+	options := testkit.with_index(testkit.default_options())
+	options.odin_root = testkit.fixture_root()
+	options.watches_files = true
+	client := testkit.connect_in_process(t, files, options)
+	defer testkit.disconnect(client)
+	other := testkit.path_in(client.directory, "other.odin")
+	long_ago := time.time_add(time.now(), -time.Hour)
+	testing.expect_value(t, os.change_times(other, long_ago, long_ago), nil)
+	testkit.initialize(client, options)
+	testkit.wait_for_index(client)
+	main := files[0]
+	testkit.open_document(client, main.path, main.source.text)
+	params := lsp.Rename_Params {
+		text_document = {testkit.uri_in(client, main.path)},
+		position      = testkit.position_in(client, main.source.text, strings.index(main.source.text, "health")),
+		new_name      = "life",
+	}
+	if is_read_before {
+		found, _ := testkit.request_result(client, "textDocument/references", lsp.Reference_Params{text_document = params.text_document, position = params.position, ctx = {include_declaration = true}}, []lsp.Location)
+		testing.expect_value(t, len(found), 2)
+	}
+
+	testkit.write_file(client.directory, "other.odin", "package game\n\nheal :: proc() {\n\tamount := 1\n\thealth += amount\n}\n")
+	answer, answered := testkit.wait_for_answer(client, testkit.send_request(client, "textDocument/rename", params))
+
+	testing.expectf(t, answered && strings.contains(answer.error, "a file changed"), "read before: %v, got result %s, error %s", is_read_before, answer.result, answer.error)
 }
 
 @(private = "file")
