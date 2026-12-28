@@ -135,15 +135,16 @@ next_task :: proc(pool: ^Pool, finished: Maybe(Lane)) -> (task: Task, lane: Lane
 
 @(private = "file")
 has_room :: proc(pool: ^Pool, lane: Lane) -> bool {
-	shared := max(1, len(pool.workers) - 1)
-	is_shared_free := pool.running[.Slow] + pool.running[.Background] < shared
+	workers := len(pool.workers)
+	reserved := 2 if workers >= 4 else 1
+	is_shared_free := pool.running[.Slow] + pool.running[.Background] < max(1, workers - reserved)
 	switch lane {
 	case .Interactive:
 		return true
 	case .Slow:
-		return is_shared_free && pool.running[.Slow] < max(1, len(pool.workers) / 2)
+		return is_shared_free && pool.running[.Slow] < max(1, workers / 2)
 	case .Background:
-		return is_shared_free && !pool.stopping
+		return is_shared_free && pool.running[.Background] < max(1, workers / 2) && !pool.stopping
 	}
 	return false
 }
