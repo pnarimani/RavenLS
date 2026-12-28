@@ -8,6 +8,7 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:testing"
+import "core:time"
 
 @(private = "file")
 Disk :: struct {
@@ -157,4 +158,192 @@ an_open_document_is_read_from_the_editor :: proc(t: ^testing.T) {
 		testing.expect(t, strings.contains(saved.text, "package game"))
 		syntax.release(saved)
 	}
+}
+
+@(private = "file")
+read_text :: proc(t: ^testing.T, disk: ^Disk, root: ^files.Root, path: string, loc := #caller_location) -> ^syntax.File {
+	file, result := files.read(root, in_disk(disk, path))
+	testing.expect_value(t, result, files.Read_Result.Ok, loc = loc)
+	return file
+}
+
+@(test)
+a_file_is_loaded_once_until_it_changes :: proc(t: ^testing.T) {
+	disk: Disk
+	begin_disk(t, &disk, {"a.odin"})
+	defer end_disk(&disk)
+	before := files.scan_now(&disk.store, {disk.directory})
+	defer files.release(before)
+	first := read_text(t, &disk, before, "a.odin")
+	second := read_text(t, &disk, before, "a.odin")
+	testing.expect(t, first == second)
+	missing, result := files.read(before, in_disk(&disk, "missing.odin"))
+	testing.expect(t, missing == nil)
+	testing.expect_value(t, result, files.Read_Result.Missing)
+
+	write_in(t, &disk, "a.odin", "package changed\n")
+	after, _ := change_on(&disk, before, {"a.odin"})
+	defer files.release(after)
+	third := read_text(t, &disk, after, "a.odin")
+	testing.expect_value(t, third.text, "package changed\n")
+	testing.expect_value(t, first.text, "package game\n")
+	testing.expect(t, first.content != third.content)
+	syntax.release(first)
+	syntax.release(second)
+	syntax.release(third)
+}
+
+@(test)
+unchanged_content_stays_one_file_when_its_entry_is_made_again :: proc(t: ^testing.T) {
+	disk: Disk
+	begin_disk(t, &disk, {"a.odin"})
+	defer end_disk(&disk)
+	before := files.scan_now(&disk.store, {disk.directory})
+	defer files.release(before)
+
+	walk: files.Walk
+	files.init_walk(&walk, {disk.directory}, allocator = context.temp_allocator)
+	files.list(&walk, disk.directory)
+	for &found in walk.facts[0].files {
+		found.is_racy = !found.is_racy
+		found.is_unchanged = true
+	}
+	after, changed := files.apply(before, walk.facts[:], allocator = context.temp_allocator)
+	defer files.release(after)
+	testing.expect_value(t, len(changed), 0)
+
+	old := read_text(t, &disk, before, "a.odin")
+	defer syntax.release(old)
+	new := read_text(t, &disk, after, "a.odin")
+	defer syntax.release(new)
+	testing.expect_value(t, new.content, old.content)
+	testing.expect(t, new == old, "the same text was loaded as a second file")
+}
+
+@(test)
+a_file_rewritten_with_the_same_stamp_right_after_is_read_again :: proc(t: ^testing.T) {
+	disk: Disk
+	begin_disk(t, &disk, {"a.odin"})
+	defer end_disk(&disk)
+	path := in_disk(&disk, "a.odin")
+	now := time.now()
+	testing.expect_value(t, os.change_times(path, now, now), nil)
+	before := files.scan_now(&disk.store, {disk.directory})
+	defer files.release(before)
+	first := read_text(t, &disk, before, "a.odin")
+	defer syntax.release(first)
+
+	write_in(t, &disk, "a.odin", "package swap\n")
+	testing.expect_value(t, os.change_times(path, now, now), nil)
+	after, changed := change_on(&disk, before, {"a.odin"})
+	defer files.release(after)
+	testing.expect(t, slice.contains(changed, path))
+	second := read_text(t, &disk, after, "a.odin")
+	defer syntax.release(second)
+	testing.expect_value(t, second.text, "package swap\n")
+}
+
+@(test)
+an_empty_file_is_read_like_any_other :: proc(t: ^testing.T) {
+	disk: Disk
+	begin_disk(t, &disk, {})
+	defer end_disk(&disk)
+	write_in(t, &disk, "a.odin", "")
+	root := files.scan_now(&disk.store, {disk.directory})
+	defer files.release(root)
+	file := read_text(t, &disk, root, "a.odin")
+	defer syntax.release(file)
+	testing.expect_value(t, file.text, "")
+	testing.expect(t, files.listing(root, "") == nil)
+}
+
+@(test)
+rarely_used_files_make_room_for_new_ones :: proc(t: ^testing.T) {
+	disk: Disk
+	begin_disk(t, &disk, {"a.odin", "b.odin", "c.odin"})
+	defer end_disk(&disk)
+	root := files.scan_now(&disk.store, {disk.directory})
+	defer files.release(root)
+	visit :: proc(t: ^testing.T, disk: ^Disk, root: ^files.Root, path: string) {
+		file := read_text(t, disk, root, path)
+		_ = syntax.tree(file)
+		syntax.release(file)
+		files.measure(root, in_disk(disk, path))
+	}
+	visit(t, &disk, root, "a.odin")
+	one_tree := files.loaded_memory(&disk.store)
+	testing.expect(t, one_tree > 10 * len("package game\n"), "the budget does not count the tree")
+	files.limit(&disk.store, 2 * one_tree)
+	for name in ([]string{"b.odin", "a.odin", "c.odin"}) {
+		visit(t, &disk, root, name)
+	}
+	testing.expect_value(t, arenas.live_count(&disk.pool), 2)
+	testing.expect(t, files.entry(root, in_disk(&disk, "a.odin")).content.loaded != nil)
+	testing.expect(t, files.entry(root, in_disk(&disk, "b.odin")).content.loaded == nil)
+	testing.expect(t, files.entry(root, in_disk(&disk, "c.odin")).content.loaded != nil)
+}
+
+@(test)
+a_file_in_use_is_not_forgotten :: proc(t: ^testing.T) {
+	disk: Disk
+	begin_disk(t, &disk, {"used.odin", "other.odin"})
+	defer end_disk(&disk)
+	root := files.scan_now(&disk.store, {disk.directory})
+	defer files.release(root)
+	files.limit(&disk.store, 1)
+	used := read_text(t, &disk, root, "used.odin")
+	other := read_text(t, &disk, root, "other.odin")
+	again := read_text(t, &disk, root, "used.odin")
+	testing.expect(t, used == again, "forgetting a file in use only creates a second copy")
+	syntax.release(again)
+	syntax.release(other)
+	syntax.release(used)
+	files.trim(&disk.store)
+	testing.expect_value(t, files.loaded_memory(&disk.store), 0)
+}
+
+@(test)
+a_file_created_later_joins_its_package_once_reported :: proc(t: ^testing.T) {
+	disk: Disk
+	begin_disk(t, &disk, {"game/a.odin"})
+	defer end_disk(&disk)
+	before := files.scan_now(&disk.store, {disk.directory})
+	defer files.release(before)
+	game := in_disk(&disk, "game")
+	target := workspace.host_target()
+	write_in(t, &disk, "game/b.odin", "package game\n")
+	testing.expect_value(t, len(files.package_files(before, game, target, context.temp_allocator)), 1)
+	after, _ := change_on(&disk, before, {"game/b.odin"})
+	defer files.release(after)
+	testing.expect_value(t, len(files.package_files(after, game, target, context.temp_allocator)), 2)
+}
+
+@(test)
+an_unsaved_file_belongs_to_its_package :: proc(t: ^testing.T) {
+	disk: Disk
+	begin_disk(t, &disk, {"game/a.odin"})
+	defer end_disk(&disk)
+	before := files.scan_now(&disk.store, {disk.directory})
+	defer files.release(before)
+	unsaved := syntax.create(&disk.pool, in_disk(&disk, "game/unsaved.odin"), 1, "package game\n")
+	defer syntax.release(unsaved)
+	opened := files.open_document(before, unsaved)
+	defer files.release(opened)
+	found := files.package_files(opened, in_disk(&disk, "game"), workspace.host_target(), context.temp_allocator)
+	testing.expect_value(t, len(found), 2)
+	testing.expect(t, slice.contains(found, unsaved.path))
+}
+
+@(test)
+a_directory_outside_the_scan_is_listed_on_first_use :: proc(t: ^testing.T) {
+	disk: Disk
+	begin_disk(t, &disk, {"project/main.odin", "elsewhere/kit.odin"})
+	defer end_disk(&disk)
+	root := files.scan_now(&disk.store, {in_disk(&disk, "project")})
+	defer files.release(root)
+	elsewhere := in_disk(&disk, "elsewhere")
+	testing.expect(t, files.listing(root, elsewhere) == nil)
+	found := files.package_files(root, elsewhere, workspace.host_target(), context.temp_allocator)
+	testing.expect_value(t, len(found), 1)
+	testing.expect(t, files.has_pending(&disk.store), "nothing asked for the directory to be followed")
 }

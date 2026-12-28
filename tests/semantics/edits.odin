@@ -191,7 +191,7 @@ answers :: proc(resolver: ^testkit.Resolver, documents: []Document, version: int
 	for document, i in documents {
 		open[i] = syntax.create(&resolver.documents, document.path, version, document.code)
 	}
-	resolver.view = snapshot.create({settings = original.settings, listings = original.listings, sources = original.sources, open_files = open})
+	resolver.view = snapshot.create({settings = original.settings, root = original.root, open_files = open})
 	testkit.begin_resolving(resolver)
 	session := &resolver.session
 	described := make([dynamic]string)

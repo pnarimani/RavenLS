@@ -1,5 +1,6 @@
 package compiler
 
+import "../files"
 import "../snapshot"
 import "../syntax"
 import "../text"
@@ -49,7 +50,7 @@ file_seen :: proc(seen: ^Sources_Seen, path: string) -> ^syntax.File {
 		}
 	}
 	if file == nil {
-		file = workspace.load_source(seen.view.sources, canonical)
+		file, _ = files.read(seen.view.root, canonical)
 	}
 	seen.files[path] = file
 	return file

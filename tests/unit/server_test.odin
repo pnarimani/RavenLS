@@ -1,5 +1,6 @@
 package unit_tests
 
+import "../../src/files"
 import "../../src/arenas"
 import "../../src/index"
 import "../../src/lsp"
@@ -152,7 +153,7 @@ refuse :: proc(ctx: ^request.Context, params: struct {}) -> int {
 @(private = "file")
 read_after_trimming :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> string {
 	directory := strings.clone(os.dir(ctx.file.path))
-	workspace.limit_sources(ctx.view.sources, 1)
+	files.limit(ctx.view.root.store, 1)
 	sema.trim(&ctx.resolver, 0)
 	for name in ([]string{"other.odin", "third.odin"}) {
 		request.file_at(ctx, testkit.path_in(directory, name))
@@ -584,9 +585,8 @@ arenas_are_all_returned_when_the_server_stops :: proc(t: ^testing.T) {
 	server.post(counted, `{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///a.odin","version":1,"text":"package a"}}}`)
 	server.post(counted, `{"id":2,"method":"test/countDeclarations","params":{"textDocument":{"uri":"file:///a.odin"}}}`)
 	server.stop(counted)
-	testing.expect_value(t, arenas.live_count(&counted.files), 0)
+	testing.expect_value(t, arenas.live_count(&counted.trees), 0)
 	testing.expect_value(t, arenas.live_count(&counted.messages), 0)
-	testing.expect_value(t, arenas.live_count(&counted.listings), 0)
 	testing.expect_value(t, arenas.live_count(&counted.indexes), 0)
 	server.destroy(counted)
 }
@@ -838,6 +838,7 @@ a_request_sees_one_version_of_a_file :: proc(t: ^testing.T) {
 	params := Path_Params{testkit.path_in(client.directory, "player.odin", context.temp_allocator)}
 	texts, _ := testkit.request_result(client, "test/readWhileItChanges", params, []string)
 	testing.expectf(t, slice.equal(texts, []string{"package first\n", "package first\n", "package first\n"}), "got %q", texts)
+	testkit.tell_changed_on_disk(client, "player.odin")
 	later, _ := testkit.request_result(client, "test/readPath", params, string)
 	testing.expect_value(t, later, "package changed\n")
 }

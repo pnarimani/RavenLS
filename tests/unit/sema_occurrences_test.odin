@@ -15,7 +15,7 @@ expect_occurrences :: proc(t: ^testing.T, code, word: string, expected: []string
 	testkit.configure_odin_root(directory, ODIN_ROOT)
 	resolver := testkit.open_resolver(directory)
 	defer testkit.close_resolver(resolver)
-	file := snapshot.hold_file(&resolver.files, testkit.path_in(resolver.directory, "main.odin"))
+	file := snapshot.hold_file(&resolver.held, testkit.path_in(resolver.directory, "main.odin"))
 	found := make([dynamic]string)
 	for occurrence in sema.occurrences_of(&resolver.session, file, word) {
 		line_end := strings.index_byte(file.text[occurrence.start:], '\n')

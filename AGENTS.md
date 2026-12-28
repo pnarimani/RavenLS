@@ -12,7 +12,7 @@ Speed comes first, and memory follows the computer. The targets are per server p
 - `src/check` is the command `ravenls check`. It works without the server, and shares `src/compiler` and `src/index` with the services.
 - The owner thread alone changes server state, and must never wait or do slow work. Workers answer requests from a `View`.
 - Handlers allocate in the arena of their request and free nothing. Never store symbols, types or files beyond the request without holding a reference.
-- Cache by `File.id`, never by address, path or version: those can come back with different content.
+- A cache storing pointers into a file's tree keys by `File.id` and retains the file. A cache storing only copied data keys by `Content_Id` and retains nothing. Never key by address, path or version: those can come back with different content.
 - An unknown symbol or type is normal in half-typed code. Never guess: a change to the user's code is resolved again before it is sent, and refused with a reason if its meaning could change.
 
 ## Rules

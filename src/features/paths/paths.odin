@@ -1,5 +1,6 @@
 package paths
 
+import "../../files"
 import "../../index"
 import "../../lsp"
 import "../../request"
@@ -41,7 +42,7 @@ complete_paths :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> 
 	search := Search {
 		ctx       = ctx,
 		place     = place,
-		directory = workspace.directory_in_editor(ctx.view.sources, ctx.view.settings, ctx.file),
+		directory = files.directory_in_editor(ctx.view.root.store, ctx.view.settings, ctx.file),
 		typed     = ctx.file.text[place.start:cursor],
 		items     = make([dynamic]lsp.Completion_Item),
 	}

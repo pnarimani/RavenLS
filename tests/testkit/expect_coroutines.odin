@@ -40,7 +40,7 @@ expect_coroutine_problems :: proc(t: ^testing.T, source: string, loc := #caller_
 		file.source.ranges = nil
 	}
 	for &file in actual {
-		held := snapshot.hold_file(&resolver.files, path_in(resolver.directory, file.path))
+		held := snapshot.hold_file(&resolver.held, path_in(resolver.directory, file.path))
 		for finding in coroutines.find(&resolver.session, held, reach) {
 			add_range(&file, {"hint" if finding.is_hint else "warning", finding.message, finding.start, finding.end})
 			for cause in (finding.causes if shows_causes else nil) {

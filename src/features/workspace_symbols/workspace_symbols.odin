@@ -1,10 +1,10 @@
 package workspace_symbols
 
+import "../../files"
 import "../../index"
 import "../../lsp"
 import "../../request"
 import "../../trace"
-import "../../workspace"
 
 FEATURE := request.Feature {
 	methods   = METHODS,
@@ -36,7 +36,7 @@ search_symbols :: proc(ctx: ^request.Context, params: lsp.Workspace_Symbol_Param
 			kind           = request.symbol_kind_of(declaration.kind),
 			tags           = DEPRECATED if .Deprecated in declaration.flags else nil,
 			container_name = container_of(declaration.pkg),
-			location       = {workspace.uri_in_editor(ctx.view.sources, declaration.path), index.name_range(declaration, ctx.client.encoding)},
+			location       = {files.uri_in_editor(ctx.view.root.store, declaration.path), index.name_range(declaration, ctx.client.encoding)},
 		}
 	}
 	return symbols

@@ -1,5 +1,6 @@
 package request
 
+import "../files"
 import "../index"
 import "../lsp"
 import "../syntax"
@@ -71,7 +72,7 @@ Import_Names :: struct {
 read_import_names :: proc(ctx: ^Context, file: ^syntax.File) -> (used: Import_Names) {
 	used.taken = names_at_top_level(ctx, file)
 	used.known = make(map[string]string, context.temp_allocator)
-	own_directory := workspace.directory_in_editor(ctx.view.sources, ctx.view.settings, file, context.temp_allocator)
+	own_directory := files.directory_in_editor(ctx.view.root.store, ctx.view.settings, file, context.temp_allocator)
 	for imported in syntax.list_imports(file, context.temp_allocator) {
 		name := imported.alias if imported.alias != "" else index.import_name_of("", imported.path)
 		if name == "" || name == "_" || imported.path == "" {
@@ -98,7 +99,7 @@ path_to_package :: proc(ctx: ^Context, file: ^syntax.File, pkg: index.Package) -
 	if pkg.import_path != "" {
 		return pkg.import_path, true
 	}
-	own_directory := workspace.directory_in_editor(ctx.view.sources, ctx.view.settings, file, context.temp_allocator)
+	own_directory := files.directory_in_editor(ctx.view.root.store, ctx.view.settings, file, context.temp_allocator)
 	return workspace.relative_path(own_directory, pkg.link if pkg.link != "" else pkg.directory)
 }
 

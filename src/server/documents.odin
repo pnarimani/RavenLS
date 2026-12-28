@@ -1,11 +1,13 @@
 package server
 
 import "../lsp"
+import "../files"
 import "../syntax"
 import "../tasks"
 import "../text"
 import "../trace"
 import "../workspace"
+import "core:slice"
 import "core:strings"
 
 @(private)
@@ -33,7 +35,6 @@ open_document :: proc(server: ^Server, item: lsp.Text_Document_Item) {
 		document.path = strings.clone(path)
 		document.tabs = make([dynamic]Tab)
 		server.state.documents[document.path] = document
-		drop_listings(&server.state)
 		load_later(&server.state, path)
 	}
 	if index, is_known := find_tab(document, item.uri); is_known {
@@ -92,12 +93,26 @@ close_document :: proc(server: ^Server, uri: string) {
 		return
 	}
 	cancel_stale(&server.running, document.path)
+	if waiting, is_dirty := slice.linear_search(server.intake.dirty[:], document); is_dirty {
+		ordered_remove(&server.intake.dirty, waiting)
+	}
 	delete_key(&server.state.documents, document.path)
-	workspace.forget_source(&server.sources, document.path)
-	drop_listings(&server.state)
+	closed := files.close_document(server.state.root, document.path)
+	files.release(server.state.root)
+	server.state.root = closed
 	drop_view(&server.state)
-	tell_file_changed(server, document.path)
+	report_from_client(server, document.path)
 	destroy_document(document)
+}
+
+@(private)
+flush_documents :: proc(server: ^Server) {
+	for document in server.intake.dirty {
+		opened := files.open_document(server.state.root, current_file(server, document))
+		files.release(server.state.root)
+		server.state.root = opened
+	}
+	clear(&server.intake.dirty)
 }
 
 @(private)
@@ -148,7 +163,7 @@ find_tab :: proc(document: ^Document, uri: string) -> (index: int, ok: bool) {
 current_file :: proc(server: ^Server, document: ^Document) -> ^syntax.File {
 	if document.file == nil {
 		tab := front_tab(document)
-		document.file = syntax.create_from_buffer(&server.files, document.path, tab.version, tab.buffer, tab.uri)
+		document.file = syntax.create_from_buffer(&server.trees, document.path, tab.version, tab.buffer, tab.uri)
 	}
 	return document.file
 }
@@ -205,5 +220,8 @@ content_changed :: proc(server: ^Server, document: ^Document) {
 		document.file = nil
 	}
 	document.is_parse_queued = false
+	if !slice.contains(server.intake.dirty[:], document) {
+		append(&server.intake.dirty, document)
+	}
 	drop_view(&server.state)
 }

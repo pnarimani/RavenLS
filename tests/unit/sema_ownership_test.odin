@@ -69,7 +69,7 @@ expect_same_after_edits :: proc(t: ^testing.T, declarations, expression, expecte
 		write_user(directory, declarations, expression, round)
 		testkit.end_resolving(resolver)
 		testkit.begin_resolving(resolver)
-		file := snapshot.hold_file(&resolver.files, testkit.path_in(resolver.directory, "main.odin"))
+		file := snapshot.hold_file(&resolver.held, testkit.path_in(resolver.directory, "main.odin"))
 		start := strings.last_index(file.text, expression)
 		type := sema.type_between(&resolver.session, file, start, start + len(expression))
 		found := sema.text_of_definition(&resolver.session, type)

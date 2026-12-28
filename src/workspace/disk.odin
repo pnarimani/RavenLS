@@ -16,6 +16,11 @@ Stamp :: struct {
 @(private)
 RACY_STAMP_NANOS :: 100_000_000
 
+Root_Alias :: struct {
+	given:     string,
+	canonical: string,
+}
+
 read_clock :: proc() -> i64 {
 	return time.time_to_unix_nano(time.now())
 }

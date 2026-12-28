@@ -1,6 +1,7 @@
 package check
 
 import "../arenas"
+import "../files"
 import "../cancellation"
 import "../compiler"
 import "../coroutines"
@@ -47,11 +48,10 @@ Job :: struct {
 	settings:     ^workspace.Settings,
 	using contents: Contents,
 
-	files:        arenas.Pool,
+	trees:        arenas.Pool,
 	configs:      arenas.Pool,
-	listings:     arenas.Pool,
 	indexes:      arenas.Pool,
-	sources:      workspace.Sources,
+	store:        files.Store,
 	reader:       workspace.Bulk_Reader,
 	semantics:    sema.Cache,
 	workers:      tasks.Pool,
@@ -171,20 +171,18 @@ examine :: proc(job: ^Job, worker_count: int) {
 		add_note(job, &job.notes, fmt.tprintf("These folders have their own %s, so they were left out: %s. Check them on their own.", workspace.CONFIG_NAME, strings.join(names, ", ", context.temp_allocator)))
 	}
 
-	arenas.init(&job.files, syntax.ARENA_LIMITS)
-	defer arenas.destroy(&job.files)
-	arenas.init(&job.listings, workspace.LISTINGS_ARENA_LIMITS)
-	defer arenas.destroy(&job.listings)
-	workspace.init_sources(&job.sources, &job.files)
-	defer workspace.destroy_sources(&job.sources)
-	listings := workspace.create_listings(&job.listings, job.settings.target, nil)
-	defer workspace.release_listings(listings)
-	job.view = snapshot.create({settings = job.settings, listings = listings, sources = &job.sources})
+	arenas.init(&job.trees, syntax.ARENA_LIMITS)
+	defer arenas.destroy(&job.trees)
+	files.init_store(&job.store, &job.trees)
+	defer files.destroy_store(&job.store)
+	root := files.create_root(&job.store)
+	defer files.release(root)
+	job.view = snapshot.create({settings = job.settings, root = root})
 	defer snapshot.release(job.view)
 
 	compiling := threads.start(job, compile)
 	if job.settings.warns_about_coroutines {
-		look_for_mistakes(job, listings, worker_count)
+		look_for_mistakes(job, root, worker_count)
 	}
 	threads.join(compiling)
 	threads.destroy(compiling)
@@ -213,7 +211,7 @@ has_changed :: proc(job: ^Job) -> bool {
 }
 
 @(private = "file")
-look_for_mistakes :: proc(job: ^Job, listings: ^workspace.Listings, worker_count: int) {
+look_for_mistakes :: proc(job: ^Job, root: ^files.Root, worker_count: int) {
 	arenas.init(&job.indexes, index.ARENA_LIMITS)
 	defer arenas.destroy(&job.indexes)
 	workspace.init_bulk_reader(&job.reader)
@@ -225,7 +223,7 @@ look_for_mistakes :: proc(job: ^Job, listings: ^workspace.Listings, worker_count
 	defer tasks.stop(&job.workers)
 	built := build_index(job)
 	defer index.release(built)
-	job.indexed_view = snapshot.create({settings = job.settings, listings = listings, sources = &job.sources, index = built})
+	job.indexed_view = snapshot.create({settings = job.settings, root = root, index = built})
 	defer snapshot.release(job.indexed_view)
 	find_mistakes(job)
 }

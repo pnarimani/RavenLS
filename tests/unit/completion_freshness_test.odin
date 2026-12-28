@@ -16,12 +16,24 @@ TYPED :: "package game\n\nmain :: proc() {\n\tscore<|>\n}\n"
 NEWER :: "package game\n\nscore_new := 1\n"
 
 @(private = "file")
-start :: proc(t: ^testing.T, watches_files: bool) -> ^testkit.Client {
+start :: proc(t: ^testing.T, watches_files: bool, watches_disk := false) -> ^testkit.Client {
 	files, problem := testkit.parse_project(PROJECT)
 	testing.expect_value(t, problem, "")
 	options := testkit.default_options()
 	options.watches_files = watches_files
+	options.watches_disk = watches_disk
 	return testkit.start_in_process_server(t, files, options)
+}
+
+@(private = "file")
+is_offered_soon :: proc(client: ^testkit.Client, label: string) -> bool {
+	for _ in 0 ..< 300 {
+		if testkit.is_completion_offered(client, TYPED, label) {
+			return true
+		}
+		time.sleep(20 * time.Millisecond)
+	}
+	return false
 }
 
 @(test)
@@ -41,9 +53,9 @@ completion_reads_a_file_again_only_when_the_editor_reports_it :: proc(t: ^testin
 }
 
 @(test)
-completion_sees_a_file_replaced_on_disk_before_the_editor_reports_it :: proc(t: ^testing.T) {
+completion_sees_a_file_replaced_on_disk_that_the_editor_never_reports :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
-	client := start(t, true)
+	client := start(t, true, watches_disk = true)
 	defer testkit.stop_server(client)
 	for _ in 0 ..< 3 {
 		testing.expect(t, testkit.is_completion_offered(client, TYPED, "score_old"))
@@ -52,7 +64,7 @@ completion_sees_a_file_replaced_on_disk_before_the_editor_reports_it :: proc(t: 
 
 	testing.expect(t, os.remove(strings.concatenate({client.directory, "/player.odin"})) == nil)
 	testkit.write_file(client.directory, "player.odin", NEWER)
-	testing.expect(t, testkit.is_completion_offered(client, TYPED, "score_new"), "completion kept what a replaced file held before")
+	testing.expect(t, is_offered_soon(client, "score_new"), "completion kept what a replaced file held before")
 }
 
 @(test)
@@ -63,7 +75,7 @@ completion_looks_at_the_disk_for_an_editor_that_watches_nothing :: proc(t: ^test
 	testing.expect(t, testkit.is_completion_offered(client, TYPED, "score_old"))
 
 	testkit.write_file(client.directory, "player.odin", NEWER)
-	testing.expect(t, testkit.is_completion_offered(client, TYPED, "score_new"))
+	testing.expect(t, is_offered_soon(client, "score_new"))
 }
 
 @(test)

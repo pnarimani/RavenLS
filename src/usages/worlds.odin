@@ -1,6 +1,5 @@
 package usages
 
-import "../arenas"
 import "../index"
 import "../request"
 import "../sema"
@@ -30,8 +29,7 @@ MAX_WORLDS :: 2
 @(private)
 World :: struct {
 	settings: ^workspace.Settings,
-	pool:     arenas.Pool,
-	view:     snapshot.View,
+	view:     ^snapshot.View,
 	files:    snapshot.Request_Files,
 	cache:    sema.Cache,
 	session:  sema.Session,
@@ -53,16 +51,9 @@ world_for :: proc(search: ^Search, configuration: int) -> ^World {
 @(private)
 create_world :: proc(view: ^snapshot.View, configuration: int, ctx: ^request.Context) -> ^World {
 	world := new(World)
-	world.settings = workspace.settings_of_configuration(view.settings, configuration)
-	arenas.init(&world.pool, workspace.LISTINGS_ARENA_LIMITS, runtime.heap_allocator())
-	open_paths := make([]string, len(ctx.view.open_files), context.temp_allocator)
-	for file, i in ctx.view.open_files {
-		open_paths[i] = file.path
-	}
-	world.view = view^
-	world.view.settings = world.settings
-	world.view.listings = workspace.create_listings(&world.pool, world.settings.target, open_paths)
-	world.files = snapshot.begin_files(&world.view, runtime.heap_allocator())
+	world.view = snapshot.reconfigured(view, configuration)
+	world.settings = world.view.settings
+	world.files = snapshot.begin_files(world.view, runtime.heap_allocator())
 	budget := world_budget(ctx)
 	sema.init_cache(&world.cache, budget / 8, budget = budget, allocator = runtime.heap_allocator())
 	world.session = sema.begin(&world.files, &world.cache, &ctx.cancellation)
@@ -74,8 +65,7 @@ destroy_world :: proc(world: ^World) {
 	sema.end(&world.session)
 	snapshot.end_files(&world.files)
 	sema.destroy_cache(&world.cache)
-	workspace.release_listings(world.view.listings)
-	arenas.destroy(&world.pool)
+	snapshot.release(world.view)
 }
 
 session_for :: proc(search: ^Search, file: ^syntax.File) -> ^sema.Session {

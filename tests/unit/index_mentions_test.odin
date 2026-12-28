@@ -1,5 +1,6 @@
 package unit_tests
 
+import "../../src/files"
 import "../../src/index"
 import "../../src/services/indexing"
 import "../../src/snapshot"
@@ -103,8 +104,18 @@ unsaved_text_decides_whether_an_open_file_has_to_be_read :: proc(t: ^testing.T) 
 	defer for file in open {
 		syntax.release(file)
 	}
-	view := snapshot.View{settings = &indexed.settings, index = indexed.snapshot}
-	snapshot.use_open_files(&view, open)
+	store: files.Store
+	files.init_store(&store, &indexed.sources)
+	defer files.destroy_store(&store)
+	root := files.create_root(&store)
+	defer files.release(root)
+	for file in open {
+		opened := files.open_document(root, file)
+		files.release(root)
+		root = opened
+	}
+	view := snapshot.View{settings = &indexed.settings, index = indexed.snapshot, root = root}
+	view.open_files = files.open_files(root, context.temp_allocator)
 	expect_in_view(t, &view, "cure", {"/work/game/ignored.odin inactive", "/work/main.odin", "/work/new_windows.odin inactive"}, true)
 	expect_in_view(t, &view, "heal", {"/work/game/ignored.odin inactive", "/work/game/player.odin", "/work/game/player_windows.odin inactive"}, true)
 	view.index = nil

@@ -56,7 +56,7 @@ with_bodies :: proc(ctx: ^request.Context) -> ^syntax.File {
 	if !ctx.file.skips_bodies {
 		return ctx.file
 	}
-	return request.adopt(ctx, syntax.create(ctx.view.sources.pool, ctx.file.path, ctx.file.version, ctx.file.text))
+	return request.adopt(ctx, syntax.create(ctx.view.root.store.pool, ctx.file.path, ctx.file.version, ctx.file.text))
 }
 
 @(private)

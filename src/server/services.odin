@@ -116,12 +116,12 @@ tell_document_saved :: proc(server: ^Server, file: ^syntax.File) {
 }
 
 @(private)
-tell_file_changed :: proc(server: ^Server, path: string) {
+tell_files_changed :: proc(server: ^Server, paths: []string) {
 	owner := owner_of(server)
 	for running in server.services {
-		if running.file_changed != nil {
-			trace.zone("service: file changed", running.name)
-			running.file_changed(running.data, &owner, path)
+		if running.files_changed != nil {
+			trace.zone("service: files changed", running.name)
+			running.files_changed(running.data, &owner, paths)
 		}
 	}
 }

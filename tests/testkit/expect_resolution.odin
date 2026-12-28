@@ -2,6 +2,7 @@ package testkit
 
 import "../../src/arenas"
 import "../../src/cancellation"
+import "../../src/files"
 import "../../src/sema"
 import "../../src/snapshot"
 import "../../src/syntax"
@@ -17,12 +18,11 @@ Resolver :: struct {
 	directory: string,
 	documents: arenas.Pool,
 	settings:  arenas.Pool,
-	listings:  arenas.Pool,
-	sources:   workspace.Sources,
+	store:     files.Store,
 	cache:     sema.Cache,
 	token:     cancellation.Token,
 	view:      ^snapshot.View,
-	files:     snapshot.Request_Files,
+	held:      snapshot.Request_Files,
 	session:   sema.Session,
 }
 
@@ -32,27 +32,46 @@ open_resolver :: proc(directory: string) -> ^Resolver {
 	resolver.directory = workspace.canonical_path(directory)
 	arenas.init(&resolver.documents, syntax.ARENA_LIMITS)
 	arenas.init(&resolver.settings, workspace.SETTINGS_ARENA_LIMITS)
-	arenas.init(&resolver.listings, workspace.LISTINGS_ARENA_LIMITS)
-	workspace.init_sources(&resolver.sources, &resolver.documents)
+	files.init_store(&resolver.store, &resolver.documents)
 	sema.init_cache(&resolver.cache)
 	settings := workspace.load_settings(&resolver.settings, {resolver.directory})
-	listings := workspace.create_listings(&resolver.listings, settings.target, {})
-	resolver.view = snapshot.create({settings = settings, listings = listings, sources = &resolver.sources})
+	root := files.create_root(&resolver.store)
+	resolver.view = snapshot.create({settings = settings, root = root})
 	workspace.release_settings(settings)
-	workspace.release_listings(listings)
+	files.release(root)
 	begin_resolving(resolver)
 	return resolver
 }
 
 begin_resolving :: proc(resolver: ^Resolver) {
 	context.allocator = runtime.heap_allocator()
-	resolver.files = snapshot.begin_files(resolver.view)
-	resolver.session = sema.begin(&resolver.files, &resolver.cache, &resolver.token)
+	resolver.held = snapshot.begin_files(resolver.view)
+	resolver.session = sema.begin(&resolver.held, &resolver.cache, &resolver.token)
 }
 
 end_resolving :: proc(resolver: ^Resolver) {
 	sema.end(&resolver.session)
-	snapshot.end_files(&resolver.files)
+	snapshot.end_files(&resolver.held)
+}
+
+report_changes :: proc(resolver: ^Resolver, paths: ..string) {
+	context.allocator = runtime.heap_allocator()
+	walk: files.Walk
+	files.init_walk(&walk, {resolver.directory}, allocator = context.temp_allocator)
+	rewritten := make([]bool, len(paths), context.temp_allocator)
+	slice.fill(rewritten, true)
+	files.gather(&walk, resolver.view.root, paths, rewritten)
+	next, _ := files.apply(resolver.view.root, walk.facts[:], allocator = context.temp_allocator)
+	if next == nil {
+		return
+	}
+	defer files.release(next)
+	contents := resolver.view^
+	contents.root = next
+	contents.open_files = nil
+	view := snapshot.create(contents, resolver.view.allocator)
+	snapshot.release(resolver.view)
+	resolver.view = view
 }
 
 close_resolver :: proc(resolver: ^Resolver) {
@@ -60,8 +79,7 @@ close_resolver :: proc(resolver: ^Resolver) {
 	end_resolving(resolver)
 	snapshot.release(resolver.view)
 	sema.destroy_cache(&resolver.cache)
-	workspace.destroy_sources(&resolver.sources)
-	arenas.destroy(&resolver.listings)
+	files.destroy_store(&resolver.store)
 	arenas.destroy(&resolver.settings)
 	arenas.destroy(&resolver.documents)
 	delete(resolver.directory)
@@ -90,7 +108,7 @@ expect_resolution :: proc(t: ^testing.T, source: string, loc := #caller_location
 		if !strings.has_suffix(project_file.path, ".odin") {
 			continue
 		}
-		file := snapshot.hold_file(&resolver.files, path_in(resolver.directory, project_file.path))
+		file := snapshot.hold_file(&resolver.held, path_in(resolver.directory, project_file.path))
 		actual[i].source.ranges = slice.clone(project_file.source.ranges)
 		for &range in actual[i].source.ranges {
 			checked += int(range.label != "def")

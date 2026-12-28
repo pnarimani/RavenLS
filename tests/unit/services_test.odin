@@ -52,8 +52,10 @@ reporter := service.Service {
 	document_saved = proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File) {
 		tell((^service.Host)(data), "saved", file.text)
 	},
-	file_changed = proc(data: rawptr, owner: ^service.Owner, path: string) {
-		tell((^service.Host)(data), "file", os.base(path))
+	files_changed = proc(data: rawptr, owner: ^service.Owner, paths: []string) {
+		for path in paths {
+			tell((^service.Host)(data), "file", os.base(path))
+		}
 	},
 	stop = proc(data: rawptr) {},
 }
@@ -325,10 +327,10 @@ wasteful := service.Service {
 	start = proc(host: ^service.Host) -> rawptr {
 		return host
 	},
-	file_changed = proc(data: rawptr, owner: ^service.Owner, path: string) {
+	files_changed = proc(data: rawptr, owner: ^service.Owner, paths: []string) {
 		in_use := temporary_memory_in_use()
 		_ = make([]byte, 1 << 20, context.temp_allocator)
-		tell((^service.Host)(data), os.base(path), "clean" if in_use < 1 << 20 else "wasted")
+		tell((^service.Host)(data), os.base(paths[0]), "clean" if in_use < 1 << 20 else "wasted")
 	},
 	stop = proc(data: rawptr) {},
 }
@@ -359,7 +361,7 @@ owner_blocker := service.Service {
 		blocked_owner.host = host
 		return nil
 	},
-	file_changed = proc(data: rawptr, owner: ^service.Owner, path: string) {
+	files_changed = proc(data: rawptr, owner: ^service.Owner, paths: []string) {
 		sync.post(&blocked_owner.entered)
 		sync.wait(&blocked_owner.open)
 	},
@@ -423,7 +425,7 @@ deleted_files_that_are_no_code_never_reach_the_services :: proc(t: ^testing.T) {
 		text: string
 		lsp.decode(event.params, &text, client.allocator)
 		if !arrived || strings.has_prefix(text, "file ") {
-			testing.expect_value(t, text, "file gone")
+			testing.expect_value(t, text, "file code.odin")
 			break
 		}
 	}

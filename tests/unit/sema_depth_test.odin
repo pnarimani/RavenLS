@@ -19,7 +19,7 @@ answer_in_order :: proc(t: ^testing.T, code: string, questions, expected: []stri
 	resolver := testkit.open_resolver(directory)
 	defer testkit.close_resolver(resolver)
 	for request in 0 ..< 2 {
-		file := snapshot.hold_file(&resolver.files, testkit.path_in(resolver.directory, "main.odin"))
+		file := snapshot.hold_file(&resolver.held, testkit.path_in(resolver.directory, "main.odin"))
 		for question, i in questions {
 			start := strings.last_index(file.text, question)
 			symbol := sema.symbol_at(&resolver.session, file, start)

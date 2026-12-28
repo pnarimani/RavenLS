@@ -1,5 +1,6 @@
 package unit_tests
 
+import "../../src/files"
 import "../../src/lsp"
 import "../../src/machine"
 import "../../src/request"
@@ -103,7 +104,7 @@ search_in_line :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) 
 	if !request.take_turn(ctx) {
 		return ""
 	}
-	if ctx.view.sources.budget != machine.limits_for(0, .Unknown).files_in_search {
+	if files.budget_of(ctx.view.root.store) != machine.limits_for(0, .Unknown).files_in_search {
 		sync.atomic_add(&line.unlimited, 1)
 	}
 	sync.post(&line.entered)

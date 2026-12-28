@@ -17,7 +17,7 @@ Service :: struct {
 	settings_changed: proc(service: rawptr, owner: ^Owner, settings: ^workspace.Settings),
 	document_changed: proc(service: rawptr, owner: ^Owner, file: ^syntax.File),
 	document_saved:   proc(service: rawptr, owner: ^Owner, file: ^syntax.File),
-	file_changed:     proc(service: rawptr, owner: ^Owner, path: string),
+	files_changed:    proc(service: rawptr, owner: ^Owner, paths: []string),
 	index_changed:    proc(service: rawptr, owner: ^Owner),
 	is_busy:          proc(service: rawptr) -> bool,
 	stop:             proc(service: rawptr),

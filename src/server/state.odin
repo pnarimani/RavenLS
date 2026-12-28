@@ -1,18 +1,17 @@
 package server
 
 import "../arenas"
+import "../files"
 import "../index"
 import "../lsp"
 import "../request"
 import "../sema"
 import "../snapshot"
-import "../syntax"
 import "../tasks"
 import "../threads"
 import "../trace"
 import "../workspace"
 import "core:mem/virtual"
-import "core:os"
 import "core:slice"
 import "core:strings"
 import "core:time"
@@ -34,7 +33,7 @@ State :: struct {
 	folders:   [dynamic]workspace.Root_Alias,
 	settings:  ^workspace.Settings,
 	documents: map[string]^Document,
-	listings:  ^workspace.Listings,
+	root:      ^files.Root,
 	index:     ^index.Snapshot,
 	view:      ^snapshot.View,
 	opened:     [dynamic]string,
@@ -73,6 +72,7 @@ own_state :: proc(server: ^Server) {
 				receive(server, incoming)
 			}
 		}
+		start_intake(server)
 		if server.state.phase != .Exited && is_empty(&server.inbox) {
 			started := time.tick_now() if trace.COUNTS else {}
 			defer note_turn(started)
@@ -83,6 +83,8 @@ own_state :: proc(server: ^Server) {
 	}
 
 	cancel_all(&server.running, .Cancelled)
+	server.intake.applied = server.intake.reported
+	release_parked(server)
 	tasks.stop(&server.workers)
 	discard_waiting(server)
 	stop_services(server)
@@ -132,12 +134,13 @@ destroy_state :: proc(server: ^Server) {
 		destroy_folder(folder)
 	}
 	delete(state.folders)
-	drop_listings(state)
+	if state.root != nil {
+		files.release(state.root)
+	}
 	if state.index != nil {
 		index.release(state.index)
 	}
 	sema.destroy_cache(&server.semantics)
-	workspace.destroy_sources(&server.sources)
 	if state.settings != nil {
 		workspace.release_settings(state.settings)
 	}
@@ -199,6 +202,7 @@ receive_request :: proc(server: ^Server, message: lsp.Message, arena: ^virtual.A
 			send(server, lsp.encode_error(message.id, .Request_Failed, "too many requests are waiting"))
 			return
 		}
+		note_activity(server)
 		start_job(server, method, message, arena, arrived)
 		return true
 	}
@@ -244,9 +248,9 @@ receive_notification :: proc(server: ^Server, message: lsp.Message, arena: ^virt
 	case "textDocument/didSave":
 		params: lsp.Text_Document_Params
 		if lsp.decode(message.params, &params, allocator) {
-			file_changed_on_disk(server, path_of_uri(server, params.text_document.uri, context.temp_allocator))
+			report_from_client(server, path_of_uri(server, params.text_document.uri, context.temp_allocator))
 			if document := find_document(server, params.text_document.uri); document != nil {
-				tell_document_saved(server, current_file(server, document))
+				append(&server.intake.saved, strings.clone(document.path, server.allocator))
 			}
 		}
 	case "workspace/didChangeWorkspaceFolders":
@@ -257,8 +261,9 @@ receive_notification :: proc(server: ^Server, message: lsp.Message, arena: ^virt
 	case "workspace/didChangeWatchedFiles":
 		params: lsp.Did_Change_Watched_Files_Params
 		if lsp.decode(message.params, &params, allocator) {
-			for path in changes_that_can_affect_code(server, params.changes) {
-				file_changed_on_disk(server, path)
+			for change in params.changes {
+				path, is_file := workspace.path_from_uri(change.uri, context.temp_allocator)
+				report_from_client(server, path if is_file else change.uri)
 			}
 		}
 	}
@@ -288,7 +293,8 @@ initialize :: proc(server: ^Server, message: lsp.Message) {
 	if root_uri, has_root := params.root_uri.?; has_root && len(params.workspace_folders) == 0 {
 		add_folder(server, root_uri)
 	}
-	state.settings = load_settings(server)
+	state.settings, _ = load_settings(server)
+	state.root = files.create_root(&server.store)
 	state.phase = .Running
 
 	result := lsp.Initialize_Result {
@@ -302,6 +308,7 @@ initialize :: proc(server: ^Server, message: lsp.Message) {
 	request.advertise(server.providers, &result.capabilities, &state.client)
 	send(server, lsp.encode_result(message.id, result))
 	start_services(server)
+	start_scan(server)
 }
 
 @(private = "file")
@@ -320,84 +327,6 @@ finish_initialization :: proc(server: ^Server) {
 show_problems :: proc(server: ^Server, settings: ^workspace.Settings) {
 	for problem in settings.problems {
 		show_message(server, .Warning, problem)
-	}
-}
-
-@(private = "file")
-Change_Effect :: enum {
-	None,
-	Some,
-	If_Code_Was_Under_It,
-}
-
-@(private = "file")
-changes_that_can_affect_code :: proc(server: ^Server, changes: []lsp.File_Event) -> []string {
-	directories := make(map[string]string, context.temp_allocator)
-	paths := make([]string, len(changes), context.temp_allocator)
-	effects := make([]Change_Effect, len(changes), context.temp_allocator)
-	missing := make([dynamic]string, context.temp_allocator)
-	for change, i in changes {
-		paths[i] = path_of_change(server, &directories, change.uri)
-		effects[i] = effect_of_change(server, paths[i])
-		if effects[i] == .If_Code_Was_Under_It {
-			append(&missing, paths[i])
-		}
-	}
-	knows_every_file := server.state.index != nil && !is_any_service_busy(server)
-	holding: map[string]bool
-	if len(missing) > 0 && knows_every_file {
-		holding = index.holding_directories(server.state.index, missing[:], context.temp_allocator)
-	}
-	affecting := make([dynamic]string, context.temp_allocator)
-	for path, i in paths {
-		switch effects[i] {
-		case .None:
-		case .Some:
-			append(&affecting, path)
-		case .If_Code_Was_Under_It:
-			if !knows_every_file || path in holding {
-				append(&affecting, path)
-			}
-		}
-	}
-	return affecting[:]
-}
-
-@(private = "file")
-effect_of_change :: proc(server: ^Server, path: string) -> Change_Effect {
-	if strings.has_suffix(path, ".odin") || os.base(path) == workspace.CONFIG_NAME {
-		return .Some
-	}
-	for root in server.state.settings.roots {
-		if inside, is_inside := workspace.inside_of(path, root); is_inside && (strings.has_prefix(inside, ".") || strings.contains(inside, "/.") || strings.contains(inside, `\.`)) {
-			return .None
-		}
-	}
-	trace.count(.Stats)
-	if os.is_file(path) {
-		return .None
-	}
-	trace.count(.Stats)
-	if os.exists(path) || workspace.is_source_loaded(&server.sources, path) {
-		return .Some
-	}
-	return .If_Code_Was_Under_It
-}
-
-@(private = "file")
-path_of_change :: proc(server: ^Server, directories: ^map[string]string, uri: string) -> string {
-	path, is_file := workspace.path_from_uri(uri, context.temp_allocator)
-	return workspace.canonical_path_of_change(directories, path, context.temp_allocator) if is_file else path
-}
-
-@(private)
-file_changed_on_disk :: proc(server: ^Server, path: string) {
-	trace.zone("server: file changed on disk", path)
-	workspace.forget_source(&server.sources, path)
-	drop_view(&server.state)
-	tell_file_changed(server, path)
-	if os.base(path) == workspace.CONFIG_NAME {
-		reload_settings(server)
 	}
 }
 
@@ -447,7 +376,7 @@ destroy_folder :: proc(folder: workspace.Root_Alias) {
 }
 
 @(private = "file")
-load_settings :: proc(server: ^Server) -> ^workspace.Settings {
+load_settings :: proc(server: ^Server) -> (settings: ^workspace.Settings, is_renamed: bool) {
 	trace.zone("server: load settings")
 	folders := server.state.folders[:]
 	roots := make([]string, len(folders), context.temp_allocator)
@@ -458,37 +387,45 @@ load_settings :: proc(server: ^Server) -> ^workspace.Settings {
 			append(&aliases, folder)
 		}
 	}
-	settings := workspace.load_settings(&server.messages, roots)
+	settings = workspace.load_settings(&server.messages, roots)
 	append(&aliases, ..settings.aliases)
-	workspace.use_aliases(&server.sources, aliases[:])
-	return settings
+	is_renamed = files.use_aliases(&server.store, aliases[:])
+	return
 }
 
 @(private = "file")
+holds_same_files :: proc(a, b: ^workspace.Settings) -> bool {
+	return a.odin_root == b.odin_root && slice.equal(a.roots, b.roots) && slice.equal(a.excluded, b.excluded) && slice.equal(a.collections, b.collections)
+}
+
+@(private)
 reload_settings :: proc(server: ^Server) {
 	trace.zone("server: reload settings")
 	state := &server.state
-	settings := load_settings(server)
+	settings, is_renamed := load_settings(server)
 	show_problems(server, settings)
 	if !settings.is_readable && slice.equal(settings.roots, state.settings.roots) {
 		workspace.release_settings(settings)
 		return
 	}
+	is_rescanned := is_renamed || !holds_same_files(state.settings, settings)
 	workspace.release_settings(state.settings)
 	state.settings = settings
-	drop_listings(state)
 	drop_view(state)
+	if is_rescanned {
+		files.release(state.root)
+		state.root = files.create_root(&server.store)
+		clear(&server.intake.dirty)
+		for _, document in state.documents {
+			append(&server.intake.dirty, document)
+		}
+	}
 	for path in state.documents {
 		load_later(state, path)
 	}
 	tell_settings_changed(server)
-}
-
-@(private)
-drop_listings :: proc(state: ^State) {
-	if state.listings != nil {
-		workspace.release_listings(state.listings)
-		state.listings = nil
+	if is_rescanned {
+		start_scan(server)
 	}
 }
 
@@ -505,23 +442,11 @@ current_view :: proc(server: ^Server) -> ^snapshot.View {
 	state := &server.state
 	if state.view == nil {
 		trace.zone("server: create view")
-		open_files := make([]^syntax.File, len(state.documents), context.temp_allocator)
-		open_paths := make([]string, len(state.documents), context.temp_allocator)
-		i := 0
-		for path, document in state.documents {
-			open_files[i] = current_file(server, document)
-			open_paths[i] = path
-			i += 1
-		}
-		if state.listings == nil {
-			state.listings = workspace.create_listings(&server.listings, state.settings.target, open_paths)
-		}
+		flush_documents(server)
 		contents := snapshot.View {
-			settings   = state.settings,
-			open_files = open_files,
-			listings   = state.listings,
-			sources    = &server.sources,
-			index      = state.index,
+			settings = state.settings,
+			root     = state.root,
+			index    = state.index,
 		}
 		state.view = snapshot.create(contents, server.allocator)
 	}

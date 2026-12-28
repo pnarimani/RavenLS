@@ -23,7 +23,6 @@ Search :: struct {
 	uses_one_target: bool,
 	edited:      ^World,
 	pool:        ^arenas.Pool,
-	texts:       ^workspace.Sources,
 	unresolved:  [dynamic]Unresolved,
 	worlds:      [dynamic]^World,
 	load:        Load,
@@ -61,32 +60,21 @@ begin :: proc(search: ^Search, ctx: ^request.Context) {
 	}
 }
 
-EDITED_BUDGET :: 8 << 20
-
-Edited_Texts :: struct {
-	is_edited: proc(data: rawptr, path: string) -> bool,
-	create:    proc(data: rawptr, pool: ^arenas.Pool, path: string) -> ^syntax.File,
-	data:      rawptr,
-}
+Edited_Texts :: snapshot.Edits
 
 begin_edited :: proc(search: ^Search, ctx: ^request.Context, texts: Edited_Texts) {
-	view := ctx.view^
-	open_files := make([dynamic]^syntax.File)
-	for file in ctx.view.open_files {
-		if !texts.is_edited(texts.data, file.path) {
-			append(&open_files, file)
-		}
-	}
 	begin(search, ctx)
 	search.pool = new(arenas.Pool)
 	arenas.init(search.pool, syntax.ARENA_LIMITS, runtime.heap_allocator())
-	search.texts = new(workspace.Sources)
-	workspace.init_sources(search.texts, search.pool, EDITED_BUDGET, runtime.heap_allocator())
-	search.texts.edits = {ctx.view.sources, texts.data, texts.create}
-	snapshot.use_open_files(&view, open_files[:])
-	view.sources = search.texts
-	search.edited = create_world(&view, ctx.view.settings.configuration_index, ctx)
-	search.view = &search.edited.view
+	contents := ctx.view^
+	contents.open_files = nil
+	contents.edits = texts
+	contents.edits.pool = search.pool
+	contents.edits.made = new(map[string]^syntax.File)
+	view := snapshot.create(contents)
+	defer snapshot.release(view)
+	search.edited = create_world(view, ctx.view.settings.configuration_index, ctx)
+	search.view = search.edited.view
 	search.files = &search.edited.files
 	search.resolver = &search.edited.session
 }
@@ -96,6 +84,7 @@ file_at :: proc(search: ^Search, path: string) -> ^syntax.File {
 }
 
 end :: proc(search: ^Search) {
+	made := search.edited.view.edits.made if search.edited != nil else nil
 	for world in search.worlds {
 		destroy_world(world)
 	}
@@ -103,8 +92,11 @@ end :: proc(search: ^Search) {
 	if search.edited != nil {
 		destroy_world(search.edited)
 	}
-	if search.texts != nil {
-		workspace.destroy_sources(search.texts)
+	if made != nil {
+		for _, file in made {
+			syntax.release(file)
+		}
+		delete(made^)
 	}
 	if search.pool != nil {
 		arenas.destroy(search.pool)

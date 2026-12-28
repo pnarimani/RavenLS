@@ -1,119 +1,123 @@
 package snapshot
 
+import "../files"
 import "../syntax"
-import "../workspace"
 
 Request_Files :: struct {
-	view:    ^View,
-	held:    [dynamic]^syntax.File,
-	by_path: map[string]^syntax.File,
-	pinned:  map[string]^syntax.File,
-	trusted: [dynamic]Trusted_Files,
-}
-
-Trusted_Files :: struct {
-	directory: string,
-	files:     []^syntax.File,
+	view:        ^View,
+	held:        [dynamic]^syntax.File,
+	by_path:     map[string]^syntax.File,
+	pinned:      map[string]^syntax.File,
+	was_changed: bool,
 }
 
 begin_files :: proc(view: ^View, allocator := context.allocator) -> Request_Files {
-	return {view, make([dynamic]^syntax.File, allocator), make(map[string]^syntax.File, allocator), make(map[string]^syntax.File, allocator), make([dynamic]Trusted_Files, allocator)}
+	return {view = view, held = make([dynamic]^syntax.File, allocator), by_path = make(map[string]^syntax.File, allocator), pinned = make(map[string]^syntax.File, allocator)}
 }
 
-drop_files :: proc(files: ^Request_Files) {
-	for file in files.held {
-		workspace.return_source(files.view.sources, file)
+drop_files :: proc(held: ^Request_Files) {
+	for file in held.held {
+		give_back(held, file)
 	}
-	clear(&files.held)
-	clear(&files.by_path)
+	clear(&held.held)
+	clear(&held.by_path)
 }
 
-end_files :: proc(files: ^Request_Files) {
-	drop_files(files)
-	for _, file in files.pinned {
+end_files :: proc(held: ^Request_Files) {
+	drop_files(held)
+	for _, file in held.pinned {
 		syntax.release(file)
 	}
-	delete(files.pinned)
-	files.pinned = nil
-	delete(files.held)
-	delete(files.by_path)
-	delete(files.trusted)
-	files.held = nil
-	files.by_path = nil
-	files.trusted = nil
+	delete(held.pinned)
+	held.pinned = nil
+	delete(held.held)
+	delete(held.by_path)
+	held.held = nil
+	held.by_path = nil
 }
 
-hold_file :: proc(files: ^Request_Files, path: string) -> ^syntax.File {
-	if file := find_held_file(files, path); file != nil {
+hold_file :: proc(held: ^Request_Files, path: string) -> ^syntax.File {
+	if file := find_held_file(held, path); file != nil {
 		return file
 	}
-	file := find_trusted_file(files, path)
+	file := read_file(held, path)
 	if file != nil {
-		syntax.retain(file)
-	} else {
-		file = workspace.load_source(files.view.sources, path)
-	}
-	if file != nil {
-		append(&files.held, file)
-		files.by_path[file.path] = file
+		append(&held.held, file)
+		held.by_path[file.path] = file
 	}
 	return file
 }
 
-pin_file :: proc(files: ^Request_Files, file: ^syntax.File) {
-	if file.path not_in files.pinned {
-		files.pinned[file.path] = syntax.retain(file)
+pin_file :: proc(held: ^Request_Files, file: ^syntax.File) {
+	if file.path not_in held.pinned {
+		held.pinned[file.path] = syntax.retain(file)
 	}
 }
 
-trust_files :: proc(files: ^Request_Files, directory: string, trusted: []^syntax.File) {
-	append(&files.trusted, Trusted_Files{directory, trusted})
-}
-
-forget_trusted_files :: proc(files: ^Request_Files) {
-	clear(&files.trusted)
-}
-
-visit_file :: proc(files: ^Request_Files, path: string, data: ^$T, visit: proc(file: ^syntax.File, data: ^T)) -> bool {
-	file := find_held_file(files, path)
-	if file == nil {
-		file = find_trusted_file(files, path)
-	}
-	if file != nil {
+visit_file :: proc(held: ^Request_Files, path: string, data: ^$T, visit: proc(file: ^syntax.File, data: ^T)) -> bool {
+	if file := find_held_file(held, path); file != nil {
 		visit(file, data)
 		return true
 	}
-	file = workspace.load_source(files.view.sources, path)
+	file := read_file(held, path)
 	if file == nil {
 		return false
 	}
-	defer workspace.return_source(files.view.sources, file)
+	defer give_back(held, file)
 	visit(file, data)
 	return true
 }
 
-@(private = "file")
-find_held_file :: proc(files: ^Request_Files, path: string) -> ^syntax.File {
-	if file := find_open_file(files.view, path); file != nil {
-		return file
+content_of :: proc(held: ^Request_Files, path: string) -> files.Content_Id {
+	if file := find_held_file(held, path); file != nil {
+		return file.content
 	}
-	if file, is_pinned := files.pinned[path]; is_pinned {
-		return file
-	}
-	return files.by_path[path]
+	return 0 if is_edited(held.view, path) else files.content_of(held.view.root, path)
 }
 
 @(private = "file")
-find_trusted_file :: proc(files: ^Request_Files, path: string) -> ^syntax.File {
-	for trusted in files.trusted {
-		if !workspace.is_inside(path, trusted.directory) {
-			continue
-		}
-		for file in trusted.files {
-			if file.path == path {
-				return file
-			}
+read_file :: proc(held: ^Request_Files, path: string) -> ^syntax.File {
+	view := held.view
+	if is_edited(view, path) {
+		if file := edited_file(view.edits, path); file != nil {
+			return syntax.retain(file)
 		}
 	}
-	return nil
+	file, result := files.read(view.root, path)
+	held.was_changed ||= result == .Changed
+	return file
+}
+
+@(private = "file")
+edited_file :: proc(edits: Edits, path: string) -> ^syntax.File {
+	if file, is_made := edits.made[path]; is_made {
+		return file
+	}
+	file := edits.create(edits.data, edits.pool, path)
+	if file != nil {
+		syntax.skip_bodies(file)
+		file.content = files.next_content()
+		edits.made[file.path] = file
+	}
+	return file
+}
+
+@(private = "file")
+give_back :: proc(held: ^Request_Files, file: ^syntax.File) {
+	entry := files.entry(held.view.root, file.path)
+	syntax.release(file)
+	if entry != nil {
+		files.measure(held.view.root, entry.path)
+	}
+}
+
+@(private = "file")
+find_held_file :: proc(held: ^Request_Files, path: string) -> ^syntax.File {
+	if file := find_open_file(held.view, path); file != nil {
+		return file
+	}
+	if file, is_pinned := held.pinned[path]; is_pinned {
+		return file
+	}
+	return held.by_path[path]
 }

@@ -116,8 +116,5 @@ takes :: proc(ctx: ^Context, configuration, offset: int) -> bool {
 }
 
 reconfigure :: proc(ctx: ^Context, configuration: int) {
-	view := snapshot.reconfigured(ctx.view, configuration)
-	cache := ctx.resolver.cache
-	close_reading(ctx)
-	open_reading(ctx, view, cache)
+	replace_view(ctx, snapshot.reconfigured(ctx.view, configuration))
 }

@@ -1,5 +1,6 @@
 package unit_tests
 
+import "../../src/files"
 import "../../src/sema"
 import "../../src/snapshot"
 import "../../src/syntax"
@@ -8,7 +9,6 @@ import "../testkit"
 import "core:fmt"
 import "core:strings"
 import "core:testing"
-import "core:time"
 
 @(private = "file")
 Library_Project :: struct {
@@ -38,7 +38,7 @@ expect_type_in_next_request :: proc(t: ^testing.T, project: Library_Project, nam
 	resolver := project.resolver
 	testkit.end_resolving(resolver)
 	testkit.begin_resolving(resolver)
-	file := snapshot.hold_file(&resolver.files, testkit.path_in(resolver.directory, "main.odin"))
+	file := snapshot.hold_file(&resolver.held, testkit.path_in(resolver.directory, "main.odin"))
 	symbol := sema.symbol_at(&resolver.session, file, strings.index(file.text, name))
 	testing.expect_value(t, sema.text_of_type(&resolver.session, sema.type_of(&resolver.session, symbol)), expected, loc = loc)
 }
@@ -48,42 +48,24 @@ library_path :: proc(project: Library_Project) -> string {
 	return testkit.path_in(workspace.canonical_path(project.library), "shapes/shapes.odin")
 }
 
+@(private = "file")
+report :: proc(project: Library_Project, paths: ..string) {
+	testkit.end_resolving(project.resolver)
+	testkit.report_changes(project.resolver, ..paths)
+	testkit.begin_resolving(project.resolver)
+}
+
 @(test)
-libraries_are_only_checked_for_changes_once_in_a_while :: proc(t: ^testing.T) {
+a_change_is_seen_once_it_is_reported :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	project := open_library_project()
 	defer close_library_project(project)
-	project.resolver.cache.library_interval = time.Hour
 	expect_type_in_next_request(t, project, "side", "int")
 	expect_type_in_next_request(t, project, "width", "int")
 
 	testkit.write_file(project.library, "shapes/shapes.odin", "package shapes\n\nSIDE :: \"wide\"\n")
 	expect_type_in_next_request(t, project, "side", "int")
-	project.resolver.cache.library_interval = 0
-	expect_type_in_next_request(t, project, "side", "string")
-}
-
-@(test)
-project_files_are_checked_for_every_request :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	project := open_library_project()
-	defer close_library_project(project)
-	project.resolver.cache.library_interval = time.Hour
-	expect_type_in_next_request(t, project, "width", "int")
-	testkit.write_file(project.directory, "render/render.odin", "package render\n\nWIDTH :: \"wide\"\n")
-	expect_type_in_next_request(t, project, "width", "string")
-}
-
-@(test)
-a_reported_change_to_a_library_is_seen_at_once :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	project := open_library_project()
-	defer close_library_project(project)
-	project.resolver.cache.library_interval = time.Hour
-	expect_type_in_next_request(t, project, "side", "int")
-
-	testkit.write_file(project.library, "shapes/shapes.odin", "package shapes\n\nSIDE :: \"wide\"\n")
-	workspace.forget_source(&project.resolver.sources, library_path(project))
+	report(project, library_path(project))
 	expect_type_in_next_request(t, project, "side", "string")
 }
 
@@ -92,14 +74,23 @@ a_renamed_folder_is_seen_in_libraries_at_once :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	project := open_library_project()
 	defer close_library_project(project)
-	project.resolver.cache.library_interval = time.Hour
+	resolver := project.resolver
 	expect_type_in_next_request(t, project, "side", "int")
 
 	library := workspace.canonical_path(project.library)
-	workspace.use_aliases(&project.resolver.sources, {{given = "/opened/library", canonical = library}})
+	files.use_aliases(&resolver.store, {{given = "/opened/library", canonical = library}})
+	testkit.end_resolving(resolver)
+	root := files.create_root(&resolver.store)
+	contents := resolver.view^
+	contents.root = root
+	contents.open_files = nil
+	view := snapshot.create(contents, resolver.view.allocator)
+	files.release(root)
+	snapshot.release(resolver.view)
+	resolver.view = view
+	testkit.begin_resolving(resolver)
 	expect_type_in_next_request(t, project, "side", "int")
-	expect_type_in_next_request(t, project, "side", "int")
-	file := snapshot.hold_file(&project.resolver.files, library_path(project))
+	file := snapshot.hold_file(&resolver.held, library_path(project))
 	testing.expect_value(t, file.uri, "file:///opened/library/shapes/shapes.odin")
 }
 
@@ -109,13 +100,12 @@ an_open_library_file_replaces_the_one_on_disk_until_it_is_closed :: proc(t: ^tes
 	project := open_library_project()
 	defer close_library_project(project)
 	resolver := project.resolver
-	resolver.cache.library_interval = time.Hour
 	expect_type_in_next_request(t, project, "side", "int")
 
 	on_disk := resolver.view
 	opened := syntax.create(&resolver.documents, library_path(project), 1, "package shapes\n\nSIDE :: \"wide\"\n")
 	testkit.end_resolving(resolver)
-	resolver.view = snapshot.create({settings = on_disk.settings, listings = on_disk.listings, sources = on_disk.sources, open_files = {opened}})
+	resolver.view = snapshot.with_file(on_disk, opened)
 	testkit.begin_resolving(resolver)
 	expect_type_in_next_request(t, project, "side", "string")
 
@@ -132,34 +122,32 @@ a_request_sees_the_library_files_that_its_answers_are_based_on :: proc(t: ^testi
 	context.allocator = context.temp_allocator
 	project := open_library_project()
 	defer close_library_project(project)
-	project.resolver.cache.library_interval = time.Hour
 	expect_type_in_next_request(t, project, "side", "int")
 	expect_type_in_next_request(t, project, "side", "int")
 
 	testkit.write_file(project.library, "shapes/shapes.odin", "package shapes\n\nWIDE :: 1\nSIDE :: \"wide\"\n")
-	file := snapshot.hold_file(&project.resolver.files, library_path(project))
+	file := snapshot.hold_file(&project.resolver.held, library_path(project))
 	names := sema.names_in(&project.resolver.session, file)
 	testing.expect(t, !strings.contains(file.text, "WIDE"))
 	testing.expect(t, len(names) > 0)
 }
 
 @(test)
-library_files_are_not_trusted_when_a_dependency_changed :: proc(t: ^testing.T) {
+library_packages_are_loaded_again_when_a_dependency_changed :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	project := open_library_project()
 	defer close_library_project(project)
 	resolver := project.resolver
-	resolver.cache.library_interval = time.Hour
 	unit_type :: proc(resolver: ^testkit.Resolver, path: string) -> string {
 		testkit.end_resolving(resolver)
 		testkit.begin_resolving(resolver)
 		_ = sema.package_in(&resolver.session, resolver.directory)
-		file := snapshot.hold_file(&resolver.files, path)
+		file := snapshot.hold_file(&resolver.held, path)
 		symbol := sema.symbol_at(&resolver.session, file, strings.index(file.text, "UNIT"))
 		return sema.text_of_type(&resolver.session, sema.type_of(&resolver.session, symbol))
 	}
 	testing.expect_value(t, unit_type(resolver, library_path(project)), "untyped integer")
 	testkit.write_file(project.library, "units/units.odin", "package units\n\nUNIT :: \"wide\"\n")
-	workspace.forget_source(&resolver.sources, testkit.path_in(workspace.canonical_path(project.library), "units/units.odin"))
+	report(project, testkit.path_in(workspace.canonical_path(project.library), "units/units.odin"))
 	testing.expect_value(t, unit_type(resolver, library_path(project)), "untyped string")
 }
