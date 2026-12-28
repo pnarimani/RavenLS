@@ -126,6 +126,16 @@ tell_file_changed :: proc(server: ^Server, path: string) {
 	}
 }
 
+@(private)
+is_any_service_busy :: proc(server: ^Server) -> bool {
+	for running in server.services {
+		if running.is_busy != nil && running.is_busy(running.data) {
+			return true
+		}
+	}
+	return false
+}
+
 @(private = "file")
 tell_index_changed :: proc(server: ^Server) {
 	owner := owner_of(server)

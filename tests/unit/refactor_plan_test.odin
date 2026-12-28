@@ -6,6 +6,7 @@ import "../../src/request"
 import "../../src/syntax"
 import "../../src/usages"
 import "../testkit"
+import "core:os"
 import "core:strings"
 import "core:testing"
 
@@ -202,6 +203,31 @@ run :: proc() {}<|>
 	testing.expect_value(t, testkit.error_code_of(answer), lsp.Error_Code.Content_Modified)
 }
 
+@(test)
+a_code_action_is_not_resolved_for_a_reopened_file_with_other_text_at_the_same_version :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	options := testkit.default_options()
+	options.features = {{code_actions = {offer = offer_late, resolve = resolve_late}}}
+	source := `
+package game
+
+run :: proc() {}<|>
+`
+	client := connect(t, source, options)
+	defer testkit.disconnect(client)
+	files, _ := testkit.parse_project(source)
+	testkit.open_document(client, files[0].path, files[0].source.text)
+	asked := lsp.Code_Action_Params{text_document = {testkit.uri_in(client, files[0].path)}}
+	actions, _ := testkit.request_result(client, "textDocument/codeAction", asked, []lsp.Code_Action, #location())
+	if !testing.expect_value(t, len(actions), 1) {
+		return
+	}
+	testkit.close_document(client, files[0].path)
+	testkit.open_document(client, files[0].path, "package game\n")
+	answer, _ := testkit.wait_for_answer(client, testkit.send_request(client, "codeAction/resolve", actions[0]))
+	testing.expect_value(t, testkit.error_code_of(answer), lsp.Error_Code.Content_Modified)
+}
+
 @(private = "file")
 offer_late :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> []lsp.Code_Action {
 	actions := make([]lsp.Code_Action, 1)
@@ -215,4 +241,51 @@ resolve_late :: proc(ctx: ^request.Context, action: lsp.Code_Action) -> lsp.Code
 		request.fail(ctx, .Content_Modified, "the file changed since this action was offered")
 	}
 	return action
+}
+
+@(private = "file")
+rename_across_a_rewrite :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> lsp.Workspace_Edit {
+	search: usages.Search
+	usages.begin(&search, ctx)
+	defer usages.end(&search)
+	path, _ := os.join_path({os.dir(ctx.file.path), "other.odin"}, context.allocator)
+	file := usages.file_at(&search, path)
+	start := strings.index(file.text, "total")
+	plan: refactor.Plan
+	refactor.begin(&plan, &search)
+	refactor.replace(&plan, file, start, start + len("total"), "sum")
+	usages.release_packages(&search)
+	_ = os.write_entire_file(path, "package game\n\n\n\nx :: 1\n")
+	if reread := usages.file_at(&search, path); reread == nil || !strings.contains(reread.text, "total ::") {
+		request.fail(ctx, .Internal_Error, "a planned file was read again with other text")
+		return {}
+	}
+	return refactor.workspace_edit(ctx, &plan)
+}
+
+@(test)
+a_rename_is_refused_when_a_file_changed_after_it_was_planned :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	options := testkit.default_options()
+	options.features = {{methods = []request.Method{request.method("test/renameAcrossARewrite", rename_across_a_rewrite)}}}
+	source := `
+=== main.odin
+package game
+
+run :: proc() {
+	_ = total()
+}<|>
+=== other.odin
+package game
+
+total :: proc() -> int { return 1 }
+`
+	client := connect(t, source, options)
+	defer testkit.disconnect(client)
+	files, _ := testkit.parse_project(source)
+	testkit.open_document(client, files[0].path, files[0].source.text)
+	id := testkit.send_request(client, "test/renameAcrossARewrite", lsp.Text_Document_Params{{testkit.uri_in(client, files[0].path)}})
+	answer, answered := testkit.wait_for_answer(client, id)
+	testing.expect(t, answered)
+	testing.expectf(t, strings.contains(answer.error, "a file changed while the rename was prepared"), "answered %q %q", answer.result, answer.error)
 }

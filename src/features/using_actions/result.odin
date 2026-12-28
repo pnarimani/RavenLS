@@ -27,7 +27,7 @@ check_result :: proc(ctx: ^request.Context, target: Using, changes: []Change, na
 	edited := syntax.create(ctx.view.sources.pool, ctx.file.path, ctx.file.version, text_after(ctx.file.text, changes), ctx.file.uri)
 	defer syntax.release(edited)
 	view := new_clone(ctx.view^)
-	view.open_files = with_file(ctx.view.open_files, edited)
+	snapshot.use_open_files(view, with_file(ctx.view.open_files, edited))
 	files := new_clone(snapshot.begin_files(view))
 	defer snapshot.end_files(files)
 	session := new_clone(sema.begin(files, ctx.resolver.cache, &ctx.cancellation))

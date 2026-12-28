@@ -5,6 +5,9 @@ import "../request"
 import "../tasks"
 import "core:sync"
 
+@(private = "file")
+WORKERS_WITH_TWO_SLOW_SLOTS :: 4
+
 @(private)
 Line :: struct {
 	mutex:      sync.Mutex,
@@ -103,6 +106,9 @@ leave :: proc(line: ^Line, job: ^Job) -> bool {
 
 @(private)
 submit_job :: proc(job: ^Job) {
+	if job.method.speed == .Large && len(job.server.workers.workers) >= WORKERS_WITH_TWO_SLOW_SLOTS {
+		job.is_large = true
+	}
 	is_slow := job.is_large || job.method.speed == .Slow
 	is_answer_known := cancellation.is_cancelled(&job.ctx.cancellation)
 	tasks.submit(&job.server.workers, .Slow if is_slow && !is_answer_known else .Interactive, run_job, job)

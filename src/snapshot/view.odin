@@ -11,6 +11,7 @@ import "core:sync"
 View :: struct {
 	settings:        ^workspace.Settings,
 	open_files:      []^syntax.File,
+	open_by_path:    map[string]^syntax.File,
 	listings:        ^workspace.Listings,
 	sources:         ^workspace.Sources,
 	index:           ^index.Snapshot,
@@ -22,7 +23,7 @@ create :: proc(contents: View, allocator := context.allocator) -> ^View {
 	trace.zone("snapshot: create view")
 	view := new(View, allocator)
 	view^ = contents
-	view.open_files = slice.clone(contents.open_files, allocator)
+	use_open_files(view, slice.clone(contents.open_files, allocator), allocator)
 	for file in view.open_files {
 		syntax.retain(file)
 	}
@@ -57,6 +58,7 @@ release :: proc(view: ^View) {
 		syntax.release(file)
 	}
 	delete(view.open_files, view.allocator)
+	delete(view.open_by_path)
 	workspace.release_settings(view.settings)
 	workspace.release_listings(view.listings)
 	if view.index != nil {
@@ -65,13 +67,16 @@ release :: proc(view: ^View) {
 	free(view, view.allocator)
 }
 
-find_open_file :: proc(view: ^View, path: string) -> ^syntax.File {
-	for file in view.open_files {
-		if file.path == path {
-			return file
-		}
+use_open_files :: proc(view: ^View, files: []^syntax.File, allocator := context.allocator) {
+	view.open_files = files
+	view.open_by_path = make(map[string]^syntax.File, len(files), allocator)
+	for file in files {
+		view.open_by_path[file.path] = file
 	}
-	return nil
+}
+
+find_open_file :: proc(view: ^View, path: string) -> ^syntax.File {
+	return view.open_by_path[path]
 }
 
 package_files :: proc(view: ^View, directory: string) -> []string {

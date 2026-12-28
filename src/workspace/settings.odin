@@ -62,14 +62,28 @@ Settings :: struct {
 	compiled:               Compiled_Files,
 }
 
+MAX_COMPILED_FILES :: 4096
+
 Compiled_Files :: struct {
 	mutex: sync.Mutex,
-	files: map[syntax.File_Id]Compiled_File,
+	arena: virtual.Arena,
+	files: map[Compiled_Key]Compiled_File,
+}
+
+Compiled_Key :: struct {
+	configuration: int,
+	file:          syntax.File_Id,
 }
 
 Compiled_File :: struct {
 	is_active: bool,
 	names:     map[string]bool,
+}
+
+Compiled_Name :: struct {
+	is_active:        bool,
+	is_declared:      bool,
+	is_unconditional: bool,
 }
 
 @(private)
@@ -199,6 +213,7 @@ retain_settings :: proc(settings: ^Settings) -> ^Settings {
 release_settings :: proc(settings: ^Settings) {
 	owner := settings.owner if settings.owner != nil else settings
 	if sync.atomic_sub(&owner.reference_count, 1) == 1 {
+		virtual.arena_destroy(&owner.compiled.arena)
 		arenas.release(owner.pool, owner.arena)
 	}
 }
@@ -369,24 +384,39 @@ list_defines :: proc(configured: map[string]json.Value, problems: ^[dynamic]stri
 	return defines[:]
 }
 
-compiled_file :: proc(settings: ^Settings, file: syntax.File_Id) -> (found: Compiled_File, ok: bool) {
-	sync.guard(&settings.compiled.mutex)
-	return settings.compiled.files[file]
+compiled_name :: proc(settings: ^Settings, file: syntax.File_Id, name: string) -> (found: Compiled_Name, is_known: bool) {
+	owner := settings.owner if settings.owner != nil else settings
+	sync.guard(&owner.compiled.mutex)
+	compiled := owner.compiled.files[{settings.configuration_index, file}] or_return
+	return name_in(compiled, name), true
 }
 
-keep_compiled_file :: proc(settings: ^Settings, file: syntax.File_Id, compiled: Compiled_File) -> Compiled_File {
-	sync.guard(&settings.compiled.mutex)
-	if known, is_known := settings.compiled.files[file]; is_known {
-		return known
+keep_compiled_file :: proc(settings: ^Settings, file: syntax.File_Id, compiled: Compiled_File, name: string) -> Compiled_Name {
+	owner := settings.owner if settings.owner != nil else settings
+	sync.guard(&owner.compiled.mutex)
+	cache := &owner.compiled
+	key := Compiled_Key{settings.configuration_index, file}
+	if known, is_known := cache.files[key]; is_known {
+		return name_in(known, name)
 	}
-	context.allocator = virtual.arena_allocator(settings.arena)
+	if len(cache.files) >= MAX_COMPILED_FILES {
+		virtual.arena_free_all(&cache.arena)
+		cache.files = nil
+	}
+	context.allocator = virtual.arena_allocator(&cache.arena)
 	kept := Compiled_File{compiled.is_active, make(map[string]bool, len(compiled.names))}
-	for name, is_unconditional in compiled.names {
-		kept.names[strings.clone(name)] = is_unconditional
+	for declared, is_unconditional in compiled.names {
+		kept.names[strings.clone(declared)] = is_unconditional
 	}
-	if settings.compiled.files == nil {
-		settings.compiled.files = make(map[syntax.File_Id]Compiled_File)
+	if cache.files == nil {
+		cache.files = make(map[Compiled_Key]Compiled_File)
 	}
-	settings.compiled.files[file] = kept
-	return kept
+	cache.files[key] = kept
+	return name_in(kept, name)
+}
+
+@(private = "file")
+name_in :: proc(compiled: Compiled_File, name: string) -> Compiled_Name {
+	is_unconditional, is_declared := compiled.names[name]
+	return {compiled.is_active, is_declared, is_unconditional}
 }

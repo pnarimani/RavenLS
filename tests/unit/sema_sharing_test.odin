@@ -476,7 +476,7 @@ only_the_declarations_used_last_are_kept_for_a_file :: proc(t: ^testing.T) {
 	cache := &resolver.cache
 	names_with :: proc(shared: Shared, file: ^syntax.File) -> int {
 		view := shared.resolver.view^
-		view.open_files = {file}
+		snapshot.use_open_files(&view, {file})
 		files := snapshot.begin_files(&view)
 		defer snapshot.end_files(&files)
 		session := new(sema.Session)

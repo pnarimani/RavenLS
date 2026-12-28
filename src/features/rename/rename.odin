@@ -7,7 +7,6 @@ import "../../request"
 import "../../snapshot"
 import "../../syntax"
 import "../../usages"
-import "../../workspace"
 
 FEATURE := request.Feature {
 	methods   = METHODS,
@@ -25,7 +24,7 @@ SMALL_SEARCH_TEXT :: 512 << 10
 @(private)
 METHODS := []request.Method {
 	request.method("textDocument/prepareRename", prepare_rename, follows = .Branch),
-	request.method("textDocument/rename", rename, stale = .Cancel_For_Any_Document, follows = .Branch),
+	request.method("textDocument/rename", rename, stale = .Cancel_For_Any_Document, speed = .Large, follows = .Branch),
 }
 
 @(private)
@@ -85,7 +84,7 @@ is_small_search :: proc(search: ^usages.Search, subject: ^usages.Subject, new_na
 		return true
 	}
 	settings := search.view.settings
-	if subject.kind != .Parameter || len(settings.excluded) > 0 || len(workspace.survey_collections_outside(settings, &search.ctx.cancellation)) > 0 {
+	if subject.kind != .Parameter || len(settings.excluded) > 0 || len(usages.code_outside(search, .Collections)) > 0 {
 		return false
 	}
 	Mentions :: struct {

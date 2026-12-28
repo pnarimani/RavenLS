@@ -19,6 +19,7 @@ Service :: struct {
 	document_saved:   proc(service: rawptr, owner: ^Owner, file: ^syntax.File),
 	file_changed:     proc(service: rawptr, owner: ^Owner, path: string),
 	index_changed:    proc(service: rawptr, owner: ^Owner),
+	is_busy:          proc(service: rawptr) -> bool,
 	stop:             proc(service: rawptr),
 }
 

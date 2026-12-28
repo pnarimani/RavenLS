@@ -16,6 +16,7 @@ SERVICE := service.Service {
 	settings_changed = settings_changed,
 	document_changed = document_changed,
 	file_changed     = file_changed,
+	is_busy          = is_busy,
 	stop             = stop,
 }
 
@@ -98,6 +99,12 @@ file_changed :: proc(data: rawptr, owner: ^service.Owner, path: string) {
 	}
 	remember(indexing, path, nil)
 	start_update(indexing, owner)
+}
+
+@(private)
+is_busy :: proc(data: rawptr) -> bool {
+	indexing := (^Indexing)(data)
+	return indexing.build != nil || indexing.is_updating || len(indexing.pending) > 0
 }
 
 @(private)

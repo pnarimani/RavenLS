@@ -29,7 +29,9 @@ Cache :: struct {
 	tables:           arenas.Pool,
 	programs:         arenas.Pool,
 	mutex:            sync.Mutex,
-	known:            map[syntax.File_Id]Known_Table,
+	known:            map[syntax.File_Id]^Known_Table,
+	oldest:           ^Known_Table,
+	latest:           ^Known_Table,
 	newest:           map[string]syntax.File_Id,
 	idle:             [dynamic]^Program,
 	table_budget:     int,
@@ -38,13 +40,13 @@ Cache :: struct {
 	max_idle:         int,
 	step_limit:       int,
 	library_interval: time.Duration,
-	clock:            int,
 }
 
 @(private)
 Known_Table :: struct {
-	table:     ^Declaration_Table,
-	last_used: int,
+	table:        ^Declaration_Table,
+	id:           syntax.File_Id,
+	older, newer: ^Known_Table,
 }
 
 @(private)
@@ -65,7 +67,7 @@ init_cache :: proc(cache: ^Cache, table_budget := TABLE_BUDGET, budget := PROGRA
 	cache.max_idle = MAX_IDLE_PROGRAMS
 	cache.step_limit = MAX_STEPS
 	cache.library_interval = LIBRARY_INTERVAL
-	cache.known = make(map[syntax.File_Id]Known_Table, allocator)
+	cache.known = make(map[syntax.File_Id]^Known_Table, allocator)
 	cache.newest = make(map[string]syntax.File_Id, allocator)
 	cache.idle = make([dynamic]^Program, allocator)
 }
@@ -114,6 +116,7 @@ destroy_cache :: proc(cache: ^Cache) {
 	delete(cache.idle)
 	for _, known in cache.known {
 		release_table(known.table)
+		free(known, cache.allocator)
 	}
 	delete(cache.known)
 	delete(cache.newest)
@@ -199,8 +202,11 @@ take_table :: proc(cache: ^Cache, file: ^syntax.File) -> ^Declaration_Table {
 	if newest, has_newest := cache.newest[file.path]; has_newest {
 		forget_table(cache, newest)
 	}
-	cache.clock += 1
-	cache.known[file.id] = {table, cache.clock}
+	known := new(Known_Table, cache.allocator)
+	known.table = table
+	known.id = file.id
+	cache.known[file.id] = known
+	link_latest(cache, known)
 	cache.newest[table.path] = file.id
 	cache.table_memory += memory_of_table(table)
 	retain_table(table)
@@ -243,34 +249,57 @@ find_table :: proc(cache: ^Cache, id: syntax.File_Id) -> ^Declaration_Table {
 	trace.begin("sema: lock cache")
 	sync.guard(&cache.mutex)
 	trace.end()
-	known := &cache.known[id]
+	known := cache.known[id]
 	if known == nil {
 		return nil
 	}
-	cache.clock += 1
-	known.last_used = cache.clock
+	if known != cache.latest {
+		unlink(cache, known)
+		link_latest(cache, known)
+	}
 	return retain_table(known.table)
 }
 
 @(private = "file")
-forget_least_used :: proc(cache: ^Cache) {
-	oldest: syntax.File_Id
-	oldest_use := max(int)
-	for id, known in cache.known {
-		if known.last_used < oldest_use {
-			oldest, oldest_use = id, known.last_used
-		}
+link_latest :: proc(cache: ^Cache, known: ^Known_Table) {
+	known.older, known.newer = cache.latest, nil
+	if cache.latest != nil {
+		cache.latest.newer = known
+	} else {
+		cache.oldest = known
 	}
-	forget_table(cache, oldest)
+	cache.latest = known
+}
+
+@(private = "file")
+unlink :: proc(cache: ^Cache, known: ^Known_Table) {
+	if known.older != nil {
+		known.older.newer = known.newer
+	} else {
+		cache.oldest = known.newer
+	}
+	if known.newer != nil {
+		known.newer.older = known.older
+	} else {
+		cache.latest = known.older
+	}
+}
+
+@(private = "file")
+forget_least_used :: proc(cache: ^Cache) {
+	forget_table(cache, cache.oldest.id)
 }
 
 @(private = "file")
 forget_table :: proc(cache: ^Cache, id: syntax.File_Id) {
-	table := cache.known[id].table
+	known := cache.known[id]
+	table := known.table
 	cache.table_memory -= memory_of_table(table)
+	unlink(cache, known)
 	delete_key(&cache.known, id)
 	delete_key(&cache.newest, table.path)
 	release_table(table)
+	free(known, cache.allocator)
 }
 
 @(private = "file")

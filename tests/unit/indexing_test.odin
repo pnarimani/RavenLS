@@ -692,7 +692,7 @@ a_change_of_many_files_is_shared_by_all_workers :: proc(t: ^testing.T) {
 		root := workspace.canonical_path(project)
 		open := syntax.create(&fake.sources, testkit.path_in(root, "main.odin"), 1, "package main\n\ntyped :: 1\n")
 		defer syntax.release(open)
-		fake.view.open_files = slice.clone([]^syntax.File{open})
+		snapshot.use_open_files(&fake.view, slice.clone([]^syntax.File{open}))
 		indexing.SERVICE.document_changed(fake.service, &fake.owner, open)
 		for i in 0 ..< 500 {
 			path := fmt.tprintf("many/%d/file_%d.odin", i % 5, i)

@@ -232,6 +232,7 @@ refresh_view :: proc(refresh: ^Refresh, owner: ^service.Owner) {
 	}
 	for shown in closed {
 		delete_key(&checking.open_files, shown.file.path)
+		forget_constants(checking, shown.file.path)
 		post_event(checking, {kind = .Closed, file = syntax.retain(shown.file)})
 	}
 	grey_open_files(checking, view)
