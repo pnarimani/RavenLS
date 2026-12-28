@@ -745,3 +745,28 @@ an_edit_lets_a_compiler_that_is_nearly_done_finish :: proc(t: ^testing.T) {
 	expect_no_diagnostics(client, "package game\n\nx := 2\n")
 }
 
+@(test)
+a_folder_that_was_renamed_takes_its_problems_with_it :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := open_with_compiler(t, "exit 0", `
+=== main.odin
+package game
+
+import "lib"
+=== lib/lib.odin
+package lib
+`)
+	defer testkit.disconnect(client)
+	broken := "package lib\n\n<error: Broken|x := 1|>\n"
+	reported := testkit.compiler_error(client, "lib/lib.odin", broken, "Broken")
+	testkit.replace_fake_compiler(client, fmt.tprintf("if [ -e ../lib/lib.odin ]; then\n%s\nfi", reported))
+	testkit.change_on_disk(client, "lib/lib.odin", "package lib\n\nx := 1\n")
+	testkit.expect_diagnostics(client, "\n=== lib/lib.odin\npackage lib\n\n<error: Broken|x := 1|>\n")
+
+	testing.expect_value(t, os.rename(testkit.path_in(client.directory, "lib"), testkit.path_in(client.directory, "moved")), nil)
+	testkit.tell_changed_on_disk(client, "lib")
+	testkit.tell_changed_on_disk(client, "moved")
+
+	testkit.expect_no_diagnostics(client, "\n=== lib/lib.odin\npackage lib\n\nx := 1\n")
+}
+
