@@ -39,28 +39,19 @@ create :: proc(pool: ^arenas.Pool, segments: []^Segment, is_complete := true) ->
 
 declarations_in_package :: proc(snapshot: ^Snapshot, directory: string, allocator := context.allocator) -> []Declaration {
 	found := make([dynamic]Declaration, allocator)
-	for part in snapshot.parts {
-		segment := part.segment
-		for file, i in segment.files {
-			if is_hidden(part, File_Id(i)) || text_of(segment, segment.packages[file.pkg].directory) != directory {
-				continue
-			}
-			for entry in segment.entries[file.first_entry:][:file.entry_count] {
-				append(&found, declaration_of(segment, entry))
-			}
+	for place in tables_of(snapshot).files[directory] {
+		segment := snapshot.parts[place.part].segment
+		file := segment.files[place.file]
+		for entry in segment.entries[file.first_entry:][:file.entry_count] {
+			append(&found, declaration_of(segment, entry))
 		}
 	}
 	return found[:]
 }
 
 source_length :: proc(snapshot: ^Snapshot, directory: string) -> (length: int) {
-	for part in snapshot.parts {
-		segment := part.segment
-		for file, i in segment.files {
-			if !is_hidden(part, File_Id(i)) && text_of(segment, segment.packages[file.pkg].directory) == directory {
-				length += int(file.length)
-			}
-		}
+	for place in tables_of(snapshot).files[directory] {
+		length += int(snapshot.parts[place.part].segment.files[place.file].length)
 	}
 	return
 }

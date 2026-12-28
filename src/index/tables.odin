@@ -12,6 +12,13 @@ Tables :: struct {
 	latest:  map[string]Package,
 	rows:    []Keyed_Package,
 	imports: map[u64][]u64,
+	files:   map[string][]File_Place,
+}
+
+@(private)
+File_Place :: struct {
+	part: int,
+	file: File_Id,
 }
 
 @(private)
@@ -39,6 +46,7 @@ build_tables :: proc(data: rawptr) {
 	find_latest_packages(snapshot)
 	key_packages(snapshot)
 	gather_imports(snapshot)
+	place_files(snapshot)
 }
 
 @(private = "file")
@@ -132,5 +140,29 @@ gather_imports :: proc(snapshot: ^Snapshot) {
 	snapshot.tables.imports = make(map[u64][]u64, len(gathered))
 	for importer, imported in gathered {
 		snapshot.tables.imports[importer] = slice.clone(imported[:])
+	}
+}
+
+@(private = "file")
+place_files :: proc(snapshot: ^Snapshot) {
+	gathered := make(map[string][dynamic]File_Place, context.temp_allocator)
+	for part, p in snapshot.parts {
+		segment := part.segment
+		for file, i in segment.files {
+			if is_hidden(part, File_Id(i)) {
+				continue
+			}
+			directory := text_of(segment, segment.packages[file.pkg].directory)
+			places := &gathered[directory]
+			if places == nil {
+				gathered[directory] = make([dynamic]File_Place, context.temp_allocator)
+				places = &gathered[directory]
+			}
+			append(places, File_Place{p, File_Id(i)})
+		}
+	}
+	snapshot.tables.files = make(map[string][]File_Place, len(gathered))
+	for directory, places in gathered {
+		snapshot.tables.files[directory] = slice.clone(places[:])
 	}
 }
