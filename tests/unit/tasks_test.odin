@@ -94,8 +94,8 @@ two_quick_requests_start_at_once_while_background_work_waits :: proc(t: ^testing
 	for _ in 0 ..< 20 {
 		tasks.submit(&pool, .Background, blocked_task, &blocked)
 	}
-	wait_for_entries(t, &blocked, 4)
-	testing.expect(t, !sync.wait_with_timeout(&blocked.entered, 50 * time.Millisecond), "background work took more than half of the workers")
+	wait_for_entries(t, &blocked, 5)
+	testing.expect(t, !sync.wait_with_timeout(&blocked.entered, 50 * time.Millisecond), "background work left no worker for slow requests")
 	for _ in 0 ..< 2 {
 		tasks.submit(&pool, .Interactive, blocked_task, &interactive)
 	}
@@ -114,7 +114,7 @@ background_work_never_occupies_every_worker :: proc(t: ^testing.T) {
 	for _ in 0 ..< 8 {
 		tasks.submit(&pool, .Background, blocked_task, &blocked)
 	}
-	wait_for_entries(t, &blocked, 2)
+	wait_for_entries(t, &blocked, 1)
 	testing.expect(t, !sync.wait_with_timeout(&blocked.entered, 50 * time.Millisecond), "background work took a worker kept for quick requests")
 	tasks.submit(&pool, .Interactive, count_task, &interactive)
 	testing.expect(t, sync.wait_with_timeout(&interactive.finished, PATIENCE), "the interactive task had to wait for background work")

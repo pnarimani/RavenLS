@@ -144,7 +144,7 @@ has_room :: proc(pool: ^Pool, lane: Lane) -> bool {
 	case .Slow:
 		return is_shared_free && pool.running[.Slow] < max(1, workers / 2)
 	case .Background:
-		return is_shared_free && pool.running[.Background] < max(1, workers / 2) && !pool.stopping
+		return is_shared_free && pool.running[.Background] < max(1, workers - reserved - 1) && !pool.stopping
 	}
 	return false
 }
