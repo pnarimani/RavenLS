@@ -2,8 +2,9 @@ package sema
 
 import "core:odin/ast"
 
-resolve_package :: proc(session: ^Session, directory: string) -> (symbols: int) {
+resolve_package :: proc(session: ^Session, directory: string) -> (symbols: int, is_complete: bool) {
 	c := program_of(session)
+	c.is_aborted = false
 	package_ := package_at(c, directory)
 	load_package(c, package_)
 	c.steps = 0
@@ -25,7 +26,7 @@ resolve_package :: proc(session: ^Session, directory: string) -> (symbols: int) 
 	if !package_.knows_methods {
 		collect_methods(package_)
 	}
-	return
+	return symbols, !c.is_aborted
 }
 
 imported_by :: proc(session: ^Session, directory: string, allocator := context.allocator) -> []string {

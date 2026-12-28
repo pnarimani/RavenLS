@@ -191,6 +191,7 @@ read_directories_again :: proc(reading: ^Change_Reading, directories: []string, 
 	context.allocator = context.temp_allocator
 	found := make([dynamic]Found_File)
 	for known in index.files_under(reading.job.base, directories) {
+		trace.count(.Stats)
 		if !os.exists(known) {
 			append(&found, Found_File{path = known})
 		}
@@ -207,6 +208,7 @@ read_directories_again :: proc(reading: ^Change_Reading, directories: []string, 
 		}
 	}
 	for directory in places {
+		trace.count(.Stats)
 		if !os.is_directory(directory) {
 			continue
 		}

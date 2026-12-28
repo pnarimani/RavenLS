@@ -162,14 +162,16 @@ merged :: proc(old, new: []Result) -> []Result {
 	for known in old {
 		is_replaced := false
 		for result in new {
-			is_replaced ||= result.workspace == known.workspace && result.scenario == known.scenario
+			is_replaced ||= result.failure == "" && result.workspace == known.workspace && result.scenario == known.scenario
 		}
 		if !is_replaced {
 			append(&all, known)
 		}
 	}
 	for result in new {
-		append(&all, result)
+		if result.failure == "" {
+			append(&all, result)
+		}
 	}
 	slice.stable_sort_by(all[:], proc(a, b: Result) -> bool {
 		return workspace_order(a.workspace) < workspace_order(b.workspace)

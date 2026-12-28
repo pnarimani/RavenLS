@@ -20,6 +20,7 @@ import "core:time"
 WAIT_LIMIT :: 10 * time.Minute
 
 Editor :: struct {
+	chosen:    Workspace,
 	client:    ^testkit.Client,
 	tester:    testing.T,
 	directory: string,
@@ -35,6 +36,7 @@ Editor :: struct {
 
 open_editor :: proc(chosen: Workspace) -> ^Editor {
 	editor := new(Editor)
+	editor.chosen = chosen
 	editor.directory = directory_of_workspace(chosen)
 	editor.document = chosen.document
 	path, _ := os.join_path({editor.directory, chosen.document}, context.allocator)
@@ -127,7 +129,19 @@ answer_of :: proc(editor: ^Editor, id: i64) -> (result: string, arrived: time.Ti
 
 call :: proc(editor: ^Editor, method: string, params: any) -> string {
 	result, _ := answer_of(editor, ask(editor, method, params))
-	return result
+	return strings.clone(result)
+}
+
+begin_modifying :: proc(editor: ^Editor) {
+	if os.remove(marker_of(editor.chosen)) != nil {
+		editor.failure = "could not mark the workspace as modified"
+	}
+}
+
+end_modifying :: proc(editor: ^Editor) {
+	if os.write_entire_file(marker_of(editor.chosen), description_of(editor.chosen)) != nil {
+		editor.failure = "could not mark the workspace as restored"
+	}
 }
 
 wait_for_index :: proc(editor: ^Editor) {

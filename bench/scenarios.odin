@@ -20,6 +20,8 @@ OBJECT_RUNS :: 20
 SWITCHED_FILES :: 2000
 @(private = "file")
 SWITCH_RUNS :: 10
+@(private = "file")
+FEWEST_USAGES :: 20
 
 Kind :: enum {
 	Completion,
@@ -71,7 +73,8 @@ find_scenario :: proc(name: string) -> (found: Scenario, ok: bool) {
 
 @(private = "file")
 Samples :: struct {
-	times: [dynamic]time.Duration,
+	times:        [dynamic]time.Duration,
+	longest_turn: i64,
 	stats: i64,
 	reads: i64,
 	lists: i64,
@@ -103,7 +106,7 @@ measure :: proc(chosen: Workspace, scenario: Scenario) -> (result: Result) {
 	slice.sort(samples.times[:])
 	result.p50_ms = percentile(samples.times[:], 50)
 	result.p99_ms = percentile(samples.times[:], 99)
-	result.longest_owner_turn_ms = f64(trace.counted(.Longest_Owner_Turn)) / 1000
+	result.longest_owner_turn_ms = f64(samples.longest_turn) / 1000
 	result.peak_memory_mib = f64(peak_memory()) / (1 << 20)
 	result.stats_per_run = f64(samples.stats) / f64(result.runs)
 	result.reads_per_run = f64(samples.reads) / f64(result.runs)
@@ -121,6 +124,7 @@ take_counts :: proc(samples: ^Samples) {
 	samples.stats += trace.counted(.Stats)
 	samples.reads += trace.counted(.Reads)
 	samples.lists += trace.counted(.Lists)
+	samples.longest_turn = max(samples.longest_turn, trace.counted(.Longest_Owner_Turn))
 }
 
 @(private = "file")
@@ -177,6 +181,7 @@ measure_requests :: proc(editor: ^Editor, chosen: Workspace, kind: Kind, samples
 		if run >= WARM_UP {
 			record(samples, started, ended)
 		}
+		testkit.forget_messages(editor.client)
 	}
 	take_counts(samples)
 }
@@ -187,32 +192,33 @@ ask_and_wait :: proc(editor: ^Editor, chosen: Workspace, kind: Kind, referenced:
 	whole := lsp.Range{{0, 0}, {u32(strings.count(editor.before, "\n") + strings.count(editor.after, "\n") + 2), 0}}
 	#partial switch kind {
 	case .Completion, .Members:
-		return finish(editor, ask(editor, "textDocument/completion", lsp.Text_Document_Position_Params{document, cursor_at_end(editor)}))
+		return finish(editor, ask(editor, "textDocument/completion", lsp.Text_Document_Position_Params{document, cursor_at_end(editor)}), `"label"`)
 	case .Hover:
 		column := strings.index(editor.current, chosen.edits.hovered) + 1
-		return finish(editor, ask(editor, "textDocument/hover", lsp.Text_Document_Position_Params{document, {u32(editor.line), u32(column)}}))
+		return finish(editor, ask(editor, "textDocument/hover", lsp.Text_Document_Position_Params{document, {u32(editor.line), u32(column)}}), `"contents"`)
 	case .Tokens:
-		return finish(editor, ask(editor, "textDocument/semanticTokens/full", lsp.Text_Document_Params{document}))
+		return finish(editor, ask(editor, "textDocument/semanticTokens/full", lsp.Text_Document_Params{document}), `"data"`)
 	case .Hints:
-		return finish(editor, ask(editor, "textDocument/inlayHint", lsp.Inlay_Hint_Params{document, whole}))
+		return finish(editor, ask(editor, "textDocument/inlayHint", lsp.Inlay_Hint_Params{document, whole}), `"position"`)
 	case .References:
 		params := lsp.Reference_Params{text_document = referenced.text_document, position = referenced.position}
 		params.ctx.include_declaration = true
-		return finish(editor, ask(editor, "textDocument/references", params))
+		return finish(editor, ask(editor, "textDocument/references", params), `"uri"`, FEWEST_USAGES)
 	case .Rename:
-		return finish(editor, ask(editor, "textDocument/rename", lsp.Rename_Params{referenced.text_document, referenced.position, "renamed_value"}))
+		return finish(editor, ask(editor, "textDocument/rename", lsp.Rename_Params{referenced.text_document, referenced.position, "renamed_value"}), `"newText"`, FEWEST_USAGES)
 	}
 	action_params := lsp.Code_Action_Params{text_document = document, range = {cursor_at_end(editor), cursor_at_end(editor)}}
 	ids := [?]i64 {
 		ask(editor, "textDocument/semanticTokens/full", lsp.Text_Document_Params{document}),
 		ask(editor, "textDocument/inlayHint", lsp.Inlay_Hint_Params{document, whole}),
 		ask(editor, "textDocument/documentSymbol", lsp.Text_Document_Params{document}),
-		ask(editor, "textDocument/documentHighlight", lsp.Text_Document_Position_Params{document, cursor_at_end(editor)}),
+		ask(editor, "textDocument/documentHighlight", lsp.Text_Document_Position_Params{document, {u32(editor.line), 2}}),
 		ask(editor, "textDocument/codeAction", action_params),
 	}
+	wanted := [?]string{`"data"`, `"position"`, `"name"`, `"range"`, ""}
 	latest: time.Tick
-	for id in ids {
-		_, arrived := answer_of(editor, id)
+	for id, i in ids {
+		arrived := finish(editor, id, wanted[i])
 		if latest == {} || time.tick_diff(latest, arrived) > 0 {
 			latest = arrived
 		}
@@ -221,17 +227,17 @@ ask_and_wait :: proc(editor: ^Editor, chosen: Workspace, kind: Kind, referenced:
 }
 
 @(private = "file")
-finish :: proc(editor: ^Editor, id: i64) -> time.Tick {
+finish :: proc(editor: ^Editor, id: i64, wanted := "", times := 1) -> time.Tick {
 	result, arrived := answer_of(editor, id)
-	if editor.failure == "" && (result == "null" || result == "[]" || result == `{"isIncomplete":false,"items":[]}`) {
-		editor.failure = fmt.aprintf("a request was answered with %s after %q", result, editor.current)
+	if editor.failure == "" && wanted != "" && strings.count(result, wanted) < times {
+		editor.failure = fmt.aprintf("an answer after %q holds %s fewer than %d times: %s", editor.current, wanted, times, result[:min(len(result), 200)])
 	}
 	return arrived
 }
 
 @(private = "file")
 first_completion :: proc(editor: ^Editor) -> time.Tick {
-	return finish(editor, ask(editor, "textDocument/completion", lsp.Text_Document_Position_Params{identifier(editor, editor.document), cursor_at_end(editor)}))
+	return finish(editor, ask(editor, "textDocument/completion", lsp.Text_Document_Position_Params{identifier(editor, editor.document), cursor_at_end(editor)}), `"label"`)
 }
 
 @(private = "file")
@@ -263,12 +269,14 @@ measure_starts :: proc(editor: ^Editor, chosen: Workspace, kind: Kind, samples: 
 
 @(private = "file")
 measure_saves :: proc(editor: ^Editor, chosen: Workspace, samples: ^Samples) {
-	variants := chosen.edits.plain
+	variants := chosen.edits.completion
 	start_server(editor)
 	defer stop_server(editor)
 	open_document(editor, variants[0])
 	wait_for_index(editor)
 	path, _ := os.join_path({editor.directory, editor.document}, context.allocator)
+	begin_modifying(editor)
+	defer end_modifying(editor)
 	defer restore(editor, path, editor.original)
 	for run in 0 ..< WARM_UP + RUNS {
 		if editor.failure != "" {
@@ -289,6 +297,7 @@ measure_saves :: proc(editor: ^Editor, chosen: Workspace, samples: ^Samples) {
 		if run >= WARM_UP {
 			record(samples, started, ended)
 		}
+		testkit.forget_messages(editor.client)
 	}
 	take_counts(samples)
 }
@@ -357,6 +366,8 @@ measure_switches :: proc(editor: ^Editor, chosen: Workspace, samples: ^Samples) 
 		data, _ := os.read_entire_file(full, context.allocator)
 		originals[i] = string(data)
 	}
+	begin_modifying(editor)
+	defer end_modifying(editor)
 	defer for path, i in paths {
 		full, _ := os.join_path({editor.directory, path}, context.temp_allocator)
 		restore(editor, full, originals[i])
@@ -369,7 +380,7 @@ measure_switches :: proc(editor: ^Editor, chosen: Workspace, samples: ^Samples) 
 		if editor.failure != "" {
 			return
 		}
-		word := fmt.tprintf("switched_branch_%d", run)
+		word := fmt.tprintf("switched_%d_%d", os.get_pid(), run)
 		trace.reset_counts()
 		for path, i in paths {
 			full, _ := os.join_path({editor.directory, path}, context.temp_allocator)
@@ -380,6 +391,7 @@ measure_switches :: proc(editor: ^Editor, chosen: Workspace, samples: ^Samples) 
 		wait_for_mentions(editor, word, len(paths))
 		record(samples, started, time.tick_now())
 		take_counts(samples)
+		testkit.forget_messages(editor.client)
 		free_all(context.temp_allocator)
 	}
 }

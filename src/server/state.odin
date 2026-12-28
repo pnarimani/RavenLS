@@ -337,6 +337,7 @@ can_affect_code :: proc(server: ^Server, path: string) -> bool {
 			return false
 		}
 	}
+	trace.count(.Stats)
 	return !os.is_file(path)
 }
 

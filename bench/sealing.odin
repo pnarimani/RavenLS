@@ -14,6 +14,7 @@ Sealing :: struct {
 	files:        int,
 	symbols:      int,
 	ms:           f64,
+	is_complete:  bool,
 }
 
 @(private = "file")
@@ -41,6 +42,11 @@ measure_sealing :: proc() {
 		}
 	}
 	collect(&sealer, directory, "large")
+	for universal in ([]string{"base:runtime", "base:builtin", "base:intrinsics"}) {
+		if found, is_resolved := workspace.resolve_import(settings, "", universal, context.allocator); is_resolved {
+			seal(&sealer, found)
+		}
+	}
 	names, _ := slice.map_keys(sealer.measured)
 	slice.sort(names)
 	for name in names {
@@ -73,11 +79,14 @@ seal :: proc(sealer: ^Sealer, directory: string) {
 		seal(sealer, strings.clone(imported))
 	}
 	started := time.tick_now()
-	symbols := sema.resolve_package(session, directory)
+	symbols, is_complete := sema.resolve_package(session, directory)
 	elapsed := time.tick_since(started)
+	if !is_complete {
+		fmt.eprintfln("%s could not be resolved completely", directory)
+	}
 	if name, is_measured := sealer.measured[directory]; is_measured {
 		files := len(workspace.package_files(sealer.resolver.view.listings, directory))
-		append(&sealer.results, Sealing{name, files, symbols, time.duration_milliseconds(elapsed)})
+		append(&sealer.results, Sealing{name, files, symbols, time.duration_milliseconds(elapsed), is_complete})
 	}
 }
 

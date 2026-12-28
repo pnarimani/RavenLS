@@ -161,6 +161,7 @@ add_files :: proc(search: ^Search, colon: int) {
 		is_folder := entry.type == .Directory
 		if entry.type == .Symlink {
 			path, _ := os.join_path({directory, entry.name}, context.temp_allocator)
+			trace.count(.Stats)
 			is_folder = os.is_directory(path)
 		}
 		is_library := is_library_name(entry.name)

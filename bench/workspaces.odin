@@ -81,9 +81,9 @@ directory_of_workspace :: proc(chosen: Workspace) -> string {
 
 prepare :: proc(chosen: Workspace) -> bool {
 	directory := fmt.aprintf("%s/%s", FOLDER, chosen.name)
-	marker := fmt.aprintf("%s/.prepared", directory)
+	marker := marker_of(chosen)
 	shape, is_generated := chosen.shape.?
-	wanted := fmt.aprintf("%d %d %d", shape.packages, shape.files, shape.lines)
+	wanted := description_of(chosen)
 	if written, error := os.read_entire_file(marker, context.temp_allocator); error == nil && string(written) == wanted {
 		return true
 	}
@@ -98,6 +98,24 @@ prepare :: proc(chosen: Workspace) -> bool {
 	}
 	return os.write_entire_file(marker, wanted) == nil
 }
+
+marker_of :: proc(chosen: Workspace) -> string {
+	return fmt.aprintf("%s/%s/.prepared", FOLDER, chosen.name)
+}
+
+description_of :: proc(chosen: Workspace) -> string {
+	shape, _ := chosen.shape.?
+	return fmt.aprintf("%d %d %d %d %s", GENERATOR_VERSION, shape.packages, shape.files, shape.lines, compiler_version())
+}
+
+@(private = "file")
+compiler_version :: proc() -> string {
+	_, output, _, _ := os.process_exec({command = {"odin", "version"}}, context.allocator)
+	return strings.trim_space(string(output))
+}
+
+@(private = "file")
+GENERATOR_VERSION :: 1
 
 @(private = "file")
 copy_odin_repository :: proc(directory: string) -> bool {
