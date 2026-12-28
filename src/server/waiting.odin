@@ -33,6 +33,7 @@ park_job :: proc(data: rawptr, owner: ^service.Owner) {
 		return
 	}
 	job.needed = u64(server.state.root.disk_revision)
+	request.replace_view(&job.ctx, snapshot.retain(current_view(server)))
 	append(&server.waiting_for_index, job)
 }
 

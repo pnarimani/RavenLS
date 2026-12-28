@@ -32,6 +32,8 @@ Intake :: struct {
 	is_checking:   bool,
 	batches:       int,
 	verifications: int,
+	holds_batches: bool,
+	started:       i64,
 	wake_posted:   bool,
 	scan:          int,
 	scans_left:    int,
@@ -86,6 +88,7 @@ init_intake :: proc(server: ^Server) {
 	intake.saved = make([dynamic]string, server.allocator)
 	intake.dirty = make([dynamic]^Document, server.allocator)
 	intake.during_scan = make([dynamic]string, server.allocator)
+	intake.started = time.time_to_unix_nano(time.now())
 	server.store.data = server
 	server.store.arrived = proc(data: rawptr) {
 		server := (^Server)(data)
@@ -191,14 +194,14 @@ start_intake :: proc(server: ^Server) {
 	if server.state.phase != .Running {
 		return
 	}
-	if !intake.is_reading && files.has_pending(&server.store) {
+	if !intake.is_reading && !intake.holds_batches && files.has_pending(&server.store) {
 		intake.is_reading = true
 		changes := new_changes(server)
 		changes.covers = intake.reported
 		changes.pending = files.take_pending(&server.store, virtual.arena_allocator(&changes.arena))
 		tasks.submit(&server.workers, .Interactive, read_changes, changes, discard_changes)
 	}
-	if !intake.is_checking && intake.must_verify {
+	if !intake.is_checking && intake.must_verify && !(intake.holds_batches && intake.is_reading) {
 		intake.is_checking = true
 		intake.must_verify = false
 		intake.verified = time.tick_now()
@@ -277,8 +280,10 @@ apply_changes :: proc(data: rawptr, owner: ^service.Owner) {
 		intake.is_checking = false
 		if changes.after != intake.batches {
 			intake.must_verify = true
+			intake.holds_batches = len(server.waiting_for_verify) > 0
 			return
 		}
+		intake.holds_batches = false
 	} else {
 		intake.is_reading = false
 		intake.batches += 1
@@ -295,6 +300,14 @@ apply_changes :: proc(data: rawptr, owner: ^service.Owner) {
 	if intake.scans_left > 0 {
 		for path in changes.paths {
 			append(&intake.during_scan, strings.clone(path, server.allocator))
+		}
+	}
+	if intake.scans_left > 0 {
+		for path, i in changes.paths {
+			if (strings.has_suffix(path, ".odin") || changes.folders[i]) && path not_in seen {
+				seen[path] = true
+				append(&told, path)
+			}
 		}
 	}
 	knows_every_file := state.root.is_scanned && state.index != nil && !is_any_service_busy(server)
@@ -325,7 +338,7 @@ apply_changes :: proc(data: rawptr, owner: ^service.Owner) {
 		}
 		clear(&intake.saved)
 	}
-	if is_reported_by_client || state.root.disk_revision != revision_before {
+	if intake.scans_left == 0 && (is_reported_by_client || state.root.disk_revision != revision_before) {
 		tell_disk_advanced(server)
 	}
 	if reloads {
@@ -411,9 +424,18 @@ apply_scan :: proc(data: rawptr, owner: ^service.Owner) {
 		return
 	}
 	server.intake.scans_left -= 1
+	for fact in scan.walk.facts {
+		for file in fact.files {
+			if strings.has_suffix(file.path, ".odin") && file.stamp.seconds * 1_000_000_000 + file.stamp.nanoseconds > server.intake.started {
+				append(&server.intake.during_scan, strings.clone(file.path, server.allocator))
+			}
+		}
+	}
 	adopt_facts(server, scan.walk.facts[:], server.intake.scans_left == 0)
 	if server.intake.scans_left == 0 {
-		tell_disk_advanced(server)
+		if len(server.intake.during_scan) == 0 {
+			tell_disk_advanced(server)
+		}
 		for path in server.intake.during_scan {
 			files.report(&server.store, path, true)
 		}
