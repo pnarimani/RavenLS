@@ -25,7 +25,12 @@ main :: proc() {
 		fmt.eprintln("make-workspace: the counts must be numbers, with at least two packages")
 		os.exit(2)
 	}
-	directory, _ := os.join_path({"bin", "bench", os.args[4]}, context.allocator)
+	name := os.args[4]
+	if name == "" || name == "." || name == ".." || strings.contains_any(name, `/\`) {
+		fmt.eprintln("make-workspace: the name must be a plain folder name")
+		os.exit(2)
+	}
+	directory, _ := os.join_path({"bin", "bench", name}, context.allocator)
 	if !generate(directory, packages, files, lines) {
 		fmt.eprintfln("make-workspace: could not write %s", directory)
 		os.exit(1)
