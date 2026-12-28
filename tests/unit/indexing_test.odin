@@ -686,12 +686,12 @@ the_owner_only_swaps_the_index_after_an_edit :: proc(t: ^testing.T) {
 }
 
 @(test)
-a_change_of_many_files_is_shared_by_all_workers :: proc(t: ^testing.T) {
+a_change_of_many_files_never_reads_the_libraries_again :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	for tells_folder in ([]bool{false, true}) {
 		project := create_project("package main\n\nstart :: 1\n")
 		defer testkit.remove_directory(project)
-		library := create_project("")
+		library := create_project("=== fmt/fmt.odin\npackage fmt\n\nbefore :: 1\n")
 		defer testkit.remove_directory(library)
 		fake := start_fake_server()
 		defer stop_fake_server(t, fake)
@@ -706,7 +706,9 @@ a_change_of_many_files_is_shared_by_all_workers :: proc(t: ^testing.T) {
 		delete(fake.view.open_files)
 		fake.view.open_files = files.open_files(opened, runtime.heap_allocator())
 		indexing.SERVICE.document_changed(fake.service, &fake.owner, open)
-		for i in 0 ..< 500 {
+		run_all_work(fake)
+		testkit.write_file(library, "fmt/fmt.odin", "package fmt\n\nafter :: 1\n")
+		for i in 0 ..< 1300 {
 			path := fmt.tprintf("many/%d/file_%d.odin", i % 5, i)
 			testkit.write_file(project, path, fmt.tprintf("package many\n\nname_%d :: 1\n", i))
 			if !tells_folder {
@@ -716,19 +718,17 @@ a_change_of_many_files_is_shared_by_all_workers :: proc(t: ^testing.T) {
 		if tells_folder {
 			indexing.SERVICE.files_changed(fake.service, &fake.owner, {testkit.path_in(root, "many")})
 		}
-		for len(fake.submitted) == 1 {
+		jobs := 0
+		for ; len(fake.submitted) > 0 && jobs < 20; jobs += 1 {
 			run_work(fake, 0)
 		}
-		testing.expectf(t, len(fake.submitted) > 2, "one task read all files (folder: %v)", tells_folder)
-		for _ in 0 ..< 20 {
-			if len(fake.submitted) > 0 {
-				run_work(fake, 0)
-			}
-		}
 		testing.expect_value(t, len(fake.submitted), 0)
-		testing.expect_value(t, len(index.exported(fake.latest, {name = "name_", is_prefix = true})), 500)
+		testing.expectf(t, jobs > 1, "one task read all files (folder: %v)", tells_folder)
+		testing.expect_value(t, len(index.exported(fake.latest, {name = "name_", is_prefix = true})), 1300)
 		testing.expect_value(t, len(index.exported(fake.latest, {name = "typed"})), 1)
 		testing.expect_value(t, len(index.exported(fake.latest, {name = "start"})), 0)
+		testing.expect_value(t, len(index.exported(fake.latest, {name = "before"})), 1)
+		testing.expect_value(t, len(index.exported(fake.latest, {name = "after"})), 0)
 	}
 }
 

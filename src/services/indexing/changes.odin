@@ -11,7 +11,7 @@ import "core:os"
 import "core:strings"
 
 @(private = "file")
-MAX_FILES_IN_UPDATE :: 128
+MAX_PATHS_IN_UPDATE :: 512
 
 @(private)
 Update_Job :: struct {
@@ -24,17 +24,14 @@ Update_Job :: struct {
 	paths:    []string,
 	update:   index.Update,
 	next:     ^index.Snapshot,
-	is_large: bool,
+	left:     [dynamic]string,
 	revision: files.Revision,
+	is_part:  bool,
 }
 
 @(private)
 start_update :: proc(indexing: ^Indexing, owner: ^service.Owner) {
 	if indexing.build != nil || indexing.is_updating || len(indexing.pending) == 0 {
-		return
-	}
-	if len(indexing.pending) > MAX_FILES_IN_UPDATE + len(service.current_view(owner).open_files) {
-		rebuild(indexing, owner)
 		return
 	}
 	job := new(Update_Job, indexing.host.allocator)
@@ -43,14 +40,37 @@ start_update :: proc(indexing: ^Indexing, owner: ^service.Owner) {
 	job.settings = workspace.retain_settings(indexing.settings)
 	job.base = index.retain(indexing.current)
 	job.revision = service.current_view(owner).root.revision
-	job.pending = indexing.pending
+	job.is_part = len(indexing.pending) > MAX_PATHS_IN_UPDATE
+	job.pending = take_pending(indexing)
+	job.left = make([dynamic]string, indexing.host.allocator)
 	job.open = make(map[string]bool, indexing.host.allocator)
 	for file in service.current_view(owner).open_files {
 		job.open[strings.clone(file.path, indexing.host.allocator)] = true
 	}
-	indexing.pending = make(map[string]^syntax.File, indexing.host.allocator)
 	indexing.is_updating = true
 	service.submit(job.host, read_changes, job, release_job, .Requested)
+}
+
+@(private = "file")
+take_pending :: proc(indexing: ^Indexing) -> (taken: map[string]^syntax.File) {
+	if len(indexing.pending) <= MAX_PATHS_IN_UPDATE {
+		taken = indexing.pending
+		indexing.pending = make(map[string]^syntax.File, indexing.host.allocator)
+		return
+	}
+	taken = make(map[string]^syntax.File, indexing.host.allocator)
+	paths := make([dynamic]string, 0, MAX_PATHS_IN_UPDATE, context.temp_allocator)
+	for path in indexing.pending {
+		append(&paths, path)
+		if len(paths) == MAX_PATHS_IN_UPDATE {
+			break
+		}
+	}
+	for path in paths {
+		kept, file := delete_key(&indexing.pending, path)
+		taken[kept] = file
+	}
+	return
 }
 
 @(private = "file")
@@ -65,6 +85,10 @@ release_job :: proc(job: ^Update_Job) {
 		delete(path, allocator)
 	}
 	delete(job.paths, allocator)
+	for path in job.left {
+		delete(path, allocator)
+	}
+	delete(job.left)
 	for path, file in job.pending {
 		if file != nil {
 			syntax.release(file)
@@ -124,7 +148,7 @@ read_changes :: proc(job: ^Update_Job, stop: ^cancellation.Token) {
 		release_job(job)
 		return
 	}
-	if len(job.paths) > 0 && !job.is_large {
+	if len(job.paths) > 0 {
 		job.update = index.plan_update(job.host.index_pool, job.base, job.paths, reading.drafts[:], job.host.allocator)
 		job.next = index.apply_update(job.host.index_pool, job.base, job.update)
 		if job.next != nil {
@@ -143,12 +167,15 @@ publish_update :: proc(job: ^Update_Job, owner: ^service.Owner) {
 		return
 	}
 	indexing.is_updating = false
-	if job.is_large {
-		rebuild(indexing, owner)
-		return
+	for path in job.left {
+		if path not_in indexing.pending {
+			remember(indexing, path, nil)
+		}
 	}
 	next := job.next if job.next != nil else indexing.current
-	index.cover(next, job.revision)
+	if !job.is_part && len(job.left) == 0 {
+		index.cover(next, job.revision)
+	}
 	cover_if_idle(indexing, owner, next)
 	if job.next != nil {
 		replace_index(indexing, owner, index.retain(job.next))
@@ -224,12 +251,12 @@ read_directories_again :: proc(reading: ^Change_Reading, directories: []string, 
 			}
 		}
 	}
-	if len(found) > MAX_FILES_IN_UPDATE {
-		reading.job.is_large = true
-		return
-	}
 	for file in found {
 		if is_up_to_date(reading, file.path) {
+			continue
+		}
+		if len(reading.paths) >= MAX_PATHS_IN_UPDATE {
+			append(&reading.job.left, strings.clone(file.path, reading.job.host.allocator))
 			continue
 		}
 		if file.directory == "" {
