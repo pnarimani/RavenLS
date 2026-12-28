@@ -1,6 +1,7 @@
 package request
 
 import "../cancellation"
+import "../index"
 import "../lsp"
 import "../sema"
 import "../snapshot"
@@ -29,7 +30,11 @@ Shared :: struct {
 	turn:         Turn,
 	results:      ^Token_Results,
 	has_turn:     bool,
-	needs_turn:   bool,
+	needs_turn:    bool,
+	waits:         Wait,
+	index_resumes: int,
+	is_verified:   bool,
+	is_listing:    bool,
 	holds:        syntax.Holds,
 	readers:      [dynamic]^Context,
 }
@@ -49,6 +54,14 @@ Turn :: enum {
 	Large_Search,
 	Decoration,
 }
+
+Wait :: enum {
+	Turn,
+	Index,
+	Verified,
+}
+
+MAX_INDEX_RESUMES :: 3
 
 Turns :: struct {
 	data: rawptr,
@@ -107,7 +120,27 @@ take_turn :: proc(ctx: ^Context, turn := Turn.Large_Search) -> bool {
 	ctx.turn = turn
 	ctx.has_turn = ctx.turns.take(ctx.turns.data, turn)
 	ctx.needs_turn = !ctx.has_turn
+	ctx.waits = .Turn
 	return ctx.has_turn
+}
+
+need_index :: proc(ctx: ^Context) -> bool {
+	if ctx.needs_turn {
+		return false
+	}
+	if ctx.turns.take == nil || ctx.is_listing || index.covers(ctx.view.index, ctx.view.root) {
+		return true
+	}
+	switch {
+	case ctx.view.index == nil:
+		fail(ctx, .Request_Failed, "the workspace is still being indexed. Try again in a moment")
+	case ctx.index_resumes >= MAX_INDEX_RESUMES:
+		fail(ctx, .Request_Failed, "files keep changing on disk")
+	case:
+		ctx.needs_turn = true
+		ctx.waits = .Index
+	}
+	return false
 }
 
 pause :: proc(ctx: ^Context) {

@@ -3,6 +3,7 @@ package integration_tests
 import "../../src/lsp"
 import "../semantics"
 import "../testkit"
+import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:testing"
@@ -114,4 +115,39 @@ total_of :: proc(refused: map[string]int) -> (total: int) {
 		total += count
 	}
 	return
+}
+
+@(test)
+a_rename_right_after_many_files_gain_a_usage_changes_them_all :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	USERS :: 200
+	project := strings.builder_make()
+	strings.write_string(&project, "=== main.odin\npackage game\n\nhealth := 10\n")
+	for i in 0 ..< USERS {
+		fmt.sbprintf(&project, "=== user_%d.odin\npackage game\n", i)
+	}
+	files, _ := testkit.parse_project(strings.to_string(project))
+	options := testkit.with_index(testkit.default_options())
+	options.odin_root = testkit.fixture_root()
+	client := testkit.connect_in_process(t, files, options)
+	defer testkit.disconnect(client)
+	testkit.initialize(client, options)
+	testkit.wait_for_index(client)
+	main := files[0]
+	testkit.open_document(client, main.path, main.source.text)
+	events := make([]lsp.File_Event, USERS)
+	for i in 0 ..< USERS {
+		path := fmt.tprintf("user_%d.odin", i)
+		testkit.write_file(client.directory, path, fmt.tprintf("package game\n\nheal_%d :: proc() {{\n\thealth += 1\n}}\n", i))
+		events[i] = {testkit.uri_in(client, path), .Changed}
+	}
+	testkit.notify(client, "workspace/didChangeWatchedFiles", lsp.Did_Change_Watched_Files_Params{events})
+
+	renamed, _ := testkit.request_result(client, "textDocument/rename", lsp.Rename_Params {
+		text_document = {testkit.uri_in(client, main.path)},
+		position      = testkit.position_in(client, main.source.text, strings.index(main.source.text, "health")),
+		new_name      = "life",
+	}, lsp.Workspace_Edit)
+
+	testing.expect_value(t, max(len(renamed.changes), len(renamed.document_changes)), USERS + 1)
 }

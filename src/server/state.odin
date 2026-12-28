@@ -72,6 +72,7 @@ own_state :: proc(server: ^Server) {
 				receive(server, incoming)
 			}
 		}
+		resume_covered(server)
 		start_intake(server)
 		if server.state.phase != .Exited && is_empty(&server.inbox) {
 			started := time.tick_now() if trace.COUNTS else {}

@@ -59,7 +59,7 @@ find_references :: proc(ctx: ^request.Context, params: lsp.Reference_Params) -> 
 	if !is_found {
 		return {}
 	}
-	if subject.reach != .File && !request.take_turn(ctx) {
+	if subject.reach != .File && !(request.need_index(ctx) && request.take_turn(ctx)) {
 		return {}
 	}
 	answer := Answer {

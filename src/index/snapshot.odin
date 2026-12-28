@@ -46,6 +46,10 @@ cover :: proc(snapshot: ^Snapshot, revision: files.Revision) {
 	sync.atomic_store(&snapshot.revision, max(sync.atomic_load(&snapshot.revision), revision, 1))
 }
 
+covered_revision :: proc(snapshot: ^Snapshot) -> files.Revision {
+	return sync.atomic_load(&snapshot.revision)
+}
+
 uncover :: proc(snapshot: ^Snapshot) {
 	sync.atomic_store(&snapshot.revision, 0)
 }

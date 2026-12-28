@@ -194,6 +194,7 @@ complete :: proc(ctx: ^Context, params: lsp.Completion_Params) -> (merged: lsp.C
 @(private = "file")
 offer_code_actions :: proc(ctx: ^Context, params: lsp.Code_Action_Params) -> []lsp.Code_Action {
 	outcome: Outcome
+	ctx.is_listing = true
 	offers := offers_of(ctx, params, &outcome)
 	also := make([dynamic]int)
 	if !ctx.needs_turn {

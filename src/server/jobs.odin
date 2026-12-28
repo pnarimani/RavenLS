@@ -24,6 +24,7 @@ Job :: struct {
 
 	is_large: bool,
 	arrived:  trace.Moment,
+	needed:   u64,
 }
 
 @(private)
@@ -147,7 +148,11 @@ run_job :: proc(data: rawptr) {
 	context.allocator = virtual.arena_allocator(arena)
 	response := request.run(&job.ctx, job.method, job.id, job.params, job.path)
 	if job.ctx.needs_turn {
-		wait_for_turn(job)
+		if job.ctx.waits == .Turn {
+			wait_for_turn(job)
+		} else {
+			wait_for_owner(job)
+		}
 		return
 	}
 	remove_job(&server.running, job)
@@ -161,7 +166,7 @@ run_job :: proc(data: rawptr) {
 	}
 }
 
-@(private = "file")
+@(private)
 remove_job :: proc(running: ^Running_Requests, job: ^Job) {
 	sync.guard(&running.mutex)
 	for candidate, i in running.jobs {
