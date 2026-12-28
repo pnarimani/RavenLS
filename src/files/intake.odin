@@ -1,11 +1,12 @@
 package files
 
 import "../cancellation"
-import "../syntax"
 import "../trace"
 import "../workspace"
 import "core:os"
+import "core:slice"
 import "core:strings"
+import "core:sync"
 
 Walk :: struct {
 	roots:    []string,
@@ -36,7 +37,7 @@ list :: proc(walk: ^Walk, directory: string) -> (folders: []string) {
 	count := 0
 	for path in found {
 		stamp := workspace.stamp_of(path) or_continue
-		stamped[count] = {path, stamp, workspace.is_racy(stamp, read_at)}
+		stamped[count] = {path, stamp, workspace.is_racy(stamp, read_at), false, false}
 		count += 1
 	}
 	append(&walk.facts, Fact{kept, true, stamped[:count], inner})
@@ -52,44 +53,130 @@ scan :: proc(walk: ^Walk, directory: string) {
 	}
 }
 
-gather :: proc(walk: ^Walk, root: ^Root, paths: []string) {
+gather :: proc(walk: ^Walk, root: ^Root, paths: []string, rewritten: []bool = nil) -> (found: []string) {
 	trace.zone("files: gather changes")
 	canonical := make(map[string]string, context.temp_allocator)
-	for given in paths {
+	found = make([]string, len(paths), walk.facts.allocator)
+	for given, i in paths {
 		path := workspace.canonical_path_of_change(&canonical, given, context.temp_allocator)
+		found[i] = strings.clone(path, walk.facts.allocator)
+		parent := workspace.directory_of(path)
 		trace.count(.Stats)
 		if os.is_directory(path) {
-			scan_again(walk, path)
-		} else if listing(root, path) != nil && path not_in walk.listed {
-			kept := strings.clone(path, walk.facts.allocator)
-			walk.listed[kept] = true
-			append(&walk.facts, Fact{directory = kept})
+			if is_tracked(walk, root, parent) {
+				scan_unless_skipped(walk, path)
+			} else if listing(root, path) != nil || is_in_roots(walk, path) {
+				list(walk, path)
+			}
+		} else if listing(root, path) != nil {
+			note_removed(walk, path)
 		}
-		parent := workspace.directory_of(path)
-		if is_skipped(walk, parent) {
+		if listing(root, parent) == nil && !is_in_roots(walk, parent) || is_skipped(walk, parent) {
 			continue
 		}
 		trace.count(.Stats)
 		if os.is_directory(parent) {
-			for folder in list(walk, parent) {
-				if listing(root, folder) == nil {
-					scan(walk, folder)
-				}
+			list_and_scan_new(walk, root, parent)
+		} else if listing(root, parent) != nil {
+			note_removed(walk, parent)
+		}
+	}
+	for path, i in found {
+		if i < len(rewritten) && rewritten[i] {
+			compare_content(walk, root, path)
+		}
+	}
+	return
+}
+
+@(private = "file")
+is_tracked :: proc(walk: ^Walk, root: ^Root, directory: string) -> bool {
+	known := listing(root, directory)
+	return known != nil && known.is_listed && !is_late(root.late, directory) || is_in_roots(walk, directory)
+}
+
+@(private = "file")
+is_in_roots :: proc(walk: ^Walk, directory: string) -> bool {
+	for root in walk.roots {
+		if workspace.is_inside(directory, root) {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+scan_unless_skipped :: proc(walk: ^Walk, directory: string) {
+	if !is_skipped(walk, directory) {
+		scan(walk, directory)
+	}
+}
+
+@(private = "file")
+note_removed :: proc(walk: ^Walk, directory: string) {
+	if directory not_in walk.listed {
+		kept := strings.clone(directory, walk.facts.allocator)
+		walk.listed[kept] = true
+		append(&walk.facts, Fact{directory = kept})
+	}
+}
+
+@(private = "file")
+list_and_scan_new :: proc(walk: ^Walk, root: ^Root, directory: string) {
+	old := listing(root, directory)
+	is_known := old != nil && old.is_listed
+	for folder in list(walk, directory) {
+		is_new := !slice.contains(old.folders, folder) if is_known else listing(root, folder) == nil
+		if is_new && is_tracked(walk, root, directory) {
+			scan(walk, folder)
+		}
+	}
+	compare_racy(walk, root, directory)
+}
+
+@(private = "file")
+compare_content :: proc(walk: ^Walk, root: ^Root, path: string) {
+	directory := workspace.directory_of(path)
+	known := listing(root, directory)
+	if known == nil {
+		return
+	}
+	index := find_entry(known.entries, path) or_else -1
+	if index < 0 {
+		return
+	}
+	hash, has_hash := hash_of(known.entries[index].content)
+	if !has_hash || hashes_to(path, hash) {
+		return
+	}
+	for fact in walk.facts {
+		for &file in fact.files {
+			if file.path == path {
+				file.is_changed = true
 			}
-		} else if listing(root, parent) != nil && parent not_in walk.listed {
-			kept := strings.clone(parent, walk.facts.allocator)
-			walk.listed[kept] = true
-			append(&walk.facts, Fact{directory = kept})
 		}
 	}
 }
 
 @(private = "file")
-scan_again :: proc(walk: ^Walk, directory: string) {
-	if is_skipped(walk, directory) {
+compare_racy :: proc(walk: ^Walk, root: ^Root, directory: string) {
+	known := listing(root, directory)
+	if known == nil {
 		return
 	}
-	scan(walk, directory)
+	for fact in walk.facts {
+		if fact.directory != directory {
+			continue
+		}
+		for &found in fact.files {
+			index := find_entry(known.entries, found.path) or_continue
+			old := known.entries[index]
+			hash, has_hash := hash_of(old.content)
+			if old.is_racy && old.stamp == found.stamp {
+				found.is_unchanged = !has_hash || hashes_to(found.path, hash)
+			}
+		}
+	}
 }
 
 @(private = "file")
@@ -116,6 +203,47 @@ is_skipped :: proc(walk: ^Walk, directory: string) -> bool {
 	return false
 }
 
+verify :: proc(walk: ^Walk, root: ^Root, includes_libraries := true) {
+	trace.zone("files: verify")
+	for directory in listed_directories(root, context.temp_allocator) {
+		if walk.stop != nil && cancellation.is_cancelled(walk.stop) {
+			return
+		}
+		if !includes_libraries && !is_in_roots(walk, directory) {
+			continue
+		}
+		trace.count(.Stats)
+		if !os.is_directory(directory) {
+			kept := strings.clone(directory, walk.facts.allocator)
+			walk.listed[kept] = true
+			append(&walk.facts, Fact{directory = kept})
+			continue
+		}
+		list_and_scan_new(walk, root, directory)
+	}
+}
+
+listed_directories :: proc(root: ^Root, allocator := context.allocator) -> []string {
+	found := make([dynamic]string, allocator)
+	for bucket in root.buckets {
+		if bucket == nil {
+			continue
+		}
+		for held in bucket.listings {
+			if held.is_listed {
+				append(&found, held.directory)
+			}
+		}
+	}
+	sync.guard(&root.late.mutex)
+	for directory, held in root.late.listings {
+		if held.is_listed && len(held.entries) + len(held.folders) > 0 {
+			append(&found, strings.clone(directory, allocator))
+		}
+	}
+	return found[:]
+}
+
 scan_now :: proc(store: ^Store, directories: []string, excluded: []string = nil) -> ^Root {
 	walk: Walk
 	init_walk(&walk, directories, excluded, allocator = context.temp_allocator)
@@ -126,15 +254,4 @@ scan_now :: proc(store: ^Store, directories: []string, excluded: []string = nil)
 	root, _ := apply(empty, walk.facts[:], true, context.temp_allocator)
 	release(empty)
 	return root
-}
-
-with_files :: proc(root: ^Root, edited: []^syntax.File) -> ^Root {
-	next := root
-	retain(next)
-	for file in edited {
-		following := fix_file(next, file)
-		release(next)
-		next = following
-	}
-	return next
 }

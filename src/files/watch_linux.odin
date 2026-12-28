@@ -1,0 +1,153 @@
+package files
+
+import "../threads"
+import "../trace"
+import "base:runtime"
+import "core:strings"
+import "core:sync"
+import "core:sys/linux"
+
+@(private = "file")
+EVENTS :: linux.Inotify_Event_Mask{.CLOSE_WRITE, .MOVED_FROM, .MOVED_TO, .CREATE, .DELETE, .ONLYDIR, .EXCL_UNLINK}
+
+Watcher :: struct {
+	store:     ^Store,
+	roots:     []string,
+	inotify:   linux.Fd,
+	stop:      [2]linux.Fd,
+	mutex:     sync.Mutex,
+	watched:   map[linux.Wd]string,
+	known:     map[string]bool,
+	thread:    ^threads.Thread,
+	allocator: runtime.Allocator,
+}
+
+start_watcher :: proc(store: ^Store, directories: []string, allocator := context.allocator) -> ^Watcher {
+	trace.zone("files: start watcher")
+	watcher := new(Watcher, allocator)
+	watcher.store = store
+	watcher.allocator = allocator
+	roots := outermost(directories, context.temp_allocator)
+	watcher.roots = make([]string, len(roots), allocator)
+	for root, i in roots {
+		watcher.roots[i] = strings.clone(root, allocator)
+	}
+	watcher.watched = make(map[linux.Wd]string, allocator)
+	watcher.known = make(map[string]bool, allocator)
+	inotify, error := linux.inotify_init1({.CLOEXEC, .NONBLOCK})
+	if error != .NONE || linux.pipe2(&watcher.stop, {}) != .NONE {
+		return watcher
+	}
+	watcher.inotify = inotify
+	watcher.thread = threads.start(watcher, receive_events)
+	return watcher
+}
+
+follow :: proc(watcher: ^Watcher, directories: []string) {
+	if !is_watching(watcher) {
+		return
+	}
+	sync.guard(&watcher.mutex)
+	for directory in directories {
+		if directory in watcher.known {
+			continue
+		}
+		path := strings.clone_to_cstring(directory, context.temp_allocator)
+		wd, error := linux.inotify_add_watch(watcher.inotify, path, EVENTS)
+		if error != .NONE {
+			continue
+		}
+		kept := strings.clone(directory, watcher.allocator)
+		if old, is_watched := watcher.watched[wd]; is_watched {
+			delete_key(&watcher.known, old)
+			delete(old, watcher.allocator)
+		}
+		watcher.watched[wd] = kept
+		watcher.known[kept] = true
+	}
+}
+
+is_watching :: proc(watcher: ^Watcher) -> bool {
+	return watcher != nil && watcher.thread != nil
+}
+
+stop_watcher :: proc(watcher: ^Watcher) {
+	if watcher == nil {
+		return
+	}
+	if watcher.thread != nil {
+		stopping := [1]u8{}
+		linux.write(watcher.stop[1], stopping[:])
+		threads.join(watcher.thread)
+		threads.destroy(watcher.thread)
+		linux.close(watcher.inotify)
+		linux.close(watcher.stop[0])
+		linux.close(watcher.stop[1])
+	}
+	for _, directory in watcher.watched {
+		delete(directory, watcher.allocator)
+	}
+	delete(watcher.watched)
+	delete(watcher.known)
+	for root in watcher.roots {
+		delete(root, watcher.allocator)
+	}
+	delete(watcher.roots, watcher.allocator)
+	free(watcher, watcher.allocator)
+}
+
+@(private = "file")
+receive_events :: proc(watcher: ^Watcher) {
+	trace.name_thread("disk watcher")
+	buffer: [16 << 10]u8
+	for {
+		ready := [2]linux.Poll_Fd{{fd = watcher.inotify, events = {.IN}}, {fd = watcher.stop[0], events = {.IN}}}
+		_, error := linux.poll(ready[:], -1)
+		if error != .NONE && error != .EINTR || .IN in ready[1].revents {
+			return
+		}
+		count, _ := linux.read(watcher.inotify, buffer[:])
+		for offset := 0; offset + size_of(linux.Inotify_Event) <= count; {
+			event := (^linux.Inotify_Event)(&buffer[offset])
+			receive_event(watcher, event)
+			offset += size_of(linux.Inotify_Event) + int(event.len)
+		}
+		free_all(context.temp_allocator)
+	}
+}
+
+@(private = "file")
+receive_event :: proc(watcher: ^Watcher, event: ^linux.Inotify_Event) {
+	if .Q_OVERFLOW in event.mask {
+		for root in watcher.roots {
+			report(watcher.store, root)
+		}
+		return
+	}
+	directory: string
+	{
+		sync.guard(&watcher.mutex)
+		known, is_known := watcher.watched[event.wd]
+		if !is_known {
+			return
+		}
+		if .IGNORED in event.mask {
+			delete_key(&watcher.watched, event.wd)
+			delete_key(&watcher.known, known)
+			delete(known, watcher.allocator)
+			return
+		}
+		directory = strings.clone(known, context.temp_allocator)
+	}
+	if event.len == 0 {
+		return
+	}
+	name := string(cstring(raw_data(&event.name)))
+	if !(.ISDIR in event.mask) && !is_watched_name(name) {
+		return
+	}
+	path := strings.concatenate({directory, "/", name}, context.temp_allocator)
+	if !is_hidden_below(watcher.roots, path) {
+		report(watcher.store, path)
+	}
+}

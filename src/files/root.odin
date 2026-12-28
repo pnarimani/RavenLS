@@ -1,9 +1,9 @@
 package files
 
 import "../syntax"
+import "../trace"
 import "../workspace"
 import "base:runtime"
-import "core:hash/xxhash"
 import "core:slice"
 import "core:strings"
 import "core:sync"
@@ -20,18 +20,23 @@ next_content :: proc() -> Content_Id {
 	return sync.atomic_add(&last_content, 1) + 1
 }
 
-Entry :: struct {
-	path:            string,
-	content:         Content_Id,
-	stamp:           workspace.Stamp,
-	is_racy:         bool,
-	is_fixed:        bool,
-	open:            ^syntax.File,
+Content :: struct {
+	id:              Content_Id,
 	loaded:          ^syntax.File,
 	hash:            u64,
 	has_hash:        bool,
 	memory:          int,
-	older, newer:    ^Entry,
+	older, newer:    ^Content,
+	store:           ^Store,
+	reference_count: int,
+}
+
+Entry :: struct {
+	path:            string,
+	content:         ^Content,
+	stamp:           workspace.Stamp,
+	is_racy:         bool,
+	open:            ^syntax.File,
 	store:           ^Store,
 	reference_count: int,
 }
@@ -46,6 +51,13 @@ Listing :: struct {
 }
 
 @(private)
+Late :: struct {
+	mutex:           sync.Mutex,
+	listings:        map[string]^Listing,
+	reference_count: int,
+}
+
+@(private)
 Bucket :: struct {
 	listings:        []^Listing,
 	reference_count: int,
@@ -56,6 +68,7 @@ Root :: struct {
 	disk_revision:   Revision,
 	buckets:         [BUCKETS]^Bucket,
 	open:            []^Entry,
+	late:            ^Late,
 	is_scanned:      bool,
 	store:           ^Store,
 	reference_count: int,
@@ -64,6 +77,7 @@ Root :: struct {
 create_root :: proc(store: ^Store) -> ^Root {
 	root := new(Root, store.allocator)
 	root.store = store
+	root.late = create_late(store)
 	root.reference_count = 1
 	return root
 }
@@ -85,27 +99,111 @@ release :: proc(root: ^Root) {
 	for entry in root.open {
 		release_entry(entry)
 	}
+	release_late(root.store, root.late)
 	delete(root.open, root.store.allocator)
 	free(root, root.store.allocator)
 }
 
 listing :: proc(root: ^Root, directory: string) -> ^Listing {
-	bucket := root.buckets[bucket_of(directory)]
-	if bucket == nil {
-		return nil
+	stored: ^Listing
+	if bucket := root.buckets[bucket_of(directory)]; bucket != nil {
+		if index, is_found := find_listing(bucket.listings, directory); is_found {
+			stored = bucket.listings[index]
+		}
 	}
-	index, is_found := find_listing(bucket.listings, directory)
-	return bucket.listings[index] if is_found else nil
+	if stored != nil && stored.is_listed {
+		return stored
+	}
+	sync.guard(&root.late.mutex)
+	late := root.late.listings[directory]
+	return late if late != nil else stored
+}
+
+ensure_listing :: proc(root: ^Root, directory: string) -> ^Listing {
+	known := listing(root, directory)
+	if known != nil && known.is_listed {
+		return known
+	}
+	trace.zone("files: list late", directory)
+	walk: Walk
+	init_walk(&walk, allocator = context.temp_allocator)
+	list(&walk, directory)
+	store := root.store
+	entries := make([dynamic]^Entry, context.temp_allocator)
+	for found in walk.facts[0].files {
+		if index, is_open := find_entry(root.open, found.path); is_open {
+			append(&entries, retain_entry(root.open[index]))
+			continue
+		}
+		added := new_entry(store, found.path, new_content(store))
+		added.stamp = found.stamp
+		added.is_racy = found.is_racy
+		append(&entries, added)
+	}
+	for held in root.open {
+		if workspace.directory_of(held.path) == directory {
+			if index, is_found := find_entry(entries[:], held.path); !is_found {
+				inject_at(&entries, index, retain_entry(held))
+			}
+		}
+	}
+	made := new_listing(store, directory, entries[:], walk.facts[0].folders, true)
+	if winner := keep_late(root.late, made); winner != made {
+		release_listing(made)
+		return winner
+	}
+	report(store, directory)
+	return made
+}
+
+@(private = "file")
+keep_late :: proc(late: ^Late, made: ^Listing) -> ^Listing {
+	sync.guard(&late.mutex)
+	if winner := late.listings[made.directory]; winner != nil {
+		return winner
+	}
+	late.listings[made.directory] = made
+	return made
+}
+
+@(private)
+create_late :: proc(store: ^Store) -> ^Late {
+	late := new(Late, store.allocator)
+	late.listings = make(map[string]^Listing, store.allocator)
+	late.reference_count = 1
+	return late
+}
+
+@(private)
+release_late :: proc(store: ^Store, late: ^Late) {
+	if sync.atomic_sub(&late.reference_count, 1) != 1 {
+		return
+	}
+	for _, found in late.listings {
+		release_listing(found)
+	}
+	delete(late.listings)
+	free(late, store.allocator)
 }
 
 entry :: proc(root: ^Root, path: string) -> ^Entry {
 	if index, is_found := find_entry(root.open, path); is_found {
 		return root.open[index]
 	}
-	found := listing(root, workspace.directory_of(path))
-	if found == nil {
+	directory := workspace.directory_of(path)
+	if directory == "" {
 		return nil
 	}
+	found := listing(root, directory)
+	if found != nil {
+		if index, is_found := find_entry(found.entries, path); is_found {
+			return found.entries[index]
+		}
+		if found.is_listed {
+			return nil
+		}
+	}
+	found = ensure_listing(root, directory)
 	index, is_found := find_entry(found.entries, path)
 	return found.entries[index] if is_found else nil
 }
@@ -117,18 +215,31 @@ open_file :: proc(root: ^Root, path: string) -> ^syntax.File {
 	return nil
 }
 
-package_files :: proc(root: ^Root, directory: string, target: workspace.Target, allocator := context.allocator) -> (entries: []^Entry, is_listed: bool) {
-	found := listing(root, directory)
-	if found == nil {
-		return nil, false
+package_files :: proc(root: ^Root, directory: string, target: workspace.Target, allocator := context.allocator) -> []string {
+	if directory == "" {
+		return nil
 	}
-	matching := make([dynamic]^Entry, 0, len(found.entries), allocator)
+	found := ensure_listing(root, directory)
+	matching := make([dynamic]string, 0, len(found.entries), allocator)
 	for candidate in found.entries {
 		if workspace.is_package_file(name_of(candidate.path), target) {
-			append(&matching, candidate)
+			append(&matching, candidate.path)
 		}
 	}
-	return matching[:], found.is_listed
+	return matching[:]
+}
+
+open_files :: proc(root: ^Root, allocator := context.allocator) -> []^syntax.File {
+	held := make([]^syntax.File, len(root.open), allocator)
+	for found, i in root.open {
+		held[i] = found.open
+	}
+	return held
+}
+
+content_of :: proc(root: ^Root, path: string) -> Content_Id {
+	found := entry(root, path)
+	return found.content.id if found != nil else 0
 }
 
 @(private)
@@ -138,7 +249,7 @@ name_of :: proc(path: string) -> string {
 
 @(private)
 bucket_of :: proc(directory: string) -> int {
-	return int(u64(xxhash.XXH3_64(transmute([]byte)directory)) % BUCKETS)
+	return int(hash_bytes(transmute([]byte)directory) % BUCKETS)
 }
 
 @(private)
@@ -167,12 +278,36 @@ release_entry :: proc(entry: ^Entry) {
 		return
 	}
 	store := entry.store
-	forget_loaded(store, entry)
+	release_content(entry.content)
 	if entry.open != nil {
 		syntax.release(entry.open)
 	}
 	delete(entry.path, store.allocator)
 	free(entry, store.allocator)
+}
+
+@(private)
+new_content :: proc(store: ^Store, id := Content_Id(0)) -> ^Content {
+	content := new(Content, store.allocator)
+	content.id = id if id != 0 else next_content()
+	content.store = store
+	content.reference_count = 1
+	return content
+}
+
+@(private)
+retain_content :: proc(content: ^Content) -> ^Content {
+	sync.atomic_add(&content.reference_count, 1)
+	return content
+}
+
+@(private)
+release_content :: proc(content: ^Content) {
+	if sync.atomic_sub(&content.reference_count, 1) != 1 {
+		return
+	}
+	forget_loaded(content.store, content)
+	free(content, content.store.allocator)
 }
 
 @(private)

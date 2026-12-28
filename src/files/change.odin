@@ -4,11 +4,14 @@ import "../syntax"
 import "../workspace"
 import "core:slice"
 import "core:strings"
+import "core:sync"
 
 File_Fact :: struct {
-	path:    string,
-	stamp:   workspace.Stamp,
-	is_racy: bool,
+	path:         string,
+	stamp:        workspace.Stamp,
+	is_racy:      bool,
+	is_unchanged: bool,
+	is_changed:   bool,
 }
 
 Fact :: struct {
@@ -49,11 +52,17 @@ apply :: proc(root: ^Root, facts: []Fact, marks_scanned := false, allocator := c
 	return change.root, change.changed[:]
 }
 
-open_document :: proc(root: ^Root, file: ^syntax.File) -> ^Root {
-	next := copy_root(root)
-	entry := new_entry(root.store, file.path)
+open_document :: proc(target: ^Root, file: ^syntax.File) -> ^Root {
+	next := copy_root(target)
+	root := target
+	if file.content == 0 {
+		file.content = next_content()
+	}
+	entry := new_entry(root.store, file.path, new_content(root.store, file.content))
 	entry.open = syntax.retain(file)
-	entry.content = next_content()
+	if known := entry_at(root, file.path); known != nil {
+		entry.stamp = known.stamp
+	}
 	open := slice.clone_to_dynamic(next.open, context.temp_allocator)
 	index, is_found := find_entry(next.open, file.path)
 	if is_found {
@@ -88,24 +97,23 @@ close_document :: proc(root: ^Root, path: string) -> ^Root {
 	return next
 }
 
-@(private)
-fix_file :: proc(root: ^Root, file: ^syntax.File) -> ^Root {
-	next := copy_root(root)
-	entry := new_entry(root.store, file.path)
-	entry.is_fixed = true
-	entry.loaded = syntax.retain(file)
-	entry.content = next_content()
-	change := Change{root = next, changed = make([dynamic]string, context.temp_allocator)}
-	set_entry(&change, file.path, entry)
-	release_entry(entry)
-	next.revision += 1
-	return next
+@(private = "file")
+entry_at :: proc(root: ^Root, path: string) -> ^Entry {
+	found := listing(root, workspace.directory_of(path))
+	if found == nil {
+		return nil
+	}
+	index, is_found := find_entry(found.entries, path)
+	return found.entries[index] if is_found else nil
 }
 
 @(private = "file")
 copy_root :: proc(root: ^Root) -> ^Root {
 	next := new(Root, root.store.allocator)
-	next^ = root^
+	next.revision, next.disk_revision = root.revision, root.disk_revision
+	next.buckets = root.buckets
+	next.is_scanned = root.is_scanned
+	next.store = root.store
 	next.reference_count = 1
 	for bucket in next.buckets {
 		if bucket != nil {
@@ -116,19 +124,22 @@ copy_root :: proc(root: ^Root) -> ^Root {
 	for entry in next.open {
 		retain_entry(entry)
 	}
+	sync.atomic_add(&root.late.reference_count, 1)
+	next.late = root.late
 	return next
 }
 
 @(private)
-new_entry :: proc(store: ^Store, path: string) -> ^Entry {
+new_entry :: proc(store: ^Store, path: string, content: ^Content) -> ^Entry {
 	entry := new(Entry, store.allocator)
+	entry.content = content
 	entry.path = strings.clone(path, store.allocator)
 	entry.store = store
 	entry.reference_count = 1
 	return entry
 }
 
-@(private = "file")
+@(private)
 new_listing :: proc(store: ^Store, directory: string, entries: []^Entry, folders: []string, is_listed: bool) -> ^Listing {
 	listing := new(Listing, store.allocator)
 	listing.directory = strings.clone(directory, store.allocator)
@@ -165,6 +176,32 @@ writable_bucket :: proc(change: ^Change, number: int) -> ^Bucket {
 }
 
 @(private = "file")
+forget_late :: proc(root: ^Root, directory: string) {
+	store := root.store
+	old := root.late
+	if !is_late(old, directory) {
+		return
+	}
+	late := create_late(store)
+	{
+		sync.guard(&old.mutex)
+		for key, found in old.listings {
+			if key != directory {
+				late.listings[found.directory] = retain_listing(found)
+			}
+		}
+	}
+	root.late = late
+	release_late(store, old)
+}
+
+@(private)
+is_late :: proc(late: ^Late, directory: string) -> bool {
+	sync.guard(&late.mutex)
+	return directory in late.listings
+}
+
+@(private = "file")
 put_listing :: proc(change: ^Change, listing: ^Listing) {
 	store := change.root.store
 	bucket := writable_bucket(change, bucket_of(listing.directory))
@@ -185,6 +222,7 @@ put_listing :: proc(change: ^Change, listing: ^Listing) {
 @(private = "file")
 take_listing :: proc(change: ^Change, directory: string) {
 	store := change.root.store
+	forget_late(change.root, directory)
 	bucket := writable_bucket(change, bucket_of(directory))
 	index, is_found := find_listing(bucket.listings, directory)
 	if !is_found {
@@ -199,9 +237,26 @@ take_listing :: proc(change: ^Change, directory: string) {
 }
 
 @(private = "file")
+restamp :: proc(change: ^Change, index: int, stamp: workspace.Stamp) -> ^Entry {
+	old := change.root.open[index]
+	entry := new_entry(change.root.store, old.path, retain_content(old.content))
+	entry.open = syntax.retain(old.open)
+	entry.stamp = stamp
+	change.root.open[index] = entry
+	release_entry(old)
+	return entry
+}
+
+@(private = "file")
 adopt_listing :: proc(change: ^Change, fact: Fact) -> (is_changed: bool) {
 	store := change.root.store
 	old := listing(change.root, fact.directory)
+	if old != nil {
+		retain_listing(old)
+	}
+	defer if old != nil {
+		release_listing(old)
+	}
 	entries := make([dynamic]^Entry, context.temp_allocator)
 	for found in fact.files {
 		known: ^Entry
@@ -211,21 +266,31 @@ adopt_listing :: proc(change: ^Change, fact: Fact) -> (is_changed: bool) {
 			}
 		}
 		if open_index, is_open := find_entry(change.root.open, found.path); is_open {
-			append(&entries, retain_entry(change.root.open[open_index]))
+			opened := change.root.open[open_index]
+			if opened.stamp != found.stamp {
+				opened = restamp(change, open_index, found.stamp)
+				is_changed = true
+				append(&change.changed, strings.clone(found.path, change.changed.allocator))
+			}
+			append(&entries, retain_entry(opened))
 			is_changed |= known == nil
 			continue
 		}
-		if known != nil && known.open == nil && known.stamp == found.stamp && !known.is_racy {
+		is_same := known != nil && known.open == nil && known.stamp == found.stamp && !found.is_changed && (!known.is_racy || found.is_unchanged)
+		if is_same && known.is_racy == found.is_racy {
 			append(&entries, retain_entry(known))
 			continue
 		}
-		entry := new_entry(store, found.path)
+		entry := new_entry(store, found.path, retain_content(known.content) if is_same else new_content(store))
 		entry.stamp = found.stamp
 		entry.is_racy = found.is_racy
-		entry.content = next_content()
 		append(&entries, entry)
 		is_changed = true
-		append(&change.changed, strings.clone(found.path, change.changed.allocator))
+		if !is_same {
+			if old != nil || change.root.is_scanned {
+				append(&change.changed, strings.clone(found.path, change.changed.allocator))
+			}
+		}
 	}
 	slice.sort_by(entries[:], proc(a, b: ^Entry) -> bool {
 		return a.path < b.path
@@ -250,15 +315,17 @@ adopt_listing :: proc(change: ^Change, fact: Fact) -> (is_changed: bool) {
 			}
 		}
 	}
-	is_same := old != nil && old.is_listed && slice.equal(old.entries, entries[:]) && slice.equal(old.folders, fact.folders)
+	old_is_late := old != nil && is_late(change.root.late, fact.directory)
+	is_same := old != nil && !old_is_late && old.is_listed && slice.equal(old.entries, entries[:]) && slice.equal(old.folders, fact.folders)
 	if is_same {
 		for entry in entries {
 			release_entry(entry)
 		}
 		return
 	}
+	is_news := !old_is_late || !slice.equal(old.entries, entries[:])
 	put_listing(change, new_listing(store, fact.directory, entries[:], fact.folders, true))
-	return true
+	return is_news
 }
 
 @(private = "file")
@@ -323,9 +390,8 @@ drop_entry :: proc(change: ^Change, path: string) {
 		}
 	}
 	if old.is_listed {
-		closed := new_entry(change.root.store, path)
+		closed := new_entry(change.root.store, path, new_content(change.root.store))
 		closed.is_racy = true
-		closed.content = next_content()
 		inject_at(&entries, index, closed)
 	}
 	put_listing(change, new_listing(change.root.store, directory, entries[:], old.folders, old.is_listed))

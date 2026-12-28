@@ -6,6 +6,7 @@ import "../trace"
 import "../workspace"
 import "base:runtime"
 import "core:hash/xxhash"
+import "core:os"
 import "core:strings"
 import "core:sync"
 
@@ -13,6 +14,11 @@ DEFAULT_BUDGET :: 256 << 20
 
 @(private = "file")
 GROWTH_BETWEEN_SEARCHES :: 16
+
+Pending :: struct {
+	path:      string,
+	by_client: bool,
+}
 
 Read_Result :: enum {
 	Ok,
@@ -27,44 +33,52 @@ Store :: struct {
 	budget:     int,
 	loaded:     int,
 	full_until: int,
-	oldest:     ^Entry,
-	newest:     ^Entry,
-	pending:    [dynamic]string,
+	oldest:     ^Content,
+	newest:     ^Content,
+	pending:    [dynamic]Pending,
 	arrived:    proc(data: rawptr),
 	data:       rawptr,
-	uri_of:     proc(data: rawptr, path: string, allocator: runtime.Allocator) -> string,
+	aliases:    [dynamic]workspace.Root_Alias,
 }
 
 init_store :: proc(store: ^Store, pool: ^arenas.Pool, budget := DEFAULT_BUDGET, allocator := context.allocator) {
 	store.pool = pool
 	store.budget = budget
 	store.allocator = allocator
-	store.pending = make([dynamic]string, allocator)
+	store.pending = make([dynamic]Pending, allocator)
+	store.aliases = make([dynamic]workspace.Root_Alias, allocator)
 }
 
 destroy_store :: proc(store: ^Store) {
-	for path in store.pending {
-		delete(path, store.allocator)
+	for waiting in store.pending {
+		delete(waiting.path, store.allocator)
 	}
 	delete(store.pending)
+	forget_aliases(store)
+	delete(store.aliases)
 }
 
-report :: proc(store: ^Store, path: string) {
+report :: proc(store: ^Store, path: string, by_client := false) {
 	{
 		sync.guard(&store.mutex)
-		append(&store.pending, strings.clone(path, store.allocator))
+		append(&store.pending, Pending{strings.clone(path, store.allocator), by_client})
 	}
 	if store.arrived != nil {
 		store.arrived(store.data)
 	}
 }
 
-take_pending :: proc(store: ^Store, allocator := context.allocator) -> []string {
+has_pending :: proc(store: ^Store) -> bool {
 	sync.guard(&store.mutex)
-	taken := make([]string, len(store.pending), allocator)
-	for path, i in store.pending {
-		taken[i] = strings.clone(path, allocator)
-		delete(path, store.allocator)
+	return len(store.pending) > 0
+}
+
+take_pending :: proc(store: ^Store, allocator := context.allocator) -> []Pending {
+	sync.guard(&store.mutex)
+	taken := make([]Pending, len(store.pending), allocator)
+	for waiting, i in store.pending {
+		taken[i] = {strings.clone(waiting.path, allocator), waiting.by_client}
+		delete(waiting.path, store.allocator)
 	}
 	clear(&store.pending)
 	return taken
@@ -79,42 +93,41 @@ read :: proc(root: ^Root, path: string) -> (^syntax.File, Read_Result) {
 	if found.open != nil {
 		return syntax.retain(found.open), .Ok
 	}
-	if file := loaded_file(store, found); file != nil {
+	if file := loaded_file(store, found.content); file != nil {
 		return file, .Ok
 	}
 	trace.zone("files: read", path)
-	uri := store.uri_of(store.data, path, context.temp_allocator) if store.uri_of != nil else workspace.uri_from_path(path, context.temp_allocator)
-	file := workspace.read_from_disk(store.pool, path, uri)
+	file := workspace.read_from_disk(store.pool, path, uri_in_editor(store, path, context.temp_allocator))
 	if file == nil {
-		report(store, path)
-		return nil, .Changed
+		if !workspace.exists(path) {
+			report(store, path)
+		}
+		return nil, .Missing
 	}
-	hash := u64(xxhash.XXH3_64(transmute([]byte)file.text))
+	hash := hash_bytes(transmute([]byte)file.text)
 	stamp, exists := workspace.stamp_of(path)
-	if !exists || !found.is_racy && stamp != found.stamp || !adopt_hash(store, found, hash) {
+	if !exists || !found.is_racy && stamp != found.stamp || !adopt_hash(store, found.content, hash) {
 		syntax.release(file)
 		report(store, path)
 		return nil, .Changed
 	}
 	syntax.skip_bodies(file)
-	file.content = found.content
-	return keep_loaded(store, found, file), .Ok
+	file.content = found.content.id
+	return keep_loaded(store, found.content, file), .Ok
 }
 
 @(private = "file")
-loaded_file :: proc(store: ^Store, found: ^Entry) -> ^syntax.File {
+loaded_file :: proc(store: ^Store, found: ^Content) -> ^syntax.File {
 	sync.guard(&store.mutex)
 	if found.loaded == nil {
 		return nil
 	}
-	if !found.is_fixed {
-		use(store, found)
-	}
+	use(store, found)
 	return syntax.retain(found.loaded)
 }
 
 @(private = "file")
-adopt_hash :: proc(store: ^Store, found: ^Entry, hash: u64) -> bool {
+adopt_hash :: proc(store: ^Store, found: ^Content, hash: u64) -> bool {
 	sync.guard(&store.mutex)
 	if found.has_hash {
 		return found.hash == hash
@@ -123,11 +136,34 @@ adopt_hash :: proc(store: ^Store, found: ^Entry, hash: u64) -> bool {
 	return true
 }
 
+read_saved :: proc(root: ^Root, path: string) -> (^syntax.File, bool) {
+	file := workspace.read_from_disk(root.store.pool, path, uri_in_editor(root.store, path, context.temp_allocator))
+	return file, file != nil
+}
+
+hashes_to :: proc(path: string, hash: u64) -> bool {
+	trace.count(.Reads)
+	content, error := os.read_entire_file(path, context.temp_allocator)
+	return error == nil && hash_bytes(content) == hash
+}
+
+@(private)
+hash_bytes :: proc(data: []byte) -> u64 {
+	return u64(xxhash.XXH3_64(data)) if len(data) > 0 else 0
+}
+
+@(private)
+hash_of :: proc(found: ^Content) -> (hash: u64, has_hash: bool) {
+	sync.guard(&found.store.mutex)
+	return found.hash, found.has_hash
+}
+
 measure :: proc(root: ^Root, path: string) {
-	found := entry(root, path)
-	if found == nil {
+	held := entry(root, path)
+	if held == nil {
 		return
 	}
+	found := held.content
 	store := root.store
 	surplus: Surplus
 	defer release_surplus(&surplus)
@@ -136,6 +172,9 @@ measure :: proc(root: ^Root, path: string) {
 		memory := syntax.memory_of(found.loaded)
 		store.loaded += memory - found.memory
 		found.memory = memory
+		if !syntax.is_shared(found.loaded) {
+			store.full_until = 0
+		}
 		evict(store, nil, &surplus)
 	}
 }
@@ -176,7 +215,7 @@ trim :: proc(store: ^Store) {
 }
 
 @(private)
-forget_loaded :: proc(store: ^Store, found: ^Entry) {
+forget_loaded :: proc(store: ^Store, found: ^Content) {
 	file: ^syntax.File
 	{
 		sync.guard(&store.mutex)
@@ -201,7 +240,7 @@ release_surplus :: proc(surplus: ^Surplus) {
 }
 
 @(private = "file")
-keep_loaded :: proc(store: ^Store, found: ^Entry, file: ^syntax.File) -> ^syntax.File {
+keep_loaded :: proc(store: ^Store, found: ^Content, file: ^syntax.File) -> ^syntax.File {
 	surplus: Surplus
 	defer release_surplus(&surplus)
 	sync.guard(&store.mutex)
@@ -219,7 +258,7 @@ keep_loaded :: proc(store: ^Store, found: ^Entry, file: ^syntax.File) -> ^syntax
 }
 
 @(private = "file")
-use :: proc(store: ^Store, found: ^Entry) {
+use :: proc(store: ^Store, found: ^Content) {
 	if store.newest != found {
 		unlink(store, found)
 		link_newest(store, found)
@@ -227,14 +266,10 @@ use :: proc(store: ^Store, found: ^Entry) {
 }
 
 @(private = "file")
-unload :: proc(store: ^Store, found: ^Entry) -> ^syntax.File {
+unload :: proc(store: ^Store, found: ^Content) -> ^syntax.File {
 	file := found.loaded
 	if file == nil {
 		return nil
-	}
-	if found.is_fixed {
-		found.loaded = nil
-		return file
 	}
 	unlink(store, found)
 	store.loaded -= found.memory
@@ -244,7 +279,7 @@ unload :: proc(store: ^Store, found: ^Entry) -> ^syntax.File {
 }
 
 @(private = "file")
-evict :: proc(store: ^Store, newest: ^Entry, surplus: ^Surplus) {
+evict :: proc(store: ^Store, newest: ^Content, surplus: ^Surplus) {
 	visited := 0
 	for surplus.count < len(surplus.files) && store.loaded > max(store.budget, store.full_until) {
 		oldest := store.oldest
@@ -266,7 +301,7 @@ evict :: proc(store: ^Store, newest: ^Entry, surplus: ^Surplus) {
 }
 
 @(private = "file")
-link_newest :: proc(store: ^Store, found: ^Entry) {
+link_newest :: proc(store: ^Store, found: ^Content) {
 	found.older, found.newer = store.newest, nil
 	if store.newest != nil {
 		store.newest.newer = found
@@ -277,7 +312,7 @@ link_newest :: proc(store: ^Store, found: ^Entry) {
 }
 
 @(private = "file")
-unlink :: proc(store: ^Store, found: ^Entry) {
+unlink :: proc(store: ^Store, found: ^Content) {
 	if found.older != nil {
 		found.older.newer = found.newer
 	} else {
