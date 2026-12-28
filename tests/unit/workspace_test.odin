@@ -11,6 +11,7 @@ import "../../src/workspace"
 import "../testkit"
 import "base:runtime"
 import "core:fmt"
+import "core:mem/virtual"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -1085,4 +1086,21 @@ a_config_that_is_briefly_held_open_is_still_replaced :: proc(t: ^testing.T) {
 	defer thread.destroy(reader)
 	testing.expect_value(t, workspace.write_config(path, "{\"collections\": {}}\n"), "")
 	thread.join(reader)
+}
+
+@(test)
+only_so_many_compiled_files_are_remembered :: proc(t: ^testing.T) {
+	settings: workspace.Settings
+	defer virtual.arena_destroy(&settings.compiled.arena)
+	names := make(map[string]bool)
+	names["here"] = true
+	defer delete(names)
+	for i in 1 ..= workspace.MAX_COMPILED_FILES + 1 {
+		workspace.keep_compiled_file(&settings, syntax.File_Id(i), {true, names}, "here")
+	}
+	_, knows_the_first := workspace.compiled_name(&settings, 1, "here")
+	last, knows_the_last := workspace.compiled_name(&settings, workspace.MAX_COMPILED_FILES + 1, "here")
+	testing.expect(t, !knows_the_first)
+	testing.expect(t, knows_the_last)
+	testing.expect_value(t, last, workspace.Compiled_Name{true, true, true})
 }
