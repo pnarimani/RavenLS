@@ -3,7 +3,6 @@ package server
 import "../arenas"
 import "../files"
 import "../index"
-import "../lsp"
 import "../machine"
 import "../request"
 import "../sema"
@@ -147,9 +146,4 @@ finish :: proc(server: ^Server) -> (exit_code: int) {
 	exit_code = stop(server)
 	destroy(server)
 	return
-}
-
-@(private)
-show_message :: proc(server: ^Server, type: lsp.Message_Type, message: string) {
-	send(server, lsp.encode_notification("window/showMessage", lsp.Show_Message_Params{type, message}, context.temp_allocator))
 }

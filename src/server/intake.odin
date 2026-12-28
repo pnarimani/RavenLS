@@ -166,7 +166,7 @@ report_from_client :: proc(server: ^Server, path: string) {
 
 @(private)
 wait_for_changes :: proc(server: ^Server, job: ^Job) -> bool {
-	if server.intake.reported == server.intake.applied {
+	if server.intake.reported == server.intake.applied && !is_loading_settings(&server.state) {
 		return false
 	}
 	append(&server.intake.parked, Parked{job, server.intake.reported})
@@ -176,6 +176,9 @@ wait_for_changes :: proc(server: ^Server, job: ^Job) -> bool {
 @(private)
 release_parked :: proc(server: ^Server) {
 	intake := &server.intake
+	if is_loading_settings(&server.state) && server.state.phase == .Running {
+		return
+	}
 	released := 0
 	for waiting in intake.parked {
 		if waiting.needs > intake.applied {
@@ -298,13 +301,9 @@ apply_changes :: proc(data: rawptr, owner: ^service.Owner) {
 		append(&told, path)
 	}
 	if intake.scans_left > 0 {
-		for path in changes.paths {
-			append(&intake.during_scan, strings.clone(path, server.allocator))
-		}
-	}
-	if intake.scans_left > 0 {
 		for path, i in changes.paths {
-			if (strings.has_suffix(path, ".odin") || changes.folders[i]) && path not_in seen {
+			append(&intake.during_scan, strings.clone(path, server.allocator))
+			if (strings.has_suffix(path, ".odin") || changes.folders[i] && !is_hidden_in_project(state.settings, path)) && path not_in seen {
 				seen[path] = true
 				append(&told, path)
 			}
@@ -342,7 +341,7 @@ apply_changes :: proc(data: rawptr, owner: ^service.Owner) {
 		tell_disk_advanced(server)
 	}
 	if reloads {
-		reload_settings(server)
+		request_settings(server)
 	}
 	if changes.verifies {
 		resume_verified(server, changes.number)

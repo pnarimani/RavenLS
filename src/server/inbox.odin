@@ -62,11 +62,11 @@ is_empty :: proc(inbox: ^Inbox) -> bool {
 }
 
 @(private)
-take_all :: proc(inbox: ^Inbox, taken: ^[dynamic]Incoming) -> (ok: bool) {
+take_all :: proc(inbox: ^Inbox, taken: ^[dynamic]Incoming, is_expecting := false) -> (ok: bool) {
 	clear(taken)
 	sync.guard(&inbox.mutex)
 	for len(inbox.waiting) == 0 {
-		if inbox.is_closed {
+		if inbox.is_closed && !is_expecting {
 			return false
 		}
 		trace.zone("idle")
