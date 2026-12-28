@@ -731,8 +731,8 @@ the_pause_follows_how_long_the_last_check_took :: proc(t: ^testing.T) {
 		expected: time.Duration,
 	}
 	for c in ([]Case {
-			{.Plugged_In, 400 * time.Millisecond, 400 * time.Millisecond},
-			{.Plugged_In, 3 * time.Second, checking.LONGEST_PLUGGED_IN_PAUSE},
+			{.Plugged_In, 400 * time.Millisecond, checking.PLUGGED_IN_PAUSE},
+			{.Plugged_In, 3 * time.Second, checking.PLUGGED_IN_PAUSE},
 			{.Battery, 400 * time.Millisecond, 800 * time.Millisecond},
 			{.Battery, 3 * time.Second, checking.LONGEST_TYPING_PAUSE},
 		}) {
