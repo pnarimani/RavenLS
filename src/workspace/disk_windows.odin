@@ -1,12 +1,14 @@
 package workspace
 
 import "base:runtime"
+import "../trace"
 import "core:os"
 import "core:strings"
 import "core:sys/windows"
 import "core:time"
 
 stamp_of :: proc(path: string) -> (stamp: Stamp, ok: bool) {
+	trace.count(.Stats)
 	info, error := os.stat(path, context.temp_allocator)
 	if error != nil {
 		return

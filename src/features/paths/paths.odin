@@ -3,6 +3,7 @@ package paths
 import "../../index"
 import "../../lsp"
 import "../../request"
+import "../../trace"
 import "../../workspace"
 import "core:fmt"
 import "core:os"
@@ -151,6 +152,7 @@ add_files :: proc(search: ^Search, colon: int) {
 	if (parent == "" || strings.has_suffix(parent, "../")) && has_prefix("../", segment) {
 		add(search, "../", .Folder, folder_range, "3")
 	}
+	trace.count(.Lists)
 	entries, _ := os.read_all_directory_by_path(directory, context.temp_allocator)
 	for entry in entries {
 		if !has_prefix(entry.name, segment) || entry.name[0] == '.' && !strings.has_prefix(segment, ".") || !can_be_written(entry.name) {
@@ -159,6 +161,7 @@ add_files :: proc(search: ^Search, colon: int) {
 		is_folder := entry.type == .Directory
 		if entry.type == .Symlink {
 			path, _ := os.join_path({directory, entry.name}, context.temp_allocator)
+			trace.count(.Stats)
 			is_folder = os.is_directory(path)
 		}
 		is_library := is_library_name(entry.name)

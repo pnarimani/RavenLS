@@ -43,6 +43,15 @@ Client :: struct {
 	inbox:        [dynamic]lsp.Message,
 	is_closed:    bool,
 	keeps_files:  bool,
+	answered_at:  map[i64]time.Tick,
+	raw:          [dynamic]Raw_Message,
+	received:     virtual.Arena,
+}
+
+@(private = "file")
+Raw_Message :: struct {
+	body:    string,
+	arrived: time.Tick,
 }
 
 Document :: struct {
@@ -121,6 +130,10 @@ create_client :: proc(t: ^testing.T, files: []Project_File, directory := "") -> 
 	client.documents = make(map[string]Document)
 	client.diagnostics = make(map[string]Published)
 	client.inbox = make([dynamic]lsp.Message)
+	client.answered_at = make(map[i64]time.Tick)
+	error = virtual.arena_init_growing(&client.received)
+	fmt.assertf(error == nil, "could not create the arena of the client's messages: %v", error)
+	client.raw = make([dynamic]Raw_Message, runtime.heap_allocator())
 	client.keeps_files = directory != ""
 	client.directory = strings.clone(directory) if client.keeps_files else create_directory(files)
 	return client
@@ -155,19 +168,42 @@ disconnect :: proc(client: ^Client) -> (exit_code: int) {
 	if !client.keeps_files {
 		remove_directory(client.directory)
 	}
+	delete(client.raw)
+	virtual.arena_destroy(&client.received)
 	virtual.arena_destroy(&client.arena)
 	free(client, runtime.heap_allocator())
 	return
 }
 
 receive_body :: proc(data: rawptr, body: string) {
+	arrived := time.tick_now()
 	client := (^Client)(data)
-	context.allocator = client.allocator
-	message, problem := lsp.parse_message(fmt.aprint(body))
-	fmt.assertf(problem == nil, "the server sent an invalid message (%v): %s", problem, body)
 	sync.guard(&client.mutex)
-	append(&client.inbox, message)
+	kept := strings.clone(body, virtual.arena_allocator(&client.received))
+	append(&client.raw, Raw_Message{kept, arrived})
 	sync.broadcast(&client.arrived)
+}
+
+@(private = "file")
+parse_received :: proc(client: ^Client) {
+	allocator := virtual.arena_allocator(&client.received)
+	for raw in client.raw {
+		message, problem := lsp.parse_message(raw.body, allocator)
+		fmt.assertf(problem == nil, "the server sent an invalid message (%v): %s", problem, raw.body)
+		if id, is_numbered := message.id.(i64); is_numbered && message.kind == .Response {
+			client.answered_at[id] = raw.arrived
+		}
+		append(&client.inbox, message)
+	}
+	clear(&client.raw)
+}
+
+forget_messages :: proc(client: ^Client) {
+	sync.guard(&client.mutex)
+	clear(&client.inbox)
+	clear(&client.raw)
+	clear(&client.answered_at)
+	virtual.arena_free_all(&client.received)
 }
 
 mark_closed :: proc(client: ^Client) {
@@ -294,6 +330,7 @@ wait_for :: proc(client: ^Client, wanted: lsp.Message, timeout: time.Duration) -
 	deadline := time.time_add(time.now(), timeout)
 	sync.guard(&client.mutex)
 	for {
+		parse_received(client)
 		for message, i in client.inbox {
 			if message.kind == wanted.kind && message.method == wanted.method && (wanted.kind != .Response || message.id == wanted.id) {
 				ordered_remove(&client.inbox, i)

@@ -55,6 +55,7 @@ canonical_path_of_change :: proc(directories: ^map[string]string, path: string, 
 
 read_from_disk :: proc(pool: ^arenas.Pool, path, uri: string) -> ^syntax.File {
 	trace.zone("workspace: read from disk", path)
+	trace.count(.Reads)
 	handle, open_error := open_for_reading(path)
 	if open_error != nil {
 		return nil

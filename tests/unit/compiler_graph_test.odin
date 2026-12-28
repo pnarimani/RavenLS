@@ -385,6 +385,30 @@ conclude_with_syntax_error :: proc(trial: ^Trial_Workspace, path: string) -> com
 }
 
 @(test)
+the_files_that_changed_during_a_check_are_named_after_they_are_forgotten :: proc(t: ^testing.T) {
+	trial: Trial_Workspace
+	open_workspace(&trial, t, BROKEN_PROGRAMS)
+	defer close_workspace(&trial)
+	want_packages(&trial, "tools")
+	context.allocator = context.temp_allocator
+	check, has_work := compiler.next_check(&trial.graph, trial.view, {.Several_Packages})
+	testing.expect(t, has_work)
+	slot: compiler.Process_Slot
+	run := compiler.Run{reading = {&trial.graph, trial.view, false, .Utf8}, directory = trial.directory, slot = &slot}
+	prepared := compiler.prepare(run, check)
+	testkit.write_file(trial.directory, "tools/two.odin", "package main\nmain :: proc() {}\n")
+	path := path_of(&trial, "tools/two.odin")
+	report := fmt.tprintf("{{\n\"error_count\": 1, \"errors\": [{{\"type\": \"error\", \"pos\": {{\"file\": %q, \"offset\": 0, \"line\": 1, \"column\": 1, \"end_column\": 2}}, \"msgs\": [\"Undeclared name: x\"]}}]}}", path)
+	performed := compiler.conclude(run, prepared, {output = report, exit_code = 1})
+	workspace.forget_source(trial.view.sources, path)
+	testing.expect_value(t, performed.verdict, compiler.Verdict.Outdated)
+	testing.expect_value(t, len(performed.outdated), 1)
+	if len(performed.outdated) == 1 {
+		testing.expect_value(t, performed.outdated[0], path)
+	}
+}
+
+@(test)
 a_syntax_error_in_a_closed_program_is_reported :: proc(t: ^testing.T) {
 	for opened in ([]string{"", "tools/one.odin"}) {
 		trial: Trial_Workspace

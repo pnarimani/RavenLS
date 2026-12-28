@@ -1,0 +1,4545 @@
+[
+  {
+    "package_name": "core:archive",
+    "files": 13,
+    "symbols": 250,
+    "ms": 0.19908299999999998,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:archive/example",
+    "files": 1,
+    "symbols": 25,
+    "ms": 0.017499999999999998,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:archive/sevenz",
+    "files": 12,
+    "symbols": 451,
+    "ms": 0.328292,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:archive/sevenz/example",
+    "files": 1,
+    "symbols": 19,
+    "ms": 0.006333,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:archive/tar",
+    "files": 5,
+    "symbols": 210,
+    "ms": 0.120542,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:archive/tar/example",
+    "files": 1,
+    "symbols": 17,
+    "ms": 0.003291,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:archive/zip",
+    "files": 9,
+    "symbols": 361,
+    "ms": 0.255083,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:archive/zip/example",
+    "files": 1,
+    "symbols": 19,
+    "ms": 0.0043749999999999995,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:bufio",
+    "files": 6,
+    "symbols": 85,
+    "ms": 0.044292000000000005,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:bytes",
+    "files": 3,
+    "symbols": 158,
+    "ms": 0.093042,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:c",
+    "files": 1,
+    "symbols": 72,
+    "ms": 0.06183400000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:c/libc",
+    "files": 19,
+    "symbols": 796,
+    "ms": 0.435,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:c/libc/tests",
+    "files": 1,
+    "symbols": 8,
+    "ms": 0.005417,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:compress",
+    "files": 3,
+    "symbols": 76,
+    "ms": 0.063042,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:compress/bzip2",
+    "files": 3,
+    "symbols": 129,
+    "ms": 0.37366699999999997,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:compress/deflate",
+    "files": 7,
+    "symbols": 362,
+    "ms": 0.555375,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:compress/filters",
+    "files": 6,
+    "symbols": 132,
+    "ms": 0.071542,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:compress/gzip",
+    "files": 2,
+    "symbols": 22,
+    "ms": 0.009042000000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:compress/lz4",
+    "files": 3,
+    "symbols": 149,
+    "ms": 0.10045899999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:compress/lzma",
+    "files": 5,
+    "symbols": 344,
+    "ms": 0.244,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:compress/pkzip-legacy",
+    "files": 6,
+    "symbols": 111,
+    "ms": 0.058917,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:compress/ppmd",
+    "files": 5,
+    "symbols": 210,
+    "ms": 0.110542,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:compress/shoco",
+    "files": 2,
+    "symbols": 15,
+    "ms": 0.34075,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:compress/xz",
+    "files": 5,
+    "symbols": 149,
+    "ms": 0.07075,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:compress/zlib",
+    "files": 2,
+    "symbols": 12,
+    "ms": 0.0048330000000000005,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:container/avl",
+    "files": 1,
+    "symbols": 40,
+    "ms": 0.034375,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:container/bit_array",
+    "files": 2,
+    "symbols": 26,
+    "ms": 0.011667,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:container/handle_map",
+    "files": 4,
+    "symbols": 41,
+    "ms": 0.023666,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:container/intrusive/list",
+    "files": 2,
+    "symbols": 26,
+    "ms": 0.013584,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:container/lru",
+    "files": 1,
+    "symbols": 19,
+    "ms": 0.015333999999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:container/pool",
+    "files": 3,
+    "symbols": 27,
+    "ms": 0.016915999999999997,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:container/priority_queue",
+    "files": 2,
+    "symbols": 21,
+    "ms": 0.017833,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:container/queue",
+    "files": 1,
+    "symbols": 38,
+    "ms": 0.024417,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:container/rbtree",
+    "files": 1,
+    "symbols": 51,
+    "ms": 0.043583,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:container/small_array",
+    "files": 2,
+    "symbols": 31,
+    "ms": 0.023584,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:container/topological_sort",
+    "files": 1,
+    "symbols": 12,
+    "ms": 0.005708,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:container/xar",
+    "files": 2,
+    "symbols": 76,
+    "ms": 0.055584,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto",
+    "files": 1,
+    "symbols": 11,
+    "ms": 0.0052499999999999995,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/_aes",
+    "files": 1,
+    "symbols": 11,
+    "ms": 0.0035,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/_aes/ct64",
+    "files": 7,
+    "symbols": 43,
+    "ms": 0.017374999999999998,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/_aes/hw",
+    "files": 8,
+    "symbols": 46,
+    "ms": 0.031334,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/_bigint",
+    "files": 3,
+    "symbols": 51,
+    "ms": 0.03675,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/_blake2",
+    "files": 1,
+    "symbols": 23,
+    "ms": 0.028791,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/_chacha20",
+    "files": 1,
+    "symbols": 19,
+    "ms": 0.005458,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/_chacha20/ref",
+    "files": 1,
+    "symbols": 6,
+    "ms": 0.001542,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/_chacha20/simd128",
+    "files": 1,
+    "symbols": 21,
+    "ms": 0.023042,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/_chacha20/simd256",
+    "files": 2,
+    "symbols": 5,
+    "ms": 0.0013340000000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/_edwards25519",
+    "files": 5,
+    "symbols": 74,
+    "ms": 2.177666,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/_edwards25519/tools",
+    "files": 1,
+    "symbols": 11,
+    "ms": 0.0054589999999999994,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/_fiat",
+    "files": 1,
+    "symbols": 4,
+    "ms": 0.003625,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/_fiat/field_curve25519",
+    "files": 2,
+    "symbols": 43,
+    "ms": 0.025917,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/_fiat/field_curve448",
+    "files": 2,
+    "symbols": 30,
+    "ms": 0.016666,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/_fiat/field_p256r1",
+    "files": 2,
+    "symbols": 33,
+    "ms": 0.014833,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/_fiat/field_p384r1",
+    "files": 2,
+    "symbols": 33,
+    "ms": 0.019166,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/_fiat/field_poly1305",
+    "files": 2,
+    "symbols": 27,
+    "ms": 0.012958,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/_fiat/field_scalar25519",
+    "files": 2,
+    "symbols": 30,
+    "ms": 0.018833000000000003,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/_fiat/field_scalarp256r1",
+    "files": 2,
+    "symbols": 36,
+    "ms": 0.016082999999999997,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/_fiat/field_scalarp384r1",
+    "files": 2,
+    "symbols": 36,
+    "ms": 0.017209000000000002,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/_mldsa",
+    "files": 9,
+    "symbols": 127,
+    "ms": 0.111209,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/_mlkem",
+    "files": 9,
+    "symbols": 128,
+    "ms": 0.088042,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/_sha3",
+    "files": 3,
+    "symbols": 36,
+    "ms": 0.030792,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/_subtle",
+    "files": 1,
+    "symbols": 30,
+    "ms": 0.012334000000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/_weierstrass",
+    "files": 7,
+    "symbols": 117,
+    "ms": 4.57225,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/_weierstrass/tools",
+    "files": 1,
+    "symbols": 8,
+    "ms": 0.003208,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/aead",
+    "files": 3,
+    "symbols": 27,
+    "ms": 0.042957999999999996,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/aegis",
+    "files": 4,
+    "symbols": 68,
+    "ms": 0.0425,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/aes",
+    "files": 11,
+    "symbols": 86,
+    "ms": 0.041708,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/argon2id",
+    "files": 1,
+    "symbols": 28,
+    "ms": 0.015458,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/blake2b",
+    "files": 1,
+    "symbols": 10,
+    "ms": 0.004458,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/blake2s",
+    "files": 1,
+    "symbols": 10,
+    "ms": 0.006458,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/cert_store",
+    "files": 6,
+    "symbols": 24,
+    "ms": 0.025,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/chacha20",
+    "files": 2,
+    "symbols": 21,
+    "ms": 0.007666999999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/chacha20poly1305",
+    "files": 1,
+    "symbols": 18,
+    "ms": 0.006584,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/deoxysii",
+    "files": 4,
+    "symbols": 69,
+    "ms": 0.053917,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/ecdh",
+    "files": 2,
+    "symbols": 34,
+    "ms": 0.038208,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/ecdsa",
+    "files": 6,
+    "symbols": 55,
+    "ms": 0.043167000000000004,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/ed25519",
+    "files": 1,
+    "symbols": 23,
+    "ms": 0.010667,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/hash",
+    "files": 4,
+    "symbols": 38,
+    "ms": 0.075083,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/hkdf",
+    "files": 1,
+    "symbols": 7,
+    "ms": 0.002667,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/hmac",
+    "files": 1,
+    "symbols": 15,
+    "ms": 0.004875,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/kmac",
+    "files": 1,
+    "symbols": 17,
+    "ms": 0.008167,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/legacy/keccak",
+    "files": 1,
+    "symbols": 19,
+    "ms": 0.005625000000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/legacy/md5",
+    "files": 1,
+    "symbols": 17,
+    "ms": 0.00725,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/legacy/sha1",
+    "files": 4,
+    "symbols": 27,
+    "ms": 0.017915999999999998,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/mldsa",
+    "files": 2,
+    "symbols": 29,
+    "ms": 0.02175,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/mlkem",
+    "files": 2,
+    "symbols": 28,
+    "ms": 0.021041,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/noise",
+    "files": 4,
+    "symbols": 142,
+    "ms": 0.0965,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/pbkdf2",
+    "files": 1,
+    "symbols": 6,
+    "ms": 0.0012079999999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/poly1305",
+    "files": 1,
+    "symbols": 15,
+    "ms": 0.003666,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/ristretto255",
+    "files": 2,
+    "symbols": 50,
+    "ms": 0.029,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/rsa",
+    "files": 13,
+    "symbols": 102,
+    "ms": 0.128167,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/sha2",
+    "files": 6,
+    "symbols": 111,
+    "ms": 0.09775,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/sha3",
+    "files": 1,
+    "symbols": 19,
+    "ms": 0.008667,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/shake",
+    "files": 1,
+    "symbols": 10,
+    "ms": 0.004792,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/siphash",
+    "files": 1,
+    "symbols": 47,
+    "ms": 0.017875000000000002,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/sm3",
+    "files": 1,
+    "symbols": 13,
+    "ms": 0.004458,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/tls",
+    "files": 10,
+    "symbols": 208,
+    "ms": 0.177292,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/tls/example",
+    "files": 1,
+    "symbols": 11,
+    "ms": 0.001167,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/tuplehash",
+    "files": 1,
+    "symbols": 10,
+    "ms": 0.005417,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/turboshake",
+    "files": 1,
+    "symbols": 8,
+    "ms": 0.0027089999999999996,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/x25519",
+    "files": 1,
+    "symbols": 9,
+    "ms": 0.01,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/x448",
+    "files": 1,
+    "symbols": 9,
+    "ms": 0.003584,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:crypto/x509",
+    "files": 9,
+    "symbols": 159,
+    "ms": 0.125541,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:debug/pe",
+    "files": 3,
+    "symbols": 32,
+    "ms": 0.02775,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:debug/trace",
+    "files": 6,
+    "symbols": 79,
+    "ms": 0.038209,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:diff",
+    "files": 13,
+    "symbols": 200,
+    "ms": 0.116709,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:dynlib",
+    "files": 3,
+    "symbols": 23,
+    "ms": 0.00975,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:dynlib/example",
+    "files": 3,
+    "symbols": 7,
+    "ms": 0.002167,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:encoding/asn1",
+    "files": 4,
+    "symbols": 85,
+    "ms": 0.046208,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:encoding/base32",
+    "files": 1,
+    "symbols": 27,
+    "ms": 0.102666,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:encoding/base64",
+    "files": 1,
+    "symbols": 27,
+    "ms": 0.099875,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:encoding/cbor",
+    "files": 6,
+    "symbols": 249,
+    "ms": 0.152792,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:encoding/csv",
+    "files": 3,
+    "symbols": 31,
+    "ms": 0.015333999999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:encoding/endian",
+    "files": 2,
+    "symbols": 46,
+    "ms": 0.023042,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:encoding/entity",
+    "files": 2,
+    "symbols": 47,
+    "ms": 0.033166,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:encoding/entity/example",
+    "files": 1,
+    "symbols": 7,
+    "ms": 0.002208,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:encoding/hex",
+    "files": 2,
+    "symbols": 17,
+    "ms": 0.015708,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:encoding/hxa",
+    "files": 5,
+    "symbols": 70,
+    "ms": 0.034041999999999996,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:encoding/ini",
+    "files": 3,
+    "symbols": 35,
+    "ms": 0.016333,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:encoding/json",
+    "files": 8,
+    "symbols": 208,
+    "ms": 0.118333,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:encoding/pem",
+    "files": 2,
+    "symbols": 32,
+    "ms": 0.016458,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:encoding/uuid",
+    "files": 6,
+    "symbols": 63,
+    "ms": 0.0405,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:encoding/uuid/legacy",
+    "files": 1,
+    "symbols": 13,
+    "ms": 0.004042,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:encoding/varint",
+    "files": 2,
+    "symbols": 10,
+    "ms": 0.003875,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:encoding/xml",
+    "files": 6,
+    "symbols": 83,
+    "ms": 0.053708,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:encoding/xml/example",
+    "files": 1,
+    "symbols": 10,
+    "ms": 0.001792,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:flags",
+    "files": 14,
+    "symbols": 141,
+    "ms": 0.076917,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:flags/example",
+    "files": 1,
+    "symbols": 14,
+    "ms": 0.0035,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:fmt",
+    "files": 4,
+    "symbols": 144,
+    "ms": 0.076292,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:hash",
+    "files": 12,
+    "symbols": 69,
+    "ms": 1.174125,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:hash/xxhash",
+    "files": 7,
+    "symbols": 175,
+    "ms": 0.110209,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:http",
+    "files": 1,
+    "symbols": 0,
+    "ms": 0.000125,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:http/server",
+    "files": 11,
+    "symbols": 532,
+    "ms": 0.337583,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:http/server/examples/file_upload",
+    "files": 1,
+    "symbols": 12,
+    "ms": 0.004792,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:http/server/examples/graceful_shutdown",
+    "files": 1,
+    "symbols": 13,
+    "ms": 0.004875,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:http/server/examples/json_api",
+    "files": 1,
+    "symbols": 17,
+    "ms": 0.003875,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:http/server/examples/static_files",
+    "files": 1,
+    "symbols": 5,
+    "ms": 0.001,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:http/server/examples/upgrade",
+    "files": 1,
+    "symbols": 11,
+    "ms": 0.003584,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:http/server/examples/worker_pool",
+    "files": 1,
+    "symbols": 10,
+    "ms": 0.002833,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:image",
+    "files": 5,
+    "symbols": 138,
+    "ms": 0.092375,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:image/bmp",
+    "files": 2,
+    "symbols": 36,
+    "ms": 0.021041,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:image/bng",
+    "files": 3,
+    "symbols": 54,
+    "ms": 0.038208,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:image/jpeg",
+    "files": 6,
+    "symbols": 257,
+    "ms": 0.279,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:image/netpbm",
+    "files": 4,
+    "symbols": 44,
+    "ms": 0.025334,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:image/png",
+    "files": 6,
+    "symbols": 234,
+    "ms": 0.13920800000000003,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:image/qoi",
+    "files": 2,
+    "symbols": 22,
+    "ms": 0.009290999999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:image/tga",
+    "files": 2,
+    "symbols": 25,
+    "ms": 0.007625,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:io",
+    "files": 4,
+    "symbols": 115,
+    "ms": 0.070625,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:log",
+    "files": 6,
+    "symbols": 66,
+    "ms": 0.040208,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:math",
+    "files": 9,
+    "symbols": 688,
+    "ms": 0.379375,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:math/big",
+    "files": 12,
+    "symbols": 673,
+    "ms": 0.41775,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:math/bits",
+    "files": 1,
+    "symbols": 118,
+    "ms": 0.08854100000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:math/cmplx",
+    "files": 3,
+    "symbols": 114,
+    "ms": 0.042041,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:math/ease",
+    "files": 3,
+    "symbols": 74,
+    "ms": 0.043167000000000004,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:math/fixed",
+    "files": 1,
+    "symbols": 31,
+    "ms": 0.0255,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:math/linalg",
+    "files": 9,
+    "symbols": 1068,
+    "ms": 0.469959,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:math/linalg/glsl",
+    "files": 2,
+    "symbols": 715,
+    "ms": 0.37725,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:math/linalg/hlsl",
+    "files": 2,
+    "symbols": 1088,
+    "ms": 0.49308299999999994,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:math/noise",
+    "files": 2,
+    "symbols": 53,
+    "ms": 0.34016599999999997,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:math/rand",
+    "files": 6,
+    "symbols": 96,
+    "ms": 0.0825,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:mem",
+    "files": 9,
+    "symbols": 277,
+    "ms": 0.200375,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:mem/tlsf",
+    "files": 2,
+    "symbols": 85,
+    "ms": 0.057041,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:mem/virtual",
+    "files": 11,
+    "symbols": 107,
+    "ms": 0.07341700000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:nbio",
+    "files": 15,
+    "symbols": 361,
+    "ms": 0.23875,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:net",
+    "files": 20,
+    "symbols": 359,
+    "ms": 0.369125,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:odin",
+    "files": 1,
+    "symbols": 0,
+    "ms": 0.000041,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:odin/ast",
+    "files": 3,
+    "symbols": 140,
+    "ms": 0.08449999999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:odin/doc-format",
+    "files": 1,
+    "symbols": 43,
+    "ms": 0.03175,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:odin/format",
+    "files": 1,
+    "symbols": 0,
+    "ms": 0.000167,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:odin/parser",
+    "files": 3,
+    "symbols": 142,
+    "ms": 0.07075,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:odin/printer",
+    "files": 1,
+    "symbols": 0,
+    "ms": 0.000125,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:odin/tokenizer",
+    "files": 2,
+    "symbols": 54,
+    "ms": 0.049583999999999996,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:odin/tool-format",
+    "files": 1,
+    "symbols": 20,
+    "ms": 0.010209,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:os",
+    "files": 42,
+    "symbols": 559,
+    "ms": 0.421583,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:path",
+    "files": 1,
+    "symbols": 0,
+    "ms": 0.000083,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:path/filepath",
+    "files": 4,
+    "symbols": 40,
+    "ms": 0.031667,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:path/slashpath",
+    "files": 2,
+    "symbols": 23,
+    "ms": 0.010916,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:prof/spall",
+    "files": 3,
+    "symbols": 41,
+    "ms": 0.030708,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:reflect",
+    "files": 4,
+    "symbols": 165,
+    "ms": 0.088791,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:relative",
+    "files": 1,
+    "symbols": 13,
+    "ms": 0.011208000000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode",
+    "files": 1,
+    "symbols": 0,
+    "ms": 0.000084,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/ir",
+    "files": 6,
+    "symbols": 53,
+    "ms": 0.044292000000000005,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/ir/spirv",
+    "files": 11,
+    "symbols": 1966,
+    "ms": 4.153708,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/ir/spirv/tablegen",
+    "files": 1,
+    "symbols": 38,
+    "ms": 0.026458,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/ir/spirv/tests",
+    "files": 2,
+    "symbols": 19,
+    "ms": 0.00575,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/ir/wasm",
+    "files": 16,
+    "symbols": 380,
+    "ms": 1.459875,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/ir/wasm/tests",
+    "files": 5,
+    "symbols": 50,
+    "ms": 0.017959,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa",
+    "files": 4,
+    "symbols": 35,
+    "ms": 0.025041,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/arm32",
+    "files": 12,
+    "symbols": 2945,
+    "ms": 1.692792,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/arm32/tablegen",
+    "files": 2,
+    "symbols": 36,
+    "ms": 8.987542,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/arm32/tablegen/generated",
+    "files": 3,
+    "symbols": 17,
+    "ms": 19.794709,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/arm32/tests",
+    "files": 3,
+    "symbols": 29,
+    "ms": 0.013292,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/arm32/tools",
+    "files": 3,
+    "symbols": 54,
+    "ms": 0.025375,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/arm64",
+    "files": 13,
+    "symbols": 6905,
+    "ms": 4.55375,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/arm64/tablegen",
+    "files": 2,
+    "symbols": 32,
+    "ms": 17.567459,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/arm64/tablegen/cpp-compiler",
+    "files": 1,
+    "symbols": 30,
+    "ms": 0.39366599999999996,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/arm64/tablegen/generated",
+    "files": 3,
+    "symbols": 13,
+    "ms": 34.861792,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/arm64/tests",
+    "files": 3,
+    "symbols": 28,
+    "ms": 0.012625,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/arm64/tools",
+    "files": 3,
+    "symbols": 48,
+    "ms": 0.024709000000000002,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/mips",
+    "files": 11,
+    "symbols": 4378,
+    "ms": 2.467833,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/mips/tablegen",
+    "files": 2,
+    "symbols": 29,
+    "ms": 4.126708,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/mips/tablegen/generated",
+    "files": 3,
+    "symbols": 17,
+    "ms": 7.35025,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/mips/tests",
+    "files": 4,
+    "symbols": 37,
+    "ms": 0.017459,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/mips/tools",
+    "files": 3,
+    "symbols": 36,
+    "ms": 0.012041999999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/mos6502",
+    "files": 11,
+    "symbols": 743,
+    "ms": 0.296333,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/mos6502/tablegen",
+    "files": 2,
+    "symbols": 29,
+    "ms": 0.9522499999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/mos6502/tablegen/generated",
+    "files": 3,
+    "symbols": 12,
+    "ms": 1.609875,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/mos6502/tests",
+    "files": 2,
+    "symbols": 19,
+    "ms": 0.009458,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/mos6502/tools",
+    "files": 2,
+    "symbols": 24,
+    "ms": 0.009792,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/mos65816",
+    "files": 11,
+    "symbols": 563,
+    "ms": 0.227708,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/mos65816/tablegen",
+    "files": 2,
+    "symbols": 29,
+    "ms": 0.645417,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/mos65816/tablegen/generated",
+    "files": 3,
+    "symbols": 12,
+    "ms": 1.3879579999999998,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/mos65816/tests",
+    "files": 1,
+    "symbols": 10,
+    "ms": 0.003458,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/mos65816/tools",
+    "files": 2,
+    "symbols": 34,
+    "ms": 0.0145,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/ppc",
+    "files": 11,
+    "symbols": 13558,
+    "ms": 8.624209,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/ppc/tablegen",
+    "files": 2,
+    "symbols": 36,
+    "ms": 28.799374999999998,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/ppc/tablegen/generated",
+    "files": 3,
+    "symbols": 16,
+    "ms": 66.97250000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/ppc/tests",
+    "files": 6,
+    "symbols": 51,
+    "ms": 0.01825,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/ppc/tools",
+    "files": 3,
+    "symbols": 42,
+    "ms": 0.022042,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/ppc_vle",
+    "files": 11,
+    "symbols": 1071,
+    "ms": 0.503875,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/ppc_vle/tablegen",
+    "files": 2,
+    "symbols": 30,
+    "ms": 0.727583,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/ppc_vle/tablegen/generated",
+    "files": 3,
+    "symbols": 15,
+    "ms": 1.434958,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/ppc_vle/tests",
+    "files": 9,
+    "symbols": 60,
+    "ms": 0.019292,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/ppc_vle/tools",
+    "files": 2,
+    "symbols": 26,
+    "ms": 0.012,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/riscv",
+    "files": 13,
+    "symbols": 1355,
+    "ms": 0.8282079999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/riscv/tablegen",
+    "files": 2,
+    "symbols": 48,
+    "ms": 1.171375,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/riscv/tablegen/cpp-compiler",
+    "files": 1,
+    "symbols": 17,
+    "ms": 0.070083,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/riscv/tablegen/generated",
+    "files": 3,
+    "symbols": 15,
+    "ms": 2.196334,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/riscv/tests",
+    "files": 2,
+    "symbols": 17,
+    "ms": 0.0043749999999999995,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/riscv/tools",
+    "files": 3,
+    "symbols": 40,
+    "ms": 0.014041,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/rsp",
+    "files": 11,
+    "symbols": 665,
+    "ms": 0.344667,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/rsp/tablegen",
+    "files": 2,
+    "symbols": 29,
+    "ms": 0.391084,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/rsp/tablegen/generated",
+    "files": 3,
+    "symbols": 17,
+    "ms": 0.744042,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/rsp/tests",
+    "files": 2,
+    "symbols": 19,
+    "ms": 0.008124999999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/rsp/tools",
+    "files": 2,
+    "symbols": 35,
+    "ms": 0.012541,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/x86",
+    "files": 16,
+    "symbols": 10806,
+    "ms": 6.188334,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/x86/tablegen",
+    "files": 2,
+    "symbols": 44,
+    "ms": 18.014042,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/x86/tablegen/cpp-compiler",
+    "files": 1,
+    "symbols": 16,
+    "ms": 0.315708,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/x86/tablegen/generated",
+    "files": 3,
+    "symbols": 29,
+    "ms": 38.296666,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/x86/tests",
+    "files": 2,
+    "symbols": 91,
+    "ms": 0.048915999999999994,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:rexcode/isa/x86/tools",
+    "files": 4,
+    "symbols": 53,
+    "ms": 0.024958,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:simd",
+    "files": 1,
+    "symbols": 154,
+    "ms": 0.150167,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:simd/arm",
+    "files": 7,
+    "symbols": 1261,
+    "ms": 0.6247079999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:simd/x86",
+    "files": 27,
+    "symbols": 0,
+    "ms": 0.000875,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:slice",
+    "files": 6,
+    "symbols": 287,
+    "ms": 0.218375,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:slice/heap",
+    "files": 1,
+    "symbols": 9,
+    "ms": 0.007209,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sort",
+    "files": 1,
+    "symbols": 47,
+    "ms": 0.028458999999999998,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:strconv",
+    "files": 7,
+    "symbols": 146,
+    "ms": 0.407667,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:strconv/decimal",
+    "files": 1,
+    "symbols": 16,
+    "ms": 0.03125,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:strings",
+    "files": 6,
+    "symbols": 215,
+    "ms": 0.1225,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sync",
+    "files": 13,
+    "symbols": 213,
+    "ms": 0.134417,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sync/chan",
+    "files": 2,
+    "symbols": 52,
+    "ms": 0.036875000000000005,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sys/android",
+    "files": 41,
+    "symbols": 0,
+    "ms": 0.00075,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sys/android/native_app_glue",
+    "files": 1,
+    "symbols": 0,
+    "ms": 0.00020800000000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sys/darwin",
+    "files": 8,
+    "symbols": 368,
+    "ms": 0.260666,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sys/darwin/CoreFoundation",
+    "files": 1,
+    "symbols": 1807,
+    "ms": 0.762416,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sys/darwin/CoreGraphics",
+    "files": 1,
+    "symbols": 1103,
+    "ms": 0.575292,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sys/darwin/CoreText",
+    "files": 2,
+    "symbols": 509,
+    "ms": 0.256416,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sys/darwin/DiskArbitration",
+    "files": 1,
+    "symbols": 147,
+    "ms": 0.058958,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sys/darwin/FSEvents",
+    "files": 1,
+    "symbols": 671,
+    "ms": 0.232958,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sys/darwin/Foundation",
+    "files": 104,
+    "symbols": 7527,
+    "ms": 5.989417,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sys/darwin/IOKit",
+    "files": 1,
+    "symbols": 418,
+    "ms": 0.14316700000000002,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sys/darwin/ObjectiveC",
+    "files": 2,
+    "symbols": 113,
+    "ms": 0.06025,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sys/darwin/Security",
+    "files": 1,
+    "symbols": 2236,
+    "ms": 0.885625,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sys/freebsd",
+    "files": 3,
+    "symbols": 134,
+    "ms": 0.11758400000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sys/info",
+    "files": 14,
+    "symbols": 43,
+    "ms": 0.022375,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sys/kqueue",
+    "files": 1,
+    "symbols": 43,
+    "ms": 0.030416000000000002,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sys/linux",
+    "files": 7,
+    "symbols": 911,
+    "ms": 0.5158330000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sys/linux/uring",
+    "files": 3,
+    "symbols": 90,
+    "ms": 0.049,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sys/llvm",
+    "files": 4,
+    "symbols": 187,
+    "ms": 0.091792,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sys/orca",
+    "files": 3,
+    "symbols": 626,
+    "ms": 0.305,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sys/posix",
+    "files": 60,
+    "symbols": 1847,
+    "ms": 1.227541,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sys/uefi",
+    "files": 13,
+    "symbols": 0,
+    "ms": 0.0015409999999999998,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sys/unix",
+    "files": 2,
+    "symbols": 31,
+    "ms": 0.005667,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sys/valgrind",
+    "files": 4,
+    "symbols": 0,
+    "ms": 0.000292,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sys/wasm/js",
+    "files": 6,
+    "symbols": 31,
+    "ms": 0.059584,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sys/wasm/wasi",
+    "files": 1,
+    "symbols": 0,
+    "ms": 0.000166,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:sys/windows",
+    "files": 50,
+    "symbols": 2645,
+    "ms": 1.1199999999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:terminal",
+    "files": 5,
+    "symbols": 34,
+    "ms": 0.056916,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:terminal/ansi",
+    "files": 2,
+    "symbols": 151,
+    "ms": 0.038917,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:testing",
+    "files": 11,
+    "symbols": 190,
+    "ms": 0.093958,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:text/edit",
+    "files": 1,
+    "symbols": 74,
+    "ms": 0.045834,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:text/i18n",
+    "files": 5,
+    "symbols": 35,
+    "ms": 0.026541,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:text/match",
+    "files": 1,
+    "symbols": 67,
+    "ms": 0.050290999999999995,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:text/regex",
+    "files": 2,
+    "symbols": 29,
+    "ms": 0.012334000000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:text/regex/common",
+    "files": 3,
+    "symbols": 14,
+    "ms": 0.012084,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:text/regex/compiler",
+    "files": 3,
+    "symbols": 53,
+    "ms": 0.023375,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:text/regex/optimizer",
+    "files": 2,
+    "symbols": 26,
+    "ms": 0.007125,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:text/regex/parser",
+    "files": 3,
+    "symbols": 46,
+    "ms": 0.014791,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:text/regex/tokenizer",
+    "files": 1,
+    "symbols": 15,
+    "ms": 0.008124999999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:text/regex/virtual_machine",
+    "files": 3,
+    "symbols": 30,
+    "ms": 0.01375,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:text/scanner",
+    "files": 1,
+    "symbols": 45,
+    "ms": 0.028834,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:text/table",
+    "files": 3,
+    "symbols": 52,
+    "ms": 0.021500000000000002,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:thread",
+    "files": 5,
+    "symbols": 86,
+    "ms": 0.052500000000000005,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:time",
+    "files": 7,
+    "symbols": 132,
+    "ms": 0.105042,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:time/datetime",
+    "files": 4,
+    "symbols": 65,
+    "ms": 0.041166,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:time/timezone",
+    "files": 5,
+    "symbols": 53,
+    "ms": 0.028959,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:unicode",
+    "files": 6,
+    "symbols": 190,
+    "ms": 1.715458,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:unicode/tools",
+    "files": 1,
+    "symbols": 20,
+    "ms": 0.005625000000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:unicode/tools/ucd",
+    "files": 4,
+    "symbols": 61,
+    "ms": 0.043375,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:unicode/utf16",
+    "files": 1,
+    "symbols": 20,
+    "ms": 0.006209,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:unicode/utf8",
+    "files": 2,
+    "symbols": 81,
+    "ms": 0.082,
+    "is_complete": true
+  },
+  {
+    "package_name": "core:unicode/utf8/utf8string",
+    "files": 1,
+    "symbols": 11,
+    "ms": 0.0035,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:app",
+    "files": 1,
+    "symbols": 206,
+    "ms": 0.125584,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0000",
+    "files": 20,
+    "symbols": 801,
+    "ms": 0.328709,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0001",
+    "files": 20,
+    "symbols": 821,
+    "ms": 0.30520800000000003,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0002",
+    "files": 20,
+    "symbols": 841,
+    "ms": 0.324417,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0003",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.384792,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0004",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.375583,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0005",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.354333,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0006",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.437792,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0007",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.357958,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0008",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.420167,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0009",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.439833,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0010",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.362625,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0011",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.365583,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0012",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.434291,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0013",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.376125,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0014",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.48174999999999996,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0015",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.52225,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0016",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.531166,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0017",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.4605,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0018",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.435709,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0019",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.36174999999999996,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0020",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.416291,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0021",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.5162909999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0022",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.497208,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0023",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.442791,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0024",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.51125,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0025",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.379083,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0026",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.425375,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0027",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.431625,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0028",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.523,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0029",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.380041,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0030",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.47675,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0031",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.426375,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0032",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.41308300000000003,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0033",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.541583,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0034",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.483584,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0035",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.45837500000000003,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0036",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.376459,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0037",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.389209,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0038",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.41625,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0039",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.430458,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0040",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.509584,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0041",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.385459,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0042",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.471791,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0043",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.39925,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0044",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.505625,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0045",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.505417,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0046",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.431083,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0047",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.466709,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0048",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.47141700000000003,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0049",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.384417,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0050",
+    "files": 20,
+    "symbols": 861,
+    "ms": 0.48700000000000004,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0051",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.43295900000000004,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0052",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.480833,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0053",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.38283300000000003,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0054",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.464333,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0055",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.464708,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0056",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.42975,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0057",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.37754200000000004,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0058",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.396791,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0059",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.46900000000000003,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0060",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.47875,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0061",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.432334,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0062",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.395125,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0063",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.450459,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0064",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.45649999999999996,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0065",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.408042,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0066",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.404167,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0067",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.47600000000000003,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0068",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.527834,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0069",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.4195,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0070",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.487167,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0071",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.41591700000000004,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0072",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.41075,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0073",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.465291,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0074",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.40275,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0075",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.360875,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0076",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.5,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0077",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.45325,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0078",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.37975,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0079",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.514125,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0080",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.406375,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0081",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.47025,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0082",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.40049999999999997,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0083",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.42700000000000005,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0084",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.45475000000000004,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0085",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.451,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0086",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.39395800000000003,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0087",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.454458,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0088",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.491167,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0089",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.391833,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0090",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.418166,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0091",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.409791,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0092",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.45337500000000003,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0093",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.444542,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0094",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.368833,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0095",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.527625,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0096",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.387542,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0097",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.391667,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0098",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.472291,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0099",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.39387500000000003,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0100",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.423,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0101",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.430375,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0102",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.5372089999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0103",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.49074999999999996,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0104",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.616958,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0105",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.42779100000000003,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0106",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.430834,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0107",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.42395900000000003,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0108",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.443,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0109",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.4425,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0110",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.402333,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0111",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.398,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0112",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.461208,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0113",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.382459,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0114",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.458167,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0115",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.375959,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0116",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.495209,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0117",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.398333,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0118",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.48500000000000004,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0119",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.43033299999999997,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0120",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.414708,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0121",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.49275,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0122",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.43937499999999996,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0123",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.427459,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0124",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.447542,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0125",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.5515410000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0126",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.369958,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0127",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.37108300000000005,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0128",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.39575,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0129",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.470625,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0130",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.6431250000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0131",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.468125,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0132",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.58,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0133",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.6596249999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0134",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.7464999999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0135",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.589625,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0136",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.5573330000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0137",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.557458,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0138",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.5255839999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0139",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.549708,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0140",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.5666669999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0141",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.562875,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0142",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.5888329999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0143",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.636,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0144",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.5995,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0145",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.5485000000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0146",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.577125,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0147",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.596959,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0148",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.613417,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0149",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.6302089999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0150",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.751583,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0151",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.618292,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0152",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.563667,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0153",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.630583,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0154",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.601667,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0155",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.585667,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0156",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.6823330000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0157",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.618209,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0158",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.539084,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0159",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.547084,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0160",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.551583,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0161",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.573541,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0162",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.572209,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0163",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.546708,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0164",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.575042,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0165",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.5597500000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0166",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.513625,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0167",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.554458,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0168",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.644667,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0169",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.609167,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0170",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.609666,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0171",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.595584,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0172",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.5722910000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0173",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.546791,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0174",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.5121249999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0175",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.613542,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0176",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.5887089999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0177",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.6786249999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0178",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.6114580000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0179",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.630417,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0180",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.5445,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0181",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.5425,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0182",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.587958,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0183",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.57675,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0184",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.6358750000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0185",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.61875,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0186",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.615958,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0187",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.590209,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0188",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.537417,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0189",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.6228330000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0190",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.594542,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0191",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.613625,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0192",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.571292,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0193",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.582042,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0194",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.5674579999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0195",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.605791,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0196",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.62125,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0197",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.575917,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0198",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.637,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0199",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.593167,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0200",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.59875,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0201",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.588042,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0202",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.737125,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0203",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.6667500000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0204",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.669792,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0205",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.621917,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0206",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.60175,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0207",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.621292,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0208",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.603625,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0209",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.627292,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0210",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.560667,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0211",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.721292,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0212",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.624792,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0213",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.743583,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0214",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.590917,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0215",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.5631670000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0216",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.637166,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0217",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.670333,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0218",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.617625,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0219",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.5909589999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0220",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.6467499999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0221",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.6067089999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0222",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.637875,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0223",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.707458,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0224",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.621,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0225",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.5582919999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0226",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.561708,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0227",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.585583,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0228",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.5737500000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0229",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.59575,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0230",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.59475,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0231",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.6096250000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0232",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.530708,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0233",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.5095,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0234",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.544917,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0235",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.515417,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0236",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.534583,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0237",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.559875,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0238",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.583458,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0239",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.621917,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0240",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.635375,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0241",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.648792,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0242",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.547083,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0243",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.579958,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0244",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.593584,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0245",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.7158340000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0246",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.533125,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0247",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.543833,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0248",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.5307499999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "large:pkg_0249",
+    "files": 20,
+    "symbols": 860,
+    "ms": 0.549166,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:ENet",
+    "files": 7,
+    "symbols": 168,
+    "ms": 0.079959,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:OpenEXRCore",
+    "files": 12,
+    "symbols": 271,
+    "ms": 0.198042,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:OpenGL",
+    "files": 6,
+    "symbols": 3366,
+    "ms": 1.2530830000000002,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:android/aaudio",
+    "files": 1,
+    "symbols": 0,
+    "ms": 0.00025,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:android/amidi",
+    "files": 1,
+    "symbols": 0,
+    "ms": 0.000166,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:android/binder",
+    "files": 9,
+    "symbols": 0,
+    "ms": 0.000334,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:android/camera",
+    "files": 8,
+    "symbols": 0,
+    "ms": 0.000209,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:android/icu",
+    "files": 25,
+    "symbols": 0,
+    "ms": 0.000167,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:android/java",
+    "files": 21,
+    "symbols": 0,
+    "ms": 0.001083,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:android/jnigraphics",
+    "files": 2,
+    "symbols": 0,
+    "ms": 0.00020800000000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:android/media",
+    "files": 12,
+    "symbols": 0,
+    "ms": 0.000292,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:android/neuralnetworks",
+    "files": 2,
+    "symbols": 0,
+    "ms": 0.000084,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:android/openmaxal",
+    "files": 3,
+    "symbols": 0,
+    "ms": 0.000125,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:android/opensles",
+    "files": 5,
+    "symbols": 0,
+    "ms": 0.000125,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:android/sync",
+    "files": 3,
+    "symbols": 0,
+    "ms": 0.000125,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:box2d",
+    "files": 10,
+    "symbols": 757,
+    "ms": 0.429959,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:box3d",
+    "files": 7,
+    "symbols": 929,
+    "ms": 0.52425,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:cgltf",
+    "files": 2,
+    "symbols": 111,
+    "ms": 0.077584,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:commonmark",
+    "files": 2,
+    "symbols": 106,
+    "ms": 0.065917,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:compress/lz4",
+    "files": 2,
+    "symbols": 133,
+    "ms": 0.06949999999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:curl",
+    "files": 8,
+    "symbols": 525,
+    "ms": 0.26925,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:darwin/AVFoundation",
+    "files": 43,
+    "symbols": 6387,
+    "ms": 5.143167,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:darwin/AppKit",
+    "files": 126,
+    "symbols": 15180,
+    "ms": 12.649417,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:darwin/AudioToolbox",
+    "files": 8,
+    "symbols": 2778,
+    "ms": 1.172292,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:darwin/CloudKit",
+    "files": 18,
+    "symbols": 921,
+    "ms": 0.471916,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:darwin/CoreHaptics",
+    "files": 2,
+    "symbols": 209,
+    "ms": 0.111458,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:darwin/CoreLocation",
+    "files": 15,
+    "symbols": 394,
+    "ms": 0.18895800000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:darwin/CoreMedia",
+    "files": 1,
+    "symbols": 1308,
+    "ms": 0.761708,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:darwin/CoreVideo",
+    "files": 1,
+    "symbols": 13,
+    "ms": 0.006167000000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:darwin/EventKit",
+    "files": 11,
+    "symbols": 289,
+    "ms": 0.234833,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:darwin/Foundation",
+    "files": 1,
+    "symbols": 0,
+    "ms": 0.000292,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:darwin/GameController",
+    "files": 26,
+    "symbols": 882,
+    "ms": 0.43479199999999996,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:darwin/GameKit",
+    "files": 44,
+    "symbols": 1453,
+    "ms": 0.979375,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:darwin/LocalAuthentication",
+    "files": 9,
+    "symbols": 162,
+    "ms": 0.091625,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:darwin/MapKit",
+    "files": 36,
+    "symbols": 1028,
+    "ms": 0.587666,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:darwin/Metal",
+    "files": 57,
+    "symbols": 3390,
+    "ms": 2.954833,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:darwin/MetalFX",
+    "files": 7,
+    "symbols": 448,
+    "ms": 0.19354100000000002,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:darwin/MetalKit",
+    "files": 8,
+    "symbols": 188,
+    "ms": 0.147083,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:darwin/ModelIO",
+    "files": 21,
+    "symbols": 1021,
+    "ms": 0.62625,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:darwin/QuartzCore",
+    "files": 19,
+    "symbols": 974,
+    "ms": 0.781917,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:darwin/UIKit",
+    "files": 136,
+    "symbols": 0,
+    "ms": 0.0014160000000000002,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:directx/d3d11",
+    "files": 1,
+    "symbols": 1013,
+    "ms": 0.528792,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:directx/d3d12",
+    "files": 2,
+    "symbols": 1355,
+    "ms": 0.7480829999999999,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:directx/d3d_common",
+    "files": 1,
+    "symbols": 11,
+    "ms": 0.004875,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:directx/d3d_compiler",
+    "files": 1,
+    "symbols": 76,
+    "ms": 0.050124999999999996,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:directx/dxc",
+    "files": 2,
+    "symbols": 209,
+    "ms": 0.1545,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:directx/dxgi",
+    "files": 2,
+    "symbols": 362,
+    "ms": 0.251542,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:egl",
+    "files": 1,
+    "symbols": 0,
+    "ms": 0.00020800000000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:fontstash",
+    "files": 3,
+    "symbols": 89,
+    "ms": 0.076083,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:ggpo",
+    "files": 1,
+    "symbols": 33,
+    "ms": 0.017958,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:glfw",
+    "files": 4,
+    "symbols": 498,
+    "ms": 0.210041,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:glfw/bindings",
+    "files": 2,
+    "symbols": 160,
+    "ms": 0.12300000000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:kb_text_shape",
+    "files": 3,
+    "symbols": 234,
+    "ms": 0.237334,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:libc",
+    "files": 1,
+    "symbols": 0,
+    "ms": 0.00020800000000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:libc-shim",
+    "files": 10,
+    "symbols": 137,
+    "ms": 0.066542,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:lua/5.1",
+    "files": 1,
+    "symbols": 245,
+    "ms": 0.13175,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:lua/5.2",
+    "files": 1,
+    "symbols": 282,
+    "ms": 0.155792,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:lua/5.3",
+    "files": 1,
+    "symbols": 294,
+    "ms": 0.17,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:lua/5.4",
+    "files": 1,
+    "symbols": 313,
+    "ms": 0.172125,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:lua/5.5",
+    "files": 1,
+    "symbols": 337,
+    "ms": 0.179333,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:microui",
+    "files": 2,
+    "symbols": 165,
+    "ms": 1.8578329999999998,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:miniaudio",
+    "files": 19,
+    "symbols": 1270,
+    "ms": 0.676375,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:nanovg",
+    "files": 1,
+    "symbols": 195,
+    "ms": 0.110833,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:nanovg/gl",
+    "files": 1,
+    "symbols": 92,
+    "ms": 0.058916,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:portmidi",
+    "files": 4,
+    "symbols": 95,
+    "ms": 0.055208,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:raylib",
+    "files": 4,
+    "symbols": 1002,
+    "ms": 0.541667,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:raylib/rlgl",
+    "files": 1,
+    "symbols": 250,
+    "ms": 0.158833,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:sdl2",
+    "files": 31,
+    "symbols": 1772,
+    "ms": 1.048125,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:sdl2/image",
+    "files": 1,
+    "symbols": 77,
+    "ms": 0.056709,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:sdl2/mixer",
+    "files": 1,
+    "symbols": 146,
+    "ms": 0.079166,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:sdl2/net",
+    "files": 1,
+    "symbols": 67,
+    "ms": 0.027042,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:sdl2/ttf",
+    "files": 1,
+    "symbols": 119,
+    "ms": 0.07575,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:sdl3",
+    "files": 57,
+    "symbols": 2828,
+    "ms": 1.646708,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:sdl3/image",
+    "files": 1,
+    "symbols": 141,
+    "ms": 0.067375,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:sdl3/mixer",
+    "files": 1,
+    "symbols": 144,
+    "ms": 0.064416,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:sdl3/net",
+    "files": 1,
+    "symbols": 49,
+    "ms": 0.021500000000000002,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:sdl3/ttf",
+    "files": 2,
+    "symbols": 169,
+    "ms": 0.085958,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:stb/easy_font",
+    "files": 1,
+    "symbols": 19,
+    "ms": 0.10304100000000001,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:stb/image",
+    "files": 4,
+    "symbols": 121,
+    "ms": 0.131667,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:stb/rect_pack",
+    "files": 2,
+    "symbols": 14,
+    "ms": 0.018000000000000002,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:stb/sprintf",
+    "files": 1,
+    "symbols": 11,
+    "ms": 0.016375,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:stb/truetype",
+    "files": 2,
+    "symbols": 132,
+    "ms": 0.073042,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:stb/vorbis",
+    "files": 2,
+    "symbols": 46,
+    "ms": 0.034208999999999996,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:vulkan",
+    "files": 4,
+    "symbols": 5760,
+    "ms": 3.173959,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:wasm/WebGL",
+    "files": 5,
+    "symbols": 817,
+    "ms": 0.370375,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:wgpu",
+    "files": 4,
+    "symbols": 518,
+    "ms": 0.371292,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:wgpu/glfwglue",
+    "files": 3,
+    "symbols": 4,
+    "ms": 0.000833,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:wgpu/sdl2glue",
+    "files": 3,
+    "symbols": 5,
+    "ms": 0.000833,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:wgpu/sdl3glue",
+    "files": 3,
+    "symbols": 3,
+    "ms": 0.000875,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:windows/GameInput",
+    "files": 2,
+    "symbols": 0,
+    "ms": 0.000084,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:windows/XAudio2",
+    "files": 7,
+    "symbols": 0,
+    "ms": 0.00033299999999999996,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:windows/wasapi",
+    "files": 3,
+    "symbols": 46,
+    "ms": 0.052833,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:x11/xlib",
+    "files": 5,
+    "symbols": 1,
+    "ms": 0.009959,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:x11/xrender",
+    "files": 2,
+    "symbols": 0,
+    "ms": 0.000167,
+    "is_complete": true
+  },
+  {
+    "package_name": "vendor:zlib",
+    "files": 1,
+    "symbols": 161,
+    "ms": 0.089583,
+    "is_complete": true
+  }
+]

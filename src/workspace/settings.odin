@@ -284,6 +284,7 @@ join :: proc(directory, path: string, allocator := context.allocator) -> string 
 
 @(private = "file")
 is_odin_root :: proc(path: string) -> bool {
+	trace.count(.Stats)
 	return path != "" && os.is_directory(join(path, "core", context.temp_allocator)) && os.is_directory(join(path, "base", context.temp_allocator))
 }
 

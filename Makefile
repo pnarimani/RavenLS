@@ -27,7 +27,7 @@ define check_test_names
 	done)
 endef
 
-.PHONY: all debug release host-server package-test spall trace-report check-references unit integration e2e test libraries asan asan-probe asan-unit asan-integration asan-e2e tsan tsan-unit tsan-integration tsan-e2e semantics editors canned-server nvim-test vscode-test vsix jetbrains-test jetbrains-zip clean
+.PHONY: all debug release host-server package-test spall bench bench-sealing trace-report check-references unit integration e2e test libraries asan asan-probe asan-unit asan-integration asan-e2e tsan tsan-unit tsan-integration tsan-e2e semantics editors canned-server nvim-test vscode-test vsix jetbrains-test jetbrains-zip clean
 
 all: debug test asan tsan
 
@@ -44,6 +44,16 @@ release: | bin
 
 spall: | bin
 	$(ODIN) build src $(VET) -o:speed -define:SPALL=true -out:bin/ravenls-spall
+
+bench: bin/ravenls-bench
+	bin/ravenls-bench '$(ONLY)' $(if $(RECORD),record)
+
+bench-sealing: bin/ravenls-bench
+	bin/ravenls-bench sealing
+
+.PHONY: bin/ravenls-bench
+bin/ravenls-bench: | bin
+	$(ODIN) build bench $(VET) -o:speed -define:COUNTS=true -out:bin/ravenls-bench
 
 trace-report: | bin
 	$(ODIN) build tools/trace_report $(VET) -o:speed -out:bin/trace-report
