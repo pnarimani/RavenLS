@@ -27,6 +27,7 @@ Runner :: struct {
 	shown_failures:     bit_set[compiler.Failure],
 	shown_for_profiles: bit_set[compiler.Failure],
 	asked:              trace.Moment,
+	elsewhere:          map[string]Cached,
 }
 
 @(private)
@@ -50,6 +51,9 @@ run_requests :: proc(checking: ^Checking) {
 	init_overlay(&runner.overlay)
 	defer destroy_overlay(&runner.overlay)
 	defer delete(runner.tool.path)
+	runner.elsewhere = make(map[string]Cached)
+	defer delete(runner.elsewhere)
+	defer forget_elsewhere(runner)
 
 	for {
 		request := take_request(checking) or_break
@@ -103,6 +107,7 @@ run_request :: proc(runner: ^Runner, request: Request) -> Progress {
 	runner.asked = request.asked
 	if request.has_changed_settings {
 		post_event(checking, {kind = .Forgotten})
+		forget_elsewhere(runner)
 		adopt_settings(runner, view)
 	}
 	failure := compiler.find(&runner.tool, view.settings, &checking.help_slot)
@@ -151,7 +156,7 @@ run_request :: proc(runner: ^Runner, request: Request) -> Progress {
 		if progress := run_checks(runner, view, checks, request.due); progress != .Done {
 			return progress
 		}
-		if brings_new_work(runner) {
+		if cancellation.is_cancelled(&checking.interrupt) || brings_new_work(runner) {
 			return .Interrupted
 		}
 	}
@@ -245,6 +250,10 @@ keep_interesting :: proc(runner: ^Runner, view: ^snapshot.View) {
 
 @(private = "file")
 Started :: struct {
+	checking: ^Checking,
+	number:   int,
+	last_run: time.Duration,
+	duration: time.Duration,
 	run:      compiler.Run,
 	prepared: compiler.Prepared,
 	result:   Result,
@@ -260,6 +269,8 @@ run_checks :: proc(runner: ^Runner, view: ^snapshot.View, checks: []compiler.Che
 	all := make([]Started, len(checks))
 	for check, i in checks {
 		all[i] = prepare_check(runner, view, check, &runner.checking.slots[i])
+		all[i].checking, all[i].number = runner.checking, i
+		all[i].last_run = last_run_of(runner.checking, check)
 	}
 	wait_until(runner.checking, due)
 	for &started in all[1:] {
@@ -302,7 +313,50 @@ prepare_check :: proc(runner: ^Runner, view: ^snapshot.View, check: compiler.Che
 run_compiler :: proc(started: ^Started) {
 	trace.name_thread("compiler")
 	trace.zone("checking: run compiler")
+	began := time.tick_now()
+	if started.last_run > 0 {
+		spare_within(started.checking, started.number, {time.tick_add(began, started.last_run / 2), time.tick_add(began, 2 * started.last_run)})
+	}
 	started.outcome = compiler.run_program(started.run.slot, started.prepared.program, compiler.CHECK_LIMITS, runtime.heap_allocator())
+	started.duration = time.tick_since(began)
+	spare_within(started.checking, started.number, {})
+}
+
+@(private = "file")
+spare_within :: proc(checking: ^Checking, number: int, window: Window) {
+	sync.guard(&checking.mutex)
+	checking.spared[number] = window
+}
+
+@(private = "file")
+directories_of :: proc(check: compiler.Check) -> []string {
+	if check.single_file == "" {
+		return check.packages
+	}
+	directories := make([]string, 1, context.temp_allocator)
+	directories[0] = os.dir(check.single_file)
+	return directories
+}
+
+@(private = "file")
+last_run_of :: proc(checking: ^Checking, check: compiler.Check) -> (longest: time.Duration) {
+	sync.guard(&checking.mutex)
+	for directory in directories_of(check) {
+		longest = max(longest, checking.durations[directory])
+	}
+	return
+}
+
+@(private = "file")
+note_duration :: proc(checking: ^Checking, check: compiler.Check, duration: time.Duration) {
+	sync.guard(&checking.mutex)
+	for directory in directories_of(check) {
+		if directory in checking.durations {
+			checking.durations[directory] = duration
+		} else {
+			checking.durations[strings.clone(directory, checking.host.allocator)] = duration
+		}
+	}
 }
 
 @(private = "file")
@@ -320,6 +374,9 @@ conclude_check :: proc(runner: ^Runner, view: ^snapshot.View, started: ^Started)
 		}
 	}
 	performed := compiler.conclude(started.run, started.prepared, started.outcome, allocator_of(result))
+	if (performed.verdict == .Checked || performed.verdict == .Outdated) && !performed.is_syntax_only {
+		note_duration(runner.checking, check, started.duration)
+	}
 	switch performed.verdict {
 	case .Cancelled:
 		return .Interrupted

@@ -2,8 +2,10 @@
 package integration_tests
 
 import "../../src/services/checking"
+import "../../src/workspace"
 import "../testkit"
 import "core:fmt"
+import "core:os"
 import "core:strings"
 import "core:testing"
 import "core:time"
@@ -134,3 +136,169 @@ a_refused_profile_does_not_hide_that_the_active_build_is_refused_too :: proc(t: 
 	answering(client, refused_with("-active"), "exit 0", CODE + "\n\n")
 	expect_refusal(client, "-active")
 }
+
+@(private = "file")
+TWO_PACKAGES :: `
+=== a/a.odin
+package a
+=== b/b.odin
+package b
+=== ravenls.json
+{"odin_root": "odin", "profiles": {"editor": {"defines": {"EDITOR": true}}}}
+`
+
+@(private = "file")
+editor_runs_of :: proc(client: ^testkit.Client, directory: string) -> (count: int) {
+	for run in testkit.compiler_runs(client) {
+		if strings.contains(run, "-define:EDITOR=true") && strings.contains(run, fmt.tprintf("/%s ", directory)) {
+			count += 1
+		}
+	}
+	return
+}
+
+@(private = "file")
+wait_for_editor_runs :: proc(client: ^testkit.Client, directory: string, count: int, loc := #caller_location) {
+	started := time.tick_now()
+	for editor_runs_of(client, directory) < count {
+		if time.tick_since(started) > testkit.ANSWER_TIMEOUT {
+			testing.expectf(client.t, false, "the other profile checked %s %d times, not %d", directory, editor_runs_of(client, directory), count, loc = loc)
+			return
+		}
+		time.sleep(time.Millisecond)
+	}
+}
+
+@(test)
+another_profile_checks_again_only_the_packages_that_changed :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := open_profiled(t, TWO_PACKAGES)
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "b/b.odin", "package b\n")
+	wait_for_editor_runs(client, "a", 1)
+	wait_for_editor_runs(client, "b", 1)
+	testkit.expect_no_diagnostics(client, "=== b/b.odin\npackage b\n")
+	time.sleep(testkit.QUIET_TIME)
+	before := editor_runs_of(client, "b")
+
+	testkit.change_document(client, "a/a.odin", "package a\n\nx := 1\n")
+	wait_for_editor_runs(client, "a", editor_runs_of(client, "a") + 1)
+	time.sleep(testkit.QUIET_TIME)
+
+	testing.expect_value(t, editor_runs_of(client, "b"), before)
+}
+
+@(test)
+another_profile_shows_each_package_once_it_is_checked :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := open_profiled(t, TWO_PACKAGES)
+	defer testkit.disconnect(client)
+	wait_for_editor_runs(client, "a", 1)
+	editor := testkit.compiler_error(client, "a/a.odin", "package a\n\n<error|x|> := 1\n", "Broken")
+	testkit.replace_fake_compiler(client, fmt.tprintf("case \"$*\" in\n*-define:EDITOR=true*)\ncase \"$*\" in\n*/b\\ *)\nsleep 1000\n;;\n*)\n%s\n;;\nesac\n;;\nesac", editor))
+	testkit.open_document(client, "b/b.odin", "package b\n")
+
+	testkit.change_document(client, "a/a.odin", "package a\n\nx := 1\n")
+
+	expect_diagnostics(client, "=== a/a.odin\npackage a\n\n<error: [editor] Broken|x|> := 1\n")
+}
+
+@(private = "file")
+wait_for_runs_with :: proc(client: ^testkit.Client, part: string, count: int, loc := #caller_location) {
+	started := time.tick_now()
+	for {
+		found := 0
+		for run in testkit.compiler_runs(client) {
+			if strings.contains(run, part) {
+				found += 1
+			}
+		}
+		if found >= count {
+			return
+		}
+		if time.tick_since(started) > testkit.ANSWER_TIMEOUT {
+			testing.expectf(client.t, false, "%d runs with %s, not %d", found, part, count, loc = loc)
+			return
+		}
+		time.sleep(time.Millisecond)
+	}
+}
+
+@(test)
+a_file_only_another_target_builds_is_checked_again_when_it_changes :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := open_profiled(t, `
+=== main.odin
+#+build windows
+package game
+=== ravenls.json
+{"odin_root": "odin", "target": "darwin_arm64", "profiles": {"windows": {"target": "windows_amd64"}}}
+`)
+	defer testkit.disconnect(client)
+	wait_for_runs_with(client, "windows_amd64", 1)
+	time.sleep(testkit.QUIET_TIME)
+
+	testkit.change_document(client, "main.odin", "#+build windows\npackage game\n\nx := 1\n")
+
+	wait_for_runs_with(client, "windows_amd64", 2)
+}
+
+@(test)
+another_profile_checks_again_when_a_library_changes_on_disk :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	library := testkit.create_directory(nil)
+	defer testkit.remove_directory(library)
+	testkit.write_file(library, "lib/lib.odin", "package lib\n")
+	client := open_profiled(t, fmt.tprintf("\n=== main.odin\npackage game\n\nimport \"mine:lib\"\n=== ravenls.json\n{{\"odin_root\": \"odin\", \"collections\": {{\"mine\": %q}}, \"profiles\": {{\"editor\": {{\"defines\": {{\"EDITOR\": true}}}}}}}}\n", workspace.canonical_path(library)))
+	defer testkit.disconnect(client)
+	wait_for_editor_runs_of_any(client, 1)
+	time.sleep(testkit.QUIET_TIME)
+
+	testkit.write_file(library, "lib/lib.odin", "package lib\n\nx := 1\n")
+	relative, _ := os.get_relative_path(client.directory, workspace.canonical_path(library), context.temp_allocator)
+	testkit.tell_changed_on_disk(client, fmt.tprintf("%s/lib/lib.odin", relative))
+
+	wait_for_editor_runs_of_any(client, 2)
+}
+
+@(private = "file")
+wait_for_editor_runs_of_any :: proc(client: ^testkit.Client, count: int, loc := #caller_location) {
+	wait_for_runs_with(client, "-define:EDITOR=true", count, loc = loc)
+}
+
+@(test)
+results_of_other_packages_move_with_the_edited_text :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := open_profiled(t, `
+=== a/a.odin
+package a
+import "../lib"
+=== b/b.odin
+package b
+import "../lib"
+=== lib/lib.odin
+package lib
+
+y := 1
+=== ravenls.json
+{"odin_root": "odin", "profiles": {"editor": {"defines": {"EDITOR": true}}}}
+`)
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "b/b.odin", "package b\nimport \"../lib\"\n")
+	testkit.open_document(client, "lib/lib.odin", "package lib\n\ny := 1\n")
+	before := testkit.compiler_error(client, "lib/lib.odin", "package lib\n\n<error|y|> := 1\n", "Broken")
+	testkit.replace_fake_compiler(client, fmt.tprintf("case \"$*\" in\n*-define:EDITOR=true*)\n%s\n;;\nesac", before))
+	testkit.change_document(client, "a/a.odin", "package a\nimport \"../lib\"\n\n")
+	testkit.change_document(client, "b/b.odin", "package b\nimport \"../lib\"\n\n")
+	testkit.change_document(client, "lib/lib.odin", "package lib\n\ny := 1\n\n")
+	expect_diagnostics(client, "=== lib/lib.odin\npackage lib\n\n<error: [editor] Broken|y|> := 1\n\n")
+	wait_for_editor_runs(client, "lib", 1)
+	time.sleep(testkit.QUIET_TIME)
+
+	after := testkit.compiler_error(client, "lib/lib.odin", "package lib\n\n\n\n<error|y|> := 1\n", "Broken")
+	testkit.replace_fake_compiler(client, fmt.tprintf("case \"$*\" in\n*-define:EDITOR=true*)\ncase \"$*\" in\n*/b\\ *)\nsleep 1000\n;;\n*)\n%s\n;;\nesac\n;;\nesac", after))
+	testkit.change_document(client, "lib/lib.odin", "package lib\n\n\n\ny := 1\n")
+
+	expect_diagnostics(client, "=== lib/lib.odin\npackage lib\n\n\n\n<error: [editor] Broken|y|> := 1\n")
+}
+

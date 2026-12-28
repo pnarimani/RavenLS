@@ -110,6 +110,12 @@ release_problems :: proc(collected: Collected) {
 	}
 }
 
+note_stamps :: proc(run: Run, stamps: ^map[string]workspace.Stamp, paths: []string) {
+	for path in paths {
+		note_stamp(run, stamps, path)
+	}
+}
+
 @(private = "file")
 note_stamp :: proc(run: Run, stamps: ^map[string]workspace.Stamp, path: string) {
 	if !run.uses_open_text || snapshot.find_open_file(run.view, path) == nil {

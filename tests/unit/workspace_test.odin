@@ -183,24 +183,24 @@ the_pause_before_a_check_follows_the_power_unless_it_is_configured :: proc(t: ^t
 		expected: int,
 	}
 	for c in ([]Case {
-			{`{}`, .Unknown, 150},
-			{`{}`, .Battery, 150},
-			{`{}`, .Plugged_In, 50},
-			{`{"check_delay": null}`, .Plugged_In, 50},
+			{`{}`, .Unknown, 300},
+			{`{}`, .Battery, 300},
+			{`{}`, .Plugged_In, 150},
+			{`{"check_delay": null}`, .Plugged_In, 150},
 			{`{"check_delay": 0}`, .Battery, 0},
 			{`{"check_delay": 700}`, .Plugged_In, 700},
 			{`{"check_delay": 700}`, .Battery, 700},
-			{`{"check_delay": 9000}`, .Plugged_In, 50},
+			{`{"check_delay": 9000}`, .Plugged_In, 150},
 			{`{"check_delay": {"plugged_in": 30, "battery": 300}}`, .Plugged_In, 30},
 			{`{"check_delay": {"plugged_in": 30, "battery": 300}}`, .Battery, 300},
 			{`{"check_delay": {"plugged_in": 30, "battery": 300}}`, .Unknown, 300},
 			{`{"check_delay": {"plugged_in": 0}}`, .Plugged_In, 0},
-			{`{"check_delay": {"plugged_in": 30}}`, .Battery, 150},
-			{`{"check_delay": {"battery": 300}}`, .Plugged_In, 50},
-			{`{"check_delay": {"battery": null}}`, .Battery, 150},
-			{`{"check_delay": {}}`, .Plugged_In, 50},
+			{`{"check_delay": {"plugged_in": 30}}`, .Battery, 300},
+			{`{"check_delay": {"battery": 300}}`, .Plugged_In, 150},
+			{`{"check_delay": {"battery": null}}`, .Battery, 300},
+			{`{"check_delay": {}}`, .Plugged_In, 150},
 			{`{"check_delay": {"plugged_in": 30, "battery": 9000}}`, .Plugged_In, 30},
-			{`{"check_delay": {"plugged_in": 30, "battery": 9000}}`, .Battery, 150},
+			{`{"check_delay": {"plugged_in": 30, "battery": 9000}}`, .Battery, 300},
 		}) {
 		project: Project
 		open_project(t, &project, strings.concatenate({"\n=== ravenls.json\n", c.config, "\n"}))
@@ -718,3 +718,26 @@ only_so_many_compiled_files_are_remembered :: proc(t: ^testing.T) {
 	testing.expect(t, knows_the_last)
 	testing.expect_value(t, last, workspace.Compiled_Name{true, true, true})
 }
+
+@(test)
+the_pause_follows_how_long_the_last_check_took :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project: Project
+	open_project(t, &project, "\n=== main.odin\npackage game\n")
+	defer close_project(&project)
+	Case :: struct {
+		power:    machine.Power,
+		last_run: time.Duration,
+		expected: time.Duration,
+	}
+	for c in ([]Case {
+			{.Plugged_In, 400 * time.Millisecond, checking.PLUGGED_IN_PAUSE},
+			{.Plugged_In, 3 * time.Second, checking.PLUGGED_IN_PAUSE},
+			{.Battery, 400 * time.Millisecond, 800 * time.Millisecond},
+			{.Battery, 3 * time.Second, checking.LONGEST_TYPING_PAUSE},
+		}) {
+		pause := checking.typing_pause(project.settings, c.power, c.last_run)
+		testing.expectf(t, pause == c.expected, "%v after %v: %v", c.power, c.last_run, pause)
+	}
+}
+

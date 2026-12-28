@@ -731,3 +731,15 @@ many_importers_are_split_into_checks_that_can_run_side_by_side :: proc(t: ^testi
 		testing.expect(t, !slice.contains(rest[0].packages, rest[1].packages[0]))
 	}
 }
+
+@(test)
+an_excluded_folder_is_not_searched_for_importers :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	trial: Trial_Workspace
+	open_workspace(&trial, t, "\n=== ravenls.json\n{\"exclude\": [\"vendor\"]}\n=== lib/lib.odin\npackage lib\n=== app/app.odin\npackage app\nimport \"../lib\"\n=== vendor/user/user.odin\npackage user\nimport \"../../lib\"\n")
+	defer close_workspace(&trial)
+	type(&trial, "lib/lib.odin", "package lib\nx := 1\n")
+	testing.expect(t, compiler.complete_graph(&trial.graph, trial.view))
+	testing.expect_value(t, check_everything(&trial), "lib, app")
+}
+
