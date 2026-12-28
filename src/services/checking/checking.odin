@@ -53,6 +53,7 @@ Checking :: struct {
 	interrupt:         cancellation.Token,
 	has_news:          cancellation.Token,
 	slots:             [PARALLEL_CHECKS]compiler.Process_Slot,
+	spare_after:       [PARALLEL_CHECKS]time.Tick,
 	durations:         map[string]time.Duration,
 	help_slot:         compiler.Process_Slot,
 	elsewhere_slot:    compiler.Process_Slot,
@@ -269,7 +270,7 @@ request_check :: proc(checking: ^Checking, view: ^snapshot.View, path: string, i
 	sync.guard(&checking.mutex)
 	add_path(checking, path, is_edit)
 	if is_edit {
-		interrupt(checking)
+		interrupt(checking, spares_nearly_done = true)
 	}
 	schedule(checking, view, typing_pause(view.settings, machine.power_now(checking.host.machine), checking.durations[os.dir(path)]) if is_edit else OPENING_PAUSE)
 }
@@ -309,10 +310,14 @@ schedule :: proc(checking: ^Checking, view: ^snapshot.View, pause: time.Duration
 }
 
 @(private = "file")
-interrupt :: proc(checking: ^Checking) {
+interrupt :: proc(checking: ^Checking, spares_nearly_done := false) {
 	cancellation.cancel(&checking.interrupt)
-	for &slot in checking.slots {
-		compiler.cancel_process(&slot)
+	now := time.tick_now()
+	for &slot, i in checking.slots {
+		is_nearly_done := checking.spare_after[i] != {} && time.tick_diff(checking.spare_after[i], now) > 0
+		if !spares_nearly_done || !is_nearly_done {
+			compiler.cancel_process(&slot)
+		}
 	}
 }
 

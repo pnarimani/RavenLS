@@ -245,6 +245,9 @@ keep_interesting :: proc(runner: ^Runner, view: ^snapshot.View) {
 
 @(private = "file")
 Started :: struct {
+	checking: ^Checking,
+	number:   int,
+	last_run: time.Duration,
 	duration: time.Duration,
 	run:      compiler.Run,
 	prepared: compiler.Prepared,
@@ -261,6 +264,8 @@ run_checks :: proc(runner: ^Runner, view: ^snapshot.View, checks: []compiler.Che
 	all := make([]Started, len(checks))
 	for check, i in checks {
 		all[i] = prepare_check(runner, view, check, &runner.checking.slots[i])
+		all[i].checking, all[i].number = runner.checking, i
+		all[i].last_run = last_run_of(runner.checking, check)
 	}
 	wait_until(runner.checking, due)
 	for &started in all[1:] {
@@ -304,8 +309,18 @@ run_compiler :: proc(started: ^Started) {
 	trace.name_thread("compiler")
 	trace.zone("checking: run compiler")
 	began := time.tick_now()
+	if started.last_run > 0 {
+		spare_after(started.checking, started.number, time.tick_add(began, started.last_run / 2))
+	}
 	started.outcome = compiler.run_program(started.run.slot, started.prepared.program, compiler.CHECK_LIMITS, runtime.heap_allocator())
 	started.duration = time.tick_since(began)
+	spare_after(started.checking, started.number, {})
+}
+
+@(private = "file")
+spare_after :: proc(checking: ^Checking, number: int, moment: time.Tick) {
+	sync.guard(&checking.mutex)
+	checking.spare_after[number] = moment
 }
 
 @(private = "file")
@@ -316,6 +331,15 @@ directories_of :: proc(check: compiler.Check) -> []string {
 	directories := make([]string, 1, context.temp_allocator)
 	directories[0] = os.dir(check.single_file)
 	return directories
+}
+
+@(private = "file")
+last_run_of :: proc(checking: ^Checking, check: compiler.Check) -> (longest: time.Duration) {
+	sync.guard(&checking.mutex)
+	for directory in directories_of(check) {
+		longest = max(longest, checking.durations[directory])
+	}
+	return
 }
 
 @(private = "file")

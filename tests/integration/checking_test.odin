@@ -725,3 +725,23 @@ most_checks_at_once :: proc(t: ^testing.T, pressure: machine.Pressure) -> (most:
 	}
 	return
 }
+
+@(test)
+an_edit_lets_a_compiler_that_is_nearly_done_finish :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := open_with_compiler(t, "sleep 1; echo $$ >> finished")
+	defer testkit.disconnect(client)
+	expect_no_diagnostics(client, "package game\n")
+	testkit.change_document(client, "main.odin", "package game\n\nx := 1\n")
+	testkit.wait_for_compiler_runs(client, 2)
+	nearly_done := process_of(testkit.compiler_runs(client)[1])
+
+	time.sleep(700 * time.Millisecond)
+	testkit.change_document(client, "main.odin", "package game\n\nx := 2\n")
+	testkit.wait_for_compiler_runs(client, 3)
+
+	finished := testkit.read_file(client.directory, "odin/finished")
+	testing.expectf(t, strings.contains(finished, fmt.tprintf("%d", nearly_done)), "compiler %d was stopped: %s", nearly_done, finished)
+	expect_no_diagnostics(client, "package game\n\nx := 2\n")
+}
+
