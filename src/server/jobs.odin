@@ -7,20 +7,22 @@ import "../request"
 import "../service"
 import "../snapshot"
 import "../trace"
+import "../workspace"
 import "core:mem/virtual"
 import "core:strings"
 import "core:sync"
 
 @(private)
 Job :: struct {
-	server: ^Server,
-	arena:  ^virtual.Arena,
-	id:     lsp.Request_Id,
-	method: request.Method,
-	params: string,
-	path:   string,
-	shared: request.Shared,
-	ctx:    request.Context,
+	server:     ^Server,
+	arena:      ^virtual.Arena,
+	id:         lsp.Request_Id,
+	method:     request.Method,
+	params:     string,
+	path:       string,
+	unresolved: string,
+	shared:     request.Shared,
+	ctx:        request.Context,
 
 	is_large: bool,
 	arrived:  trace.Moment,
@@ -48,7 +50,7 @@ start_job :: proc(server: ^Server, method: request.Method, message: lsp.Message,
 	job.params = message.params
 	job.arrived = arrived
 	if method.needs_document {
-		job.path = document_path_in(server, message.params)
+		job.path, job.unresolved = document_in(server, message.params)
 	}
 	request.begin(&job.ctx, &job.shared, &server.state.client, snapshot.retain(current_view(server)), &server.semantics, &server.providers)
 	job.ctx.output = {server, send_from_request, change_from_request}
@@ -146,6 +148,7 @@ run_job :: proc(data: rawptr) {
 	server := job.server
 	arena := job.arena
 	context.allocator = virtual.arena_allocator(arena)
+	resolve_path(job)
 	response := request.run(&job.ctx, job.method, job.id, job.params, job.path)
 	if job.ctx.needs_turn {
 		if job.ctx.waits == .Turn {
@@ -178,10 +181,27 @@ remove_job :: proc(running: ^Running_Requests, job: ^Job) {
 }
 
 @(private = "file")
-document_path_in :: proc(server: ^Server, params: string) -> string {
+document_in :: proc(server: ^Server, params: string) -> (path, unresolved: string) {
 	named: lsp.Text_Document_Params
 	if !lsp.decode(params, &named) || named.text_document.uri == "" {
-		return ""
+		return
 	}
-	return path_of_uri(server, named.text_document.uri)
+	if document := find_exact_document(server, named.text_document.uri); document != nil {
+		return strings.clone(document.path), ""
+	}
+	given, is_file := workspace.path_from_uri(named.text_document.uri)
+	if !is_file || given in server.state.documents {
+		return given, ""
+	}
+	return "", given
+}
+
+@(private = "file")
+resolve_path :: proc(job: ^Job) {
+	if job.path != "" || job.unresolved == "" {
+		return
+	}
+	canonical := workspace.canonical_path(job.unresolved)
+	sync.guard(&job.server.running.mutex)
+	job.path = canonical
 }

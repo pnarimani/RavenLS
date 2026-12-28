@@ -193,11 +193,19 @@ parse_if_still_needed :: proc(data: rawptr) {
 }
 
 @(private)
-find_document :: proc(server: ^Server, uri: string) -> ^Document {
+find_exact_document :: proc(server: ^Server, uri: string) -> ^Document {
 	for _, document in server.state.documents {
 		if _, is_known := find_tab(document, uri); is_known {
 			return document
 		}
+	}
+	return nil
+}
+
+@(private)
+find_document :: proc(server: ^Server, uri: string) -> ^Document {
+	if document := find_exact_document(server, uri); document != nil {
+		return document
 	}
 	path, is_file := workspace.path_from_uri(uri, context.temp_allocator)
 	return server.state.documents[workspace.canonical_path(path, context.temp_allocator) if is_file else path]
