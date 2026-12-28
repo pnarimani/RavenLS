@@ -592,3 +592,52 @@ a_request_waiting_for_the_index_is_answered_after_the_folders_change :: proc(t: 
 	answer, answered := testkit.wait_for_answer(client, references, 5 * time.Second)
 	testing.expectf(t, answered && answer.error == "", "answered %v with %s", answered, answer.error)
 }
+
+@(private = "file")
+Announcer :: struct {
+	host:    ^service.Host,
+	changed: ^sync.Sema,
+}
+
+@(private = "file")
+announced: sync.Sema
+
+@(private = "file")
+announcing := service.Service {
+	name = "announcing",
+	start = proc(host: ^service.Host) -> rawptr {
+		return host
+	},
+	document_changed = proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File) {
+		host := (^service.Host)(data)
+		service.notify(host, "textDocument/publishDiagnostics", lsp.Publish_Diagnostics_Params{uri = file.uri, diagnostics = {{message = file.text}}})
+		sync.post(&announced)
+	},
+	stop = proc(data: rawptr) {},
+}
+
+@(test)
+a_client_that_does_not_read_delays_nothing_and_gets_only_the_newest_diagnostics :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := connect(t, "\n=== main.odin\npackage game\n", service_options({announcing}))
+	defer testkit.disconnect(client)
+	sync.lock(&client.mutex)
+	_ = testkit.send_request(client, "test/noSuchMethod", struct {}{})
+
+	testkit.open_document(client, "main.odin", "package game\n")
+	is_first_told := sync.sema_wait_with_timeout(&announced, 5 * time.Second)
+	testkit.change_document(client, "main.odin", "package game\n// second\n")
+	is_second_told := sync.sema_wait_with_timeout(&announced, 5 * time.Second)
+	testkit.change_document(client, "main.odin", "package game\n// third\n")
+	is_third_told := sync.sema_wait_with_timeout(&announced, 5 * time.Second)
+	sync.unlock(&client.mutex)
+
+	if !testing.expect(t, is_first_told && is_second_told && is_third_told, "the server waited for the client") {
+		return
+	}
+	first, received := testkit.wait_for_call(client, .Notification, "textDocument/publishDiagnostics")
+	testing.expect(t, received)
+	testing.expectf(t, strings.contains(first.params, "third"), "received %s", first.params)
+	_, is_more := testkit.wait_for_call(client, .Notification, "textDocument/publishDiagnostics", 100 * time.Millisecond)
+	testing.expect(t, !is_more, "an older version of the diagnostics was sent as well")
+}

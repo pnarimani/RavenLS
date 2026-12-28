@@ -303,7 +303,11 @@ discard_background_work :: proc(data: rawptr) {
 
 @(private = "file")
 notify_client :: proc(host: ^service.Host, method: string, params: any) {
-	send((^Server)(host.server), lsp.encode_notification(method, params, context.temp_allocator))
+	replaces: string
+	if published, is_diagnostics := params.(lsp.Publish_Diagnostics_Params); is_diagnostics {
+		replaces = published.uri
+	}
+	send((^Server)(host.server), lsp.encode_notification(method, params, context.temp_allocator), replaces)
 }
 
 @(private = "file")

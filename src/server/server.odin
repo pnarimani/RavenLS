@@ -15,7 +15,6 @@ import "../trace"
 import "base:runtime"
 import "core:mem/virtual"
 import "core:slice"
-import "core:sync"
 
 VERSION :: "0.1.0"
 
@@ -57,7 +56,7 @@ Server :: struct {
 	services:           []Running_Service,
 	workers:            tasks.Pool,
 	inbox:              Inbox,
-	output_mutex:       sync.Mutex,
+	outbox:             Outbox,
 	running:            Running_Requests,
 	turns:              [request.Turn]Line,
 	waiting_for_index:  [dynamic]^Job,
@@ -86,6 +85,7 @@ start :: proc(options: Options, allocator := context.allocator) -> ^Server {
 	start_watching(server)
 	tasks.start(&server.workers, options.worker_count)
 	init_inbox(&server.inbox)
+	start_writer(server)
 	server.running.jobs = make([dynamic]^Job)
 	for &line in server.turns {
 		line.waiting = make([dynamic]^Job)
@@ -114,6 +114,7 @@ stop :: proc(server: ^Server) -> (exit_code: int) {
 
 wait :: proc(server: ^Server) -> (exit_code: int) {
 	threads.join(server.owner)
+	finish_writing(server)
 	return server.state.exit_code
 }
 
@@ -124,6 +125,7 @@ destroy :: proc(server: ^Server) {
 	server.intake.watcher = nil
 	discard_waiting(server)
 	destroy_inbox(&server.inbox)
+	destroy_outbox(server)
 	delete(server.running.jobs)
 	delete(server.waiting_for_index)
 	delete(server.waiting_for_verify)
@@ -145,13 +147,6 @@ finish :: proc(server: ^Server) -> (exit_code: int) {
 	exit_code = stop(server)
 	destroy(server)
 	return
-}
-
-@(private)
-send :: proc(server: ^Server, body: string) {
-	trace.zone("server: send")
-	sync.guard(&server.output_mutex)
-	server.options.output.write(server.options.output.data, body)
 }
 
 @(private)

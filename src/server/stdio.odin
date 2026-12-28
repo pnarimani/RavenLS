@@ -82,9 +82,7 @@ write_frame :: proc(data: rawptr, body: string) {
 	}
 	buffer: [64]byte
 	header := lsp.write_frame_header(buffer[:], len(body))
-	_, header_error := os.write_string(os.stdout, header)
-	_, body_error := os.write_string(os.stdout, body)
-	if header_error != nil || body_error != nil {
+	if !write_to_standard_output(string(header), body) {
 		output.is_closed = true
 		close_inbox(&output.server.inbox)
 	}
