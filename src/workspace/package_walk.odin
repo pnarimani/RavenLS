@@ -123,7 +123,6 @@ is_excluded :: proc(excluded: []string, root, directory: string) -> bool {
 	return false
 }
 
-@(private)
 is_excluded_folder :: proc(excluded: []string, name, path: string) -> bool {
 	return slice.contains(excluded, name) || slice.contains(excluded, path)
 }

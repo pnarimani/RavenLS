@@ -62,7 +62,8 @@ Graph :: struct {
 	checks_closed_programs: bool,
 	is_complete:            bool,
 	is_walking:             bool,
-	walk:                   workspace.Package_Walk,
+	unwalked:               [dynamic]string,
+	walked:                 map[string]bool,
 	last_mark:              int,
 	reader:                 workspace.Bulk_Reader,
 	allocator:              runtime.Allocator,
@@ -153,17 +154,13 @@ complete_graph :: proc(graph: ^Graph, view: ^snapshot.View, stop: ^cancellation.
 	}
 	trace.zone("compiler: complete graph")
 	if !graph.is_walking {
-		workspace.begin_walk(&graph.walk, view.settings, graph.allocator)
-		graph.is_walking = true
+		begin_walk(graph, view.settings.roots)
 	}
-	for {
-		directory, progress := workspace.next_package(&graph.walk, stop)
-		if progress == .Interrupted {
+	for len(graph.unwalked) > 0 {
+		if stop != nil && cancellation.is_cancelled(stop) {
 			return false
 		}
-		if progress == .Finished {
-			break
-		}
+		directory := walk_next(graph, view) or_continue
 		node := node_at(graph, view, directory)
 		node.is_discovered = !node.is_loaded
 		load_node(graph, view, node)
@@ -487,11 +484,46 @@ want_discovered_importers :: proc(graph: ^Graph) {
 }
 
 @(private = "file")
-end_walk :: proc(graph: ^Graph) {
-	if graph.is_walking {
-		workspace.end_walk(&graph.walk)
-		graph.is_walking = false
+begin_walk :: proc(graph: ^Graph, roots: []string) {
+	graph.is_walking = true
+	graph.unwalked = make([dynamic]string, graph.allocator)
+	graph.walked = make(map[string]bool, graph.allocator)
+	#reverse for root in roots {
+		append(&graph.unwalked, strings.clone(root, graph.allocator))
 	}
+}
+
+@(private = "file")
+walk_next :: proc(graph: ^Graph, view: ^snapshot.View) -> (directory: string, holds_code: bool) {
+	directory = pop(&graph.unwalked)
+	if directory in graph.walked {
+		delete(directory, graph.allocator)
+		return "", false
+	}
+	graph.walked[directory] = true
+	found := files.ensure_listing(view.root, directory)
+	#reverse for folder in found.folders {
+		if !workspace.is_excluded_folder(view.settings.excluded, os.base(folder), folder) {
+			append(&graph.unwalked, strings.clone(folder, graph.allocator))
+		}
+	}
+	return directory, len(found.entries) > 0
+}
+
+@(private = "file")
+end_walk :: proc(graph: ^Graph) {
+	if !graph.is_walking {
+		return
+	}
+	for directory in graph.unwalked {
+		delete(directory, graph.allocator)
+	}
+	delete(graph.unwalked)
+	for directory in graph.walked {
+		delete(directory, graph.allocator)
+	}
+	delete(graph.walked)
+	graph.is_walking = false
 }
 
 @(private = "file")
