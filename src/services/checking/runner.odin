@@ -151,7 +151,28 @@ run_request :: proc(runner: ^Runner, request: Request) -> Progress {
 		if progress := run_checks(runner, view, checks, request.due); progress != .Done {
 			return progress
 		}
+		if brings_new_work(runner) {
+			return .Interrupted
+		}
 	}
+}
+
+@(private = "file")
+brings_new_work :: proc(runner: ^Runner) -> bool {
+	checking := runner.checking
+	if !cancellation.is_cancelled(&checking.has_news) {
+		return false
+	}
+	sync.guard(&checking.mutex)
+	for path in checking.request.paths {
+		if !os.is_absolute_path(path) {
+			continue
+		}
+		if node := compiler.find_node(&runner.graph, os.dir(path)); node == nil || node.state != .Wanted {
+			return true
+		}
+	}
+	return false
 }
 
 @(private = "file")
