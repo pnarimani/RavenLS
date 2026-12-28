@@ -8,6 +8,7 @@ import "../syntax"
 import "../usages"
 import "../workspace"
 import "core:fmt"
+import "core:hash/xxhash"
 import "core:slice"
 import "core:strings"
 
@@ -29,9 +30,13 @@ Edit :: struct {
 	is_indent:  bool,
 }
 
+CHANGED_WHILE_PLANNING :: "a file changed while the rename was prepared"
+
 File_Edits :: struct {
-	path:  string,
-	edits: [dynamic]Edit,
+	path:    string,
+	edits:   [dynamic]Edit,
+	file:    syntax.File_Id,
+	content: u64,
 }
 
 Plan :: struct {
@@ -76,11 +81,39 @@ add_edit :: proc(plan: ^Plan, path: string, edit: Edit) {
 		edits = new(File_Edits)
 		edits.path = strings.clone(path)
 		edits.edits = make([dynamic]Edit)
+		if source := usages.file_at(plan.search, path); source != nil {
+			edits.file = source.id
+			edits.content = content_of(source)
+		}
 		plan.by_path[edits.path] = edits
 		append(&plan.files, edits)
 	}
 	append(&edits.edits, edit)
 	plan.is_sorted = false
+}
+
+is_as_planned :: proc(plan: ^Plan, file: ^syntax.File) -> bool {
+	edits := plan.by_path[file.path]
+	if edits == nil || edits.file == file.id || edits.content == content_of(file) {
+		return true
+	}
+	refuse(plan, CHANGED_WHILE_PLANNING)
+	return false
+}
+
+@(private = "file")
+planned_file :: proc(plan: ^Plan, edits: ^File_Edits) -> ^syntax.File {
+	file := usages.file_at(plan.search, edits.path)
+	if file == nil {
+		refuse(plan, CHANGED_WHILE_PLANNING)
+		return nil
+	}
+	return file if is_as_planned(plan, file) else nil
+}
+
+@(private = "file")
+content_of :: proc(file: ^syntax.File) -> u64 {
+	return u64(xxhash.XXH3_64(transmute([]byte)file.text))
 }
 
 sort :: proc(plan: ^Plan) {
@@ -93,8 +126,8 @@ sort :: proc(plan: ^Plan) {
 		return a.path < b.path
 	})
 	for file in plan.files {
-		source := usages.file_at(plan.search, file.path)
-		length := len(source.text) if source != nil else max(int)
+		source := planned_file(plan, file)
+		length := len(source.text) if source != nil else 0
 		slice.stable_sort_by(file.edits[:], proc(a, b: Edit) -> bool {
 			return a.start < b.start || a.start == b.start && a.end < b.end
 		})
@@ -163,7 +196,7 @@ new_offset :: proc(plan: ^Plan, path: string, offset: int) -> int {
 new_text_of :: proc(plan: ^Plan, file: ^syntax.File, allocator := context.allocator) -> string {
 	sort(plan)
 	edits := plan.by_path[file.path]
-	if edits == nil {
+	if edits == nil || !is_as_planned(plan, file) {
 		return strings.clone(file.text, allocator)
 	}
 	code := make([]byte, length_after(edits, file.text), allocator)
@@ -203,7 +236,7 @@ create_edited_file :: proc(data: rawptr, pool: ^arenas.Pool, path: string) -> ^s
 	if edits == nil {
 		return nil
 	}
-	source := usages.file_at(plan.search, path)
+	source := planned_file(plan, edits)
 	if source == nil {
 		return nil
 	}
@@ -219,11 +252,19 @@ is_edited :: proc(data: rawptr, path: string) -> bool {
 
 workspace_edit :: proc(ctx: ^request.Context, plan: ^Plan) -> (edit: lsp.Workspace_Edit) {
 	sort(plan)
+	sources := make([]^syntax.File, len(plan.files))
+	for file, i in plan.files {
+		sources[i] = planned_file(plan, file)
+		if sources[i] == nil {
+			request.fail(ctx, .Request_Failed, CHANGED_WHILE_PLANNING)
+			return
+		}
+	}
 	has_versions := ctx.client.capabilities.workspace.workspace_edit.document_changes
 	documents := make([dynamic]lsp.Text_Document_Edit)
-	for file in plan.files {
+	for file, f in plan.files {
 		edits := make([]lsp.Text_Edit, len(file.edits))
-		source := usages.file_at(plan.search, file.path)
+		source := sources[f]
 		for change, i in file.edits {
 			edits[i] = {request.range_of(ctx, source, change.start, change.end), change.text}
 		}

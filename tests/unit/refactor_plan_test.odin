@@ -6,6 +6,7 @@ import "../../src/request"
 import "../../src/syntax"
 import "../../src/usages"
 import "../testkit"
+import "core:os"
 import "core:strings"
 import "core:testing"
 
@@ -215,4 +216,47 @@ resolve_late :: proc(ctx: ^request.Context, action: lsp.Code_Action) -> lsp.Code
 		request.fail(ctx, .Content_Modified, "the file changed since this action was offered")
 	}
 	return action
+}
+
+@(private = "file")
+rename_across_a_rewrite :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> lsp.Workspace_Edit {
+	search: usages.Search
+	usages.begin(&search, ctx)
+	defer usages.end(&search)
+	path, _ := os.join_path({os.dir(ctx.file.path), "other.odin"}, context.allocator)
+	file := usages.file_at(&search, path)
+	start := strings.index(file.text, "total")
+	plan: refactor.Plan
+	refactor.begin(&plan, &search)
+	refactor.replace(&plan, file, start, start + len("total"), "sum")
+	usages.release_packages(&search)
+	_ = os.write_entire_file(path, "package game\n\n\n\nx :: 1\n")
+	return refactor.workspace_edit(ctx, &plan)
+}
+
+@(test)
+a_rename_is_refused_when_a_file_changed_after_it_was_planned :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	options := testkit.default_options()
+	options.features = {{methods = []request.Method{request.method("test/renameAcrossARewrite", rename_across_a_rewrite)}}}
+	source := `
+=== main.odin
+package game
+
+run :: proc() {
+	_ = total()
+}<|>
+=== other.odin
+package game
+
+total :: proc() -> int { return 1 }
+`
+	client := connect(t, source, options)
+	defer testkit.disconnect(client)
+	files, _ := testkit.parse_project(source)
+	testkit.open_document(client, files[0].path, files[0].source.text)
+	id := testkit.send_request(client, "test/renameAcrossARewrite", lsp.Text_Document_Params{{testkit.uri_in(client, files[0].path)}})
+	answer, answered := testkit.wait_for_answer(client, id)
+	testing.expect(t, answered)
+	testing.expectf(t, strings.contains(answer.error, "a file changed while the rename was prepared"), "answered %q %q", answer.result, answer.error)
 }

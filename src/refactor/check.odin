@@ -92,6 +92,9 @@ check_file :: proc(checked: ^Check, path: string) {
 		refusef(plan, "%s cannot be read", path)
 		return
 	}
+	if !is_as_planned(plan, old_file) {
+		return
+	}
 	if len(usages.syntax_errors(checked.edited, new_file)) > len(usages.syntax_errors(plan.search, old_file)) {
 		refuse(plan, "the result would have a syntax error")
 		return
