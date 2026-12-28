@@ -110,8 +110,14 @@ key_packages :: proc(snapshot: ^Snapshot) {
 	rows := make([dynamic]Keyed_Package)
 	for part in snapshot.parts {
 		segment := part.segment
+		is_shown := make([]bool, len(segment.packages), context.temp_allocator)
+		for file, i in segment.files {
+			is_shown[file.pkg] ||= !is_hidden(part, File_Id(i))
+		}
 		for key, i in segment.package_keys {
-			append(&rows, Keyed_Package{key, package_of(segment, Package_Id(i))})
+			if is_shown[i] {
+				append(&rows, Keyed_Package{key, package_of(segment, Package_Id(i))})
+			}
 		}
 	}
 	snapshot.tables.rows = rows[:]

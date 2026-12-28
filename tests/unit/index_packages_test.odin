@@ -3,6 +3,7 @@ package unit_tests
 import "../../src/index"
 import "../../src/syntax"
 import "core:fmt"
+import "core:slice"
 import "core:testing"
 
 @(private = "file")
@@ -132,4 +133,22 @@ a_file_without_a_package_name_borrows_it_from_the_others :: proc(t: ^testing.T) 
 	found := index.packages(indexed.snapshot, "game")
 	testing.expect_value(t, len(found), 1)
 	testing.expect_value(t, found[0].name, "game")
+}
+
+@(test)
+a_package_renamed_in_every_file_keeps_no_old_name :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	indexed := start_index(t, "\n=== main.odin\npackage game\n\nimport \"shapes\"\n=== shapes/a.odin\npackage old\n=== shapes/b.odin\npackage old\n")
+	defer stop_index(indexed)
+	change_in_index(indexed, "shapes/a.odin", "package new\n")
+	change_in_index(indexed, "shapes/b.odin", "package new\n")
+
+	names := make([dynamic]string)
+	for found in index.imported_packages(indexed.snapshot, {at(WORKSPACE)}) {
+		if found.directory == at(fmt.tprintf("%s/shapes", WORKSPACE)) && !slice.contains(names[:], found.name) {
+			append(&names, found.name)
+		}
+	}
+
+	testing.expectf(t, len(names) == 1 && names[0] == "new", "got %v", names)
 }
