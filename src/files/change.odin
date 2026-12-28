@@ -26,12 +26,14 @@ Change :: struct {
 	root:    ^Root,
 	copied:  [BUCKETS]bool,
 	changed: [dynamic]string,
+	adopted: map[string]bool,
 }
 
 apply :: proc(root: ^Root, facts: []Fact, marks_scanned := false, allocator := context.allocator) -> (next: ^Root, changed: []string) {
 	change := Change {
 		root    = copy_root(root),
 		changed = make([dynamic]string, allocator),
+		adopted = make(map[string]bool, context.temp_allocator),
 	}
 	is_new_scan := marks_scanned && !root.is_scanned
 	change.root.is_scanned ||= marks_scanned
@@ -47,6 +49,7 @@ apply :: proc(root: ^Root, facts: []Fact, marks_scanned := false, allocator := c
 		release(change.root)
 		return nil, change.changed[:]
 	}
+	forget_adopted(change.root, change.adopted)
 	change.root.revision += 1
 	change.root.disk_revision = change.root.revision
 	return change.root, change.changed[:]
@@ -177,16 +180,26 @@ writable_bucket :: proc(change: ^Change, number: int) -> ^Bucket {
 
 @(private = "file")
 forget_late :: proc(root: ^Root, directory: string) {
-	store := root.store
-	old := root.late
-	if !is_late(old, directory) {
+	if !is_late(root.late, directory) {
 		return
 	}
+	forgotten := make(map[string]bool, context.temp_allocator)
+	forgotten[directory] = true
+	forget_adopted(root, forgotten)
+}
+
+@(private = "file")
+forget_adopted :: proc(root: ^Root, directories: map[string]bool) {
+	if len(directories) == 0 {
+		return
+	}
+	store := root.store
+	old := root.late
 	late := create_late(store)
 	{
 		sync.guard(&old.mutex)
 		for key, found in old.listings {
-			if key != directory {
+			if key not_in directories {
 				late.listings[found.directory] = retain_listing(found)
 			}
 		}
@@ -332,6 +345,9 @@ adopt_listing :: proc(change: ^Change, fact: Fact) -> (is_changed: bool) {
 		}
 	}
 	old_is_late := old != nil && is_late(change.root.late, fact.directory)
+	if old_is_late {
+		change.adopted[fact.directory] = true
+	}
 	is_same := old != nil && !old_is_late && old.is_listed && slice.equal(old.entries, entries[:]) && slice.equal(old.folders, fact.folders)
 	if is_same {
 		for entry in entries {
