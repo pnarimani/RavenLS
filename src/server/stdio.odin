@@ -57,6 +57,7 @@ read_frames :: proc(reading: ^Reading) {
 	for {
 		length := lsp.read_frame_header(reader) or_break
 		trace.zone("server: read message")
+		wait_for_room(&server.inbox)
 		arena := arenas.acquire(&server.messages)
 		body, _ := make([]byte, length, virtual.arena_allocator(arena))
 		if !lsp.read_frame_body(reader, body) {

@@ -641,3 +641,58 @@ a_client_that_does_not_read_delays_nothing_and_gets_only_the_newest_diagnostics 
 	_, is_more := testkit.wait_for_call(client, .Notification, "textDocument/publishDiagnostics", 100 * time.Millisecond)
 	testing.expect(t, !is_more, "an older version of the diagnostics was sent as well")
 }
+
+@(private = "file")
+Stalled_Owner :: struct {
+	entered, release: sync.Sema,
+}
+
+@(private = "file")
+stalled: Stalled_Owner
+
+@(private = "file")
+owner_stalling := service.Service {
+	name = "owner stalling",
+	start = proc(host: ^service.Host) -> rawptr {
+		return host
+	},
+	document_changed = proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File) {
+		sync.post(&stalled.entered)
+		sync.wait(&stalled.release)
+	},
+	stop = proc(data: rawptr) {},
+}
+
+@(private = "file")
+Flood :: struct {
+	client: ^testkit.Client,
+	body:   string,
+	sent:   sync.Sema,
+}
+
+@(test)
+reading_waits_while_the_owner_is_far_behind :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := connect(t, "\n=== main.odin\npackage game\n", service_options({owner_stalling}))
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "main.odin", "package game\n")
+	sync.wait(&stalled.entered)
+
+	flood := Flood{client = client, body = lsp.encode_notification("test/noise", struct{ text: string }{strings.repeat("x", 1 << 20)})}
+	sender := thread.create_and_start_with_data(&flood, proc(data: rawptr) {
+		flood := (^Flood)(data)
+		for _ in 0 ..< 70 {
+			testkit.send_raw(flood.client, flood.body)
+		}
+		sync.post(&flood.sent)
+	})
+	defer thread.destroy(sender)
+
+	is_taken_at_once := sync.sema_wait_with_timeout(&flood.sent, 500 * time.Millisecond)
+	sync.post(&stalled.release)
+	testing.expect(t, !is_taken_at_once, "70 MiB were taken in while the owner was busy")
+	if !is_taken_at_once {
+		testing.expect(t, sync.sema_wait_with_timeout(&flood.sent, 10 * time.Second), "reading never went on")
+	}
+	thread.join(sender)
+}

@@ -98,6 +98,7 @@ start :: proc(options: Options, allocator := context.allocator) -> ^Server {
 }
 
 post :: proc(server: ^Server, body: string) {
+	wait_for_room(&server.inbox)
 	arena := arenas.acquire(&server.messages)
 	content := make([]byte, len(body), virtual.arena_allocator(arena))
 	copy(content, body)
