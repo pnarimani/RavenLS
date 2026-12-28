@@ -100,7 +100,7 @@ note_turn :: proc(started: time.Tick) {
 	}
 }
 
-@(private = "file")
+@(private)
 discard_waiting :: proc(server: ^Server) {
 	taken := make([dynamic]Incoming)
 	defer delete(taken)

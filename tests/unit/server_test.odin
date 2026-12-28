@@ -18,8 +18,8 @@ import "core:slice"
 import "core:strings"
 import "core:sync"
 import "core:testing"
-import "core:thread"
 import "core:time"
+import "core:thread"
 
 @(private = "file")
 read_document :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> string {
@@ -841,6 +841,24 @@ a_request_sees_one_version_of_a_file :: proc(t: ^testing.T) {
 	testkit.tell_changed_on_disk(client, "player.odin")
 	later, _ := testkit.request_result(client, "test/readPath", params, string)
 	testing.expect_value(t, later, "package changed\n")
+}
+
+@(test)
+a_file_changed_while_the_server_is_ending_does_not_crash_it :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	options := test_options()
+	options.watches_disk = true
+	client := connect(t, "package game\n", options)
+	expect_document(client, "main.odin", "package game\n")
+	ending := (^server.Server)(client.transport.data)
+	server.stop(ending)
+	testkit.write_file(client.directory, "main.odin", "package changed\n")
+	time.sleep(500 * time.Millisecond)
+	server.destroy(ending)
+	client.transport.close = proc(data: rawptr) -> (exit_code: int) {
+		return
+	}
+	testkit.disconnect(client)
 }
 
 @(test)

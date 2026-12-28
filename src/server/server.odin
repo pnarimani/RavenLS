@@ -115,9 +115,9 @@ wait :: proc(server: ^Server) -> (exit_code: int) {
 destroy :: proc(server: ^Server) {
 	context.allocator = server.allocator
 	threads.destroy(server.owner)
-	for message in server.inbox.waiting {
-		arenas.release(&server.messages, message.arena)
-	}
+	files.stop_watcher(server.intake.watcher)
+	server.intake.watcher = nil
+	discard_waiting(server)
 	destroy_inbox(&server.inbox)
 	delete(server.running.jobs)
 	for line in server.turns {
