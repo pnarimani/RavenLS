@@ -44,11 +44,11 @@ describe_group :: proc(settings: ^workspace.Settings, group: string, sources: []
 		return a.path < b.path
 	})
 	for source in ordered {
-		trace.count(.Stats)
-		info, error := os.stat(source.path, context.temp_allocator)
+		stamp, is_found := workspace.stamp_of(source.path)
 		put_text(&out, source.path)
-		put_value(&out, i64(info.size) if error == nil else -1)
-		put_value(&out, info.modification_time._nsec if error == nil else 0)
+		put_value(&out, stamp.size if is_found else -1)
+		put_value(&out, stamp.seconds)
+		put_value(&out, stamp.nanoseconds)
 	}
 	return out[:]
 }
