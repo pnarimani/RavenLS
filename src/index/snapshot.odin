@@ -56,8 +56,8 @@ uncover :: proc(snapshot: ^Snapshot) {
 
 declarations_in_package :: proc(snapshot: ^Snapshot, directory: string, allocator := context.allocator) -> []Declaration {
 	found := make([dynamic]Declaration, allocator)
-	for place in tables_of(snapshot).files[directory] {
-		segment := snapshot.parts[place.part].segment
+	for place in tables_of(snapshot).directories[directory].places {
+		segment := place.segment
 		file := segment.files[place.file]
 		for entry in segment.entries[file.first_entry:][:file.entry_count] {
 			append(&found, declaration_of(segment, entry))
@@ -67,8 +67,8 @@ declarations_in_package :: proc(snapshot: ^Snapshot, directory: string, allocato
 }
 
 source_length :: proc(snapshot: ^Snapshot, directory: string) -> (length: int) {
-	for place in tables_of(snapshot).files[directory] {
-		length += int(snapshot.parts[place.part].segment.files[place.file].length)
+	for place in tables_of(snapshot).directories[directory].places {
+		length += int(place.segment.files[place.file].length)
 	}
 	return
 }

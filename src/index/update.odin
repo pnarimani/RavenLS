@@ -67,7 +67,10 @@ apply_update :: proc(pool: ^arenas.Pool, current: ^Snapshot, update: Update) -> 
 	if update.added != nil {
 		append(&parts, Part{segment = update.added})
 	}
-	return create_from_parts(pool, parts[:], sync.atomic_load(&current.revision))
+	next := create_from_parts(pool, parts[:], sync.atomic_load(&current.revision))
+	prepare(current)
+	carry_tables(current, next, update)
+	return next
 }
 
 files_under :: proc(snapshot: ^Snapshot, directories: []string, allocator := context.allocator) -> []string {
@@ -145,7 +148,7 @@ hide_files :: proc(part: Part, paths: []string) -> Part {
 	return changed
 }
 
-@(private = "file")
+@(private)
 find_file :: proc(segment: ^Segment, path: string) -> (id: File_Id, ok: bool) {
 	low, high := 0, len(segment.files_by_path)
 	for low < high {
