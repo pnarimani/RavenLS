@@ -2,7 +2,6 @@ package refactor
 
 import "../lsp"
 import "../request"
-import "../snapshot"
 import "../syntax"
 import "../text"
 import "core:encoding/json"
@@ -64,7 +63,7 @@ append_disabled :: proc(ctx: ^request.Context, actions: ^[dynamic]lsp.Code_Actio
 Action_Data :: struct {
 	action:     string,
 	path:       string,
-	version:    int,
+	file:       syntax.File_Id,
 	start, end: int,
 }
 
@@ -72,7 +71,7 @@ data_of :: proc(ctx: ^request.Context, action: string, start, end: int) -> json.
 	object := make(json.Object)
 	object["action"] = json.String(action)
 	object["path"] = json.String(ctx.file.path)
-	object["version"] = json.Integer(version_of(ctx, ctx.file.path))
+	object["file"] = json.Integer(ctx.file.id)
 	object["start"] = json.Integer(start)
 	object["end"] = json.Integer(end)
 	return object
@@ -82,11 +81,11 @@ read_data :: proc(ctx: ^request.Context, value: json.Value) -> (data: Action_Dat
 	object := value.(json.Object) or_return
 	data.action = string(object["action"].(json.String) or_return)
 	data.path = string(object["path"].(json.String) or_return)
-	data.version = number(object["version"]) or_return
+	data.file = syntax.File_Id(number(object["file"]) or_return)
 	data.start = number(object["start"]) or_return
 	data.end = number(object["end"]) or_return
 	file := request.file_at(ctx, data.path)
-	if file == nil || version_of(ctx, data.path) != data.version || data.start < 0 || data.end > len(file.text) || data.start > data.end {
+	if file == nil || file.id != data.file || data.start < 0 || data.end > len(file.text) || data.start > data.end {
 		return data, false
 	}
 	ctx.file = request.keep(ctx, file)
@@ -102,12 +101,4 @@ number :: proc(value: json.Value) -> (result: int, ok: bool) {
 		return int(found), true
 	}
 	return
-}
-
-@(private = "file")
-version_of :: proc(ctx: ^request.Context, path: string) -> int {
-	if open := snapshot.find_open_file(ctx.view, path); open != nil {
-		return open.version
-	}
-	return -1
 }
