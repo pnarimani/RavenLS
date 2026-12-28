@@ -16,6 +16,7 @@ SERVICE := service.Service {
 	settings_changed = settings_changed,
 	document_changed = document_changed,
 	files_changed    = files_changed,
+	disk_advanced    = disk_advanced,
 	is_busy          = is_busy,
 	stop             = stop,
 }
@@ -77,6 +78,9 @@ rebuild :: proc(indexing: ^Indexing, owner: ^service.Owner) {
 		release_build(indexing.build)
 	}
 	indexing.is_updating = false
+	if indexing.current != nil {
+		index.uncover(indexing.current)
+	}
 	indexing.build = start_build(indexing)
 	forget_pending(indexing)
 	for file in service.current_view(owner).open_files {
@@ -101,6 +105,21 @@ files_changed :: proc(data: rawptr, owner: ^service.Owner, paths: []string) {
 		}
 	}
 	start_update(indexing, owner)
+}
+
+@(private)
+disk_advanced :: proc(data: rawptr, owner: ^service.Owner) {
+	indexing := (^Indexing)(data)
+	if indexing.current != nil {
+		cover_if_idle(indexing, owner, indexing.current)
+	}
+}
+
+@(private)
+cover_if_idle :: proc(indexing: ^Indexing, owner: ^service.Owner, snapshot_index: ^index.Snapshot) {
+	if indexing.build == nil && !indexing.is_updating && len(indexing.pending) == 0 {
+		index.cover(snapshot_index, service.current_view(owner).root.revision)
+	}
 }
 
 @(private)

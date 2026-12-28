@@ -1,6 +1,7 @@
 package indexing
 
 import "../../cancellation"
+import "../../files"
 import "../../index"
 import "../../service"
 import "../../syntax"
@@ -24,6 +25,7 @@ Update_Job :: struct {
 	update:   index.Update,
 	next:     ^index.Snapshot,
 	is_large: bool,
+	revision: files.Revision,
 }
 
 @(private)
@@ -40,6 +42,7 @@ start_update :: proc(indexing: ^Indexing, owner: ^service.Owner) {
 	job.host = indexing.host
 	job.settings = workspace.retain_settings(indexing.settings)
 	job.base = index.retain(indexing.current)
+	job.revision = service.current_view(owner).root.revision
 	job.pending = indexing.pending
 	job.open = make(map[string]bool, indexing.host.allocator)
 	for file in service.current_view(owner).open_files {
@@ -144,6 +147,9 @@ publish_update :: proc(job: ^Update_Job, owner: ^service.Owner) {
 		rebuild(indexing, owner)
 		return
 	}
+	next := job.next if job.next != nil else indexing.current
+	index.cover(next, job.revision)
+	cover_if_idle(indexing, owner, next)
 	if job.next != nil {
 		replace_index(indexing, owner, index.retain(job.next))
 	}

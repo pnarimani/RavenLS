@@ -320,6 +320,9 @@ apply_changes :: proc(data: rawptr, owner: ^service.Owner) {
 		}
 		clear(&intake.saved)
 	}
+	if is_reported_by_client || state.root.disk_revision != revision_before {
+		tell_disk_advanced(server)
+	}
 	if reloads {
 		reload_settings(server)
 	}
@@ -403,6 +406,7 @@ apply_scan :: proc(data: rawptr, owner: ^service.Owner) {
 	server.intake.scans_left -= 1
 	adopt_facts(server, scan.walk.facts[:], server.intake.scans_left == 0)
 	if server.intake.scans_left == 0 {
+		tell_disk_advanced(server)
 		for path in server.intake.during_scan {
 			files.report(&server.store, path, true)
 		}

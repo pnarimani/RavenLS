@@ -359,7 +359,7 @@ start_fake_server :: proc() -> ^Fake_Server {
 					append(&names, strings.clone(found.name, context.temp_allocator))
 				}
 				line := strings.join(names[:], " ", context.temp_allocator)
-				append(&(^Fake_Server)(owner.server).published, line if published.is_complete else strings.concatenate({line, " ..."}, context.temp_allocator))
+				append(&(^Fake_Server)(owner.server).published, line if published.revision > 0 else strings.concatenate({line, " ..."}, context.temp_allocator))
 				fake := (^Fake_Server)(owner.server)
 				if fake.latest != nil {
 					index.release(fake.latest)

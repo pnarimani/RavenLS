@@ -4,6 +4,7 @@ import "../arenas"
 import "../trace"
 import "core:slice"
 import "core:strings"
+import "core:sync"
 
 Update :: struct {
 	changed_paths: []string,
@@ -66,7 +67,7 @@ apply_update :: proc(pool: ^arenas.Pool, current: ^Snapshot, update: Update) -> 
 	if update.added != nil {
 		append(&parts, Part{segment = update.added})
 	}
-	return create_from_parts(pool, parts[:], current.is_complete)
+	return create_from_parts(pool, parts[:], sync.atomic_load(&current.revision))
 }
 
 files_under :: proc(snapshot: ^Snapshot, directories: []string, allocator := context.allocator) -> []string {

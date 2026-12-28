@@ -296,8 +296,8 @@ candidates :: proc(search: ^Search, subject: ^Subject, word: string, home := "")
 		append(&paths, subject.path)
 		return paths[:]
 	}
-	found, is_complete := snapshot.files_mentioning(search.view, word, context.temp_allocator)
-	search.is_complete &&= is_complete
+	found, is_covering := snapshot.files_mentioning(search.view, word, context.temp_allocator)
+	search.is_complete &&= is_covering
 	first := search.near if search.near != "" else subject.path
 	scope := scope_of(search, subject, home if home != "" else subject.directory)
 	append_matching(&paths, found, subject, scope, first, true)

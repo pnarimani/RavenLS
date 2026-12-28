@@ -129,7 +129,7 @@ publish_workspace :: proc(build: ^Build, owner: ^service.Owner) {
 	defer release_build(build)
 	indexing := build.indexing
 	if indexing.build == build && indexing.current == nil {
-		replace_index(indexing, owner, create_snapshot(build, build.chunks[:build.workspace_chunks], false))
+		replace_index(indexing, owner, create_snapshot(build, build.chunks[:build.workspace_chunks]))
 	}
 }
 
@@ -141,18 +141,20 @@ publish_everything :: proc(build: ^Build, owner: ^service.Owner) {
 	if indexing.build != build {
 		return
 	}
-	replace_index(indexing, owner, create_snapshot(build, build.chunks, true))
 	indexing.build = nil
+	next := create_snapshot(build, build.chunks)
+	cover_if_idle(indexing, owner, next)
+	replace_index(indexing, owner, next)
 	release_build(build)
 	start_update(indexing, owner)
 }
 
 @(private = "file")
-create_snapshot :: proc(build: ^Build, chunks: []Chunk, is_complete: bool) -> ^index.Snapshot {
+create_snapshot :: proc(build: ^Build, chunks: []Chunk) -> ^index.Snapshot {
 	segments := make([]^index.Segment, len(chunks), context.temp_allocator)
 	for chunk, i in chunks {
 		segments[i] = chunk.segment
 	}
-	return index.create(build.host.index_pool, segments, is_complete)
+	return index.create(build.host.index_pool, segments, 0)
 }
 

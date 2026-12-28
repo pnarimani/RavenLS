@@ -127,6 +127,17 @@ tell_files_changed :: proc(server: ^Server, paths: []string) {
 }
 
 @(private)
+tell_disk_advanced :: proc(server: ^Server) {
+	owner := owner_of(server)
+	for running in server.services {
+		if running.disk_advanced != nil {
+			trace.zone("service: disk advanced", running.name)
+			running.disk_advanced(running.data, &owner)
+		}
+	}
+}
+
+@(private)
 is_any_service_busy :: proc(server: ^Server) -> bool {
 	for running in server.services {
 		if running.is_busy != nil && running.is_busy(running.data) {

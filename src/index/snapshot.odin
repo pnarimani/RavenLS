@@ -1,6 +1,7 @@
 package index
 
 import "../arenas"
+import "../files"
 import "../trace"
 import "core:mem/virtual"
 import "core:slice"
@@ -17,7 +18,7 @@ Snapshot :: struct {
 	arena:           ^virtual.Arena,
 	pool:            ^arenas.Pool,
 	parts:           []Part,
-	is_complete:     bool,
+	revision:        files.Revision,
 	reference_count: int,
 	tables:          Tables,
 }
@@ -29,12 +30,24 @@ Part :: struct {
 	hidden_count: int,
 }
 
-create :: proc(pool: ^arenas.Pool, segments: []^Segment, is_complete := true) -> ^Snapshot {
+create :: proc(pool: ^arenas.Pool, segments: []^Segment, revision := max(files.Revision)) -> ^Snapshot {
 	parts := make([]Part, len(segments), context.temp_allocator)
 	for segment, i in segments {
 		parts[i].segment = segment
 	}
-	return create_from_parts(pool, parts, is_complete)
+	return create_from_parts(pool, parts, revision)
+}
+
+covers :: proc(snapshot: ^Snapshot, root: ^files.Root) -> bool {
+	return snapshot != nil && sync.atomic_load(&snapshot.revision) >= max(root.disk_revision, 1)
+}
+
+cover :: proc(snapshot: ^Snapshot, revision: files.Revision) {
+	sync.atomic_store(&snapshot.revision, max(sync.atomic_load(&snapshot.revision), revision, 1))
+}
+
+uncover :: proc(snapshot: ^Snapshot) {
+	sync.atomic_store(&snapshot.revision, 0)
 }
 
 declarations_in_package :: proc(snapshot: ^Snapshot, directory: string, allocator := context.allocator) -> []Declaration {
@@ -57,7 +70,7 @@ source_length :: proc(snapshot: ^Snapshot, directory: string) -> (length: int) {
 }
 
 @(private)
-create_from_parts :: proc(pool: ^arenas.Pool, parts: []Part, is_complete: bool) -> ^Snapshot {
+create_from_parts :: proc(pool: ^arenas.Pool, parts: []Part, revision: files.Revision) -> ^Snapshot {
 	trace.zone("index: create snapshot")
 	trace.note("index: parts", len(parts))
 	arena := arenas.acquire(pool)
@@ -68,7 +81,7 @@ create_from_parts :: proc(pool: ^arenas.Pool, parts: []Part, is_complete: bool) 
 		retain_segment(part.segment)
 		part.hidden = slice.clone(part.hidden)
 	}
-	snapshot.is_complete = is_complete
+	snapshot.revision = revision
 	snapshot.arena = arena
 	snapshot.pool = pool
 	snapshot.reference_count = 1
