@@ -3,6 +3,9 @@ package integration_tests
 
 import "../../src/compiler"
 import "../../src/machine"
+import "../../src/service"
+import "../../src/snapshot"
+import "../../src/cancellation"
 import "../../src/services/checking"
 import "../../src/lsp"
 import "../../src/workspace"
@@ -768,5 +771,73 @@ package lib
 	testkit.tell_changed_on_disk(client, "moved")
 
 	testkit.expect_no_diagnostics(client, "\n=== lib/lib.odin\npackage lib\n\nx := 1\n")
+}
+
+@(private = "file")
+Greyed_Files :: struct {
+	mutex:    sync.Mutex,
+	original: proc(host: ^service.Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator: runtime.Allocator) -> service.Inactive_Code,
+	paths:    [dynamic]string,
+}
+
+@(private = "file")
+greyed_files: Greyed_Files
+
+@(private = "file")
+counting_greyed_files :: proc() -> service.Service {
+	return {name = "counting", start = proc(host: ^service.Host) -> rawptr {
+		sync.guard(&greyed_files.mutex)
+		greyed_files.original = host.procedures.inactive_code
+		host.procedures.inactive_code = proc(host: ^service.Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator: runtime.Allocator) -> service.Inactive_Code {
+			original := greyed_files.original
+			{
+				sync.guard(&greyed_files.mutex)
+				append(&greyed_files.paths, strings.clone(path, runtime.heap_allocator()))
+			}
+			return original(host, view, path, stop, allocator)
+		}
+		return nil
+	}, stop = proc(data: rawptr) {}}
+}
+
+@(private = "file")
+times_greyed :: proc(path: string) -> (count: int) {
+	sync.guard(&greyed_files.mutex)
+	for greyed in greyed_files.paths {
+		if greyed == path {
+			count += 1
+		}
+	}
+	return
+}
+
+@(test)
+a_save_that_changes_nothing_does_not_grey_again :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project("\n=== main.odin\npackage game\n=== other.odin\npackage game\n")
+	options := testkit.default_options()
+	options.services = {counting_greyed_files(), checking.SERVICE}
+	client := testkit.connect_in_process(t, files, options)
+	defer testkit.disconnect(client)
+	testkit.install_fake_compiler(client, "exit 0")
+	testkit.initialize(client, options)
+	testkit.open_document(client, "main.odin", "package game\n")
+	testkit.open_document(client, "other.odin", "package game\n")
+	main := workspace.canonical_path(testkit.path_in(client.directory, "main.odin"))
+	testkit.expect_no_diagnostics(client, "=== main.odin\npackage game\n=== other.odin\npackage game\n")
+	time.sleep(testkit.QUIET_TIME)
+	before := times_greyed(main)
+	testing.expect(t, before > 0, "nothing was greyed")
+
+	saved := lsp.Text_Document_Params{{testkit.uri_in(client, "other.odin")}}
+	testkit.notify(client, "textDocument/didSave", saved)
+	wait_until_received(client)
+	time.sleep(testkit.QUIET_TIME)
+	before = times_greyed(main)
+	testkit.notify(client, "textDocument/didSave", saved)
+	wait_until_received(client)
+	time.sleep(testkit.QUIET_TIME)
+
+	testing.expect_value(t, times_greyed(main), before)
 }
 

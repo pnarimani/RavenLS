@@ -91,6 +91,7 @@ start :: proc(host: ^service.Host) -> rawptr {
 	checking.request.paths = make(map[string]bool)
 	checking.greying.wanted = make(map[string]Wanted)
 	checking.greying.constants = make(map[string]u64)
+	checking.greying.analysed = make(map[string]Analysed)
 	arenas.init(&checking.results, PROBLEM_ARENA_LIMITS)
 	checking.publisher = threads.start(checking, publish_events)
 	checking.runner = threads.start(checking, run_requests)
@@ -156,6 +157,7 @@ destroy_request :: proc(request: Request) {
 @(private)
 settings_changed :: proc(data: rawptr, owner: ^service.Owner, settings: ^workspace.Settings) {
 	checking := (^Checking)(data)
+	outdate_analyses(checking)
 	grey_open_files(checking, service.current_view(owner))
 	view := snapshot.retain(service.current_view(owner))
 	sync.guard(&checking.mutex)
@@ -219,6 +221,7 @@ files_changed :: proc(data: rawptr, owner: ^service.Owner, paths: []string) {
 
 @(private)
 index_changed :: proc(data: rawptr, owner: ^service.Owner) {
+	outdate_analyses((^Checking)(data))
 	follow_coroutines((^Checking)(data), service.current_view(owner))
 }
 
