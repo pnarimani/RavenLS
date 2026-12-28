@@ -11,6 +11,7 @@ import "../../src/syntax"
 import "../../src/workspace"
 import "../testkit"
 import "base:runtime"
+import "core:fmt"
 import "core:mem"
 import "core:os"
 import "core:strings"
@@ -399,6 +400,31 @@ services_only_hear_about_folders_and_code_on_disk :: proc(t: ^testing.T) {
 				testing.expect_value(t, text, expected)
 				break
 			}
+		}
+	}
+}
+
+@(test)
+deleted_files_that_are_no_code_never_reach_the_services :: proc(t: ^testing.T) {
+	options := testkit.with_index(service_options(nil))
+	options.services = {indexing.SERVICE, reporter}
+	client := connect(t, "\n=== main.odin\npackage game\n=== gone/code.odin\npackage gone\n", options)
+	defer testkit.disconnect(client)
+	testkit.wait_for_index(client)
+	testkit.remove_directory(testkit.path_in(client.directory, "gone", context.temp_allocator))
+	events := make([dynamic]lsp.File_Event, context.temp_allocator)
+	for i in 0 ..< 300 {
+		append(&events, lsp.File_Event{testkit.uri_in(client, fmt.tprintf("build/object_%d.o", i)), .Deleted})
+	}
+	append(&events, lsp.File_Event{testkit.uri_in(client, "gone"), .Deleted})
+	testkit.notify(client, "workspace/didChangeWatchedFiles", lsp.Did_Change_Watched_Files_Params{events[:]})
+	for {
+		event, arrived := testkit.wait_for_call(client, .Notification, "test/event")
+		text: string
+		lsp.decode(event.params, &text, client.allocator)
+		if !arrived || strings.has_prefix(text, "file ") {
+			testing.expect_value(t, text, "file gone")
+			break
 		}
 	}
 }

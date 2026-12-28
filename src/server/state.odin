@@ -257,12 +257,8 @@ receive_notification :: proc(server: ^Server, message: lsp.Message, arena: ^virt
 	case "workspace/didChangeWatchedFiles":
 		params: lsp.Did_Change_Watched_Files_Params
 		if lsp.decode(message.params, &params, allocator) {
-			directories := make(map[string]string, context.temp_allocator)
-			for change in params.changes {
-				path := path_of_change(server, &directories, change.uri)
-				if can_affect_code(server, path) {
-					file_changed_on_disk(server, path)
-				}
+			for path in changes_that_can_affect_code(server, params.changes) {
+				file_changed_on_disk(server, path)
 			}
 		}
 	}
@@ -328,17 +324,63 @@ show_problems :: proc(server: ^Server, settings: ^workspace.Settings) {
 }
 
 @(private = "file")
-can_affect_code :: proc(server: ^Server, path: string) -> bool {
+Change_Effect :: enum {
+	None,
+	Some,
+	If_Code_Was_Under_It,
+}
+
+@(private = "file")
+changes_that_can_affect_code :: proc(server: ^Server, changes: []lsp.File_Event) -> []string {
+	directories := make(map[string]string, context.temp_allocator)
+	paths := make([]string, len(changes), context.temp_allocator)
+	effects := make([]Change_Effect, len(changes), context.temp_allocator)
+	missing := make([dynamic]string, context.temp_allocator)
+	for change, i in changes {
+		paths[i] = path_of_change(server, &directories, change.uri)
+		effects[i] = effect_of_change(server, paths[i])
+		if effects[i] == .If_Code_Was_Under_It {
+			append(&missing, paths[i])
+		}
+	}
+	holding: map[string]bool
+	if len(missing) > 0 && server.state.index != nil {
+		holding = index.holding_files(server.state.index, missing[:], context.temp_allocator)
+	}
+	affecting := make([dynamic]string, context.temp_allocator)
+	for path, i in paths {
+		switch effects[i] {
+		case .None:
+		case .Some:
+			append(&affecting, path)
+		case .If_Code_Was_Under_It:
+			if server.state.index == nil || path in holding {
+				append(&affecting, path)
+			}
+		}
+	}
+	return affecting[:]
+}
+
+@(private = "file")
+effect_of_change :: proc(server: ^Server, path: string) -> Change_Effect {
 	if strings.has_suffix(path, ".odin") || os.base(path) == workspace.CONFIG_NAME {
-		return true
+		return .Some
 	}
 	for root in server.state.settings.roots {
 		if inside, is_inside := workspace.inside_of(path, root); is_inside && (strings.has_prefix(inside, ".") || strings.contains(inside, "/.") || strings.contains(inside, `\.`)) {
-			return false
+			return .None
 		}
 	}
 	trace.count(.Stats)
-	return !os.is_file(path)
+	if os.is_file(path) {
+		return .None
+	}
+	trace.count(.Stats)
+	if os.exists(path) || workspace.is_source_loaded(&server.sources, path) {
+		return .Some
+	}
+	return .If_Code_Was_Under_It
 }
 
 @(private = "file")
