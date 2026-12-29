@@ -10,5 +10,7 @@ One account bounds the memory that outlives a request. Its budget follows the co
 | Index | Charged to the account, never taken back |
 | Problem board | Charged to the account, never taken back |
 | Open documents and their trees | The open documents |
-| Declarations remembered for redraws, semantic token results | The open documents, and 16 token results |
+| Declarations remembered for redraws | The open documents |
+| Semantic token results | The last 16 |
+| Free arenas kept for reuse | A few in each pool; the file pool keeps at most four of up to 64 MiB each, less when memory is scarce |
 | File listings, index bookkeeping, checker graph, settings | The size of the workspace |

@@ -1,5 +1,6 @@
 package request
 
+import "../files"
 import "../index"
 import "../sema"
 import "../syntax"
@@ -25,7 +26,7 @@ is_package_compiled_here :: proc(ctx: ^Context, directory: string) -> bool {
 		return true
 	}
 	target := ctx.view.settings.configurations[configuration].target
-	for path in workspace.list_package_files(directory, target, context.temp_allocator) {
+	for path in files.package_files(ctx.view.root, directory, target, context.temp_allocator) {
 		file := file_at(ctx, path)
 		if file != nil && workspace.belongs_to_target(os.base(path), syntax.tree(file).tags[:], target) {
 			return true

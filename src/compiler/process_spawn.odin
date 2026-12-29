@@ -2,7 +2,6 @@
 package compiler
 
 import "../trace"
-import "base:intrinsics"
 import "core:c"
 import "core:strings"
 import "core:sync"

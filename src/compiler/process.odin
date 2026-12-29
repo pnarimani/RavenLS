@@ -1,6 +1,5 @@
 package compiler
 
-import "base:intrinsics"
 import "core:sync"
 import "core:time"
 

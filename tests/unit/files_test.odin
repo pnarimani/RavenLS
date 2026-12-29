@@ -299,6 +299,7 @@ a_file_in_use_is_not_forgotten :: proc(t: ^testing.T) {
 	defer files.release(root)
 	used := read_text(t, &disk, root, "used.odin")
 	other := read_text(t, &disk, root, "other.odin")
+	machine.reclaim(&account)
 	again := read_text(t, &disk, root, "used.odin")
 	testing.expect(t, used == again, "forgetting a file in use only creates a second copy")
 	syntax.release(again)
