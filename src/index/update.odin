@@ -107,24 +107,6 @@ files_under :: proc(snapshot: ^Snapshot, directories: []string, allocator := con
 	return found[:]
 }
 
-holding_directories :: proc(snapshot: ^Snapshot, directories: []string, allocator := context.allocator) -> map[string]bool {
-	holding := make(map[string]bool, allocator)
-	wanted := make(map[string]bool, context.temp_allocator)
-	for directory in directories {
-		wanted[directory] = true
-	}
-	for part in snapshot.parts {
-		for row in part.segment.packages {
-			for directory := text_of(part.segment, row.directory); directory != ""; directory = parent_of(directory) {
-				if directory in wanted {
-					holding[directory] = true
-				}
-			}
-		}
-	}
-	return holding
-}
-
 place_of_file :: proc(snapshot: ^Snapshot, path: string) -> (place: Place, ok: bool) {
 	for part in snapshot.parts {
 		id := find_file(part.segment, path) or_continue

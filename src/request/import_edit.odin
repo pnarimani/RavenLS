@@ -41,12 +41,6 @@ New_Import :: struct {
 	alias: string,
 }
 
-use_import :: proc(ctx: ^Context, file: ^syntax.File, directory: string) -> (name: string, edits: []lsp.Text_Edit) {
-	names: []string
-	names, edits = use_imports(ctx, file, {directory})
-	return names[0], edits
-}
-
 use_imports :: proc(ctx: ^Context, file: ^syntax.File, directories: []string) -> (names: []string, edits: []lsp.Text_Edit) {
 	names = make([]string, len(directories))
 	used := read_import_names(ctx, file)

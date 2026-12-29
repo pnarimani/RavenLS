@@ -2,6 +2,7 @@ package unit_tests
 
 import "../../src/arenas"
 import "../../src/files"
+import "../../src/machine"
 import "../../src/syntax"
 import "../../src/workspace"
 import "../testkit"
@@ -99,17 +100,19 @@ a_file_rewritten_after_the_root_was_made_is_not_read_as_the_old_one :: proc(t: ^
 	disk: Disk
 	begin_disk(t, &disk, {"a/one.odin"})
 	defer end_disk(&disk)
+	account: machine.Account
+	files.charge_to(&disk.store, &account)
+	machine.set_budget(&account, 1 << 30)
 	root := files.scan_now(&disk.store, {disk.directory})
 	defer files.release(root)
 
 	first, result := files.read(root, in_disk(&disk, "a/one.odin"))
 	testing.expect_value(t, result, files.Read_Result.Ok)
 	syntax.release(first)
-	files.trim(&disk.store)
 
 	write_in(t, &disk, "a/one.odin", "package game\n\nchanged :: 1\n")
-	files.limit(&disk.store, 0)
-	files.trim(&disk.store)
+	machine.set_budget(&account, 0)
+	machine.reclaim(&account)
 	second, changed := files.read(root, in_disk(&disk, "a/one.odin"))
 	testing.expect_value(t, changed, files.Read_Result.Changed)
 	testing.expect(t, second == nil)
@@ -289,17 +292,20 @@ a_file_in_use_is_not_forgotten :: proc(t: ^testing.T) {
 	disk: Disk
 	begin_disk(t, &disk, {"used.odin", "other.odin"})
 	defer end_disk(&disk)
+	account: machine.Account
+	files.charge_to(&disk.store, &account)
+	machine.set_budget(&account, 1)
 	root := files.scan_now(&disk.store, {disk.directory})
 	defer files.release(root)
-	files.limit(&disk.store, 1)
 	used := read_text(t, &disk, root, "used.odin")
 	other := read_text(t, &disk, root, "other.odin")
+	machine.reclaim(&account)
 	again := read_text(t, &disk, root, "used.odin")
 	testing.expect(t, used == again, "forgetting a file in use only creates a second copy")
 	syntax.release(again)
 	syntax.release(other)
 	syntax.release(used)
-	files.trim(&disk.store)
+	machine.reclaim(&account)
 	testing.expect_value(t, files.loaded_memory(&disk.store), 0)
 }
 

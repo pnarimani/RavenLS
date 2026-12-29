@@ -54,4 +54,6 @@ The Neovim configuration needs no build.
 | `make editors` | Builds the plugins and tests the server in all three editors |
 | `make clean` | Deletes `bin`, including downloads |
 
+`make bench` generates the `small`, `large` and `huge` workspaces with `tools/make_workspace` and makes `odin` from your Odin installation, all under `bin/bench`. `odin run tools/make_workspace -- <packages> <files per package> <lines per file> <name>` writes a workspace of another size to `bin/bench/<name>`. `make bench RECORD=1` replaces the numbers in [bench/baseline.json](../bench/baseline.json) that runs are compared with.
+
 `make editors` skips editors that are not installed, says so, and never touches your own editor settings. `DOWNLOAD=1 make jetbrains-test` also runs JetBrains' plugin verifier, which downloads about 1.2 GB the first time.
