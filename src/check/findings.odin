@@ -6,7 +6,6 @@ import "../text"
 import "core:fmt"
 import "core:slice"
 import "core:strings"
-import "core:sync"
 import "core:unicode/utf8"
 
 @(private)
@@ -38,7 +37,6 @@ location_in :: proc(file: ^syntax.File, offset: int) -> Location {
 
 @(private)
 add_finding :: proc(job: ^Job, list: ^[dynamic]Found, found: Found) {
-	sync.guard(&job.mutex)
 	context.allocator = job.allocator
 	for known in list {
 		if known.start == found.start && known.severity == found.severity && known.message == found.message {
@@ -59,13 +57,11 @@ add_finding :: proc(job: ^Job, list: ^[dynamic]Found, found: Found) {
 
 @(private)
 add_hidden :: proc(job: ^Job, path: string, start: int, message: string) {
-	sync.guard(&job.mutex)
 	job.hidden[fmt.aprintf("%s:%d:%s", path, start, message, allocator = job.allocator)] = true
 }
 
 @(private)
 add_note :: proc(job: ^Job, list: ^[dynamic]string, note: string) {
-	sync.guard(&job.mutex)
 	if !slice.contains(list[:], note) {
 		append(list, strings.clone(note, job.allocator))
 	}

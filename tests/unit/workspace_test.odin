@@ -140,6 +140,18 @@ inlay_hint_places_left_out_or_null_keep_their_default :: proc(t: ^testing.T) {
 }
 
 @(test)
+the_old_setting_for_coroutines_is_ignored :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	for value in ([]string{"true", "false", "null", "3", `"on"`, "{}"}) {
+		project: Project
+		open_project(t, &project, strings.concatenate({"\n=== ravenls.json\n{\"warn_about_coroutines\": ", value, ", \"exclude\": [\"old\"]}\n"}))
+		defer close_project(&project)
+		testing.expectf(t, len(project.settings.problems) == 0, "%s: %q", value, project.settings.problems)
+		testing.expectf(t, len(project.settings.excluded) == 1, "%s: the other settings were lost", value)
+	}
+}
+
+@(test)
 mistakes_in_the_configuration_are_explained :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	cases := []struct {config, problem: string}{

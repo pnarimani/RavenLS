@@ -4,7 +4,6 @@ import "../../src/lsp"
 import "../../src/request"
 import "../../src/service"
 import "../../src/services/indexing"
-import "../probes/coroutine_warnings"
 import "../probes/index_methods"
 import "core:slice"
 import "core:testing"
@@ -34,14 +33,6 @@ with_index :: proc(options: Options, others: []request.Feature = nil) -> Options
 	indexed.services = SERVICES
 	indexed.features = slice.concatenate([][]request.Feature{options.features, PROBES, others}, context.temp_allocator)
 	return indexed
-}
-
-WARNING_PROBE := []request.Feature{{methods = coroutine_warnings.METHODS}}
-
-start_coroutine_server :: proc(t: ^testing.T, source: string, settings := "", loc := #caller_location) -> ^Client {
-	client := start_indexed_server(t, source, settings = settings, odin_root = ODIN_ROOT, features = WARNING_PROBE, loc = loc)
-	client.probes_warnings = true
-	return client
 }
 
 start_indexed_server :: proc(t: ^testing.T, source: string, settings := "", odin_root := "", features: []request.Feature = nil, support := lsp.Completion_Item_Support{}, editor := "", loc := #caller_location) -> ^Client {

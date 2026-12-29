@@ -3,21 +3,15 @@ package check
 import "../arenas"
 import "../cancellation"
 import "../compiler"
-import "../coroutines"
-import "../index"
-import "../sema"
 import "../snapshot"
 import "../syntax"
-import "../tasks"
 import "../threads"
 import "../workspace"
 import "base:runtime"
 import "core:fmt"
 import "core:mem/virtual"
-import "core:os"
 import "core:slice"
 import "core:strings"
-import "core:sync"
 
 @(private = "file")
 MAX_ATTEMPTS :: 3
@@ -50,23 +44,13 @@ Job :: struct {
 	files:        arenas.Pool,
 	configs:      arenas.Pool,
 	listings:     arenas.Pool,
-	indexes:      arenas.Pool,
 	sources:      workspace.Sources,
-	reader:       workspace.Bulk_Reader,
-	semantics:    sema.Cache,
-	workers:      tasks.Pool,
-	running:      sync.Wait_Group,
 	interruption: ^Interruption,
-	step_limit:   int,
 	view:         ^snapshot.View,
-	indexed_view: ^snapshot.View,
-	reach:        coroutines.Reach,
 
-	mutex:        sync.Mutex,
 	found:        [dynamic]Found,
 	notes:        [dynamic]string,
 	hidden:       map[string]bool,
-	unsearched:   int,
 	compiled:     Compiled,
 	stamps:       map[string]workspace.Stamp,
 	is_outdated:  bool,
@@ -81,7 +65,7 @@ Compiled :: struct {
 	is_cut_short: bool,
 }
 
-run :: proc(arguments: []string, directory: string, worker_count := 0, step_limit := sema.MAX_STEPS, interruption: ^Interruption = nil, allocator := context.allocator) -> (answer: Answer) {
+run :: proc(arguments: []string, directory: string, interruption: ^Interruption = nil, allocator := context.allocator) -> (answer: Answer) {
 	read, problem := read_arguments(arguments, context.temp_allocator)
 	if read.wants_help {
 		return {output = strings.clone(HELP, allocator)}
@@ -91,14 +75,12 @@ run :: proc(arguments: []string, directory: string, worker_count := 0, step_limi
 	}
 	uninterrupted: Interruption
 	interruption := interruption if interruption != nil else &uninterrupted
-	workers := worker_count if worker_count > 0 else clamp(os.get_processor_core_count(), 2, 16)
 	is_outdated := true
 	for attempt := 1; is_outdated && attempt <= MAX_ATTEMPTS; attempt += 1 {
 		job := new(Job)
 		defer free(job)
 		job.interruption = interruption
 		job.heap = context.allocator
-		job.step_limit = step_limit
 		job.allocator = virtual.arena_allocator(&job.arena)
 		defer virtual.arena_destroy(&job.arena)
 		job.found = make([dynamic]Found, job.allocator)
@@ -111,7 +93,7 @@ run :: proc(arguments: []string, directory: string, worker_count := 0, step_limi
 		}
 		job.selection, job.failure = select(read.paths, directory, job.allocator)
 		if job.failure == "" {
-			examine(job, workers)
+			examine(job)
 		}
 		if cancellation.is_cancelled(&interruption.stop) {
 			return {exit_code = 2}
@@ -140,7 +122,7 @@ answer_with :: proc(report: Report, writes_json: bool, allocator: runtime.Alloca
 }
 
 @(private = "file")
-examine :: proc(job: ^Job, worker_count: int) {
+examine :: proc(job: ^Job) {
 	config := join(job.selection.project, workspace.CONFIG_NAME, job.allocator)
 	job.stamps[config], _ = workspace.stamp_of(config)
 	arenas.init(&job.configs, workspace.SETTINGS_ARENA_LIMITS)
@@ -183,9 +165,6 @@ examine :: proc(job: ^Job, worker_count: int) {
 	defer snapshot.release(job.view)
 
 	compiling := threads.start(job, compile)
-	if job.settings.warns_about_coroutines {
-		look_for_mistakes(job, listings, worker_count)
-	}
 	threads.join(compiling)
 	threads.destroy(compiling)
 	job.is_outdated ||= has_changed(job)
@@ -210,27 +189,4 @@ has_changed :: proc(job: ^Job) -> bool {
 	}
 	now, _ := find_contents(job.selection, job.settings, context.temp_allocator)
 	return !slice.equal(paths_in(now), paths_in(job.contents))
-}
-
-@(private = "file")
-look_for_mistakes :: proc(job: ^Job, listings: ^workspace.Listings, worker_count: int) {
-	arenas.init(&job.indexes, index.ARENA_LIMITS)
-	defer arenas.destroy(&job.indexes)
-	workspace.init_bulk_reader(&job.reader)
-	defer workspace.destroy_bulk_reader(&job.reader)
-	sema.init_cache(&job.semantics)
-	job.semantics.step_limit = job.step_limit
-	defer sema.destroy_cache(&job.semantics)
-	tasks.start(&job.workers, worker_count)
-	defer tasks.stop(&job.workers)
-	built := build_index(job)
-	defer index.release(built)
-	job.indexed_view = snapshot.create({settings = job.settings, listings = listings, sources = &job.sources, index = built})
-	defer snapshot.release(job.indexed_view)
-	find_mistakes(job)
-}
-
-@(private)
-start_task :: proc(job: ^Job, run: proc(data: rawptr), data: rawptr) {
-	tasks.submit(&job.workers, .Interactive, run, data)
 }
