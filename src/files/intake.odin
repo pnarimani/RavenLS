@@ -225,14 +225,33 @@ verify :: proc(walk: ^Walk, root: ^Root, includes_libraries := true, helpers: ^t
 		parts              = make([]Walk, (len(directories) + DIRECTORIES_PER_PART - 1) / DIRECTORIES_PER_PART, context.temp_allocator),
 	}
 	tasks.spread(helpers, len(check.parts), &check, verify_part)
-	for part in check.parts {
+	merge_parts(&check)
+}
+
+@(private = "file")
+merge_parts :: proc(check: ^Check) {
+	walk := check.walk
+	placed := make(map[string]int, context.temp_allocator)
+	for part, index in check.parts {
+		own := directories_of_part(check, index)
 		for fact in part.facts {
-			if fact.directory not_in walk.listed {
+			if at, is_placed := placed[fact.directory]; is_placed {
+				if slice.contains(own, fact.directory) {
+					walk.facts[at] = fact
+				}
+			} else if fact.directory not_in walk.listed {
+				placed[fact.directory] = len(walk.facts)
 				walk.listed[fact.directory] = true
 				append(&walk.facts, fact)
 			}
 		}
 	}
+}
+
+@(private = "file")
+directories_of_part :: proc(check: ^Check, index: int) -> []string {
+	first := index * DIRECTORIES_PER_PART
+	return check.directories[first:min(first + DIRECTORIES_PER_PART, len(check.directories))]
 }
 
 @(private = "file")
@@ -254,8 +273,7 @@ verify_part :: proc(data: rawptr, index: int) {
 	part := &check.parts[index]
 	init_walk(part, check.walk.roots, check.walk.excluded, check.walk.stop, check.walk.facts.allocator)
 	part.watcher = check.walk.watcher
-	first := index * DIRECTORIES_PER_PART
-	verify_each(part, check.root, check.directories[first:min(first + DIRECTORIES_PER_PART, len(check.directories))], check.includes_libraries)
+	verify_each(part, check.root, directories_of_part(check, index), check.includes_libraries)
 }
 
 @(private = "file")

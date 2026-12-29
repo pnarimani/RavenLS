@@ -489,6 +489,50 @@ verifying_across_workers_finds_every_change :: proc(t: ^testing.T) {
 }
 
 @(test)
+verifying_across_workers_compares_folders_their_parent_did_not_list :: proc(t: ^testing.T) {
+	disk: Disk
+	paths := make([]string, 100, context.temp_allocator)
+	for &path, i in paths {
+		path = fmt.tprintf("folder_%d/file.odin", i)
+	}
+	begin_disk(t, &disk, paths)
+	defer end_disk(&disk)
+	before := files.scan_now(&disk.store, {disk.directory})
+	defer files.release(before)
+	for i in 0 ..< 100 {
+		write_in(t, &disk, fmt.tprintf("folder_%d/inner/new.odin", i), "package inner\n")
+		inner := in_disk(&disk, fmt.tprintf("folder_%d/inner", i))
+		files.package_files(before, inner, workspace.host_target(), context.temp_allocator)
+	}
+	pool: tasks.Pool
+	tasks.start(&pool, 4)
+	defer tasks.stop(&pool)
+
+	alone: files.Walk
+	files.init_walk(&alone, {disk.directory}, allocator = context.temp_allocator)
+	files.verify(&alone, before)
+	arena: virtual.Arena
+	defer virtual.arena_destroy(&arena)
+	shared: files.Walk
+	files.init_walk(&shared, {disk.directory}, allocator = virtual.arena_allocator(&arena))
+	files.verify(&shared, before, helpers = &pool)
+
+	expected := count_unchanged(alone.facts[:])
+	testing.expect(t, expected > 0, "nothing was recent enough to compare")
+	testing.expect_value(t, count_unchanged(shared.facts[:]), expected)
+}
+
+@(private = "file")
+count_unchanged :: proc(facts: []files.Fact) -> (count: int) {
+	for fact in facts {
+		for file in fact.files {
+			count += int(file.is_unchanged)
+		}
+	}
+	return
+}
+
+@(test)
 a_folder_that_cannot_be_read_keeps_what_was_known :: proc(t: ^testing.T) {
 	when ODIN_OS != .Windows {
 		disk: Disk
