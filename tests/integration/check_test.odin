@@ -6,11 +6,6 @@ import "core:strings"
 import "core:testing"
 
 @(private = "file")
-with_library :: proc(code: string) -> string {
-	return strings.concatenate({code, testkit.COROUTINE_LIBRARY}, context.temp_allocator)
-}
-
-@(private = "file")
 GAME :: `
 === ravenls.json
 {}
@@ -25,92 +20,68 @@ main :: proc() {
 === door/door.odin
 package door
 
-import "../co"
+import "../lock"
 
 open :: proc() {
-	path := make([]int, 10)
-	defer delete(path)
-	co.wait(1)
+	lock.turn()
+	lost()
 }
+=== lock/lock.odin
+package lock
+
+turn :: proc() {}
 `
 
 @(test)
-a_check_finds_compiler_errors_and_mistakes_with_coroutines :: proc(t: ^testing.T) {
-	testkit.expect_one_check(t, with_library(GAME), {
+a_check_finds_the_errors_of_the_compiler :: proc(t: ^testing.T) {
+	testkit.expect_one_check(t, GAME, {
 		output = `
-door/door.odin:7:2: warning: This is skipped if the coroutine is stopped while it is paused
-    door/door.odin:8:2: The coroutine can pause here
+door/door.odin:7:2: error: Undeclared name: lost
 main.odin:6:2: error: Undeclared name: missing
-1 error and 1 warning in 4 files
+2 errors in 3 files
 `,
 		exit_code = 1,
 	})
 }
 
 @(test)
-hints_do_not_make_a_check_fail :: proc(t: ^testing.T) {
-	testkit.expect_one_check(t, with_library(`
-=== game/game.odin
-package game
-
-import "../co"
-
-blink :: proc() {
-	count := 0
-	for {
-		count += 1
-	}
-}
-
-begin :: proc() {
-	co.start(blink)
-}
-`), {output = `
-game/game.odin:7:2: hint: This loop never ends and never pauses, so nothing else can run
-1 hint in 3 files
-`})
-}
-
-@(test)
 a_check_of_a_path_only_shows_problems_there :: proc(t: ^testing.T) {
-	project := testkit.open_checked_project(t, with_library(GAME))
+	project := testkit.open_checked_project(t, GAME)
 	defer testkit.close_checked_project(project)
 	DOOR :: `
-door/door.odin:7:2: warning: This is skipped if the coroutine is stopped while it is paused
-    door/door.odin:8:2: The coroutine can pause here
-1 warning in 1 file
+door/door.odin:7:2: error: Undeclared name: lost
+1 error in 1 file
 `
 	MAIN :: `
 main.odin:6:2: error: Undeclared name: missing
 1 error in 1 file
 `
-	IN_MAIN :: "note: 1 problem in other files is not shown.\n"
-	testkit.expect_check(project, {arguments = {"door/door.odin"}, output = DOOR, messages = IN_MAIN, exit_code = 1})
-	testkit.expect_check(project, {arguments = {"door"}, output = DOOR, messages = IN_MAIN, exit_code = 1})
-	testkit.expect_check(project, {arguments = {"./door/", "door/door.odin"}, output = DOOR, messages = IN_MAIN, exit_code = 1})
-	testkit.expect_check(project, {arguments = {"main.odin"}, output = MAIN, exit_code = 1})
-	testkit.expect_check(project, {arguments = {"co"}, output = "No problems in 2 files\n", messages = "note: 2 problems in other files are not shown.\n"})
+	ONE_HIDDEN :: "note: 1 problem in other files is not shown.\n"
+	testkit.expect_check(project, {arguments = {"door/door.odin"}, output = DOOR, messages = ONE_HIDDEN, exit_code = 1})
+	testkit.expect_check(project, {arguments = {"door"}, output = DOOR, messages = ONE_HIDDEN, exit_code = 1})
+	testkit.expect_check(project, {arguments = {"./door/", "door/door.odin"}, output = DOOR, messages = ONE_HIDDEN, exit_code = 1})
+	testkit.expect_check(project, {arguments = {"main.odin"}, output = MAIN, messages = ONE_HIDDEN, exit_code = 1})
+	testkit.expect_check(project, {arguments = {"lock"}, output = "No problems in 1 file\n", messages = "note: 2 problems in other files are not shown.\n"})
 }
 
 @(test)
 a_check_works_from_any_folder_of_the_project :: proc(t: ^testing.T) {
-	project := testkit.open_checked_project(t, with_library(GAME))
+	project := testkit.open_checked_project(t, GAME)
 	defer testkit.close_checked_project(project)
 	testkit.expect_check(project, {folder = "door", output = `
-door.odin:7:2: warning: This is skipped if the coroutine is stopped while it is paused
-    door.odin:8:2: The coroutine can pause here
+door.odin:7:2: error: Undeclared name: lost
 ../main.odin:6:2: error: Undeclared name: missing
-1 error and 1 warning in 4 files
+2 errors in 3 files
 `, exit_code = 1})
 	testkit.expect_check(project, {folder = "door", arguments = {"../main.odin"}, output = `
 ../main.odin:6:2: error: Undeclared name: missing
 1 error in 1 file
-`, exit_code = 1})
+`, messages = "note: 1 problem in other files is not shown.\n", exit_code = 1})
 }
 
 @(test)
 broken_code_does_not_hide_other_problems_from_a_check :: proc(t: ^testing.T) {
-	project := testkit.open_checked_project(t, with_library(`
+	project := testkit.open_checked_project(t, `
 === ravenls.json
 {}
 === broken/broken.odin
@@ -130,17 +101,8 @@ use :: proc() {
 === other/other.odin
 package other
 
-import "../co"
-
 x := missing
-
-open :: proc() {
-	defer close()
-	co.wait(1)
-}
-
-close :: proc() {}
-`))
+`)
 	defer testkit.close_checked_project(project)
 	NOTE :: "note: Files with syntax errors, and code that imports them, were only partly checked. Fix those errors and check again.\n"
 	answer := testkit.run_check(project, nil)
@@ -148,9 +110,7 @@ close :: proc() {}
 	testing.expect_value(t, answer.messages, NOTE)
 	testing.expect(t, strings.has_prefix(answer.output, "broken/broken.odin:"))
 	testing.expect(t, strings.contains(answer.output, `
-other/other.odin:5:6: error: Undeclared name: missing
-other/other.odin:8:2: warning: This is skipped if the coroutine is stopped while it is paused
-    other/other.odin:9:2: The coroutine can pause here
+other/other.odin:3:6: error: Undeclared name: missing
 `))
 	answer = testkit.run_check(project, {"user"})
 	testing.expect_value(t, answer.exit_code, 1)
@@ -196,22 +156,16 @@ scripts/clean.odin:4:7: error: Undeclared name: gone
 
 @(test)
 a_check_follows_the_settings_of_the_project :: proc(t: ^testing.T) {
-	testkit.expect_one_check(t, with_library(`
+	testkit.expect_one_check(t, `
 === ravenls.json
-{"warn_about_coroutines": false, "check_flags": ["-vet", "-file"], "exclude": ["old"], "collections": {"libs": "libs"}}
+{"check_flags": ["-vet", "-file"], "exclude": ["old"], "collections": {"libs": "libs"}}
 === game/game.odin
 package game
 
 import "core:fmt"
-import "../co"
 import "libs:tools"
 
-open :: proc() {
-	defer close()
-	co.wait(tools.SECONDS)
-}
-
-close :: proc() {}
+SECONDS :: tools.SECONDS
 === libs/tools/tools.odin
 package tools
 
@@ -220,69 +174,51 @@ SECONDS :: 1
 package old
 
 x := missing
-`), {output = `
+`, {output = `
 game/game.odin:3:8: error: 'fmt' declared but not used
-1 error in 4 files
+1 error in 2 files
 `, messages = "note: These check_flags in ravenls.json do not work here and are ignored: -file\n", exit_code = 1})
 }
 
 @(test)
 an_excluded_folder_can_still_be_checked_by_name :: proc(t: ^testing.T) {
-	project := testkit.open_checked_project(t, with_library(`
+	project := testkit.open_checked_project(t, `
 === ravenls.json
 {"exclude": ["old"]}
 === old/old.odin
 package old
 
-import "../co"
-
-open :: proc() {
-	defer close()
-	co.wait(1)
-}
-
-close :: proc() {}
-`))
+x := missing
+=== game/game.odin
+package game
+`)
 	defer testkit.close_checked_project(project)
-	testkit.expect_check(project, {output = "No problems in 2 files\n"})
+	testkit.expect_check(project, {output = "No problems in 1 file\n"})
 	testkit.expect_check(project, {arguments = {"old"}, output = `
-old/old.odin:6:2: warning: This is skipped if the coroutine is stopped while it is paused
-    old/old.odin:7:2: The coroutine can pause here
-1 warning in 1 file
+old/old.odin:3:6: error: Undeclared name: missing
+1 error in 1 file
 `, exit_code = 1})
 }
 
 @(test)
 code_for_other_targets_is_left_out_of_a_check :: proc(t: ^testing.T) {
-	project := testkit.open_checked_project(t, with_library(`
+	project := testkit.open_checked_project(t, `
 === ravenls.json
 {"target": "linux_amd64"}
 === game/game_windows.odin
 package game
 
-import "../co"
-
-open :: proc() {
-	defer close()
-	co.wait(1)
-}
+x := missing
 === game/tagged.odin
 #+build darwin
 package game
 
-import "../co"
-
-shut :: proc() {
-	defer close()
-	co.wait(1)
-}
+y := missing
 === game/game.odin
 package game
-
-close :: proc() {}
-`))
+`)
 	defer testkit.close_checked_project(project)
-	testkit.expect_check(project, {output = "No problems in 3 files\n"})
+	testkit.expect_check(project, {output = "No problems in 1 file\n"})
 	testkit.expect_check(project, {arguments = {"game/tagged.odin"}, messages = "failed: Nothing was checked, because none of this code is built for linux_amd64.\n", exit_code = 2})
 }
 
@@ -332,25 +268,18 @@ package game
 
 @(test)
 a_compiler_that_refuses_to_work_fails_the_check :: proc(t: ^testing.T) {
-	project := testkit.open_checked_project(t, with_library(`
+	project := testkit.open_checked_project(t, `
 === ravenls.json
 {"check_flags": ["-no-such-flag"]}
 === game/game.odin
 package game
 
-import "../co"
-
-open :: proc() {
-	defer close()
-	co.wait(1)
-}
-
-close :: proc() {}
-`))
+x := missing
+`)
 	defer testkit.close_checked_project(project)
 	answer := testkit.run_check(project, nil)
 	testing.expect_value(t, answer.exit_code, 2)
-	testing.expect(t, strings.has_prefix(answer.output, "game/game.odin:6:2: warning: "))
+	testing.expect_value(t, answer.output, "")
 	testing.expect(t, strings.has_prefix(answer.messages, "failed: The Odin compiler refused to check this code: "))
 }
 

@@ -4,8 +4,7 @@ import "core:strings"
 
 HELP :: `Usage: ravenls check [paths] [--json]
 
-Checks the Odin code of a project and lists its problems: the errors of the
-compiler, and mistakes with coroutines.
+Checks the Odin code of a project with the compiler and lists its problems.
 
   paths     Only list problems that concern these files and folders. The code
             that imports them is checked too, and its other problems are only

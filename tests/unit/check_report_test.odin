@@ -24,13 +24,13 @@ expect_text :: proc(t: ^testing.T, report: check.Report, output: string, message
 @(test)
 a_check_lists_each_problem_with_its_place :: proc(t: ^testing.T) {
 	skipped := SKIPPED
-	skipped.related = {{{"game/door.odin", 8, 2}, "The coroutine can pause here"}}
-	expect_text(t, {findings = {{place = {"game/a.odin", 1, 1}, severity = .Error, message = "Unknown name\nDid you mean 'x'?"}, skipped, {place = {"b.odin", 3, 4}, severity = .Hint, message = "This never pauses"}}, file_count = 14}, `
+	skipped.related = {{{"game/door.odin", 8, 2}, "The loop ends here"}}
+	expect_text(t, {findings = {{place = {"game/a.odin", 1, 1}, severity = .Error, message = "Unknown name\nDid you mean 'x'?"}, skipped, {place = {"b.odin", 3, 4}, severity = .Hint, message = "This is never used"}}, file_count = 14}, `
 game/a.odin:1:1: error: Unknown name
     Did you mean 'x'?
 game/door.odin:7:2: warning: This is skipped
-    game/door.odin:8:2: The coroutine can pause here
-b.odin:3:4: hint: This never pauses
+    game/door.odin:8:2: The loop ends here
+b.odin:3:4: hint: This is never used
 1 error, 1 warning and 1 hint in 14 files
 `)
 }
@@ -96,7 +96,7 @@ a_check_is_also_written_as_json :: proc(t: ^testing.T) {
 
 	skipped := SKIPPED
 	skipped.message = "This is \"skipped\"\nreally"
-	skipped.related = {{{"game/door.odin", 8, 2}, "The coroutine can pause here"}}
+	skipped.related = {{{"game/door.odin", 8, 2}, "The loop ends here"}}
 	written := check.write_json({findings = {skipped}, file_count = 3, hidden_count = 2, notes = {"a note"}, failure = "it broke"})
 	read: Whole
 	testing.expect_value(t, json.unmarshal_string(written, &read), nil)
