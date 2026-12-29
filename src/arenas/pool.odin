@@ -3,6 +3,7 @@ package arenas
 import "../trace"
 import "base:runtime"
 import "base:sanitizer"
+import "core:math"
 import "core:mem/virtual"
 import "core:sync"
 
@@ -63,13 +64,14 @@ give_back_free :: proc(pool: ^Pool) {
 	clear(&pool.free)
 }
 
-acquire :: proc(pool: ^Pool) -> ^virtual.Arena {
+acquire :: proc(pool: ^Pool, at_least: uint = 0) -> ^virtual.Arena {
 	sync.atomic_add(&pool.live, 1)
-	{
-		sync.guard(&pool.mutex)
-		if len(pool.free) > 0 {
-			return pop(&pool.free)
-		}
+	first := pool.limits.reserve
+	if pool.limits.kind == .Growing && at_least > first {
+		first = uint(math.next_power_of_two(int(at_least)))
+	}
+	if arena := take_free(pool, first, at_least); arena != nil {
+		return arena
 	}
 	trace.zone("arenas: reserve")
 	arena := new(virtual.Arena, pool.allocator)
@@ -79,10 +81,31 @@ acquire :: proc(pool: ^Pool) -> ^virtual.Arena {
 		error = virtual.arena_init_static(arena, pool.limits.reserve, 64 << 10)
 		arena.default_commit_size = 1 << 20
 	case .Growing:
-		error = virtual.arena_init_growing(arena, pool.limits.reserve)
+		error = virtual.arena_init_growing(arena, first)
 	}
 	assert(error == nil, "could not reserve memory for an arena")
 	return arena
+}
+
+@(private = "file")
+take_free :: proc(pool: ^Pool, first, at_least: uint) -> ^virtual.Arena {
+	sync.guard(&pool.mutex)
+	#reverse for arena, i in pool.free {
+		if fits(pool, arena, first, at_least) {
+			ordered_remove(&pool.free, i)
+			return arena
+		}
+	}
+	return nil
+}
+
+@(private = "file")
+fits :: proc(pool: ^Pool, arena: ^virtual.Arena, first, at_least: uint) -> bool {
+	if pool.limits.kind != .Growing {
+		return true
+	}
+	reserved := arena.curr_block.reserved
+	return reserved >= first && (at_least == 0 || reserved <= 4 * first)
 }
 
 release :: proc(pool: ^Pool, arena: ^virtual.Arena) {
@@ -104,15 +127,23 @@ live_count :: proc(pool: ^Pool) -> int {
 recycle :: proc(pool: ^Pool, arena: ^virtual.Arena) -> bool {
 	trace.zone("arenas: recycle")
 	trace.note("arenas: used bytes", int(arena.total_used))
-	virtual.arena_free_all(arena)
 	keep_bytes := sync.atomic_load(&pool.limits.keep_bytes)
-	if arena.curr_block == nil || arena.kind == .Growing && arena.curr_block.reserved > keep_bytes {
+	first := arena.curr_block
+	for first != nil && first.prev != nil {
+		first = first.prev
+	}
+	if first == nil || first.used > keep_bytes || arena.kind == .Growing && first.reserved > keep_bytes {
 		return false
 	}
+	virtual.arena_free_all(arena)
 	virtual.arena_trim(arena, keep_bytes)
 	sync.guard(&pool.mutex)
-	if len(pool.free) == pool.limits.max_free {
+	if pool.limits.max_free == 0 {
 		return false
+	}
+	if len(pool.free) == pool.limits.max_free {
+		destroy_arena(pool, pool.free[0])
+		ordered_remove(&pool.free, 0)
 	}
 	append(&pool.free, arena)
 	return true

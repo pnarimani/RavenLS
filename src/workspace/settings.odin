@@ -17,7 +17,8 @@ import "core:time"
 CONFIG_NAME :: "ravenls.json"
 
 SETTINGS_ARENA_LIMITS :: arenas.Limits {
-	reserve    = 1 << 30,
+	kind       = .Growing,
+	reserve    = 256 << 10,
 	keep_bytes = 256 << 10,
 	max_free   = 16,
 }

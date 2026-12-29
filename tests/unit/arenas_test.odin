@@ -2,6 +2,7 @@ package unit_tests
 
 import "../../src/arenas"
 import "../../src/syntax"
+import "../../src/text"
 import "base:sanitizer"
 import "core:fmt"
 import "core:mem/virtual"
@@ -89,13 +90,46 @@ the_tree_of_a_large_file_stays_mapped_for_its_next_version :: proc(t: ^testing.T
 	arenas.init(&pool, syntax.ARENA_LIMITS)
 	defer arenas.destroy(&pool)
 
-	file := syntax.create(&pool, "large.odin", 1, strings.to_string(source))
-	syntax.tree(file)
-	used := uint(syntax.memory_of(file))
-	syntax.release(file)
+	buffer: text.Buffer
+	text.set_content(&buffer, strings.to_string(source))
+	defer text.destroy_buffer(&buffer)
+	used := 0
+	for version in 1 ..< 3 {
+		file := syntax.create_from_buffer(&pool, "large.odin", version, buffer, expected = used)
+		syntax.tree(file)
+		used = syntax.parsed_size(file)
+		syntax.release(file)
+	}
 
-	next := arenas.acquire(&pool)
-	defer arenas.release(&pool, next)
+	next := syntax.create_from_buffer(&pool, "large.odin", 3, buffer, expected = used)
+	defer syntax.release(next)
 	testing.expect(t, used > 8 << 20)
-	testing.expect(t, arenas.IS_QUARANTINING || next.curr_block != nil && next.curr_block.committed >= used)
+	testing.expect(t, arenas.IS_QUARANTINING || next.arena.curr_block.committed >= uint(used))
+}
+
+@(test)
+a_file_reserves_address_space_in_step_with_its_text :: proc(t: ^testing.T) {
+	pool: arenas.Pool
+	arenas.init(&pool, syntax.ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+
+	small := syntax.create(&pool, "small.odin", 1, "package small\n")
+	defer syntax.release(small)
+	syntax.tree(small)
+
+	testing.expect(t, small.arena.total_reserved <= 256 << 10)
+}
+
+@(test)
+memory_too_large_to_keep_is_given_back_without_being_written :: proc(t: ^testing.T) {
+	pool: arenas.Pool
+	arenas.init(&pool, {kind = .Growing, reserve = 64 << 10, keep_bytes = 256 << 10, max_free = 2})
+	defer arenas.destroy(&pool)
+
+	large := arenas.acquire(&pool, 4 << 20)
+	bytes := make([]byte, 3 << 20, virtual.arena_allocator(large))
+	bytes[0] = 1
+	arenas.release(&pool, large)
+
+	testing.expect_value(t, len(pool.free), 0)
 }
