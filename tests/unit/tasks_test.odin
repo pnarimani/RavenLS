@@ -195,3 +195,47 @@ workers_give_back_temporary_memory_after_every_task :: proc(t: ^testing.T) {
 temporary_memory_in_use :: proc() -> uint {
 	return (^runtime.Default_Temp_Allocator)(context.temp_allocator.data).arena.total_used
 }
+
+@(private = "file")
+Parts :: struct {
+	run: [100]int,
+}
+
+@(private = "file")
+count_part :: proc(data: rawptr, index: int) {
+	sync.atomic_add(&(^Parts)(data).run[index], 1)
+}
+
+@(test)
+spread_work_runs_every_part_once :: proc(t: ^testing.T) {
+	for worker_count in 1 ..= 8 {
+		pool: tasks.Pool
+		tasks.start(&pool, worker_count)
+		parts: Parts
+		tasks.spread(&pool, len(parts.run), &parts, count_part)
+		tasks.stop(&pool)
+		for count, index in parts.run {
+			testing.expectf(t, count == 1, "part %d ran %d times with %d workers", index, count, worker_count)
+		}
+	}
+}
+
+@(test)
+spread_work_finishes_when_no_worker_is_free :: proc(t: ^testing.T) {
+	pool: tasks.Pool
+	tasks.start(&pool, 2)
+	gate := Gate{pool = &pool}
+	for _ in 0 ..< 2 {
+		tasks.submit(&pool, .Interactive, blocked_task, &gate)
+	}
+	wait_for_entries(t, &gate, 2)
+
+	parts: Parts
+	tasks.spread(&pool, len(parts.run), &parts, count_part)
+
+	for count, index in parts.run {
+		testing.expectf(t, count == 1, "part %d ran %d times", index, count)
+	}
+	sync.post(&gate.open, 2)
+	tasks.stop(&pool)
+}

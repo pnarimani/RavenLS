@@ -53,22 +53,23 @@ Parked :: struct {
 
 @(private)
 Changes :: struct {
-	server:    ^Server,
-	root:      ^files.Root,
-	settings:  ^workspace.Settings,
-	arena:     virtual.Arena,
-	walk:      files.Walk,
-	pending:   []files.Pending,
-	paths:     []string,
-	folders:   []bool,
-	exists:    []bool,
-	covers:    int,
-	verifies:  bool,
-	after:     int,
-	number:    int,
-	libraries: bool,
-	next:      ^files.Root,
-	changed:   []string,
+	server:        ^Server,
+	root:          ^files.Root,
+	settings:      ^workspace.Settings,
+	arena:         virtual.Arena,
+	walk:          files.Walk,
+	pending:       []files.Pending,
+	paths:         []string,
+	folders:       []bool,
+	exists:        []bool,
+	covers:        int,
+	verifies:      bool,
+	after:         int,
+	number:        int,
+	libraries:     bool,
+	is_waited_for: bool,
+	next:          ^files.Root,
+	changed:       []string,
 }
 
 @(private)
@@ -225,6 +226,7 @@ start_intake :: proc(server: ^Server) {
 		intake.verifications += 1
 		changes.number = intake.verifications
 		is_waited_for := len(server.waiting_for_verify) > 0
+		changes.is_waited_for = is_waited_for
 		changes.libraries = !is_waited_for && time.tick_since(intake.libraries) >= VERIFY_LIBRARIES
 		if changes.libraries {
 			intake.libraries = intake.verified
@@ -268,7 +270,7 @@ read_changes :: proc(data: rawptr) {
 		}
 	}
 	if changes.verifies {
-		files.verify(&changes.walk, changes.root, changes.libraries)
+		files.verify(&changes.walk, changes.root, changes.libraries, &server.workers if changes.is_waited_for else nil)
 	}
 	changes.next, changes.changed = files.apply(changes.root, changes.walk.facts[:], false, allocator)
 	deliver(&server.inbox, {call = {apply_changes, discard_changes, changes}})

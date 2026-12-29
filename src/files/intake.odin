@@ -1,6 +1,7 @@
 package files
 
 import "../cancellation"
+import "../tasks"
 import "../trace"
 import "../workspace"
 import "core:slice"
@@ -209,9 +210,57 @@ is_skipped :: proc(walk: ^Walk, directory: string) -> bool {
 	return false
 }
 
-verify :: proc(walk: ^Walk, root: ^Root, includes_libraries := true) {
+verify :: proc(walk: ^Walk, root: ^Root, includes_libraries := true, helpers: ^tasks.Pool = nil) {
 	trace.zone("files: verify")
-	for directory in listed_directories(root, context.temp_allocator) {
+	directories := listed_directories(root, context.temp_allocator)
+	if helpers == nil {
+		verify_each(walk, root, directories, includes_libraries)
+		return
+	}
+	check := Check {
+		walk               = walk,
+		root               = root,
+		directories        = directories,
+		includes_libraries = includes_libraries,
+		parts              = make([]Walk, (len(directories) + DIRECTORIES_PER_PART - 1) / DIRECTORIES_PER_PART, context.temp_allocator),
+	}
+	tasks.spread(helpers, len(check.parts), &check, verify_part)
+	for part in check.parts {
+		for fact in part.facts {
+			if fact.directory not_in walk.listed {
+				walk.listed[fact.directory] = true
+				append(&walk.facts, fact)
+			}
+		}
+	}
+}
+
+@(private = "file")
+DIRECTORIES_PER_PART :: 16
+
+@(private = "file")
+Check :: struct {
+	walk:               ^Walk,
+	root:               ^Root,
+	directories:        []string,
+	includes_libraries: bool,
+	parts:              []Walk,
+}
+
+@(private = "file")
+verify_part :: proc(data: rawptr, index: int) {
+	trace.zone("files: verify part")
+	check := (^Check)(data)
+	part := &check.parts[index]
+	init_walk(part, check.walk.roots, check.walk.excluded, check.walk.stop, check.walk.facts.allocator)
+	part.watcher = check.walk.watcher
+	first := index * DIRECTORIES_PER_PART
+	verify_each(part, check.root, check.directories[first:min(first + DIRECTORIES_PER_PART, len(check.directories))], check.includes_libraries)
+}
+
+@(private = "file")
+verify_each :: proc(walk: ^Walk, root: ^Root, directories: []string, includes_libraries: bool) {
+	for directory in directories {
 		if walk.stop != nil && cancellation.is_cancelled(walk.stop) {
 			return
 		}

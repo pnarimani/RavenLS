@@ -6,6 +6,9 @@ import "../../src/machine"
 import "../../src/syntax"
 import "../../src/workspace"
 import "../testkit"
+import "core:fmt"
+import "core:mem/virtual"
+import "../../src/tasks"
 import "core:os"
 import "core:slice"
 import "core:strings"
@@ -438,6 +441,51 @@ verifying_notices_an_imported_folder_that_appears_later :: proc(t: ^testing.T) {
 		defer files.release(after)
 		testing.expect_value(t, len(files.package_files(after, shared, workspace.host_target(), context.temp_allocator)), 1)
 	}
+}
+
+@(test)
+verifying_across_workers_finds_every_change :: proc(t: ^testing.T) {
+	disk: Disk
+	paths := make([]string, 100, context.temp_allocator)
+	for &path, i in paths {
+		path = fmt.tprintf("folder_%d/file.odin", i)
+	}
+	begin_disk(t, &disk, paths)
+	defer end_disk(&disk)
+	before := files.scan_now(&disk.store, {disk.directory})
+	defer files.release(before)
+	for i in 0 ..< 100 {
+		switch i % 4 {
+		case 1:
+			write_in(t, &disk, fmt.tprintf("folder_%d/added.odin", i), "package game\n")
+		case 2:
+			testing.expect_value(t, os.remove_all(in_disk(&disk, fmt.tprintf("folder_%d", i))), nil)
+		case 3:
+			write_in(t, &disk, fmt.tprintf("folder_%d/inner/new.odin", i), "package inner\n")
+		}
+	}
+	pool: tasks.Pool
+	tasks.start(&pool, 4)
+	defer tasks.stop(&pool)
+
+	alone: files.Walk
+	files.init_walk(&alone, {disk.directory}, allocator = context.temp_allocator)
+	files.verify(&alone, before)
+	single, expected := files.apply(before, alone.facts[:], allocator = context.temp_allocator)
+	defer files.release(single)
+
+	arena: virtual.Arena
+	defer virtual.arena_destroy(&arena)
+	shared: files.Walk
+	files.init_walk(&shared, {disk.directory}, allocator = virtual.arena_allocator(&arena))
+	files.verify(&shared, before, helpers = &pool)
+	after, changed := files.apply(before, shared.facts[:], allocator = context.temp_allocator)
+	defer files.release(after)
+
+	slice.sort(expected)
+	slice.sort(changed)
+	testing.expect_value(t, len(changed), 75)
+	testing.expect(t, slice.equal(changed, expected), "the workers found other changes than one thread did")
 }
 
 @(test)

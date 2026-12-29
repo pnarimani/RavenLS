@@ -32,6 +32,20 @@ Pool :: struct {
 	allocator:   runtime.Allocator,
 }
 
+@(private = "file")
+MOST_SPREAD :: 6
+
+@(private = "file")
+Spread :: struct {
+	run:        proc(data: rawptr, index: int),
+	data:       rawptr,
+	count:      int,
+	next:       int,
+	holders:    int,
+	unfinished: sync.Wait_Group,
+	allocator:  runtime.Allocator,
+}
+
 start :: proc(pool: ^Pool, worker_count: int, allocator := context.allocator) {
 	context.allocator = allocator
 	pool.allocator = allocator
@@ -74,6 +88,48 @@ submit :: proc(pool: ^Pool, lane: Lane, run: proc(data: rawptr), data: rawptr, d
 		return
 	}
 	sync.signal(&pool.wake)
+}
+
+spread :: proc(pool: ^Pool, count: int, data: rawptr, run: proc(data: rawptr, index: int)) {
+	if count == 0 {
+		return
+	}
+	helpers := min(len(pool.workers), MOST_SPREAD, count) - 1
+	shared := new(Spread, pool.allocator)
+	shared^ = {run = run, data = data, count = count, holders = helpers + 1, allocator = pool.allocator}
+	sync.wait_group_add(&shared.unfinished, count)
+	for _ in 0 ..< helpers {
+		submit(pool, .Interactive, help, shared, leave)
+	}
+	take_part(shared)
+	sync.wait_group_wait(&shared.unfinished)
+	leave(shared)
+}
+
+@(private = "file")
+take_part :: proc(shared: ^Spread) {
+	for {
+		index := sync.atomic_add(&shared.next, 1)
+		if index >= shared.count {
+			return
+		}
+		shared.run(shared.data, index)
+		sync.wait_group_done(&shared.unfinished)
+	}
+}
+
+@(private = "file")
+help :: proc(data: rawptr) {
+	take_part((^Spread)(data))
+	leave(data)
+}
+
+@(private = "file")
+leave :: proc(data: rawptr) {
+	shared := (^Spread)(data)
+	if sync.atomic_sub(&shared.holders, 1) == 1 {
+		free(shared, shared.allocator)
+	}
 }
 
 remove :: proc(pool: ^Pool, data: rawptr) -> (is_removed: bool) {
