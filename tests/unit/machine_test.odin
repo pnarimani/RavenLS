@@ -115,33 +115,10 @@ the_tightest_container_around_the_server_counts :: proc(t: ^testing.T) {
 }
 
 @(test)
-a_discharging_battery_means_that_no_cable_is_plugged_in :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	files, _ := testkit.parse_project("package game\n")
-	directory := testkit.create_directory(files)
-	defer testkit.remove_directory(directory)
-	testing.expect_value(t, machine.power_in(directory), machine.Power.Plugged_In)
-
-	testkit.write_file(directory, "mouse/type", "Battery\n")
-	testkit.write_file(directory, "mouse/scope", "Device\n")
-	testkit.write_file(directory, "mouse/status", "Discharging\n")
-	testing.expect_value(t, machine.power_in(directory), machine.Power.Plugged_In)
-
-	testkit.write_file(directory, "BAT0/type", "Battery\n")
-	testkit.write_file(directory, "BAT0/status", "Discharging\n")
-	testing.expect_value(t, machine.power_in(directory), machine.Power.Battery)
-
-	testkit.write_file(directory, "AC/type", "Mains\n")
-	testkit.write_file(directory, "AC/online", "1\n")
-	testing.expect_value(t, machine.power_in(directory), machine.Power.Plugged_In)
-}
-
-@(test)
-this_computer_tells_its_memory_and_power :: proc(t: ^testing.T) {
+this_computer_tells_its_memory :: proc(t: ^testing.T) {
 	reading := machine.THIS.read(nil)
 	when ODIN_OS == .Darwin || ODIN_OS == .Linux || ODIN_OS == .Windows {
 		testing.expect(t, reading.total_memory > 256 * MEGABYTE)
 		testing.expect(t, reading.pressure != .Unknown)
-		testing.expect(t, reading.power != .Unknown)
 	}
 }

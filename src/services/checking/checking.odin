@@ -4,7 +4,6 @@ import "../../compiler"
 import "../../arenas"
 import "../../cancellation"
 import "../../lsp"
-import "../../machine"
 import "../../service"
 import "../../snapshot"
 import "../../syntax"
@@ -28,9 +27,7 @@ SERVICE := service.Service {
 	stop             = stop,
 }
 
-TYPING_PAUSE :: 300 * time.Millisecond
-LONGEST_TYPING_PAUSE :: 2 * time.Second
-PLUGGED_IN_PAUSE :: 150 * time.Millisecond
+TYPING_PAUSE :: 150 * time.Millisecond
 OPENING_PAUSE :: 20 * time.Millisecond
 PARALLEL_CHECKS :: 4
 
@@ -272,14 +269,7 @@ request_check :: proc(checking: ^Checking, view: ^snapshot.View, path: string, i
 	if is_edit {
 		interrupt(checking, spares_nearly_done = true)
 	}
-	schedule(checking, view, typing_pause(view.settings, machine.power_now(checking.host.machine), checking.durations[os.dir(path)]) if is_edit else OPENING_PAUSE)
-}
-
-typing_pause :: proc(settings: ^workspace.Settings, power: machine.Power, last_run := time.Duration(0)) -> time.Duration {
-	if power == .Plugged_In {
-		return settings.check_delay.plugged_in.? or_else PLUGGED_IN_PAUSE
-	}
-	return settings.check_delay.battery.? or_else clamp(2 * last_run, TYPING_PAUSE, LONGEST_TYPING_PAUSE)
+	schedule(checking, view, view.settings.check_delay.? or_else TYPING_PAUSE if is_edit else OPENING_PAUSE)
 }
 
 @(private = "file")

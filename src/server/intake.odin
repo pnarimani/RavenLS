@@ -18,8 +18,6 @@ import "core:time"
 @(private = "file")
 VERIFY_UNWATCHED :: 2 * time.Second
 @(private = "file")
-VERIFY_ON_BATTERY :: 10 * time.Second
-@(private = "file")
 VERIFY_WHILE_WATCHED :: 60 * time.Second
 @(private = "file")
 VERIFY_LIBRARIES :: 30 * time.Second
@@ -113,7 +111,7 @@ note_activity :: proc(server: ^Server) {
 	intake := &server.intake
 	is_watched := files.is_watching(intake.watcher) || server.state.client.capabilities.workspace.did_change_watched_files.dynamic_registration
 	reading := machine.limits_now(&server.machine)
-	interval := VERIFY_WHILE_WATCHED if is_watched else VERIFY_ON_BATTERY if machine.power_now(&server.machine) == .Battery else VERIFY_UNWATCHED
+	interval := VERIFY_WHILE_WATCHED if is_watched else VERIFY_UNWATCHED
 	if reading.pressure != .Critical && time.tick_since(intake.verified) >= interval {
 		intake.must_verify = true
 	}

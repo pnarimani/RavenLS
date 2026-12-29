@@ -33,11 +33,6 @@ Define :: struct {
 	value: string,
 }
 
-Check_Delay :: struct {
-	plugged_in: Maybe(time.Duration),
-	battery:    Maybe(time.Duration),
-}
-
 Settings :: struct {
 	roots:                  []string,
 	odin_root:              string,
@@ -54,7 +49,7 @@ Settings :: struct {
 	hints:                  Inlay_Hints,
 	greys_inactive:         bool,
 	builds:                 []Build,
-	check_delay:            Check_Delay,
+	check_delay:            Maybe(time.Duration),
 	problems:               []string,
 	is_readable:            bool,
 	arena:                  ^virtual.Arena,
@@ -177,27 +172,10 @@ load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
 	settings.excluded = list_excluded(config_directory, config.exclude)
 	settings.hints = read_hints(config.inlay_hints)
 	settings.greys_inactive = config.grey_inactive_code
-	settings.check_delay = read_check_delay(config.check_delay, &problems)
+	settings.check_delay = read_delay("check_delay", config.check_delay, &problems)
 	settings.problems = problems[:]
 	create_variants(settings)
 	return settings
-}
-
-@(private = "file")
-read_check_delay :: proc(value: json.Value, problems: ^[dynamic]string) -> (delay: Check_Delay) {
-	places, has_places := value.(json.Object)
-	if !has_places {
-		both := read_delay("check_delay", value, problems)
-		return {both, both}
-	}
-	for name in places {
-		if name != "plugged_in" && name != "battery" {
-			append(problems, fmt.aprintf("%s: unknown setting \"check_delay.%s\"", CONFIG_NAME, name))
-		}
-	}
-	delay.plugged_in = read_delay("check_delay.plugged_in", places["plugged_in"], problems)
-	delay.battery = read_delay("check_delay.battery", places["battery"], problems)
-	return
 }
 
 @(private = "file")

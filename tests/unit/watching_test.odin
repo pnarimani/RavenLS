@@ -76,7 +76,7 @@ options_for :: proc(simulated: ^Simulated) -> testkit.Options {
 	options.reader = {
 		data = simulated,
 		read = proc(data: rawptr) -> machine.Reading {
-			return {32 << 30, sync.atomic_load(&(^Simulated)(data).pressure), .Battery}
+			return {32 << 30, sync.atomic_load(&(^Simulated)(data).pressure)}
 		},
 		interval = 2 * time.Millisecond,
 	}
