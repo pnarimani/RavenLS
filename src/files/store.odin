@@ -213,25 +213,6 @@ budget_of :: proc(store: ^Store) -> int {
 	return store.budget
 }
 
-trim :: proc(store: ^Store) {
-	trace.zone("files: trim")
-	{
-		sync.guard(&store.mutex)
-		store.full_until = 0
-	}
-	for {
-		surplus: Surplus
-		{
-			sync.guard(&store.mutex)
-			evict(store, nil, &surplus, bound_of(store))
-		}
-		release_surplus(&surplus)
-		if surplus.count < len(surplus.files) {
-			return
-		}
-	}
-}
-
 @(private)
 forget_loaded :: proc(store: ^Store, found: ^Content) {
 	file: ^syntax.File

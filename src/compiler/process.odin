@@ -37,13 +37,6 @@ Process_Slot :: struct {
 	process:      Process,
 }
 
-@(private)
-last_start: i64
-
-last_start_time :: proc() -> time.Tick {
-	return {intrinsics.atomic_load(&last_start)}
-}
-
 cancel_process :: proc(slot: ^Process_Slot) {
 	sync.guard(&slot.mutex)
 	sync.atomic_store(&slot.is_cancelled, true)
