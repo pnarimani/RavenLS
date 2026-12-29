@@ -25,7 +25,7 @@ ARENA_LIMITS :: arenas.Limits {
 	kind       = .Growing,
 	reserve    = 64 << 10,
 	keep_bytes = 64 << 20,
-	max_free   = 2,
+	max_free   = 4,
 }
 
 @(private = "file")
@@ -108,7 +108,7 @@ memory_of :: proc(file: ^File) -> int {
 }
 
 parsed_size :: proc(file: ^File) -> int {
-	return int(file.arena.total_used) if is_parsed(file) else 0
+	return int(virtual.arena_total_used(file.arena)) if is_parsed(file) else 0
 }
 
 is_shared :: proc(file: ^File) -> bool {

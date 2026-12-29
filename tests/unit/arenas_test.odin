@@ -121,7 +121,7 @@ a_file_reserves_address_space_in_step_with_its_text :: proc(t: ^testing.T) {
 }
 
 @(test)
-memory_too_large_to_keep_is_given_back_without_being_written :: proc(t: ^testing.T) {
+memory_too_large_to_keep_is_given_back :: proc(t: ^testing.T) {
 	pool: arenas.Pool
 	arenas.init(&pool, {kind = .Growing, reserve = 64 << 10, keep_bytes = 256 << 10, max_free = 2})
 	defer arenas.destroy(&pool)
@@ -132,4 +132,38 @@ memory_too_large_to_keep_is_given_back_without_being_written :: proc(t: ^testing
 	arenas.release(&pool, large)
 
 	testing.expect_value(t, len(pool.free), 0)
+}
+
+@(test)
+an_arena_that_reserved_much_and_used_little_is_reused :: proc(t: ^testing.T) {
+	pool: arenas.Pool
+	arenas.init(&pool, {kind = .Growing, reserve = 64 << 10, keep_bytes = 256 << 10, max_free = 2})
+	defer arenas.destroy(&pool)
+
+	large := arenas.acquire(&pool, 4 << 20)
+	_ = make([]byte, 64 << 10, virtual.arena_allocator(large))
+	arenas.release(&pool, large)
+
+	testing.expect_value(t, len(pool.free), 0 when arenas.IS_QUARANTINING else 1)
+}
+
+@(test)
+small_arenas_do_not_push_out_a_large_one :: proc(t: ^testing.T) {
+	pool: arenas.Pool
+	arenas.init(&pool, {kind = .Growing, reserve = 64 << 10, keep_bytes = 8 << 20, max_free = 2})
+	defer arenas.destroy(&pool)
+
+	large := arenas.acquire(&pool, 4 << 20)
+	small: [3]^virtual.Arena
+	for &arena in small {
+		arena = arenas.acquire(&pool)
+	}
+	arenas.release(&pool, large)
+	for arena in small {
+		arenas.release(&pool, arena)
+	}
+
+	again := arenas.acquire(&pool, 4 << 20)
+	defer arenas.release(&pool, again)
+	testing.expect_value(t, again == large, !arenas.IS_QUARANTINING)
 }

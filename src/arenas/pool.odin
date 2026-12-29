@@ -35,7 +35,7 @@ Pool :: struct {
 init :: proc(pool: ^Pool, limits: Limits, allocator := context.allocator) {
 	pool.limits = limits
 	pool.allocator = allocator
-	pool.free = make([dynamic]^virtual.Arena, 0, limits.max_free, allocator)
+	pool.free = make([dynamic]^virtual.Arena, 0, limits.max_free + 1, allocator)
 	pool.released = make([dynamic]^virtual.Arena, 0, (QUARANTINE_SIZE + 1) when IS_QUARANTINING else 0, allocator)
 }
 
@@ -132,21 +132,33 @@ recycle :: proc(pool: ^Pool, arena: ^virtual.Arena) -> bool {
 	for first != nil && first.prev != nil {
 		first = first.prev
 	}
-	if first == nil || first.used > keep_bytes || arena.kind == .Growing && first.reserved > keep_bytes {
+	if first == nil || first.used > keep_bytes {
 		return false
 	}
 	virtual.arena_free_all(arena)
 	virtual.arena_trim(arena, keep_bytes)
-	sync.guard(&pool.mutex)
-	if pool.limits.max_free == 0 {
-		return false
+	if surplus := keep_free(pool, arena); surplus != nil {
+		destroy_arena(pool, surplus)
 	}
-	if len(pool.free) == pool.limits.max_free {
-		destroy_arena(pool, pool.free[0])
-		ordered_remove(&pool.free, 0)
-	}
-	append(&pool.free, arena)
 	return true
+}
+
+@(private = "file")
+keep_free :: proc(pool: ^Pool, arena: ^virtual.Arena) -> (surplus: ^virtual.Arena) {
+	sync.guard(&pool.mutex)
+	append(&pool.free, arena)
+	if len(pool.free) <= pool.limits.max_free {
+		return nil
+	}
+	smallest := 0
+	for held, i in pool.free {
+		if held.curr_block.reserved < pool.free[smallest].curr_block.reserved {
+			smallest = i
+		}
+	}
+	surplus = pool.free[smallest]
+	ordered_remove(&pool.free, smallest)
+	return
 }
 
 @(private)
