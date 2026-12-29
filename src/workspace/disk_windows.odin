@@ -17,6 +17,11 @@ stamp_of :: proc(path: string) -> (stamp: Stamp, ok: bool) {
 	return {info.size, nanos / 1_000_000_000, nanos % 1_000_000_000, u64(info.inode)}, true
 }
 
+@(private)
+stamp_of_entry :: proc(path: string, _: os.File_Info) -> (stamp: Stamp, ok: bool) {
+	return stamp_of(path)
+}
+
 is_folder :: proc(path: string) -> bool {
 	return os.is_directory(path)
 }

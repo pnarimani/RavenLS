@@ -96,9 +96,14 @@ collect_packages :: proc(search: ^Package_Search, directory, name: string) {
 	}
 }
 
-list_directory :: proc(directory: string, excluded: []string, allocator := context.allocator) -> (files, folders: []string, exists: bool) {
+Listed_File :: struct {
+	path:  string,
+	stamp: Stamp,
+}
+
+list_directory :: proc(directory: string, excluded: []string, allocator := context.allocator) -> (files: []Listed_File, folders: []string, exists: bool) {
 	entries, is_read := read_directory(directory)
-	found := make([dynamic]string, allocator)
+	found := make([dynamic]Listed_File, allocator)
 	inner := make([dynamic]string, allocator)
 	for entry in entries {
 		if strings.has_prefix(entry.name, ".") {
@@ -113,12 +118,19 @@ list_directory :: proc(directory: string, excluded: []string, allocator := conte
 			continue
 		}
 		if strings.has_suffix(entry.name, ".odin") && is_file_entry(directory, entry) {
-			append(&found, path_of_entry(directory, entry, allocator))
+			path := path_of_entry(directory, entry, allocator)
+			stamp := stamp_of_entry(path, entry) or_continue
+			append(&found, Listed_File{path, stamp})
 		}
 	}
-	slice.sort(found[:])
+	slice.sort_by(found[:], proc(a, b: Listed_File) -> bool {
+		return a.path < b.path
+	})
 	slice.sort(inner[:])
-	return slice.unique(found[:]), slice.unique(inner[:]), is_read
+	unique := slice.unique_proc(found[:], proc(a, b: Listed_File) -> bool {
+		return a.path == b.path
+	})
+	return unique, slice.unique(inner[:]), is_read
 }
 
 @(private)

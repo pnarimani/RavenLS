@@ -5,6 +5,7 @@ import "../trace"
 import "core:os"
 import "core:strings"
 import "core:sys/posix"
+import "core:time"
 
 stamp_of :: proc(path: string) -> (stamp: Stamp, ok: bool) {
 	trace.count(.Stats)
@@ -18,6 +19,19 @@ stamp_of :: proc(path: string) -> (stamp: Stamp, ok: bool) {
 		return
 	}
 	return {i64(status.st_size), i64(status.st_mtim.tv_sec), i64(status.st_mtim.tv_nsec), u64(status.st_ino)}, true
+}
+
+@(private)
+stamp_of_entry :: proc(path: string, entry: os.File_Info) -> (stamp: Stamp, ok: bool) {
+	if entry.type != .Regular {
+		return stamp_of(path)
+	}
+	nanos := time.time_to_unix_nano(entry.modification_time)
+	seconds, nanoseconds := nanos / 1_000_000_000, nanos % 1_000_000_000
+	if nanoseconds < 0 {
+		seconds, nanoseconds = seconds - 1, nanoseconds + 1_000_000_000
+	}
+	return {entry.size, seconds, nanoseconds, u64(entry.inode)}, true
 }
 
 is_folder :: proc(path: string) -> bool {

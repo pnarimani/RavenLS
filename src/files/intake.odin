@@ -32,19 +32,16 @@ list :: proc(walk: ^Walk, directory: string) -> (folders: []string) {
 	kept := strings.clone(directory, allocator)
 	walk.listed[kept] = true
 	follow(walk.watcher, directory)
+	read_at := workspace.read_clock()
 	found, inner, is_readable := workspace.list_directory(directory, excluded_in(walk, directory), allocator)
 	if !is_readable && workspace.is_folder(directory) {
 		return
 	}
 	stamped := make([]File_Fact, len(found), allocator)
-	read_at := workspace.read_clock()
-	count := 0
-	for path in found {
-		stamp := workspace.stamp_of(path) or_continue
-		stamped[count] = {path, stamp, workspace.is_racy(stamp, read_at), false, false}
-		count += 1
+	for file, i in found {
+		stamped[i] = {file.path, file.stamp, workspace.is_racy(file.stamp, read_at), false, false}
 	}
-	append(&walk.facts, Fact{kept, true, stamped[:count], inner})
+	append(&walk.facts, Fact{kept, true, stamped, inner})
 	return inner
 }
 
