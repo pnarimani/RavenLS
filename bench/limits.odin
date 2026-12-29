@@ -15,11 +15,20 @@ Limit :: struct {
 
 read_limits :: proc() -> (limits: []Limit, is_read: bool) {
 	data, error := os.read_entire_file(LIMITS, context.allocator)
-	if error != nil || json.unmarshal(data, &limits) != nil {
+	if error != nil || json.unmarshal(data, &limits) != nil || len(limits) == 0 {
 		fmt.eprintfln("could not read %s", LIMITS)
 		return nil, false
 	}
-	return limits, true
+	is_read = true
+	for limit in limits {
+		_, has_workspace := find_workspace(limit.workspace)
+		_, has_scenario := find_scenario(limit.scenario)
+		if !has_workspace || !has_scenario {
+			fmt.eprintfln("%s: there is no benchmark called %s on %s", LIMITS, limit.scenario, limit.workspace)
+			is_read = false
+		}
+	}
+	return
 }
 
 add_misses :: proc(misses: ^[dynamic]string, result: Result, limits: []Limit) {

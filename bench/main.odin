@@ -93,6 +93,10 @@ run_all :: proc(filter: string, record: bool) -> (passed: bool) {
 			}
 		}
 	}
+	if len(results) == 0 {
+		fmt.eprintfln("no benchmark is called %s", filter)
+		return false
+	}
 	for miss in misses {
 		fmt.println("missed limit:", miss)
 	}
