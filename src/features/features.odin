@@ -4,7 +4,6 @@ import "../request"
 import "build_profiles"
 import "collections"
 import "completion"
-import "coroutine_fixes"
 import "default_context"
 import "definition"
 import "document_symbols"
@@ -33,7 +32,6 @@ ALL := []request.Feature{
 	build_profiles.FEATURE,
 	collections.FEATURE,
 	completion.FEATURE,
-	coroutine_fixes.FEATURE,
 	default_context.FEATURE,
 	definition.FEATURE,
 	document_symbols.FEATURE,
