@@ -51,7 +51,6 @@ Settings :: struct {
 	excluded:               []string,
 	hints:                  Inlay_Hints,
 	greys_inactive:         bool,
-	warns_about_coroutines: bool,
 	builds:                 []Build,
 	check_delay:            Check_Delay,
 	problems:               []string,
@@ -85,7 +84,7 @@ Config_File :: struct {
 	exclude:               []string,
 	inlay_hints:           Inlay_Hints_Config,
 	grey_inactive_code:    bool,
-	warn_about_coroutines: bool,
+	warn_about_coroutines: json.Value,
 	check_delay:           json.Value,
 	package_path:          string `json:"package"`,
 	build_flags:           []string,
@@ -98,8 +97,7 @@ LONGEST_CHECK_DELAY :: 5_000
 
 @(private = "file")
 DEFAULT_CONFIG :: Config_File {
-	grey_inactive_code    = true,
-	warn_about_coroutines = true,
+	grey_inactive_code = true,
 }
 
 load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
@@ -153,7 +151,6 @@ load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
 	settings.excluded = list_excluded(config_directory, config.exclude)
 	settings.hints = read_hints(config.inlay_hints)
 	settings.greys_inactive = config.grey_inactive_code
-	settings.warns_about_coroutines = config.warn_about_coroutines
 	settings.check_delay = read_check_delay(config.check_delay, &problems)
 	settings.problems = problems[:]
 	create_variants(settings)

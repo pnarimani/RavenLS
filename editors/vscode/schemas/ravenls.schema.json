@@ -103,9 +103,7 @@
 			"default": true
 		},
 		"warn_about_coroutines": {
-			"type": "boolean",
-			"description": "Warn about mistakes with coroutines, such as a defer that is skipped if the coroutine is stopped while it is paused. On unless set to false.",
-			"default": true
+			"description": "Has no effect. Mistakes with coroutines are no longer looked for, so this can be removed."
 		},
 		"check_delay": {
 			"description": "Milliseconds between the last edit and the start of the compiler, which finds the errors: one number, or one for each source of power. Unless set, 50 while the computer is plugged in and 150 on battery.",
