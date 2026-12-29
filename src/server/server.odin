@@ -81,6 +81,8 @@ start :: proc(options: Options, allocator := context.allocator) -> ^Server {
 	arenas.init(&server.indexes, index.ARENA_LIMITS)
 	files.init_store(&server.store, &server.trees)
 	sema.init_cache(&server.semantics)
+	files.charge_to(&server.store, &server.machine.account)
+	sema.charge_to(&server.semantics, &server.machine.account)
 	start_watching(server)
 	tasks.start(&server.workers, options.worker_count)
 	init_inbox(&server.inbox)

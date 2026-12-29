@@ -54,6 +54,7 @@ Program :: struct {
 	depth:        int,
 	visited:      int,
 	idle_memory: int,
+	charged:     int,
 	steps:        int,
 	clock:        int,
 	depth_limit:  int,
@@ -300,13 +301,10 @@ take_surplus_program :: proc(cache: ^Cache, running: ^Program, running_memory, b
 	if !is_full {
 		return nil
 	}
-	i := least_wanted(cache.idle[:])
-	surplus := cache.idle[i]
-	ordered_remove(&cache.idle, i)
-	return surplus
+	return remove_idle(cache, least_wanted(cache.idle[:]))
 }
 
-@(private = "file")
+@(private)
 least_wanted :: proc(idle: []^Program) -> int {
 	newest_of_active := -1
 	for c, i in idle {
@@ -386,6 +384,11 @@ measure_packages :: proc(c: ^Program) -> (usage: Usage) {
 @(private)
 memory_of_packages :: proc(c: ^Program) -> int {
 	return measure_packages(c).total
+}
+
+@(private)
+resolved_memory_of :: proc(c: ^Program) -> int {
+	return measure_packages(c).resolved
 }
 
 @(private = "file")

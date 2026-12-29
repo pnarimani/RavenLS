@@ -3,6 +3,7 @@ package server
 import "../cancellation"
 import "../coroutines"
 import "../index"
+import "../machine"
 import "../lsp"
 import "../sema"
 import "../service"
@@ -56,6 +57,7 @@ owner_of :: proc(server: ^Server) -> service.Owner {
 					index.release(state.index)
 				}
 				state.index = new_index
+				machine.set_used(&(^Server)(owner.server).machine.account, .Index, index.memory_of(new_index))
 				drop_view(state)
 				tell_index_changed((^Server)(owner.server))
 			},

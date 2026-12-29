@@ -96,6 +96,14 @@ create_from_parts :: proc(pool: ^arenas.Pool, parts: []Part, revision: files.Rev
 	return snapshot
 }
 
+memory_of :: proc(snapshot: ^Snapshot) -> (total: int) {
+	total = int(snapshot.arena.total_used)
+	for part in snapshot.parts {
+		total += int(part.segment.arena.total_used)
+	}
+	return
+}
+
 retain :: proc(snapshot: ^Snapshot) -> ^Snapshot {
 	sync.atomic_add(&snapshot.reference_count, 1)
 	return snapshot

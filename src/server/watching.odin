@@ -60,8 +60,8 @@ watch_machine :: proc(server: ^Server) {
 		adopt_limits(server, reading)
 		if reading.pressure > before {
 			give_memory_back(server)
-		} else if files.loaded_memory(&server.store) > files.budget_of(&server.store) {
-			files.trim(&server.store)
+		} else {
+			machine.balance(&server.machine.account)
 		}
 		free_all(context.temp_allocator)
 	}
@@ -110,8 +110,7 @@ adopt_limits :: proc(server: ^Server, reading: machine.Reading) {
 @(private = "file")
 give_memory_back :: proc(server: ^Server) {
 	trace.zone("server: give memory back")
-	sema.trim_cache(&server.semantics)
-	files.trim(&server.store)
+	machine.balance(&server.machine.account)
 	arenas.give_back_free(&server.trees)
 	arenas.give_back_free(&server.messages)
 	arenas.give_back_free(&server.indexes)
@@ -127,5 +126,7 @@ note_search :: proc(server: ^Server, is_searching: bool) {
 @(private = "file")
 limit_files :: proc(server: ^Server) {
 	limits := server.watch.limits
-	files.limit(&server.store, limits.files_in_search if server.watch.is_searching else limits.files)
+	file_budget := limits.files_in_search if server.watch.is_searching else limits.files
+	files.limit(&server.store, file_budget)
+	machine.set_budget(&server.machine.account, limits.packages + file_budget + limits.tables)
 }

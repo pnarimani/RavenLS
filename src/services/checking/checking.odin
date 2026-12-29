@@ -394,6 +394,9 @@ publish_events :: proc(checking: ^Checking) {
 		service.notify((^service.Host)(data), "textDocument/publishDiagnostics", params)
 	})
 	defer destroy_board(&board)
+	if checking.host.machine != nil {
+		board.account = &checking.host.machine.account
+	}
 	batch := make([dynamic]Event)
 	defer delete(batch)
 	for take_events(checking, &batch) {
