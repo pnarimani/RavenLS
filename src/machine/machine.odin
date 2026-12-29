@@ -54,9 +54,10 @@ settle :: proc(settled: ^Settled, measured: Pressure, now: time.Tick) -> Pressur
 }
 
 State :: struct {
-	mutex:  sync.Mutex,
-	limits: Limits,
-	power:  Power,
+	mutex:   sync.Mutex,
+	limits:  Limits,
+	power:   Power,
+	account: Account,
 }
 
 update :: proc(state: ^State, limits: Limits, power: Power) {

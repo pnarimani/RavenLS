@@ -13,10 +13,19 @@ import "core:slice"
 import "core:strings"
 import "core:sync"
 
+DOCUMENT_SHARE :: 24
+
+@(private = "file")
+DISK_SHARE :: 4
+
+@(private = "file")
+LEAST_FOR_A_DOCUMENT :: 256 << 10
+
 ARENA_LIMITS :: arenas.Limits {
-	reserve    = 1 << 30,
+	kind       = .Growing,
+	reserve    = 64 << 10,
 	keep_bytes = 64 << 20,
-	max_free   = 2,
+	max_free   = 4,
 }
 
 @(private = "file")
@@ -54,18 +63,19 @@ File :: struct {
 
 create :: proc(pool: ^arenas.Pool, path: string, version: int, code: string, uri := "") -> ^File {
 	trace.zone("syntax: create file", path)
-	file := allocate_file(pool, path, version, uri)
+	file := allocate_file(pool, path, version, uri, DISK_SHARE * len(code))
 	allocator := virtual.arena_allocator(file.arena)
 	file.text = strings.clone(code, allocator)
 	file.lines = text.line_starts(file.text, allocator)
 	return file
 }
 
-create_from_buffer :: proc(pool: ^arenas.Pool, path: string, version: int, buffer: text.Buffer, uri := "") -> ^File {
+create_from_buffer :: proc(pool: ^arenas.Pool, path: string, version: int, buffer: text.Buffer, uri := "", expected := 0) -> ^File {
 	trace.zone("syntax: create file from buffer", path)
-	file := allocate_file(pool, path, version, uri)
+	content := text.content(buffer)
+	file := allocate_file(pool, path, version, uri, max(LEAST_FOR_A_DOCUMENT, DOCUMENT_SHARE * len(content), expected))
 	allocator := virtual.arena_allocator(file.arena)
-	file.text = strings.clone(text.content(buffer), allocator)
+	file.text = strings.clone(content, allocator)
 	file.lines = slice.clone(buffer.lines[:], allocator)
 	return file
 }
@@ -82,7 +92,7 @@ release :: proc(file: ^File) {
 }
 
 begin_file :: proc(pool: ^arenas.Pool, path: string, size: int, uri := "") -> (file: ^File, code: []byte) {
-	file = allocate_file(pool, path, 0, uri)
+	file = allocate_file(pool, path, 0, uri, DISK_SHARE * size)
 	code = make([]byte, size, virtual.arena_allocator(file.arena))
 	file.text = string(code)
 	return
@@ -95,6 +105,10 @@ finish_file :: proc(file: ^File, length: int) {
 
 memory_of :: proc(file: ^File) -> int {
 	return mem.align_forward_int(int(virtual.arena_total_used(file.arena)), PAGE_SIZE)
+}
+
+parsed_size :: proc(file: ^File) -> int {
+	return int(virtual.arena_total_used(file.arena)) if is_parsed(file) else 0
 }
 
 is_shared :: proc(file: ^File) -> bool {
@@ -134,8 +148,8 @@ errors :: proc(file: ^File) -> []Error {
 }
 
 @(private = "file")
-allocate_file :: proc(pool: ^arenas.Pool, path: string, version: int, uri: string) -> ^File {
-	arena := arenas.acquire(pool)
+allocate_file :: proc(pool: ^arenas.Pool, path: string, version: int, uri: string, at_least: int) -> ^File {
+	arena := arenas.acquire(pool, uint(at_least))
 	allocator := virtual.arena_allocator(arena)
 	file := new(File, allocator)
 	file.path = strings.clone(path, allocator)

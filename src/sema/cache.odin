@@ -1,6 +1,7 @@
 package sema
 
 import "../arenas"
+import "../machine"
 import "../syntax"
 import "../trace"
 import "../workspace"
@@ -27,6 +28,7 @@ Cache :: struct {
 	tables:           arenas.Pool,
 	programs:         arenas.Pool,
 	mutex:            sync.Mutex,
+	account:          ^machine.Account,
 	known:            map[syntax.File_Id]^Known_Table,
 	oldest:           ^Known_Table,
 	latest:           ^Known_Table,
@@ -68,6 +70,12 @@ init_cache :: proc(cache: ^Cache, table_budget := TABLE_BUDGET, budget := PROGRA
 	cache.idle = make([dynamic]^Program, allocator)
 }
 
+charge_to :: proc(cache: ^Cache, account: ^machine.Account) {
+	cache.account = account
+	account.evictors[.Table] = {cache, evict_tables}
+	account.evictors[.Program] = {cache, evict_programs}
+}
+
 room_in :: proc(cache: ^Cache) -> int {
 	return sync.atomic_load(&cache.budget)
 }
@@ -91,7 +99,7 @@ trim_cache :: proc(cache: ^Cache) {
 	for {
 		sync.guard(&cache.mutex)
 		for _ in 0 ..< TABLES_IN_BATCH {
-			if cache.table_memory <= cache.table_budget || len(cache.known) == 0 {
+			if cache.account != nil || cache.table_memory <= cache.table_budget || len(cache.known) == 0 {
 				return
 			}
 			forget_least_used(cache)
@@ -137,8 +145,7 @@ pop_idle :: proc(cache: ^Cache, settings: ^workspace.Settings) -> ^Program {
 	trace.end()
 	#reverse for c, i in cache.idle {
 		if settings == nil || c.settings == settings {
-			ordered_remove(&cache.idle, i)
-			return c
+			return remove_idle(cache, i)
 		}
 	}
 	return nil
@@ -171,11 +178,14 @@ return_program :: proc(cache: ^Cache, c: ^Program, budget: int) {
 	if room_in(cache) < shared {
 		trim_cache(cache)
 	}
+	machine.balance(cache.account)
 }
 
 @(private = "file")
 keep_idle :: proc(cache: ^Cache, c: ^Program) {
 	c.idle_memory = memory_of_packages(c)
+	c.charged = resolved_memory_of(c)
+	machine.charge(cache.account, .Program, c.charged)
 	trace.begin("sema: lock cache")
 	sync.guard(&cache.mutex)
 	trace.end()
@@ -183,10 +193,72 @@ keep_idle :: proc(cache: ^Cache, c: ^Program) {
 }
 
 @(private)
+remove_idle :: proc(cache: ^Cache, i: int) -> ^Program {
+	c := cache.idle[i]
+	ordered_remove(&cache.idle, i)
+	machine.charge(cache.account, .Program, -c.charged)
+	return c
+}
+
+@(private = "file")
+evict_tables :: proc(data: rawptr, excess: int) -> (freed: int) {
+	cache := (^Cache)(data)
+	sync.guard(&cache.mutex)
+	for known := cache.oldest; known != nil && freed < excess; {
+		newer := known.newer
+		if sync.atomic_load(&known.table.reference_count) == 1 {
+			freed += memory_of_table(known.table)
+			forget_table(cache, known.id)
+		}
+		known = newer
+	}
+	return
+}
+
+@(private = "file")
+evict_programs :: proc(data: rawptr, excess: int) -> (freed: int) {
+	cache := (^Cache)(data)
+	for freed < excess {
+		surplus := take_idle_beyond_one(cache)
+		if surplus == nil {
+			break
+		}
+		freed += surplus.charged
+		destroy_program(surplus)
+	}
+	if freed >= excess {
+		return
+	}
+	if c := pop_idle(cache, nil); c != nil {
+		before := c.charged
+		forget_oldest_packages(c, excess - freed)
+		keep_idle(cache, c)
+		freed += before - c.charged
+	}
+	return
+}
+
+@(private = "file")
+take_idle_beyond_one :: proc(cache: ^Cache) -> ^Program {
+	sync.guard(&cache.mutex)
+	if len(cache.idle) <= 1 {
+		return nil
+	}
+	return remove_idle(cache, least_wanted(cache.idle[:]))
+}
+
+@(private)
 take_table :: proc(cache: ^Cache, file: ^syntax.File) -> ^Declaration_Table {
 	if table := find_table(cache, file.id); table != nil {
 		return table
 	}
+	table := remember_table(cache, file)
+	machine.balance(cache.account)
+	return table
+}
+
+@(private = "file")
+remember_table :: proc(cache: ^Cache, file: ^syntax.File) -> ^Declaration_Table {
 	table := create_table(&cache.tables, file)
 	trace.begin("sema: lock cache")
 	sync.guard(&cache.mutex)
@@ -204,12 +276,18 @@ take_table :: proc(cache: ^Cache, file: ^syntax.File) -> ^Declaration_Table {
 	cache.known[file.id] = known
 	link_latest(cache, known)
 	cache.newest[table.path] = file.id
-	cache.table_memory += memory_of_table(table)
+	add_table_memory(cache, memory_of_table(table))
 	retain_table(table)
-	for cache.table_memory > cache.table_budget && len(cache.known) > 0 {
+	for cache.account == nil && cache.table_memory > cache.table_budget && len(cache.known) > 0 {
 		forget_least_used(cache)
 	}
 	return table
+}
+
+@(private = "file")
+add_table_memory :: proc(cache: ^Cache, bytes: int) {
+	cache.table_memory += bytes
+	machine.charge(cache.account, .Table, bytes)
 }
 
 remembered_tables :: proc(cache: ^Cache) -> int {
@@ -290,7 +368,7 @@ forget_least_used :: proc(cache: ^Cache) {
 forget_table :: proc(cache: ^Cache, id: syntax.File_Id) {
 	known := cache.known[id]
 	table := known.table
-	cache.table_memory -= memory_of_table(table)
+	add_table_memory(cache, -memory_of_table(table))
 	unlink(cache, known)
 	delete_key(&cache.known, id)
 	delete_key(&cache.newest, table.path)

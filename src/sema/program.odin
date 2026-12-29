@@ -54,6 +54,7 @@ Program :: struct {
 	depth:        int,
 	visited:      int,
 	idle_memory: int,
+	charged:     int,
 	steps:        int,
 	clock:        int,
 	depth_limit:  int,
@@ -247,6 +248,20 @@ forget_unused_packages :: proc(c: ^Program, budget: int) {
 }
 
 @(private)
+forget_oldest_packages :: proc(c: ^Program, excess: int) {
+	trace.zone("sema: forget oldest packages")
+	spread_use(c)
+	before := resolved_memory_of(c)
+	for {
+		usage := measure_packages(c)
+		if usage.oldest == nil || before - usage.resolved >= excess {
+			return
+		}
+		forget_package(c, usage.oldest)
+	}
+}
+
+@(private)
 make_room_while_visiting :: proc(c: ^Program) {
 	c.visited += 1
 	if c.visited % VISITS_BETWEEN_CHECKS == 0 {
@@ -300,13 +315,10 @@ take_surplus_program :: proc(cache: ^Cache, running: ^Program, running_memory, b
 	if !is_full {
 		return nil
 	}
-	i := least_wanted(cache.idle[:])
-	surplus := cache.idle[i]
-	ordered_remove(&cache.idle, i)
-	return surplus
+	return remove_idle(cache, least_wanted(cache.idle[:]))
 }
 
-@(private = "file")
+@(private)
 least_wanted :: proc(idle: []^Program) -> int {
 	newest_of_active := -1
 	for c, i in idle {
@@ -386,6 +398,11 @@ measure_packages :: proc(c: ^Program) -> (usage: Usage) {
 @(private)
 memory_of_packages :: proc(c: ^Program) -> int {
 	return measure_packages(c).total
+}
+
+@(private)
+resolved_memory_of :: proc(c: ^Program) -> int {
+	return measure_packages(c).resolved
 }
 
 @(private = "file")

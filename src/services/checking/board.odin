@@ -3,6 +3,7 @@ package checking
 import "../../compiler"
 import "../../arenas"
 import "../../lsp"
+import "../../machine"
 import "../../service"
 import "../../syntax"
 import "../../text"
@@ -46,6 +47,7 @@ Board :: struct {
 	entries:   map[string]^Entry,
 	pool:      arenas.Pool,
 	allocator: runtime.Allocator,
+	account:   ^machine.Account,
 }
 
 @(private)
@@ -57,6 +59,7 @@ Entry :: struct {
 	fingerprint:    u64,
 	accepted:       u64,
 	arena:          ^virtual.Arena,
+	charged:        int,
 	parsed:         Problem_List,
 	found:          Problem_List,
 	elsewhere:      Problem_List,
@@ -449,6 +452,7 @@ entry_for :: proc(board: ^Board, file: ^syntax.File) -> ^Entry {
 
 @(private = "file")
 destroy_entry :: proc(board: ^Board, entry: ^Entry) {
+	machine.charge(board.account, .Board, -entry.charged)
 	arenas.release(&board.pool, entry.arena)
 	syntax.release(entry.file)
 	delete(entry.path, board.allocator)
@@ -503,6 +507,9 @@ rebuild_entry :: proc(board: ^Board, entry: ^Entry) {
 		arenas.release(&board.pool, entry.arena)
 	}
 	entry.arena = arena
+	used := int(virtual.arena_total_used(arena))
+	machine.charge(board.account, .Board, used - entry.charged)
+	entry.charged = used
 }
 
 @(private = "file")

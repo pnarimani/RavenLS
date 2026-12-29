@@ -1,6 +1,7 @@
 package files
 
 import "../arenas"
+import "../machine"
 import "../syntax"
 import "../trace"
 import "../workspace"
@@ -14,6 +15,11 @@ DEFAULT_BUDGET :: 256 << 20
 
 @(private = "file")
 GROWTH_BETWEEN_SEARCHES :: 16
+
+MOST_FILE_ARENAS :: 24_000
+
+@(private = "file")
+CROWDING_PER_ARENA :: 64 << 10
 
 Pending :: struct {
 	path:      string,
@@ -31,6 +37,8 @@ Store :: struct {
 	allocator:  runtime.Allocator,
 	mutex:      sync.Mutex,
 	budget:     int,
+	account:    ^machine.Account,
+	most_arenas: int,
 	loaded:     int,
 	full_until: int,
 	oldest:     ^Content,
@@ -44,9 +52,15 @@ Store :: struct {
 init_store :: proc(store: ^Store, pool: ^arenas.Pool, budget := DEFAULT_BUDGET, allocator := context.allocator) {
 	store.pool = pool
 	store.budget = budget
+	store.most_arenas = MOST_FILE_ARENAS
 	store.allocator = allocator
 	store.pending = make([dynamic]Pending, allocator)
 	store.aliases = make([dynamic]workspace.Root_Alias, allocator)
+}
+
+charge_to :: proc(store: ^Store, account: ^machine.Account) {
+	store.account = account
+	account.evictors[.File] = {store, evict_excess}
 }
 
 destroy_store :: proc(store: ^Store) {
@@ -167,16 +181,19 @@ measure :: proc(root: ^Root, path: string) {
 	found := held.content
 	store := root.store
 	surplus: Surplus
-	defer release_surplus(&surplus)
+	defer {
+		release_surplus(&surplus)
+		machine.balance(store.account)
+	}
 	sync.guard(&store.mutex)
 	if found.loaded != nil {
 		memory := syntax.memory_of(found.loaded)
-		store.loaded += memory - found.memory
+		add_loaded(store, memory - found.memory)
 		found.memory = memory
 		if !syntax.is_shared(found.loaded) {
 			store.full_until = 0
 		}
-		evict(store, nil, &surplus)
+		evict(store, nil, &surplus, bound_of(store))
 	}
 }
 
@@ -206,7 +223,7 @@ trim :: proc(store: ^Store) {
 		surplus: Surplus
 		{
 			sync.guard(&store.mutex)
-			evict(store, nil, &surplus)
+			evict(store, nil, &surplus, bound_of(store))
 		}
 		release_surplus(&surplus)
 		if surplus.count < len(surplus.files) {
@@ -242,6 +259,14 @@ release_surplus :: proc(surplus: ^Surplus) {
 
 @(private = "file")
 keep_loaded :: proc(store: ^Store, found: ^Content, file: ^syntax.File) -> ^syntax.File {
+	kept := adopt_loaded(store, found, file)
+	note_crowding(store)
+	machine.balance(store.account)
+	return kept
+}
+
+@(private = "file")
+adopt_loaded :: proc(store: ^Store, found: ^Content, file: ^syntax.File) -> ^syntax.File {
 	surplus: Surplus
 	defer release_surplus(&surplus)
 	sync.guard(&store.mutex)
@@ -252,9 +277,9 @@ keep_loaded :: proc(store: ^Store, found: ^Content, file: ^syntax.File) -> ^synt
 	}
 	found.loaded = file
 	found.memory = syntax.memory_of(file)
-	store.loaded += found.memory
+	add_loaded(store, found.memory)
 	link_newest(store, found)
-	evict(store, found, &surplus)
+	evict(store, found, &surplus, max(int) if store.account != nil else store.budget)
 	return syntax.retain(file)
 }
 
@@ -273,16 +298,72 @@ unload :: proc(store: ^Store, found: ^Content) -> ^syntax.File {
 		return nil
 	}
 	unlink(store, found)
-	store.loaded -= found.memory
+	add_loaded(store, -found.memory)
 	found.loaded = nil
 	found.memory = 0
 	return file
 }
 
 @(private = "file")
-evict :: proc(store: ^Store, newest: ^Content, surplus: ^Surplus) {
+add_loaded :: proc(store: ^Store, bytes: int) {
+	store.loaded += bytes
+	machine.charge(store.account, .File, bytes)
+}
+
+@(private = "file")
+bound_of :: proc(store: ^Store) -> int {
+	if store.account == nil {
+		return store.budget
+	}
+	return store.loaded - max(machine.excess_of(store.account), 0)
+}
+
+@(private = "file")
+evict_excess :: proc(data: rawptr, excess: int) -> (freed: int) {
+	store := (^Store)(data)
+	bound: int
+	{
+		sync.guard(&store.mutex)
+		store.full_until = 0
+		bound = max(store.loaded - excess, 0)
+	}
+	for {
+		surplus: Surplus
+		before, after: int
+		{
+			sync.guard(&store.mutex)
+			before = store.loaded
+			evict(store, nil, &surplus, bound)
+			after = store.loaded
+		}
+		release_surplus(&surplus)
+		note_crowding(store)
+		freed += before - after
+		if surplus.count < len(surplus.files) || freed >= excess && !is_crowded(store) {
+			return
+		}
+	}
+}
+
+@(private = "file")
+is_crowded :: proc(store: ^Store) -> bool {
+	return arenas.live_count(store.pool) > store.most_arenas
+}
+
+@(private = "file")
+note_crowding :: proc(store: ^Store) {
+	surplus := max(arenas.live_count(store.pool) - store.most_arenas, 0)
+	machine.set_crowding(store.account, surplus * CROWDING_PER_ARENA)
+}
+
+@(private = "file")
+evict :: proc(store: ^Store, newest: ^Content, surplus: ^Surplus, bound: int) {
 	visited := 0
-	for surplus.count < len(surplus.files) && store.loaded > max(store.budget, store.full_until) {
+	for surplus.count < len(surplus.files) {
+		is_over_budget := store.loaded > max(bound, store.full_until)
+		if !is_over_budget && arenas.live_count(store.pool) - surplus.count <= store.most_arenas {
+			return
+		}
 		oldest := store.oldest
 		if oldest == nil || visited > 1024 {
 			store.full_until = store.loaded + store.budget / GROWTH_BETWEEN_SEARCHES

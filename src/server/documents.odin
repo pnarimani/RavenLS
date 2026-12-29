@@ -22,6 +22,7 @@ Document :: struct {
 	path:            string,
 	tabs:            [dynamic]Tab,
 	file:            ^syntax.File,
+	tree_size:       int,
 	is_parse_queued: bool,
 }
 
@@ -163,7 +164,7 @@ find_tab :: proc(document: ^Document, uri: string) -> (index: int, ok: bool) {
 current_file :: proc(server: ^Server, document: ^Document) -> ^syntax.File {
 	if document.file == nil {
 		tab := front_tab(document)
-		document.file = syntax.create_from_buffer(&server.trees, document.path, tab.version, tab.buffer, tab.uri)
+		document.file = syntax.create_from_buffer(&server.trees, document.path, tab.version, tab.buffer, tab.uri, document.tree_size)
 	}
 	return document.file
 }
@@ -224,6 +225,9 @@ path_of_uri :: proc(server: ^Server, uri: string, allocator := context.allocator
 content_changed :: proc(server: ^Server, document: ^Document) {
 	cancel_stale(&server.running, document.path)
 	if document.file != nil {
+		if size := syntax.parsed_size(document.file); size > 0 {
+			document.tree_size = size
+		}
 		syntax.release(document.file)
 		document.file = nil
 	}
