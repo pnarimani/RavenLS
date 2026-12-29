@@ -282,11 +282,22 @@ add_path :: proc(checking: ^Checking, path: string, is_edited: bool) {
 }
 
 @(private = "file")
+release_view :: proc(view: ^snapshot.View, stop: ^cancellation.Token) {
+	trace.zone("checking: release view")
+	snapshot.release(view)
+}
+
+@(private = "file")
+discard_view :: proc(view: ^snapshot.View) {
+	snapshot.release(view)
+}
+
+@(private = "file")
 schedule :: proc(checking: ^Checking, view: ^snapshot.View, pause: time.Duration) {
 	request := &checking.request
 	due := time.tick_add(time.tick_now(), pause)
 	if request.view != nil {
-		snapshot.release(request.view)
+		service.submit(checking.host, release_view, request.view, discard_view)
 		if time.tick_diff(due, request.due) > 0 {
 			due = request.due
 		}
