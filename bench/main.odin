@@ -26,6 +26,7 @@ Result :: struct {
 	stats_per_run:         f64,
 	reads_per_run:         f64,
 	lists_per_run:         f64,
+	serving_calls_per_run: f64,
 	failure:               string,
 }
 
@@ -63,6 +64,9 @@ run_child :: proc(workspace_name, scenario_name: string) {
 run_all :: proc(filter: string, record: bool) -> (passed: bool) {
 	passed = true
 	baseline := read_results(BASELINE)
+	limits, has_limits := read_limits()
+	passed = has_limits
+	misses := make([dynamic]string)
 	results := make([dynamic]Result)
 	fmt.printfln("%-32s %5s %10s %10s %10s %9s %8s %8s %8s %10s", "benchmark", "runs", "p50 ms", "p99 ms", "owner ms", "peak MiB", "stats", "reads", "lists", "p99 change")
 	for workspace in WORKSPACES {
@@ -84,8 +88,15 @@ run_all :: proc(filter: string, record: bool) -> (passed: bool) {
 			append(&results, result)
 			print_result(name, result, baseline)
 			passed &&= result.failure == ""
+			if result.failure == "" {
+				add_misses(&misses, result, limits)
+			}
 		}
 	}
+	for miss in misses {
+		fmt.println("missed limit:", miss)
+	}
+	passed &&= len(misses) == 0
 	write_results(RESULTS, results[:])
 	if record {
 		write_results(BASELINE, merged(baseline, results[:]))

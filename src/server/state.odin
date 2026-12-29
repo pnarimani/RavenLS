@@ -59,6 +59,7 @@ own_state :: proc(server: ^Server) {
 	context.allocator = server.allocator
 	threads.set_urgency(.Interactive)
 	trace.name_thread("owner")
+	trace.begin_serving()
 	batch := make([dynamic]Incoming, 0, 64)
 	defer delete(batch)
 

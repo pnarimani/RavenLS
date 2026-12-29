@@ -187,6 +187,8 @@ discard_change :: proc(data: rawptr) {
 run_job :: proc(data: rawptr) {
 	job := (^Job)(data)
 	trace.zone("server: run job", job.method.name)
+	trace.begin_serving()
+	defer trace.end_serving()
 	server := job.server
 	arena := job.arena
 	context.allocator = virtual.arena_allocator(arena)
