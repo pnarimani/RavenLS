@@ -3,8 +3,6 @@ package unit_tests
 import "../../src/arenas"
 import "../../src/cancellation"
 import "../../src/index"
-import "../../src/machine"
-import "../../src/services/checking"
 import "../../src/syntax"
 import "../../src/workspace"
 import "../testkit"
@@ -170,9 +168,7 @@ mistakes_in_the_configuration_are_explained :: proc(t: ^testing.T) {
 		{`{"check_delay": 5001}`, `setting "check_delay" must be between 0 and 5000`},
 		{`{"check_delay": 0.5}`, `setting "check_delay" must be between 0 and 5000`},
 		{`{"check_delay": "50"}`, `setting "check_delay" must be between 0 and 5000`},
-		{`{"check_delay": {"battery": 5001}}`, `setting "check_delay.battery" must be between 0 and 5000`},
-		{`{"check_delay": {"plugged_in": "fast"}}`, `setting "check_delay.plugged_in" must be between 0 and 5000`},
-		{`{"check_delay": {"mains": 5}}`, `unknown setting "check_delay.mains"`},
+		{`{"check_delay": {"battery": 300}}`, `setting "check_delay" must be between 0 and 5000`},
 		{`{"inlay_hint_types": true}`, `unknown setting "inlay_hint_types"`},
 		{`{"inlay_hints": {"loops": true}}`, `unknown setting "loops"`},
 		{`{"inlay_hints": {"loop_types": 1}}`, `has the wrong type`},
@@ -187,38 +183,23 @@ mistakes_in_the_configuration_are_explained :: proc(t: ^testing.T) {
 }
 
 @(test)
-the_pause_before_a_check_follows_the_power_unless_it_is_configured :: proc(t: ^testing.T) {
+a_check_delay_is_one_number_of_milliseconds :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	Case :: struct {
 		config:   string,
-		power:    machine.Power,
-		expected: int,
+		expected: Maybe(time.Duration),
 	}
 	for c in ([]Case {
-			{`{}`, .Unknown, 300},
-			{`{}`, .Battery, 300},
-			{`{}`, .Plugged_In, 150},
-			{`{"check_delay": null}`, .Plugged_In, 150},
-			{`{"check_delay": 0}`, .Battery, 0},
-			{`{"check_delay": 700}`, .Plugged_In, 700},
-			{`{"check_delay": 700}`, .Battery, 700},
-			{`{"check_delay": 9000}`, .Plugged_In, 150},
-			{`{"check_delay": {"plugged_in": 30, "battery": 300}}`, .Plugged_In, 30},
-			{`{"check_delay": {"plugged_in": 30, "battery": 300}}`, .Battery, 300},
-			{`{"check_delay": {"plugged_in": 30, "battery": 300}}`, .Unknown, 300},
-			{`{"check_delay": {"plugged_in": 0}}`, .Plugged_In, 0},
-			{`{"check_delay": {"plugged_in": 30}}`, .Battery, 300},
-			{`{"check_delay": {"battery": 300}}`, .Plugged_In, 150},
-			{`{"check_delay": {"battery": null}}`, .Battery, 300},
-			{`{"check_delay": {}}`, .Plugged_In, 150},
-			{`{"check_delay": {"plugged_in": 30, "battery": 9000}}`, .Plugged_In, 30},
-			{`{"check_delay": {"plugged_in": 30, "battery": 9000}}`, .Battery, 300},
+			{`{}`, nil},
+			{`{"check_delay": null}`, nil},
+			{`{"check_delay": 0}`, time.Duration(0)},
+			{`{"check_delay": 700}`, 700 * time.Millisecond},
+			{`{"check_delay": 9000}`, nil},
 		}) {
 		project: Project
 		open_project(t, &project, strings.concatenate({"\n=== ravenls.json\n", c.config, "\n"}))
 		defer close_project(&project)
-		pause := checking.typing_pause(project.settings, c.power)
-		testing.expectf(t, pause == time.Duration(c.expected) * time.Millisecond, "%s with %v: %v", c.config, c.power, pause)
+		testing.expectf(t, project.settings.check_delay == c.expected, "%s: %v", c.config, project.settings.check_delay)
 	}
 }
 
@@ -730,26 +711,3 @@ only_so_many_compiled_files_are_remembered :: proc(t: ^testing.T) {
 	testing.expect(t, knows_the_last)
 	testing.expect_value(t, last, workspace.Compiled_Name{true, true, true})
 }
-
-@(test)
-the_pause_follows_how_long_the_last_check_took :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	project: Project
-	open_project(t, &project, "\n=== main.odin\npackage game\n")
-	defer close_project(&project)
-	Case :: struct {
-		power:    machine.Power,
-		last_run: time.Duration,
-		expected: time.Duration,
-	}
-	for c in ([]Case {
-			{.Plugged_In, 400 * time.Millisecond, checking.PLUGGED_IN_PAUSE},
-			{.Plugged_In, 3 * time.Second, checking.PLUGGED_IN_PAUSE},
-			{.Battery, 400 * time.Millisecond, 800 * time.Millisecond},
-			{.Battery, 3 * time.Second, checking.LONGEST_TYPING_PAUSE},
-		}) {
-		pause := checking.typing_pause(project.settings, c.power, c.last_run)
-		testing.expectf(t, pause == c.expected, "%v after %v: %v", c.power, c.last_run, pause)
-	}
-}
-

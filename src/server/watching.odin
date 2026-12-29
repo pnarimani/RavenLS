@@ -95,7 +95,7 @@ read_machine :: proc(server: ^Server) -> machine.Reading {
 adopt_limits :: proc(server: ^Server, reading: machine.Reading) {
 	trace.zone("server: adopt limits")
 	limits := machine.limits_for(reading.total_memory, reading.pressure)
-	machine.update(&server.machine, limits, reading.power)
+	machine.update(&server.machine, limits)
 	watch := &server.watch
 	sync.guard(&watch.limits_change)
 	if limits == watch.limits {

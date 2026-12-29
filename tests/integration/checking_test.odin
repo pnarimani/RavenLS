@@ -274,19 +274,9 @@ shortest_time_to_a_check :: proc(t: ^testing.T, client: ^testkit.Client) -> time
 }
 
 @(test)
-the_compiler_waits_for_less_time_while_plugged_in :: proc(t: ^testing.T) {
-	reading := machine.Reading{32 << 30, .Plenty, .Plugged_In}
-	client := open_with_compiler(t, "exit 0", reader = simulate(&reading))
-	defer testkit.disconnect(client)
-	shortest := shortest_time_to_a_check(t, client)
-	testing.expectf(t, shortest >= checking.PLUGGED_IN_PAUSE && shortest < checking.TYPING_PAUSE, "a check starts after %v", shortest)
-}
-
-@(test)
-a_configured_delay_wins_over_the_power_and_changes_at_once :: proc(t: ^testing.T) {
+a_configured_delay_changes_at_once :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
-	reading := machine.Reading{32 << 30, .Plenty, .Plugged_In}
-	client := open_with_compiler(t, "exit 0", reader = simulate(&reading))
+	client := open_with_compiler(t, "exit 0")
 	defer testkit.disconnect(client)
 	config, _ := strings.replace(testkit.read_file(client.directory, "ravenls.json"), "{", "{\"check_delay\": 400, ", 1)
 	testkit.change_on_disk(client, "ravenls.json", config)
@@ -705,7 +695,7 @@ most_checks_at_once :: proc(t: ^testing.T, pressure: machine.Pressure) -> (most:
 	for i in 0 ..< 2 * compiler.MAX_PACKAGES_PER_CHECK {
 		fmt.sbprintf(&source, "=== a_%d/a.odin\npackage a_%d\n\nimport \"../lib\"\n", i, i)
 	}
-	reading := machine.Reading{32 << 30, pressure, .Battery}
+	reading := machine.Reading{32 << 30, pressure}
 	client := open_with_compiler(t, "exit 0", strings.to_string(source), reader = simulate(&reading))
 	defer testkit.disconnect(client)
 	expect_no_diagnostics(client, "package game\n")
@@ -917,4 +907,3 @@ package lib
 	}
 	testing.expectf(t, checked == 1, "b was checked %d times: %v", checked, testkit.compiler_runs(client)[before:])
 }
-

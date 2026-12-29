@@ -10,16 +10,9 @@ Pressure :: enum {
 	Critical,
 }
 
-Power :: enum {
-	Unknown,
-	Battery,
-	Plugged_In,
-}
-
 Reading :: struct {
 	total_memory: int,
 	pressure:     Pressure,
-	power:        Power,
 }
 
 Reader :: struct {
@@ -56,14 +49,12 @@ settle :: proc(settled: ^Settled, measured: Pressure, now: time.Tick) -> Pressur
 State :: struct {
 	mutex:   sync.Mutex,
 	limits:  Limits,
-	power:   Power,
 	account: Account,
 }
 
-update :: proc(state: ^State, limits: Limits, power: Power) {
+update :: proc(state: ^State, limits: Limits) {
 	sync.guard(&state.mutex)
 	state.limits = limits
-	state.power = power
 }
 
 limits_now :: proc(state: ^State) -> Limits {
@@ -72,12 +63,4 @@ limits_now :: proc(state: ^State) -> Limits {
 	}
 	sync.guard(&state.mutex)
 	return state.limits
-}
-
-power_now :: proc(state: ^State) -> Power {
-	if state == nil {
-		return .Unknown
-	}
-	sync.guard(&state.mutex)
-	return state.power
 }

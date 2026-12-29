@@ -106,19 +106,12 @@
 			"description": "Has no effect. Mistakes with coroutines are no longer looked for, so this can be removed."
 		},
 		"check_delay": {
-			"description": "Milliseconds between the last edit and the start of the compiler, which finds the errors: one number, or one for each source of power. Unless set, 50 while the computer is plugged in and 150 on battery.",
-			"oneOf": [
-				{"type": "integer", "minimum": 0, "maximum": 5000},
-				{
-					"type": "object",
-					"additionalProperties": false,
-					"properties": {
-						"plugged_in": {"type": "integer", "description": "The delay while the computer is plugged in or has no battery.", "minimum": 0, "maximum": 5000, "default": 50},
-						"battery": {"type": "integer", "description": "The delay on battery.", "minimum": 0, "maximum": 5000, "default": 150}
-					}
-				}
-			],
-			"examples": [100, {"plugged_in": 50, "battery": 150}]
+			"type": "integer",
+			"description": "Milliseconds between the last edit and the start of the compiler, which finds the errors. Unless set, 150.",
+			"minimum": 0,
+			"maximum": 5000,
+			"default": 150,
+			"examples": [100]
 		}
 	}
 }
