@@ -61,7 +61,7 @@ watch_machine :: proc(server: ^Server) {
 		if reading.pressure > before {
 			give_memory_back(server)
 		} else {
-			machine.balance(&server.machine.account)
+			machine.reclaim(&server.machine.account)
 		}
 		free_all(context.temp_allocator)
 	}
@@ -110,7 +110,7 @@ adopt_limits :: proc(server: ^Server, reading: machine.Reading) {
 @(private = "file")
 give_memory_back :: proc(server: ^Server) {
 	trace.zone("server: give memory back")
-	machine.balance(&server.machine.account)
+	machine.reclaim(&server.machine.account)
 	arenas.give_back_free(&server.trees)
 	arenas.give_back_free(&server.messages)
 	arenas.give_back_free(&server.indexes)

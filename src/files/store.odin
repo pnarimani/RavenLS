@@ -18,6 +18,9 @@ GROWTH_BETWEEN_SEARCHES :: 16
 
 MOST_FILE_ARENAS :: 24_000
 
+@(private = "file")
+CROWDING_PER_ARENA :: 64 << 10
+
 Pending :: struct {
 	path:      string,
 	by_client: bool,
@@ -35,6 +38,7 @@ Store :: struct {
 	mutex:      sync.Mutex,
 	budget:     int,
 	account:    ^machine.Account,
+	most_arenas: int,
 	loaded:     int,
 	full_until: int,
 	oldest:     ^Content,
@@ -48,6 +52,7 @@ Store :: struct {
 init_store :: proc(store: ^Store, pool: ^arenas.Pool, budget := DEFAULT_BUDGET, allocator := context.allocator) {
 	store.pool = pool
 	store.budget = budget
+	store.most_arenas = MOST_FILE_ARENAS
 	store.allocator = allocator
 	store.pending = make([dynamic]Pending, allocator)
 	store.aliases = make([dynamic]workspace.Root_Alias, allocator)
@@ -255,6 +260,7 @@ release_surplus :: proc(surplus: ^Surplus) {
 @(private = "file")
 keep_loaded :: proc(store: ^Store, found: ^Content, file: ^syntax.File) -> ^syntax.File {
 	kept := adopt_loaded(store, found, file)
+	note_crowding(store)
 	machine.balance(store.account)
 	return kept
 }
@@ -331,11 +337,23 @@ evict_excess :: proc(data: rawptr, excess: int) -> (freed: int) {
 			after = store.loaded
 		}
 		release_surplus(&surplus)
+		note_crowding(store)
 		freed += before - after
-		if surplus.count < len(surplus.files) {
+		if surplus.count < len(surplus.files) || freed >= excess && !is_crowded(store) {
 			return
 		}
 	}
+}
+
+@(private = "file")
+is_crowded :: proc(store: ^Store) -> bool {
+	return arenas.live_count(store.pool) > store.most_arenas
+}
+
+@(private = "file")
+note_crowding :: proc(store: ^Store) {
+	surplus := max(arenas.live_count(store.pool) - store.most_arenas, 0)
+	machine.set_crowding(store.account, surplus * CROWDING_PER_ARENA)
 }
 
 @(private = "file")
@@ -343,7 +361,7 @@ evict :: proc(store: ^Store, newest: ^Content, surplus: ^Surplus, bound: int) {
 	visited := 0
 	for surplus.count < len(surplus.files) {
 		is_over_budget := store.loaded > max(bound, store.full_until)
-		if !is_over_budget && arenas.live_count(store.pool) - surplus.count <= MOST_FILE_ARENAS {
+		if !is_over_budget && arenas.live_count(store.pool) - surplus.count <= store.most_arenas {
 			return
 		}
 		oldest := store.oldest

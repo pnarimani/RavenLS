@@ -248,6 +248,20 @@ forget_unused_packages :: proc(c: ^Program, budget: int) {
 }
 
 @(private)
+forget_oldest_packages :: proc(c: ^Program, excess: int) {
+	trace.zone("sema: forget oldest packages")
+	spread_use(c)
+	before := resolved_memory_of(c)
+	for {
+		usage := measure_packages(c)
+		if usage.oldest == nil || before - usage.resolved >= excess {
+			return
+		}
+		forget_package(c, usage.oldest)
+	}
+}
+
+@(private)
 make_room_while_visiting :: proc(c: ^Program) {
 	c.visited += 1
 	if c.visited % VISITS_BETWEEN_CHECKS == 0 {

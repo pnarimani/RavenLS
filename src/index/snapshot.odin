@@ -20,6 +20,7 @@ Snapshot :: struct {
 	parts:           []Part,
 	revision:        files.Revision,
 	reference_count: int,
+	memory:          int,
 	tables:          Tables,
 }
 
@@ -93,15 +94,11 @@ create_from_parts :: proc(pool: ^arenas.Pool, parts: []Part, revision: files.Rev
 	snapshot.arena = arena
 	snapshot.pool = pool
 	snapshot.reference_count = 1
-	return snapshot
-}
-
-memory_of :: proc(snapshot: ^Snapshot) -> (total: int) {
-	total = int(snapshot.arena.total_used)
+	snapshot.memory = int(virtual.arena_total_used(arena))
 	for part in snapshot.parts {
-		total += int(part.segment.arena.total_used)
+		snapshot.memory += int(virtual.arena_total_used(part.segment.arena))
 	}
-	return
+	return snapshot
 }
 
 retain :: proc(snapshot: ^Snapshot) -> ^Snapshot {

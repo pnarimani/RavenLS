@@ -141,8 +141,103 @@ files_that_were_held_are_given_back_by_a_later_balance :: proc(t: ^testing.T) {
 	machine.balance(&account)
 	held := machine.used_by(&account, .File)
 	syntax.release(file)
-	machine.balance(&account)
+	machine.reclaim(&account)
 
 	testing.expect(t, held > 0)
 	testing.expect_value(t, machine.used_by(&account, .File), 0)
+}
+
+@(private = "file")
+Stuck :: struct {
+	calls, largest: int,
+}
+
+@(private = "file")
+free_nothing :: proc(data: rawptr, excess: int) -> int {
+	stuck := (^Stuck)(data)
+	stuck.calls += 1
+	stuck.largest = max(stuck.largest, excess)
+	return 0
+}
+
+@(test)
+eviction_that_cannot_reach_the_budget_waits_for_more_memory_before_trying_again :: proc(t: ^testing.T) {
+	stuck: Stuck
+	account: machine.Account
+	account.evictors[.File] = {&stuck, free_nothing}
+	machine.set_budget(&account, 64 << 20)
+	machine.charge(&account, .File, 65 << 20)
+
+	machine.balance(&account)
+	machine.charge(&account, .File, 1 << 10)
+	machine.balance(&account)
+	testing.expect_value(t, stuck.calls, 1)
+
+	machine.charge(&account, .File, 32 << 20)
+	machine.balance(&account)
+	testing.expect_value(t, stuck.calls, 2)
+
+	machine.reclaim(&account)
+	testing.expect_value(t, stuck.calls, 3)
+}
+
+@(test)
+a_worker_takes_back_only_so_much_at_once :: proc(t: ^testing.T) {
+	stuck: Stuck
+	account: machine.Account
+	account.evictors[.File] = {&stuck, free_nothing}
+	machine.set_budget(&account, 1 << 20)
+	machine.charge(&account, .File, 1 << 30)
+
+	machine.balance(&account)
+
+	testing.expect_value(t, stuck.largest, machine.MOST_AT_ONCE)
+}
+
+@(test)
+an_index_larger_than_the_budget_leaves_the_caches_some_room :: proc(t: ^testing.T) {
+	stuck: Stuck
+	account: machine.Account
+	account.evictors[.File] = {&stuck, free_nothing}
+	machine.set_budget(&account, 64 << 20)
+	machine.charge(&account, .Index, 100 << 20)
+	machine.charge(&account, .File, 8 << 20)
+
+	machine.balance(&account)
+
+	testing.expect_value(t, stuck.calls, 0)
+}
+
+@(test)
+file_arenas_beyond_the_most_allowed_are_given_back_within_the_budget :: proc(t: ^testing.T) {
+	temporary, error := os.make_directory_temp("", "ravenls-account-*", context.temp_allocator)
+	testing.expect(t, error == nil)
+	directory := workspace.canonical_path(temporary, context.temp_allocator)
+	defer os.remove_all(directory)
+
+	pool: arenas.Pool
+	arenas.init(&pool, syntax.ARENA_LIMITS)
+	defer arenas.destroy(&pool)
+	store: files.Store
+	files.init_store(&store, &pool, 1 << 30)
+	defer files.destroy_store(&store)
+	store.most_arenas = 4
+	account: machine.Account
+	machine.set_budget(&account, 1 << 30)
+	files.charge_to(&store, &account)
+	root := files.create_root(&store)
+	defer files.release(root)
+
+	paths: [20]string
+	for &path, i in paths {
+		path = testkit.path_in(directory, fmt.tprintf("file_%d.odin", i), context.temp_allocator)
+		testing.expect(t, os.write_entire_file(path, "package game\n") == nil)
+	}
+	for path in paths {
+		file, result := files.read(root, path)
+		testing.expect_value(t, result, files.Read_Result.Ok)
+		syntax.release(file)
+	}
+
+	testing.expect(t, arenas.live_count(&pool) <= 5)
 }

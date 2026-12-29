@@ -507,8 +507,9 @@ rebuild_entry :: proc(board: ^Board, entry: ^Entry) {
 		arenas.release(&board.pool, entry.arena)
 	}
 	entry.arena = arena
-	machine.charge(board.account, .Board, int(arena.total_used) - entry.charged)
-	entry.charged = int(arena.total_used)
+	used := int(virtual.arena_total_used(arena))
+	machine.charge(board.account, .Board, used - entry.charged)
+	entry.charged = used
 }
 
 @(private = "file")

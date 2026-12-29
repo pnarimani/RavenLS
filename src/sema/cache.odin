@@ -231,7 +231,7 @@ evict_programs :: proc(data: rawptr, excess: int) -> (freed: int) {
 	}
 	if c := pop_idle(cache, nil); c != nil {
 		before := c.charged
-		forget_unused_packages(c, max(c.idle_memory - (excess - freed), 0))
+		forget_oldest_packages(c, excess - freed)
 		keep_idle(cache, c)
 		freed += before - c.charged
 	}

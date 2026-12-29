@@ -57,7 +57,7 @@ owner_of :: proc(server: ^Server) -> service.Owner {
 					index.release(state.index)
 				}
 				state.index = new_index
-				machine.set_used(&(^Server)(owner.server).machine.account, .Index, index.memory_of(new_index))
+				machine.set_used(&(^Server)(owner.server).machine.account, .Index, new_index.memory)
 				drop_view(state)
 				tell_index_changed((^Server)(owner.server))
 			},
