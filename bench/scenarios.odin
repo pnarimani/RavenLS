@@ -78,6 +78,7 @@ Samples :: struct {
 	stats: i64,
 	reads: i64,
 	lists: i64,
+	serving: i64,
 }
 
 measure :: proc(chosen: Workspace, scenario: Scenario) -> (result: Result) {
@@ -111,6 +112,7 @@ measure :: proc(chosen: Workspace, scenario: Scenario) -> (result: Result) {
 	result.stats_per_run = f64(samples.stats) / f64(result.runs)
 	result.reads_per_run = f64(samples.reads) / f64(result.runs)
 	result.lists_per_run = f64(samples.lists) / f64(result.runs)
+	result.serving_calls_per_run = f64(samples.serving) / f64(result.runs)
 	return
 }
 
@@ -124,6 +126,7 @@ take_counts :: proc(samples: ^Samples) {
 	samples.stats += trace.counted(.Stats)
 	samples.reads += trace.counted(.Reads)
 	samples.lists += trace.counted(.Lists)
+	samples.serving += trace.counted(.Calls_While_Serving)
 	samples.longest_turn = max(samples.longest_turn, trace.counted(.Longest_Owner_Turn))
 }
 

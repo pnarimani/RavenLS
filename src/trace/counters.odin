@@ -9,14 +9,33 @@ Counter :: enum {
 	Reads,
 	Lists,
 	Longest_Owner_Turn,
+	Calls_While_Serving,
 }
 
 @(private = "file")
 counters: [Counter]i64
 
+@(private = "file", thread_local)
+serving: int
+
 count :: #force_inline proc(counter: Counter) {
 	when COUNTS {
 		sync.atomic_add(&counters[counter], 1)
+		if serving > 0 {
+			sync.atomic_add(&counters[.Calls_While_Serving], 1)
+		}
+	}
+}
+
+begin_serving :: #force_inline proc() {
+	when COUNTS {
+		serving += 1
+	}
+}
+
+end_serving :: #force_inline proc() {
+	when COUNTS {
+		serving -= 1
 	}
 }
 
