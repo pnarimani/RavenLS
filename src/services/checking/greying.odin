@@ -32,17 +32,7 @@ Analysed :: struct {
 	file:       syntax.File_Id,
 	generation: int,
 	disk:       files.Revision,
-	parts:      Parts,
 }
-
-@(private)
-Part :: enum u8 {
-	Inactive_Code,
-	Coroutines,
-}
-
-@(private)
-Parts :: bit_set[Part;u8]
 
 @(private)
 Wanted :: struct {
@@ -51,32 +41,22 @@ Wanted :: struct {
 	sequence:  int,
 	was_typed: bool,
 	is_new:    bool,
-	parts:     Parts,
 }
 
 @(private)
 grey_open_files :: proc(checking: ^Checking, view: ^snapshot.View) {
-	want_open_files(checking, view, time.tick_now(), understood_parts(checking))
-}
-
-@(private)
-follow_coroutines :: proc(checking: ^Checking, view: ^snapshot.View) {
-	if view.settings.warns_about_coroutines {
-		want_open_files(checking, view, time.tick_add(time.tick_now(), GREYING_PAUSE), {.Coroutines})
+	if !can_show_grey(checking) {
+		return
 	}
-}
-
-@(private = "file")
-want_open_files :: proc(checking: ^Checking, view: ^snapshot.View, due: time.Tick, parts: Parts) {
 	sync.guard(&checking.mutex)
 	for file in view.open_files {
 		if !is_odin_code(file.path) {
 			continue
 		}
-		is_needed, is_new := note_analysed(checking, view, file, parts)
+		is_needed, is_new := note_analysed(checking, view, file)
 		if is_needed {
 			checking.greying.sequence += 1
-			want(checking, file.path, {snapshot.retain(view), due, checking.greying.sequence, false, is_new, parts})
+			want(checking, file.path, {snapshot.retain(view), time.tick_now(), checking.greying.sequence, false, is_new})
 		}
 	}
 	sync.signal(&checking.greying.arrived)
@@ -89,15 +69,12 @@ outdate_analyses :: proc(checking: ^Checking) {
 }
 
 @(private = "file")
-note_analysed :: proc(checking: ^Checking, view: ^snapshot.View, file: ^syntax.File, parts: Parts) -> (is_needed, is_new: bool) {
+note_analysed :: proc(checking: ^Checking, view: ^snapshot.View, file: ^syntax.File) -> (is_needed, is_new: bool) {
 	greying := &checking.greying
 	previous, is_known := greying.analysed[file.path]
-	analysed := Analysed{file.id, greying.generation, view.root.disk_revision, parts}
-	if is_known && previous.file == analysed.file && previous.generation == analysed.generation && previous.disk == analysed.disk {
-		if parts <= previous.parts {
-			return false, false
-		}
-		analysed.parts += previous.parts
+	analysed := Analysed{file.id, greying.generation, view.root.disk_revision}
+	if is_known && previous == analysed {
+		return false, false
 	}
 	if is_known {
 		greying.analysed[file.path] = analysed
@@ -109,21 +86,19 @@ note_analysed :: proc(checking: ^Checking, view: ^snapshot.View, file: ^syntax.F
 
 @(private)
 grey_typed_file :: proc(checking: ^Checking, view: ^snapshot.View, path: string) {
+	if !can_show_grey(checking) {
+		return
+	}
 	sync.guard(&checking.mutex)
 	checking.greying.sequence += 1
-	want(checking, path, {snapshot.retain(view), time.tick_add(time.tick_now(), GREYING_PAUSE), checking.greying.sequence, true, false, understood_parts(checking)})
+	want(checking, path, {snapshot.retain(view), time.tick_add(time.tick_now(), GREYING_PAUSE), checking.greying.sequence, true, false})
 	sync.signal(&checking.greying.arrived)
 }
 
 @(private = "file")
-understood_parts :: proc(checking: ^Checking) -> Parts {
+can_show_grey :: proc(checking: ^Checking) -> bool {
 	understood := checking.host.client.capabilities.text_document.publish_diagnostics.tag_support.value_set
-	return {.Inactive_Code, .Coroutines} if slice.contains(understood, lsp.Diagnostic_Tag.Unnecessary) else {.Coroutines}
-}
-
-@(private = "file")
-is_urgent :: proc(wanted: Wanted) -> bool {
-	return !wanted.was_typed && wanted.parts != {.Coroutines}
+	return slice.contains(understood, lsp.Diagnostic_Tag.Unnecessary)
 }
 
 @(private = "file")
@@ -140,12 +115,11 @@ want :: proc(checking: ^Checking, path: string, wanted: Wanted) {
 	} else {
 		snapshot.release(previous.view)
 	}
-	if (is_urgent(wanted) || is_urgent(previous)) && time.tick_diff(previous.due, wanted.due) > 0 {
+	if (!wanted.was_typed || !previous.was_typed) && time.tick_diff(previous.due, wanted.due) > 0 {
 		merged.due = previous.due
 	}
 	merged.was_typed ||= previous.was_typed
 	merged.is_new ||= previous.is_new
-	merged.parts += previous.parts
 	checking.greying.wanted[path] = merged
 }
 
@@ -156,14 +130,8 @@ run_greying :: proc(checking: ^Checking) {
 	trace.name_thread("greyer")
 	for {
 		path, wanted := next_to_grey(checking) or_break
-		view := wanted.view
-		if .Inactive_Code in wanted.parts {
-			grey_file(checking, wanted, path)
-		}
-		if .Coroutines in wanted.parts {
-			check_coroutines(checking, view, path)
-		}
-		snapshot.release(view)
+		grey_file(checking, wanted, path)
+		snapshot.release(wanted.view)
 		delete(path)
 		free_all(context.temp_allocator)
 	}
@@ -193,19 +161,6 @@ grey_file :: proc(checking: ^Checking, wanted: Wanted, path: string) {
 }
 
 @(private = "file")
-check_coroutines :: proc(checking: ^Checking, view: ^snapshot.View, path: string) {
-	trace.zone("checking: check coroutines", path)
-	result := begin_result(checking)
-	found: service.Coroutine_Problems
-	if view.settings.warns_about_coroutines {
-		found = service.coroutine_problems(checking.host, view, path, &checking.stop, allocator_of(result))
-	} else if file := snapshot.find_open_file(view, path); file != nil {
-		found.file = file.id
-	}
-	post_event(checking, {kind = .Followed, path = strings.clone(path, allocator_of(result)), result = result, coroutines = found})
-}
-
-@(private = "file")
 have_constants_changed :: proc(checking: ^Checking, file: ^syntax.File) -> bool {
 	constants := syntax.fingerprint_of(file, .Constants)
 	sync.guard(&checking.mutex)
@@ -232,7 +187,7 @@ grey_other_files :: proc(checking: ^Checking, edited: Wanted, path: string) {
 	sync.guard(&checking.mutex)
 	for file in edited.view.open_files {
 		if file.path != path && is_odin_code(file.path) {
-			want(checking, file.path, {snapshot.retain(edited.view), time.tick_now(), edited.sequence, false, false, {.Inactive_Code}})
+			want(checking, file.path, {snapshot.retain(edited.view), time.tick_now(), edited.sequence, false, false})
 		}
 	}
 }

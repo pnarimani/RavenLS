@@ -219,64 +219,6 @@ closing_a_document_ends_the_greying :: proc(t: ^testing.T) {
 	expect_published(&trial, "/game/main.odin: package game\n")
 }
 
-@(private = "file")
-warn :: proc(trial: ^Board_Trial, source: string, causes: []service.Coroutine_Cause = nil, file_id := Maybe(syntax.File_Id){}) {
-	context.allocator = context.temp_allocator
-	marked, problem := testkit.parse_markers(source)
-	testing.expect_value(trial.t, problem, "")
-	problems := make([dynamic]service.Coroutine_Problem)
-	for range in marked.ranges {
-		append(&problems, service.Coroutine_Problem{{range.start, range.end}, range.message, range.label == "hint", causes})
-	}
-	path := "/game/main.odin"
-	checking.warn_about_coroutines(&trial.board, path, {file_id.? or_else trial.current[path].id, problems[:]})
-}
-
-@(test)
-warnings_about_coroutines_move_with_the_code :: proc(t: ^testing.T) {
-	trial: Board_Trial
-	begin_board(&trial, t)
-	defer end_board(&trial)
-	type_version(&trial, 1, "package game\nrun :: proc() {\ndefer a()\nwait()\ny := 1\n}\n")
-	stale := trial.current["/game/main.odin"].id
-	warn(&trial, "package game\nrun :: proc() {\n<warning: skipped|defer a()|>\nwait()\n<hint: never pauses|y|> := 1\n}\n")
-	expect_published(&trial, "/game/main.odin version 1: package game\nrun :: proc() {\n<warning: skipped|defer a()|>\nwait()\n<hint: never pauses|y|> := 1\n}\n")
-	type_version(&trial, 2, "package game\n\nrun :: proc() {\ndefer a()\nwait()\ny := 1\n}\n")
-	expect_published(&trial)
-	warn(&trial, "package game\n\nrun :: proc() {\ndefer a()\nwait()\ny := 1\n}\n", file_id = stale)
-	expect_published(&trial)
-	warn(&trial, "package game\n\nrun :: proc() {\n<warning: skipped|defer a()|>\nwait()\n<hint: never pauses|y|> := 1\n}\n")
-	expect_published(&trial)
-	type_version(&trial, 3, "package game\n\nrun :: proc() {\ndefer b()\nwait()\ny := 1\n}\n")
-	checking.settle(&trial.board, trial.current["/game/main.odin"].id)
-	expect_published(&trial, "/game/main.odin version 3: package game\n\nrun :: proc() {\ndefer b()\nwait()\n<hint: never pauses|y|> := 1\n}\n")
-	checking.close_document(&trial.board, "/game/main.odin")
-	expect_published(&trial, "/game/main.odin: package game\n\nrun :: proc() {\ndefer b()\nwait()\ny := 1\n}\n")
-}
-
-@(test)
-the_place_of_the_pause_is_shown_with_the_warning :: proc(t: ^testing.T) {
-	trial: Board_Trial
-	begin_board(&trial, t)
-	defer end_board(&trial)
-	code := "package game\nrun :: proc() {\ndefer a()\nwait()\n}\n"
-	type_version(&trial, 1, code)
-	file := trial.current["/game/main.odin"]
-	at := strings.index(code, "wait()")
-	causes := []service.Coroutine_Cause{{{at, at + 6}, file.path, file.id, {uri = file.uri}, "can pause here"}}
-	warn(&trial, "package game\nrun :: proc() {\n<warning: skipped|defer a()|>\nwait()\n}\n", causes)
-	testing.expect_value(t, len(trial.published), 1)
-	related := trial.last.diagnostics[0].related_information
-	if testing.expect_value(t, len(related), 1) {
-		testing.expect_value(t, related[0].message, "can pause here")
-		testing.expect_value(t, related[0].location.range.start, lsp.Position{3, 0})
-	}
-	warn(&trial, "package game\nrun :: proc() {\n<warning: skipped|defer a()|>\nwait()\n}\n", causes)
-	testing.expect_value(t, len(trial.published), 1)
-	warn(&trial, "package game\nrun :: proc() {\n<warning: skipped|defer a()|>\nwait()\n}\n")
-	testing.expect_value(t, len(trial.published), 2)
-}
-
 @(test)
 syntax_errors_appear_before_the_compiler_ran :: proc(t: ^testing.T) {
 	trial: Board_Trial

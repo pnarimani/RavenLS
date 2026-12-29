@@ -1,7 +1,6 @@
 package server
 
 import "../cancellation"
-import "../coroutines"
 import "../index"
 import "../machine"
 import "../lsp"
@@ -10,11 +9,9 @@ import "../service"
 import "../snapshot"
 import "../syntax"
 import "../tasks"
-import "../text"
 import "../threads"
 import "../trace"
 import "base:runtime"
-import "core:strings"
 
 @(private)
 Running_Service :: struct {
@@ -39,7 +36,7 @@ init_host :: proc(server: ^Server) {
 		cache_directory = server.options.index_cache,
 		machine = &server.machine,
 		server = server,
-		procedures = {coroutine_problems = find_coroutine_problems, inactive_code = find_inactive_code, submit = submit_background_work, submit_urgent = submit_urgent_work, notify = notify_client, request = request_of_client, post_to_owner = post_call},
+		procedures = {inactive_code = find_inactive_code, submit = submit_background_work, submit_urgent = submit_urgent_work, notify = notify_client, request = request_of_client, post_to_owner = post_call},
 	}
 }
 
@@ -59,7 +56,6 @@ owner_of :: proc(server: ^Server) -> service.Owner {
 				state.index = new_index
 				machine.set_used(&(^Server)(owner.server).machine.account, .Index, new_index.memory)
 				drop_view(state)
-				tell_index_changed((^Server)(owner.server))
 			},
 		},
 	}
@@ -148,66 +144,6 @@ is_any_service_busy :: proc(server: ^Server) -> bool {
 		}
 	}
 	return false
-}
-
-@(private = "file")
-tell_index_changed :: proc(server: ^Server) {
-	owner := owner_of(server)
-	for running in server.services {
-		if running.index_changed != nil {
-			trace.zone("service: index changed", running.name)
-			running.index_changed(running.data, &owner)
-		}
-	}
-}
-
-@(private = "file")
-find_coroutine_problems :: proc(host: ^service.Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator: runtime.Allocator) -> (found: service.Coroutine_Problems) {
-	trace.zone("server: find coroutine problems", path)
-	server := (^Server)(host.server)
-	context.allocator = context.temp_allocator
-	files := snapshot.begin_files(view)
-	defer snapshot.end_files(&files)
-	file := snapshot.hold_file(&files, path)
-	if file == nil {
-		return
-	}
-	found.file = file.id
-	reach := coroutines.reach_of(view.index)
-	if len(reach.libraries) == 0 {
-		return
-	}
-	session := new(sema.Session)
-	session^ = sema.begin(&files, &server.semantics, stop)
-	defer sema.end(session)
-	findings := coroutines.find(session, file, reach)
-	if cancellation.is_cancelled(stop) {
-		return {}
-	}
-	found.problems = make([]service.Coroutine_Problem, len(findings), allocator)
-	for finding, i in findings {
-		problem := &found.problems[i]
-		problem^ = {
-			span    = {finding.start, finding.end},
-			message = strings.clone(finding.message, allocator),
-			is_hint = finding.is_hint,
-			causes  = make([]service.Coroutine_Cause, len(finding.causes), allocator),
-		}
-		for cause, k in finding.causes {
-			holder := snapshot.hold_file(&files, cause.path)
-			if holder == nil {
-				continue
-			}
-			problem.causes[k] = {
-				span     = {cause.start, cause.end},
-				path     = strings.clone(cause.path, allocator),
-				version  = holder.id,
-				location = {strings.clone(holder.uri, allocator), text.range_at(holder.text, holder.lines, cause.start, cause.end, host.client.encoding)},
-				message  = strings.clone(cause.message, allocator),
-			}
-		}
-	}
-	return
 }
 
 @(private = "file")

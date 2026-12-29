@@ -34,7 +34,6 @@ Client :: struct {
 	directory:    string,
 	documents:    map[string]Document,
 	diagnostics:  map[string]Published,
-	probes_warnings: bool,
 	encoding:     text.Encoding,
 	capabilities: lsp.Server_Capabilities,
 	last_id:      i64,

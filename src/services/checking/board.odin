@@ -64,7 +64,6 @@ Entry :: struct {
 	found:          Problem_List,
 	elsewhere:      Problem_List,
 	greyed:         Problem_List,
-	coroutines:     Problem_List,
 	is_unconfirmed: bool,
 	shows_problems: bool,
 	published:      u64,
@@ -103,7 +102,6 @@ show_document :: proc(board: ^Board, file: ^syntax.File) {
 		carry_over(&entry.found, previous.text, file.text)
 		carry_over(&entry.elsewhere, previous.text, file.text)
 		carry_over(&expected, previous.text, file.text)
-		carry_over(&entry.coroutines, previous.text, file.text)
 		stretch_over(&entry.greyed, previous.text, file.text)
 		move_related(board, previous, file)
 	}
@@ -130,7 +128,7 @@ close_document :: proc(board: ^Board, path: string) {
 			add_problem(&entry.found, problem)
 		}
 	}
-	entry.parsed, entry.greyed, entry.coroutines = {}, {}, {}
+	entry.parsed, entry.greyed = {}, {}
 	rebuild_entry(board, entry)
 	entry.is_open = false
 	entry.is_unconfirmed = false
@@ -162,46 +160,6 @@ grey_out :: proc(board: ^Board, path: string, inactive: service.Inactive_Code, m
 	if !is_unchanged {
 		publish_entry(board, entry)
 	}
-}
-
-warn_about_coroutines :: proc(board: ^Board, path: string, found: service.Coroutine_Problems) {
-	entry := board.entries[path]
-	if entry == nil || !entry.is_open || entry.file.id != found.file {
-		return
-	}
-	warned := begin_list()
-	for problem in found.problems {
-		related := make([dynamic]compiler.Related, context.temp_allocator)
-		for cause in problem.causes {
-			if cause.path != "" {
-				append(&related, compiler.Related{cause.path, cause.start, cause.end, cause.message, cause.location, cause.version, false})
-			}
-		}
-		severity := lsp.Diagnostic_Severity.Hint if problem.is_hint else .Warning
-		add_problem(&warned, {start = problem.start, end = problem.end, severity = severity, message = problem.message, related = related[:]})
-	}
-	is_unchanged := same_problems(warned[:], entry.coroutines[:]) && same_causes(warned[:], entry.coroutines[:])
-	entry.coroutines = warned
-	rebuild_entry(board, entry)
-	if !is_unchanged {
-		publish_entry(board, entry)
-	}
-}
-
-@(private = "file")
-same_causes :: proc(a, b: []compiler.Problem) -> bool {
-	for problem, i in a {
-		if len(problem.related) != len(b[i].related) {
-			return false
-		}
-		for related, k in problem.related {
-			other := b[i].related[k]
-			if related.path != other.path || related.start != other.start || related.end != other.end || related.message != other.message {
-				return false
-			}
-		}
-	}
-	return true
 }
 
 @(private = "file")
@@ -471,7 +429,6 @@ replace_file :: proc(entry: ^Entry, file: ^syntax.File) {
 move_to :: proc(entry: ^Entry, file: ^syntax.File) {
 	carry_over(&entry.found, entry.file.text, file.text)
 	carry_over(&entry.elsewhere, entry.file.text, file.text)
-	carry_over(&entry.coroutines, entry.file.text, file.text)
 	replace_file(entry, file)
 }
 
@@ -496,7 +453,7 @@ begin_list :: proc() -> Problem_List {
 rebuild_entry :: proc(board: ^Board, entry: ^Entry) {
 	arena := arenas.acquire(&board.pool)
 	allocator := virtual.arena_allocator(arena)
-	for list in ([]^Problem_List{&entry.parsed, &entry.found, &entry.elsewhere, &entry.greyed, &entry.coroutines}) {
+	for list in ([]^Problem_List{&entry.parsed, &entry.found, &entry.elsewhere, &entry.greyed}) {
 		copied := make(Problem_List, 0, len(list), allocator)
 		for problem in list {
 			add_problem(&copied, problem)
@@ -599,7 +556,7 @@ same_problems :: proc(a, b: []compiler.Problem) -> bool {
 move_related :: proc(board: ^Board, old, new: ^syntax.File) {
 	edits := edits_between(old.text, new.text)
 	for _, entry in board.entries {
-		for problems in ([][]compiler.Problem{entry.found[:], entry.elsewhere[:], entry.coroutines[:]}) {
+		for problems in ([][]compiler.Problem{entry.found[:], entry.elsewhere[:]}) {
 			for &problem in problems {
 				move_places(&problem, edits, old, new)
 			}
@@ -667,7 +624,6 @@ visible_problems :: proc(entry: ^Entry) -> []compiler.Problem {
 			append(&shown, problem)
 		}
 	}
-	append(&shown, ..entry.coroutines[:])
 	append(&shown, ..entry.greyed[:])
 	slice.stable_sort_by(shown[:], proc(a, b: compiler.Problem) -> bool {
 		return a.start < b.start

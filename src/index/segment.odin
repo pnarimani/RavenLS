@@ -50,7 +50,6 @@ File :: struct {
 	filter_length: u32,
 	is_active:     bool,
 	is_generic:    bool,
-	pauses:        bool,
 
 	redeclared: Names,
 }
@@ -147,7 +146,6 @@ create_segment :: proc(pool: ^arenas.Pool, drafts: []Draft) -> ^Segment {
 			filter_length = u32(len(draft.filter)),
 			is_active     = draft.is_active,
 			is_generic    = draft.is_generic,
-			pauses        = draft.pauses,
 			redeclared    = draft.redeclared,
 		}
 		append(&filters, ..draft.filter)

@@ -107,7 +107,6 @@ Package :: struct {
 	bodies:       map[^ast.Proc_Lit]^ast.Stmt,
 	body_memory:  syntax.Body_Memory,
 	methods:      map[string][dynamic]Method_Place,
-	notes:        map[Note_Key]rawptr,
 	knows_methods: bool,
 	last_used:    int,
 	sources:      []^syntax.File,
@@ -470,7 +469,6 @@ unload_package :: proc(c: ^Program, package_: ^Package) {
 	delete(package_.instances)
 	delete(package_.bodies)
 	delete(package_.methods)
-	delete(package_.notes)
 	arenas.release(c.pool, package_.arena)
 	package_^ = {
 		directory = package_.directory,
@@ -529,7 +527,6 @@ load_package :: proc(c: ^Program, package_: ^Package) {
 	package_.instances = make(map[^Symbol][dynamic]^Instance, c.heap)
 	package_.bodies = make(map[^ast.Proc_Lit]^ast.Stmt, c.heap)
 	package_.methods = make(map[string][dynamic]Method_Place, c.heap)
-	package_.notes = make(map[Note_Key]rawptr, c.heap)
 
 	trace.begin("sema: hold files")
 	files := make([dynamic]Package_File)
