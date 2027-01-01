@@ -30,6 +30,15 @@ is_collection_name :: proc(name: string) -> bool {
 	return strings.trim_space(name) == name
 }
 
+is_attribute_name :: proc(name: string) -> bool {
+	for character, i in name {
+		if character != '_' && !unicode.is_letter(character) && (i == 0 || !unicode.is_digit(character)) {
+			return false
+		}
+	}
+	return name != ""
+}
+
 locate_config :: proc(roots: []string, file_path: string, allocator := context.allocator) -> (config: Config_Location, ok: bool) {
 	if content, directory, found := read_config(roots, allocator); found {
 		return {join(directory, CONFIG_NAME, allocator), directory, string(content)}, true

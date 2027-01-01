@@ -37,6 +37,7 @@ Settings :: struct {
 	roots:                  []string,
 	odin_root:              string,
 	collections:            []Collection,
+	custom_attributes:      []string,
 	aliases:                []Root_Alias,
 	using configuration:    Configuration,
 	configurations:         []Configuration,
@@ -96,6 +97,7 @@ Compiled_Name :: struct {
 Config_File :: struct {
 	odin_root:             string,
 	collections:           map[string]string,
+	custom_attributes:     []string,
 	target:                string,
 	defines:               map[string]json.Value,
 	check_flags:           []string,
@@ -163,6 +165,7 @@ load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
 	}
 	settings.collections = list_collections(settings.odin_root, config_directory, config.collections, &aliases)
 	settings.aliases = aliases[:]
+	settings.custom_attributes = list_custom_attributes(config.custom_attributes, &problems)
 	settings.defines = list_defines(config.defines, &problems)
 	settings.check_flags = config.check_flags
 	set_up_configurations(settings, config.profiles, config.default_profile, &problems)
@@ -418,6 +421,19 @@ keep_drive :: proc(aliases: ^[dynamic]Root_Alias, folder: Root_Alias) {
 	if !strings.equal_fold(volume_of(folder.given), volume_of(folder.canonical)) {
 		append(aliases, folder)
 	}
+}
+
+@(private = "file")
+list_custom_attributes :: proc(configured: []string, problems: ^[dynamic]string) -> []string {
+	attributes := make([dynamic]string)
+	for name in configured {
+		if is_attribute_name(name) {
+			append(&attributes, name)
+		} else {
+			append(problems, fmt.aprintf("%s: %q in \"custom_attributes\" is not a name", CONFIG_NAME, name))
+		}
+	}
+	return attributes[:]
 }
 
 @(private = "file")

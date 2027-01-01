@@ -103,6 +103,9 @@ append_project_flags :: proc(command: ^[dynamic]string, settings: ^workspace.Set
 			append(command, strings.concatenate({"-collection:", collection.name, "=", collection.path}, allocator))
 		}
 	}
+	for attribute in settings.custom_attributes {
+		append(command, strings.concatenate({"-custom-attribute:", attribute}, allocator))
+	}
 	for define in configuration.defines {
 		append(command, strings.concatenate({"-define:", define.name, "=", define.value}, allocator))
 	}

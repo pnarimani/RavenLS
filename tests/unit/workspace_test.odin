@@ -100,6 +100,35 @@ package main
 }
 
 @(test)
+custom_attributes_are_read_for_every_profile :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project: Project
+	open_project(t, &project, "\n=== ravenls.json\n{\"custom_attributes\": [\"serialized\", \"_hot2\", \"größe\"], \"profiles\": {\"game\": {}}, \"default_profile\": \"game\"}\n")
+	defer close_project(&project)
+
+	settings := project.settings
+	testing.expectf(t, len(settings.problems) == 0, "%q", settings.problems)
+	for i in 0 ..< len(settings.configurations) {
+		variant := workspace.settings_of_configuration(settings, i)
+		testing.expect(t, slice.equal(variant.custom_attributes, []string{"serialized", "_hot2", "größe"}))
+	}
+}
+
+@(test)
+a_custom_attribute_that_is_not_a_name_is_left_out :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	for name in ([]string{"", "1st", "a-b", "a,b", "a b", "@(hot)"}) {
+		project: Project
+		open_project(t, &project, strings.concatenate({"\n=== ravenls.json\n{\"custom_attributes\": [\"", name, "\", \"hot\"]}\n"}))
+		defer close_project(&project)
+		settings := project.settings
+		expected := fmt.tprintf(`%q in "custom_attributes" is not a name`, name)
+		testing.expectf(t, len(settings.problems) == 1 && strings.contains(settings.problems[0], expected), "%q: got %q", name, settings.problems)
+		testing.expectf(t, slice.equal(settings.custom_attributes, []string{"hot"}), "%q: got %q", name, settings.custom_attributes)
+	}
+}
+
+@(test)
 imports_without_a_collection_are_relative_to_their_file :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	project: Project
