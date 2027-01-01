@@ -55,7 +55,7 @@ scan :: proc(walk: ^Walk, directory: string) {
 	}
 }
 
-gather :: proc(walk: ^Walk, root: ^Root, paths: []string, rewritten: []bool = nil) -> (found: []string) {
+gather :: proc(walk: ^Walk, root: ^Root, paths: []string, rewritten: []bool = nil, lost: []bool = nil) -> (found: []string) {
 	trace.zone("files: gather changes")
 	canonical := make(map[string]string, context.temp_allocator)
 	parents := make(map[string]bool, context.temp_allocator)
@@ -63,13 +63,16 @@ gather :: proc(walk: ^Walk, root: ^Root, paths: []string, rewritten: []bool = ni
 	for given, i in paths {
 		path := workspace.canonical_path_of_change(&canonical, given, context.temp_allocator)
 		found[i] = strings.clone(path, walk.facts.allocator)
+		if i < len(lost) && lost[i] {
+			verify_below(walk, root, path)
+		}
 		parent := workspace.directory_of(path)
 		trace.count(.Stats)
 		if workspace.is_folder(path) {
 			if is_tracked(walk, root, parent) {
 				scan_unless_skipped(walk, path)
 			} else if listing(root, path) != nil || is_in_roots(walk, path) {
-				list(walk, path)
+				list_and_scan_new(walk, root, path)
 			}
 		} else if listing(root, path) != nil {
 			note_removed(walk, path)
@@ -226,6 +229,18 @@ verify :: proc(walk: ^Walk, root: ^Root, includes_libraries := true, helpers: ^t
 	}
 	tasks.spread(helpers, len(check.parts), &check, verify_part)
 	merge_parts(&check)
+}
+
+@(private = "file")
+verify_below :: proc(walk: ^Walk, root: ^Root, path: string) {
+	trace.zone("files: verify below", path)
+	below := make([dynamic]string, context.temp_allocator)
+	for directory in listed_directories(root, context.temp_allocator) {
+		if workspace.is_inside(directory, path) {
+			append(&below, directory)
+		}
+	}
+	verify_each(walk, root, below[:], true)
 }
 
 @(private = "file")

@@ -616,3 +616,44 @@ a_folder_listed_for_a_request_is_told_as_changed_only_once :: proc(t: ^testing.T
 		files.release(again)
 	}
 }
+
+@(private = "file")
+expect_changes_below_the_root :: proc(t: ^testing.T, was_lost: bool, expected: []string, loc := #caller_location) {
+	disk: Disk
+	begin_disk(t, &disk, {"a/one.odin", "a/inner/two.odin", "b/three.odin", "c/four.odin"})
+	defer end_disk(&disk)
+	before := files.scan_now(&disk.store, {disk.directory})
+	defer files.release(before)
+
+	write_in(t, &disk, "a/inner/two.odin", "package changed\n\nx :: 12345\n")
+	write_in(t, &disk, "fresh/deep/new.odin", "package fresh\n")
+	write_in(t, &disk, "a/inner/late/new.odin", "package late\n")
+	testing.expect_value(t, os.remove(in_disk(&disk, "b/three.odin")), nil)
+	testing.expect_value(t, os.remove_all(in_disk(&disk, "c")), nil)
+
+	walk: files.Walk
+	files.init_walk(&walk, {disk.directory}, allocator = context.temp_allocator)
+	files.gather(&walk, before, {disk.directory}, lost = {was_lost})
+	after, changed := files.apply(before, walk.facts[:], allocator = context.temp_allocator)
+	if after != nil {
+		files.release(after)
+	}
+	found := make([dynamic]string, context.temp_allocator)
+	for path in changed {
+		if strings.has_suffix(path, ".odin") {
+			append(&found, testkit.slashed(strings.trim_prefix(path, disk.directory)))
+		}
+	}
+	slice.sort(found[:])
+	expect_lines(t, found[:], expected, loc)
+}
+
+@(test)
+lost_events_are_looked_for_in_every_folder_below :: proc(t: ^testing.T) {
+	expect_changes_below_the_root(t, true, {"/a/inner/late/new.odin", "/a/inner/two.odin", "/b/three.odin", "/c/four.odin", "/fresh/deep/new.odin"})
+}
+
+@(test)
+a_report_of_the_root_finds_the_folders_that_are_new_in_it :: proc(t: ^testing.T) {
+	expect_changes_below_the_root(t, false, {"/c/four.odin", "/fresh/deep/new.odin"})
+}
