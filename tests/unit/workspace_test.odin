@@ -103,7 +103,7 @@ package main
 custom_attributes_are_read_for_every_profile :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	project: Project
-	open_project(t, &project, "\n=== ravenls.json\n{\"custom_attributes\": [\"serialized\", \"_hot2\", \"größe\"], \"profiles\": {\"game\": {}}, \"default_profile\": \"game\"}\n")
+	open_project(t, &project, "\n=== ravenls.json5\n{\"custom_attributes\": [\"serialized\", \"_hot2\", \"größe\"], \"profiles\": {\"game\": {}}, \"default_profile\": \"game\"}\n")
 	defer close_project(&project)
 
 	settings := project.settings
@@ -119,7 +119,7 @@ a_custom_attribute_that_is_not_a_name_is_left_out :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	for name in ([]string{"", "1st", "a-b", "a,b", "a b", "@(hot)"}) {
 		project: Project
-		open_project(t, &project, strings.concatenate({"\n=== ravenls.json\n{\"custom_attributes\": [\"", name, "\", \"hot\"]}\n"}))
+		open_project(t, &project, strings.concatenate({"\n=== ravenls.json5\n{\"custom_attributes\": [\"", name, "\", \"hot\"]}\n"}))
 		defer close_project(&project)
 		settings := project.settings
 		expected := fmt.tprintf(`%q in "custom_attributes" is not a name`, name)

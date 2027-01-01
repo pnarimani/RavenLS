@@ -31,7 +31,7 @@ main :: proc() {}
  State :: struct {}
 
  main :: proc() {}
-=== ravenls.json
+=== ravenls.json5
 +{
 +	"custom_attributes": ["serialized"]
 +}
