@@ -14,3 +14,4 @@ One account bounds the memory that outlives a request. Its budget follows the co
 | Semantic token results | The last 16 |
 | Free arenas kept for reuse | A few in each pool; the file pool keeps at most four of up to 64 MiB each, less when memory is scarce |
 | File listings, index bookkeeping, checker graph, settings | The size of the workspace |
+| Disk watcher buffers on Windows | Two of 64 KiB for each workspace root and collection |
