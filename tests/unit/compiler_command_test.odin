@@ -53,6 +53,15 @@ the_configuration_reaches_the_compiler :: proc(t: ^testing.T) {
 }
 
 @(test)
+custom_attributes_reach_the_compiler_once :: proc(t: ^testing.T) {
+	settings := workspace.Settings {
+		custom_attributes = {"serialized", "hot"},
+		check_flags = {"-custom-attribute:hot", "-custom-attribute:cold"},
+	}
+	expect_command(t, settings, {packages = {"/game"}}, "/odin/odin check /game -json-errors -no-entry-point -max-error-count:1000 -custom-attribute:serialized -custom-attribute:hot -custom-attribute:cold", {.Json_Errors})
+}
+
+@(test)
 flags_that_would_break_the_report_are_left_out :: proc(t: ^testing.T) {
 	settings := workspace.Settings {
 		check_flags = {"-help", "-json-errors", "-overlay:mine.json", "-no-entry-point", "-file", "-workspace", "-target:linux_amd64", "-error-pos-style:unix", "-show-timings", "-export-timings:json", "-collection:core=/mine", "-vet", "-vet", "-max-error-count:5"},

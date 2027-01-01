@@ -2,6 +2,7 @@ package workspace
 
 import "core:encoding/json"
 import "core:fmt"
+import "core:slice"
 import "core:strings"
 
 Config_Edit :: enum {
@@ -17,6 +18,9 @@ EMPTY_CONFIG :: "{\n}\n"
 COLLECTIONS :: "collections"
 
 @(private = "file")
+CUSTOM_ATTRIBUTES :: "custom_attributes"
+
+@(private = "file")
 Object :: struct {
 	open, close:    int,
 	last_key:       int,
@@ -28,6 +32,7 @@ Object :: struct {
 Value :: struct {
 	start, end: int,
 	object:     Maybe(Object),
+	list:       Maybe(Object),
 }
 
 @(private = "file")
@@ -45,7 +50,7 @@ add_collection :: proc(content: string, name, path: string, allocator := context
 	if name in config.collections {
 		return "", .Present
 	}
-	top, collections, is_object := find_collections(content)
+	top, collections, is_object := find_member(content, COLLECTIONS)
 	if !is_object {
 		return "", .Unreadable
 	}
@@ -64,6 +69,40 @@ add_collection :: proc(content: string, name, path: string, allocator := context
 	edited = apply(content, edits, allocator)
 	written, is_still_readable := parse_config(transmute([]byte)edited, &problems)
 	if !is_still_readable || written.collections[name] != path {
+		delete(edited, allocator)
+		return "", .Unwritable
+	}
+	return edited, .Added
+}
+
+add_custom_attribute :: proc(content: string, name: string, allocator := context.allocator) -> (edited: string, outcome: Config_Edit) {
+	problems := make([dynamic]string, context.temp_allocator)
+	config, is_readable := parse_config(transmute([]byte)content, &problems)
+	if !is_readable {
+		return "", .Unreadable
+	}
+	if slice.contains(config.custom_attributes, name) {
+		return "", .Present
+	}
+	top, attributes, is_object := find_member(content, CUSTOM_ATTRIBUTES)
+	if !is_object {
+		return "", .Unreadable
+	}
+	member := quoted(name)
+	wrapped := fmt.tprintf("[%s]", member)
+	value, has_attributes := attributes.?
+	edits: [2]Edit
+	switch {
+	case !has_attributes:
+		edits = insert_member(content, top, fmt.tprintf("%s: %s", quoted(CUSTOM_ATTRIBUTES), wrapped))
+	case value.list == nil:
+		edits[0] = {value.start, value.end, wrapped}
+	case:
+		edits = insert_member(content, value.list.?, member)
+	}
+	edited = apply(content, edits, allocator)
+	written, is_still_readable := parse_config(transmute([]byte)edited, &problems)
+	if !is_still_readable || !slice.contains(written.custom_attributes, name) {
 		delete(edited, allocator)
 		return "", .Unwritable
 	}
@@ -93,7 +132,7 @@ apply :: proc(content: string, edits: [2]Edit, allocator := context.allocator) -
 }
 
 @(private = "file")
-find_collections :: proc(content: string) -> (top: Object, collections: Maybe(Value), ok: bool) {
+find_member :: proc(content: string, name: string) -> (top: Object, member: Maybe(Value), ok: bool) {
 	tokens := json.make_tokenizer(content, .JSON5)
 	opening := next_token(&tokens)
 	if opening.kind != .Open_Brace {
@@ -104,18 +143,18 @@ find_collections :: proc(content: string) -> (top: Object, collections: Maybe(Va
 		key := next_token(&tokens)
 		if key.kind == .Close_Brace {
 			top.close = key.offset
-			return top, collections, true
+			return top, member, true
 		}
 		next_token(&tokens)
 		value := read_value(&tokens)
-		if key_text(key) == COLLECTIONS {
-			collections = value
+		if key_text(key) == name {
+			member = value
 		}
 		top.last_key, top.end_of_values, top.trailing_comma = key.offset, value.end, -1
 		separator := next_token(&tokens)
 		if separator.kind != .Comma {
 			top.close = separator.offset
-			return top, collections, separator.kind == .Close_Brace
+			return top, member, separator.kind == .Close_Brace
 		}
 		top.trailing_comma = separator.offset
 	}
@@ -145,14 +184,16 @@ read_value :: proc(tokens: ^json.Tokenizer) -> (value: Value) {
 		if depth == 0 {
 			object.close = inner.offset
 			value.end = inner.offset + len(inner.text)
+			if previous.kind == .Comma {
+				object.trailing_comma = previous.offset
+				object.end_of_values = before_previous.offset + len(before_previous.text)
+			} else {
+				object.end_of_values = previous.offset + len(previous.text)
+			}
 			if token.kind == .Open_Brace {
-				if previous.kind == .Comma {
-					object.trailing_comma = previous.offset
-					object.end_of_values = before_previous.offset + len(before_previous.text)
-				} else {
-					object.end_of_values = previous.offset + len(previous.text)
-				}
 				value.object = object
+			} else {
+				value.list = object
 			}
 			return
 		}

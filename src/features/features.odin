@@ -1,6 +1,7 @@
 package features
 
 import "../request"
+import "attributes"
 import "build_profiles"
 import "collections"
 import "completion"
@@ -29,6 +30,7 @@ import "variables"
 import "workspace_symbols"
 
 ALL := []request.Feature{
+	attributes.FEATURE,
 	build_profiles.FEATURE,
 	collections.FEATURE,
 	completion.FEATURE,
