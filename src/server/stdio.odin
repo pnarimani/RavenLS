@@ -15,14 +15,16 @@ run_stdio :: proc(features: []request.Feature, services: []service.Service) -> (
 	worker_count := clamp(os.get_processor_core_count(), 2, 16)
 	end_on_signals()
 	output: Standard_Output
-	server := start({features, services, worker_count, {&output, write_frame}, machine.THIS, true, index_cache()})
+	cache := index_cache()
+	defer delete(cache)
+	server := start({features, services, worker_count, {&output, write_frame}, machine.THIS, true, cache})
 	output.server = server
 	return serve(server, standard_input())
 }
 
 @(private = "file")
 index_cache :: proc() -> string {
-	directory, error := os.user_cache_dir(context.allocator)
+	directory, error := os.user_cache_dir(context.temp_allocator)
 	if error != nil {
 		return ""
 	}
