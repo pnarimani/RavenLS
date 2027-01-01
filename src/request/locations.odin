@@ -7,7 +7,7 @@ Location_Answer :: struct {
 	ctx:       ^Context,
 	locations: [dynamic]lsp.Location,
 	token:     lsp.Request_Id,
-	file:      ^syntax.File,
+	file:      syntax.File_Id,
 	has_sent:  bool,
 }
 
@@ -24,10 +24,10 @@ send_part :: proc(answer: ^Location_Answer) {
 }
 
 add_to_answer :: proc(answer: ^Location_Answer, file: ^syntax.File, start, end: int) {
-	if file != answer.file && (!answer.has_sent || len(answer.locations) >= LOCATIONS_PER_PART) {
+	if file.id != answer.file && (!answer.has_sent || len(answer.locations) >= LOCATIONS_PER_PART) {
 		send_part(answer)
 	}
-	answer.file = file
+	answer.file = file.id
 	append(&answer.locations, location_of(answer.ctx, file, start, end))
 }
 

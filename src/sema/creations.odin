@@ -33,13 +33,17 @@ struct_named :: proc(type: ^Type) -> (declared: ^Symbol, ok: bool) {
 
 @(private = "file")
 Creation_Search :: struct {
-	c:     ^Program,
-	file:  ^Package_File,
-	found: [dynamic]Creation,
+	c:       ^Program,
+	file:    ^Package_File,
+	offsets: []int,
+	found:   [dynamic]Creation,
 }
 
-creations_in :: proc(session: ^Session, file: ^syntax.File, allocator := context.allocator) -> []Creation {
+creations_in :: proc(session: ^Session, file: ^syntax.File, offsets: []int, allocator := context.allocator) -> []Creation {
 	trace.zone("sema: creations in file", file.path)
+	if len(offsets) == 0 {
+		return nil
+	}
 	c := program_of(session)
 	c.is_aborted = false
 	c.is_too_deep = false
@@ -49,9 +53,9 @@ creations_in :: proc(session: ^Session, file: ^syntax.File, allocator := context
 		return nil
 	}
 	c.owner = in_program.package_
-	visit := Visit{c = c, span = EVERYTHING}
+	visit := Visit{c = c, span = {0, offsets[len(offsets) - 1]}, offsets = offsets}
 	visit_declarations(&visit, in_program, syntax.tree(file).decls[:])
-	search := Creation_Search{c, in_program, make([dynamic]Creation, allocator)}
+	search := Creation_Search{c, in_program, offsets, make([dynamic]Creation, allocator)}
 	visitor := ast.Visitor{visit_creation, &search}
 	for declaration in syntax.tree(file).decls {
 		syntax.walk_with_bodies(&visitor, file, declaration, bodies_of(in_program.package_))
@@ -65,6 +69,10 @@ visit_creation :: proc(visitor: ^ast.Visitor, node: ^ast.Node) -> ^ast.Visitor {
 		return nil
 	}
 	search := (^Creation_Search)(visitor.data)
+	start, end := syntax.extent_of(node)
+	if !is_any_within(search.offsets, start, end) {
+		return nil
+	}
 	#partial switch creating in node.derived {
 	case ^ast.Foreign_Block_Decl:
 		return nil

@@ -229,3 +229,94 @@ implementations_see_unsaved_edits :: proc(t: ^testing.T) {
 `)
 	testkit.expect_implementations(client, AFTER_THE_EDIT)
 }
+
+@(test)
+implementations_follow_aliases_into_files_that_never_name_the_struct :: proc(t: ^testing.T) {
+	testkit.expect_implementations(t, `
+=== main.odin
+package game
+
+main :: proc() {
+	<impl|hero|>: Hero
+	<impl|boss|>: Boss
+	take(// the default
+		<impl|{|>},
+	)
+}
+=== types.odin
+package game
+
+Pla<|>yer :: struct {}
+Hero :: Player
+Boss :: Hero
+
+take :: proc(player: Player) {}
+`)
+}
+
+@(test)
+implementations_include_a_named_result_that_comes_first_in_its_file :: proc(t: ^testing.T) {
+	testkit.expect_implementations(t, `
+=== main.odin
+package game
+
+make_one :: proc() -> (<impl|player|>: Player) { return }
+=== types.odin
+package game
+
+Pla<|>yer :: struct {}
+`)
+}
+
+@(test)
+implementations_include_literals_after_else_case_and_cast :: proc(t: ^testing.T) {
+	testkit.expect_implementations(t, `
+=== main.odin
+package game
+
+main :: proc(ready: bool, other: Player) {
+	first: Player = other if ready else <impl|{|>}
+	switch other {
+	case <impl|{|>lives = 1}:
+	}
+	second := cast(Player)<impl|{|>lives = 2}
+}
+=== types.odin
+package game
+
+Pla<|>yer :: struct { lives: int }
+`)
+}
+
+@(test)
+implementations_follow_aliases_of_a_local_struct :: proc(t: ^testing.T) {
+	testkit.expect_implementations(t, `
+package game
+
+main :: proc() {
+	Pa<|>ir :: struct { a: int }
+	Two :: Pair
+	<impl|first|>: Two
+	second := <impl|Two|>{}
+}
+`)
+}
+
+@(test)
+implementations_of_a_struct_for_another_system_reach_conditional_code :: proc(t: ^testing.T) {
+	testkit.expect_implementations(t, `
+=== main.odin
+package game
+
+main :: proc() {
+	when ODIN_OS == .Windows {
+		<impl|window|>: Window
+		other := <impl|Window|>{}
+	}
+}
+=== window_windows.odin
+package game
+
+Win<|>dow :: struct {}
+`)
+}
