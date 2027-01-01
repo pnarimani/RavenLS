@@ -4,7 +4,6 @@ import "../../lsp"
 import "../../request"
 import "../../syntax"
 import "../../workspace"
-import "core:encoding/json"
 import "core:fmt"
 import "core:odin/ast"
 import "core:odin/tokenizer"
@@ -13,7 +12,7 @@ import "core:strings"
 
 @(private)
 offer_collections :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> []lsp.Code_Action {
-	if !request.is_code_action_wanted(lsp.QUICK_FIX, params.ctx.only) || !can_run_commands(ctx.client) || ctx.view.index == nil {
+	if !request.is_code_action_wanted(lsp.QUICK_FIX, params.ctx.only) || !request.can_run_commands(ctx.client) || ctx.view.index == nil {
 		return nil
 	}
 	start, end := request.offset_at(ctx, params.range.start), request.offset_at(ctx, params.range.end)
@@ -78,12 +77,6 @@ add_libraries :: proc(uses: ^[dynamic]Use, statement: ^ast.Stmt) {
 }
 
 @(private = "file")
-can_run_commands :: proc(client: ^lsp.Client) -> bool {
-	capabilities := client.capabilities
-	return capabilities.workspace.execute_command != nil || capabilities.text_document.code_action.literal_support != nil
-}
-
-@(private = "file")
 split_import :: proc(path: string) -> (name, inside: string, ok: bool) {
 	colon := strings.index_byte(path, ':')
 	if colon < 0 {
@@ -118,15 +111,7 @@ add_actions :: proc(ctx: ^request.Context, actions: ^[dynamic]lsp.Code_Action, n
 			kind         = lsp.QUICK_FIX,
 			diagnostics  = solved,
 			is_preferred = len(folders) == 1 && folder.has_target,
-			command      = lsp.Command{title, COMMAND, arguments_of({{ctx.file.uri}, name, folder.path})},
+			command      = lsp.Command{title, COMMAND, request.command_arguments(Addition{{ctx.file.uri}, name, folder.path})},
 		})
 	}
-}
-
-@(private = "file")
-arguments_of :: proc(addition: Addition) -> []json.Value {
-	encoded, _ := json.marshal(addition, allocator = context.temp_allocator)
-	arguments := make([]json.Value, 1)
-	arguments[0], _ = json.parse(encoded)
-	return arguments
 }
