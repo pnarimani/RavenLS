@@ -2,6 +2,7 @@
 package unit_tests
 
 import "../../src/arenas"
+import "../../src/files"
 import "../../src/lsp"
 import "../../src/syntax"
 import "../../src/workspace"
@@ -18,10 +19,10 @@ files_below_a_replaced_folder_keep_the_name_the_editor_gave_it :: proc(t: ^testi
 	pool: arenas.Pool
 	arenas.init(&pool, syntax.ARENA_LIMITS)
 	defer arenas.destroy(&pool)
-	sources: workspace.Sources
-	workspace.init_sources(&sources, &pool)
-	defer workspace.destroy_sources(&sources)
-	workspace.use_aliases(&sources, {{`P:\`, `C:\real\game`}, {`C:\link`, `E:\`}})
+	store: files.Store
+	files.init_store(&store, &pool)
+	defer files.destroy_store(&store)
+	files.use_aliases(&store, {{`P:\`, `C:\real\game`}, {`C:\link`, `E:\`}})
 	for c in ([][2]string{
 		{`C:\real\game\main.odin`, "file:///P%3A/main.odin"},
 		{`C:\real\game\ui\ui.odin`, "file:///P%3A/ui/ui.odin"},
@@ -30,7 +31,7 @@ files_below_a_replaced_folder_keep_the_name_the_editor_gave_it :: proc(t: ^testi
 		{`E:\main.odin`, "file:///C%3A/link/main.odin"},
 		{`E:\`, "file:///C%3A/link"},
 	}) {
-		testing.expect_value(t, workspace.uri_in_editor(&sources, c[0]), c[1])
+		testing.expect_value(t, files.uri_in_editor(&store, c[0]), c[1])
 	}
 	settings := workspace.Settings{}
 	settings.roots = {`C:\real\game`, `E:\`}
@@ -42,7 +43,7 @@ files_below_a_replaced_folder_keep_the_name_the_editor_gave_it :: proc(t: ^testi
 	}) {
 		file := syntax.create(&pool, `F:\elsewhere\main.odin`, 1, "package main\n", c[0])
 		defer syntax.release(file)
-		testing.expect_value(t, workspace.directory_in_editor(&sources, &settings, file), c[1])
+		testing.expect_value(t, files.directory_in_editor(&store, &settings, file), c[1])
 	}
 }
 
