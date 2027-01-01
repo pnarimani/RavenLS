@@ -4,7 +4,7 @@ RavenLS reads `ravenls.json` from the folder that you open in the editor. The fi
 
 ## Sample
 
-This contains every setting. Copy only what you need: `odin_root`, `collections`, `target`, `defines`, `check_flags`, `exclude`, `profiles` and `default_profile` are examples (see [Building and debugging](#building-and-debugging-in-vs-code) for more), and the rest are the defaults.
+This contains every setting. Copy only what you need: `odin_root`, `collections`, `target`, `defines`, `check_flags`, `custom_attributes`, `exclude`, `profiles` and `default_profile` are examples (see [Building and debugging](#building-and-debugging-in-vs-code) for more), and the rest are the defaults.
 
 ```json5
 {
@@ -20,6 +20,7 @@ This contains every setting. Copy only what you need: `odin_root`, `collections`
 		"BUILD_NAME": "nightly"
 	},
 	"check_flags": ["-vet", "-strict-style"],
+	"custom_attributes": ["serialized"],
 	"exclude": ["build", "vendored/old"],
 	"profiles": {
 		"game": {"target": "windows_amd64"},
@@ -66,9 +67,10 @@ This contains every setting. Copy only what you need: `odin_root`, `collections`
 | `target` | The platform to read and check the code for, as in `odin build -target` | Your computer's |
 | `defines` | Values for `#config`: numbers, booleans or strings | The defaults in the code |
 | `check_flags` | More flags for `odin check`, which finds the errors. Some, such as `-debug`, also decide which `when` branches count | None. At most 1,000 errors are shown, which `-max-error-count:<n>` changes |
+| `custom_attributes` | Attributes of your own, such as `serialized` for `@(serialized)`, which the compiler would otherwise report as unknown | None |
 | `exclude` | Folders to leave out of the index and of the search for affected packages. A name such as `build` matches every folder with that name, a path such as `vendored/old` only that one. Hidden folders are always left out | None |
 
-You rarely have to write `collections` by hand: if an import names an unknown collection and your workspace has a folder with that name, a quick fix adds it.
+You rarely have to write `collections` by hand: if an import names an unknown collection and your workspace has a folder with that name, a quick fix adds it. The same goes for `custom_attributes`: a quick fix on an unknown attribute adds it.
 
 Flags that would change what is checked or how it is reported are ignored with a message: `-help`, `-json-errors`, `-overlay`, `-no-entry-point`, `-file`, `-workspace`, `-target`, `-error-pos-style`, `-show-*`, `-export-*`, and `-collection` for `base`, `core` and `vendor`. Use `target` instead of `-target`.
 

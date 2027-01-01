@@ -28,6 +28,12 @@
 			"additionalProperties": {"type": ["string", "number", "boolean"]},
 			"examples": [{"ENABLE_LOGGING": true}]
 		},
+		"custom_attributes": {
+			"type": "array",
+			"description": "Attributes of your own, such as serialized for @(serialized), which the compiler would otherwise report as unknown.",
+			"items": {"type": "string"},
+			"examples": [["serialized"]]
+		},
 		"check_flags": {
 			"type": "array",
 			"description": "More flags for odin check, which finds the errors. Some, such as -debug, also decide which when branches are read. Flags that would change what is checked or how it is reported are ignored with a message.",
