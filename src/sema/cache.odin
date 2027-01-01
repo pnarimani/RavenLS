@@ -39,6 +39,7 @@ Cache :: struct {
 	budget:           int,
 	max_idle:         int,
 	step_limit:       int,
+	shared:           ^Cache,
 }
 
 @(private)
@@ -57,7 +58,7 @@ Declaration_Table :: struct {
 	reference_count:    int,
 }
 
-init_cache :: proc(cache: ^Cache, table_budget := TABLE_BUDGET, budget := PROGRAM_BUDGET, allocator := context.allocator) {
+init_cache :: proc(cache: ^Cache, table_budget := TABLE_BUDGET, budget := PROGRAM_BUDGET, shared: ^Cache = nil, allocator := context.allocator) {
 	arenas.init(&cache.tables, TABLE_ARENA_LIMITS, allocator)
 	arenas.init(&cache.programs, PROGRAM_ARENA_LIMITS, allocator)
 	cache.allocator = allocator
@@ -65,6 +66,7 @@ init_cache :: proc(cache: ^Cache, table_budget := TABLE_BUDGET, budget := PROGRA
 	cache.budget = budget
 	cache.max_idle = MAX_IDLE_PROGRAMS
 	cache.step_limit = MAX_STEPS
+	cache.shared = shared
 	cache.known = make(map[syntax.File_Id]^Known_Table, allocator)
 	cache.newest = make(map[string]syntax.File_Id, allocator)
 	cache.idle = make([dynamic]^Program, allocator)
@@ -251,6 +253,11 @@ take_idle_beyond_one :: proc(cache: ^Cache) -> ^Program {
 take_table :: proc(cache: ^Cache, file: ^syntax.File) -> ^Declaration_Table {
 	if table := find_table(cache, file.id); table != nil {
 		return table
+	}
+	if cache.shared != nil {
+		if table := find_table(cache.shared, file.id); table != nil {
+			return table
+		}
 	}
 	table := remember_table(cache, file)
 	machine.balance(cache.account)
