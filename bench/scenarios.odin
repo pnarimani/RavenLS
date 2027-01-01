@@ -23,6 +23,9 @@ SWITCH_RUNS :: 10
 @(private = "file")
 FEWEST_USAGES :: 20
 
+@(private = "file")
+FEWEST_CREATIONS :: 1
+
 Kind :: enum {
 	Completion,
 	Members,
@@ -32,6 +35,7 @@ Kind :: enum {
 	Burst,
 	References,
 	Rename,
+	Implementations,
 	Start_To_Answer,
 	Start_To_Index,
 	Second_Start_To_Index,
@@ -54,6 +58,7 @@ SCENARIOS := []Scenario {
 	{"burst", .Burst},
 	{"references", .References},
 	{"rename", .Rename},
+	{"implementations", .Implementations},
 	{"start to first answer", .Start_To_Answer},
 	{"start to covering index", .Start_To_Index},
 	{"second start to covering index", .Second_Start_To_Index},
@@ -87,7 +92,7 @@ measure :: proc(chosen: Workspace, scenario: Scenario) -> (result: Result) {
 	samples: Samples
 	if editor.failure == "" {
 		switch scenario.kind {
-		case .Completion, .Members, .Hover, .Tokens, .Hints, .Burst, .References, .Rename:
+		case .Completion, .Members, .Hover, .Tokens, .Hints, .Burst, .References, .Rename, .Implementations:
 			measure_requests(editor, chosen, scenario.kind, &samples)
 		case .Start_To_Answer, .Start_To_Index, .Second_Start_To_Index:
 			measure_starts(editor, chosen, scenario.kind, &samples)
@@ -156,19 +161,20 @@ measure_requests :: proc(editor: ^Editor, chosen: Workspace, kind: Kind, samples
 	open_document(editor, variants[0])
 	wait_for_index(editor)
 	referenced: lsp.Text_Document_Position_Params
-	if kind == .References || kind == .Rename {
+	if kind == .References || kind == .Rename || kind == .Implementations {
+		place := chosen.created if kind == .Implementations else chosen.referenced
 		code := whole_text(editor)
-		if chosen.referenced.document != editor.document {
-			path, _ := os.join_path({editor.directory, chosen.referenced.document}, context.allocator)
+		if place.document != editor.document {
+			path, _ := os.join_path({editor.directory, place.document}, context.allocator)
 			data, _ := os.read_entire_file(path, context.allocator)
 			code = string(data)
 		}
-		position, found := position_of(editor, code, chosen.referenced.text)
+		position, found := position_of(editor, code, place.text)
 		if !found {
-			editor.failure = fmt.aprintf("%s has no %q", chosen.referenced.document, chosen.referenced.text)
+			editor.failure = fmt.aprintf("%s has no %q", place.document, place.text)
 			return
 		}
-		referenced = {identifier(editor, chosen.referenced.document), position}
+		referenced = {identifier(editor, place.document), position}
 	}
 	for run in 0 ..< WARM_UP + RUNS {
 		if editor.failure != "" {
@@ -207,6 +213,8 @@ ask_and_wait :: proc(editor: ^Editor, chosen: Workspace, kind: Kind, referenced:
 		params := lsp.Reference_Params{text_document = referenced.text_document, position = referenced.position}
 		params.ctx.include_declaration = true
 		return finish(editor, ask(editor, "textDocument/references", params), `"uri"`, FEWEST_USAGES)
+	case .Implementations:
+		return finish(editor, ask(editor, "textDocument/implementation", lsp.Implementation_Params{text_document = referenced.text_document, position = referenced.position}), `"uri"`, FEWEST_CREATIONS)
 	case .Rename:
 		return finish(editor, ask(editor, "textDocument/rename", lsp.Rename_Params{referenced.text_document, referenced.position, "renamed_value"}), `"newText"`, FEWEST_USAGES)
 	}
