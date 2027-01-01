@@ -382,7 +382,7 @@ stop_fake_server :: proc(t: ^testing.T, fake: ^Fake_Server, loc := #caller_locat
 		index.release(fake.latest)
 	}
 	files.release(fake.view.root)
-	delete(fake.view.open_files)
+	delete(fake.view.open_files, runtime.heap_allocator())
 	files.destroy_store(&fake.store)
 	testing.expect_value(t, arenas.live_count(&fake.indexes), 0, loc = loc)
 	testing.expect_value(t, arenas.live_count(&fake.settings), 0, loc = loc)
@@ -897,7 +897,7 @@ a_change_of_many_files_never_reads_the_libraries_again :: proc(t: ^testing.T) {
 		opened := files.open_document(fake.view.root, open)
 		files.release(fake.view.root)
 		fake.view.root = opened
-		delete(fake.view.open_files)
+		delete(fake.view.open_files, runtime.heap_allocator())
 		fake.view.open_files = files.open_files(opened, runtime.heap_allocator())
 		indexing.SERVICE.document_changed(fake.service, &fake.owner, open)
 		run_all_work(fake)
