@@ -68,7 +68,7 @@ the_program_explains_its_check :: proc(t: ^testing.T) {
 a_check_without_a_compiler_only_claims_what_it_did :: proc(t: ^testing.T) {
 	when ODIN_OS != .Windows {
 		project := testkit.open_checked_project(t, `
-=== ravenls.json
+=== ravenls.json5
 {"target": "linux_amd64"}
 === game/game_windows.odin
 package game
@@ -76,6 +76,6 @@ package game
 		defer testkit.close_checked_project(project)
 		answer := testkit.run_check(project, nil, environment = environment_without_odin())
 		testing.expect_value(t, answer.exit_code, 2)
-		testing.expectf(t, strings.has_suffix(answer.messages, "\nfailed: There is no compiler to check the code with. Put odin on the PATH, or set \"odin_root\" in ravenls.json.\n"), "the messages are\n%s", answer.messages)
+		testing.expectf(t, strings.has_suffix(answer.messages, "\nfailed: There is no compiler to check the code with. Put odin on the PATH, or set \"odin_root\" in ravenls.json5.\n"), "the messages are\n%s", answer.messages)
 	}
 }

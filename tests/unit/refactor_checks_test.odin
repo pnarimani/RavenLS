@@ -166,7 +166,7 @@ LIMIT :: 2
 @(test)
 inline_constant_is_refused_when_an_excluded_folder_uses_it :: proc(t: ^testing.T) {
 	expect_refused_refactoring(t, INLINE_CONSTANT, "would not be changed", `
-=== ravenls.json
+=== ravenls.json5
 {"exclude": ["build"]}
 === shapes/shapes.odin
 package shapes

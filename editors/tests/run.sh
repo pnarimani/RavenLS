@@ -53,7 +53,7 @@ for file in first/health/health.odin second/health/health.odin odin/core/health/
 	printf 'package health\n\nheal :: proc() {}\n' >"$libraries/$file"
 done
 
-echo '{"collections": {"engine": "../first"}}' >"$libraries/configured/ravenls.json"
+echo '{"collections": {"engine": "../first"}}' >"$libraries/configured/ravenls.json5"
 echo '{"folders": [{"path": "project"}]}' >"$scratch/project.code-workspace"
 
 export RAVENLS_LIBRARIES="$libraries"

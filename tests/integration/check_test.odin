@@ -7,7 +7,7 @@ import "core:testing"
 
 @(private = "file")
 GAME :: `
-=== ravenls.json
+=== ravenls.json5
 {}
 === main.odin
 package main
@@ -82,7 +82,7 @@ door.odin:7:2: error: Undeclared name: lost
 @(test)
 broken_code_does_not_hide_other_problems_from_a_check :: proc(t: ^testing.T) {
 	project := testkit.open_checked_project(t, `
-=== ravenls.json
+=== ravenls.json5
 {}
 === broken/broken.odin
 package broken
@@ -157,7 +157,7 @@ scripts/clean.odin:4:7: error: Undeclared name: gone
 @(test)
 a_check_follows_the_settings_of_the_project :: proc(t: ^testing.T) {
 	testkit.expect_one_check(t, `
-=== ravenls.json
+=== ravenls.json5
 {"check_flags": ["-vet", "-file"], "exclude": ["old"], "collections": {"libs": "libs"}}
 === game/game.odin
 package game
@@ -177,13 +177,13 @@ x := missing
 `, {output = `
 game/game.odin:3:8: error: 'fmt' declared but not used
 1 error in 2 files
-`, messages = "note: These check_flags in ravenls.json do not work here and are ignored: -file\n", exit_code = 1})
+`, messages = "note: These check_flags in ravenls.json5 do not work here and are ignored: -file\n", exit_code = 1})
 }
 
 @(test)
 an_excluded_folder_can_still_be_checked_by_name :: proc(t: ^testing.T) {
 	project := testkit.open_checked_project(t, `
-=== ravenls.json
+=== ravenls.json5
 {"exclude": ["old"]}
 === old/old.odin
 package old
@@ -203,7 +203,7 @@ old/old.odin:3:6: error: Undeclared name: missing
 @(test)
 code_for_other_targets_is_left_out_of_a_check :: proc(t: ^testing.T) {
 	project := testkit.open_checked_project(t, `
-=== ravenls.json
+=== ravenls.json5
 {"target": "linux_amd64"}
 === game/game_windows.odin
 package game
@@ -244,7 +244,7 @@ Nothing
 @(test)
 paths_of_one_check_belong_to_one_project :: proc(t: ^testing.T) {
 	project := testkit.open_checked_project(t, `
-=== a/ravenls.json
+=== a/ravenls.json5
 {}
 === a/a.odin
 package a
@@ -259,17 +259,17 @@ package b
 @(test)
 unreadable_settings_stop_a_check :: proc(t: ^testing.T) {
 	testkit.expect_one_check(t, `
-=== ravenls.json
+=== ravenls.json5
 {"target": 
 === game.odin
 package game
-`, {messages = "note: ravenls.json is not valid JSON\nfailed: Nothing was checked, because the settings of the project could not be read.\n", exit_code = 2})
+`, {messages = "note: ravenls.json5 is not valid JSON5\nfailed: Nothing was checked, because the settings of the project could not be read.\n", exit_code = 2})
 }
 
 @(test)
 a_compiler_that_refuses_to_work_fails_the_check :: proc(t: ^testing.T) {
 	project := testkit.open_checked_project(t, `
-=== ravenls.json
+=== ravenls.json5
 {"check_flags": ["-no-such-flag"]}
 === game/game.odin
 package game
@@ -314,7 +314,7 @@ game.odin:3:16: error: Undeclared name: missing
 @(test)
 problems_in_libraries_are_shown_with_their_whole_path :: proc(t: ^testing.T) {
 	project := testkit.open_checked_project(t, `
-=== game/ravenls.json
+=== game/ravenls.json5
 {"collections": {"libs": "../libs"}}
 === game/game.odin
 package game

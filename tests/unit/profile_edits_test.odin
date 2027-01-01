@@ -22,7 +22,7 @@ quick_fixes_and_refactorings_work_inside_a_branch_the_active_build_skips :: proc
  package game
  
  Caption :: struct { height: int }
-=== ravenls.json
+=== ravenls.json5
  {"target": "darwin_arm64"}
 `)
 	expect_refactoring(t, EXTRACT, name = "doubled", diff = `
@@ -40,7 +40,7 @@ quick_fixes_and_refactorings_work_inside_a_branch_the_active_build_skips :: proc
  EDITOR :: #config(EDITOR, false)
  
  print :: proc(value: int) {}
-=== ravenls.json
+=== ravenls.json5
  {"target": "darwin_arm64", "profiles": {"editor": {"defines": {"EDITOR": true}}}}
 `)
 }
@@ -58,7 +58,7 @@ rename_follows_a_name_into_branches_that_only_a_profile_takes :: proc(t: ^testin
 -	draw :: proc() -> int { return count }
 +	draw :: proc() -> int { return total }
  }
-=== ravenls.json
+=== ravenls.json5
  {"target": "darwin_arm64", "profiles": {"editor": {"defines": {"EDITOR": true}}}}
 `)
 	expect_rename(t, "Bar", `
@@ -76,7 +76,7 @@ rename_follows_a_name_into_branches_that_only_a_profile_takes :: proc(t: ^testin
  
 -Caption :: struct { height: int }
 +Bar :: struct { height: int }
-=== ravenls.json
+=== ravenls.json5
  {"target": "darwin_arm64"}
 `)
 }
@@ -92,7 +92,7 @@ val<|>ue := 1
 when #config(EDITOR, false) {
 	helper :: 2
 }
-=== ravenls.json
+=== ravenls.json5
 {"target": "darwin_arm64", "profiles": {"editor": {"defines": {"EDITOR": true}}}}
 `)
 }
@@ -113,7 +113,7 @@ rename_reaches_the_declaration_that_only_a_profile_compiles :: proc(t: ^testing.
  
 -value := sp<|>eed
 +value := pace
-=== ravenls.json
+=== ravenls.json5
  {"target": "darwin_arm64", "profiles": {"editor": {"defines": {"EDITOR": true}}}}
 `)
 }
@@ -143,7 +143,7 @@ renaming_a_field_reaches_the_type_that_only_a_profile_builds :: proc(t: ^testing
 +		extent: int,
  	}
  }
-=== ravenls.json
+=== ravenls.json5
  {"target": "darwin_arm64", "profiles": {"editor": {"defines": {"EDITOR": true}}}}
 `)
 }
@@ -165,7 +165,7 @@ a_use_that_only_a_profile_can_resolve_is_renamed_with_it :: proc(t: ^testing.T) 
 -	draw :: proc() -> int { return current().hp }
 +	draw :: proc() -> int { return current().health }
  }
-=== ravenls.json
+=== ravenls.json5
  {"target": "darwin_arm64", "profiles": {"editor": {"defines": {"EDITOR": true}}}}
 `)
 }
@@ -197,7 +197,7 @@ package game
 @(deferred_none = unlock)
 lock :: proc() -> bool { return true }
 unlock :: proc() {}
-=== ravenls.json
+=== ravenls.json5
 {"target": "darwin_arm64"}
 `)
 	expect_refused_refactoring(t, FILL, "would change it differently", `
@@ -221,7 +221,7 @@ Caption :: struct { height: int }
 package game
 
 Caption :: struct { width: int }
-=== ravenls.json
+=== ravenls.json5
 {"target": "darwin_arm64"}
 `, kind = lsp.REFACTOR)
 }

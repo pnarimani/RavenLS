@@ -177,7 +177,7 @@ const featureChecks: Record<string, (feature: Feature, place: Place) => Promise<
 	},
 
 	'collection': async (feature, { document, position }) => {
-		const path = join(project, 'ravenls.json');
+		const path = join(project, 'ravenls.json5');
 		const before = readFileSync(path, 'utf8');
 		const messages = () => vscode.languages.getDiagnostics(document.uri).map(({ message }) => message).join('\n');
 		await eventually(messages, 'Unknown library collection');
@@ -292,8 +292,8 @@ const serverChecks: Record<string, () => Promise<void>> = {
 			await forgetEdits();
 		}
 	},
-	'ravenls.json is created, changed, deleted and created again': async () => {
-		const path = join(project, 'ravenls.json');
+	'ravenls.json5 is created, changed, deleted and created again': async () => {
+		const path = join(project, 'ravenls.json5');
 		const before = readFileSync(path, 'utf8');
 		const definition = await healthDefinitions();
 		const use = (collection: string) => writeFileSync(path, `{"collections": {"engine": "../libraries/${collection}"}}`);
@@ -315,7 +315,7 @@ const serverChecks: Record<string, () => Promise<void>> = {
 	},
 
 	'a workspace folder is added and removed': async () => {
-		const path = join(project, 'ravenls.json');
+		const path = join(project, 'ravenls.json5');
 		const before = readFileSync(path, 'utf8');
 		const definition = await healthDefinitions();
 		const client = await runningClient();
@@ -434,8 +434,8 @@ const extensionChecks: Record<string, () => Promise<void>> = {
 		await runningClient();
 	},
 
-	'schema of ravenls.json': async () => {
-		const document = await open('ravenls.json');
+	'schema of ravenls.json5': async () => {
+		const document = await open('ravenls.json5');
 		ensure(document.languageId === 'jsonc', `the language is ${document.languageId}`);
 		await type(document, 1, '"colour": 1, "target": 2');
 		const messages = () => vscode.languages.getDiagnostics(document.uri).map(({ message }) => message).join('\n');

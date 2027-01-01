@@ -25,7 +25,7 @@ A Language Server for [Odin](https://odin-lang.org).
 
 1. [Build the server](docs/BUILDING.md).
 2. [Set up your editor](docs/EDITORS.md).
-3. If your project needs its own collections, defines or target, add a [`ravenls.json`](docs/CONFIG.md).
+3. If your project needs its own collections, defines or target, add a [`ravenls.json5`](docs/CONFIG.md).
 
 ## Documentation
 
@@ -33,7 +33,7 @@ A Language Server for [Odin](https://odin-lang.org).
 | --- | --- |
 | [Building](docs/BUILDING.md) | Building the server and the editor plugins, running the tests |
 | [Editors](docs/EDITORS.md) | Installing RavenLS in Neovim, VS Code and JetBrains IDEs |
-| [Configuration](docs/CONFIG.md) | Every setting of `ravenls.json` |
+| [Configuration](docs/CONFIG.md) | Every setting of `ravenls.json5` |
 | [Formatting](docs/formatting.md) | What the formatter changes and what it leaves alone |
 | [Checking](docs/CHECK.md) | Checking a project from the command line, also with coding agents |
 | [Releasing](docs/RELEASING.md) | Publishing the server and the editor plugins |

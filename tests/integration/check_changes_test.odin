@@ -7,7 +7,7 @@ import "core:testing"
 @(private = "file")
 open_project_with_compiler :: proc(t: ^testing.T, script: string) -> testkit.Checked_Project {
 	project := testkit.open_checked_project(t, `
-=== game/ravenls.json
+=== game/ravenls.json5
 {"odin_root": "../compiler"}
 === game/game.odin
 package game
@@ -55,7 +55,7 @@ exit $status
 @(private = "file")
 expect_restart :: proc(t: ^testing.T, change, output: string, loc := #caller_location) {
 	project := testkit.open_checked_project(t, `
-=== game/ravenls.json
+=== game/ravenls.json5
 {"odin_root": "../compiler"}
 === game/game.odin
 package game
@@ -114,7 +114,7 @@ other/other.odin:3:6: error: Undeclared name: missing
 @(private = "file")
 expect_change :: proc(t: ^testing.T, command, change, output: string, exit_code: int, loc := #caller_location) {
 	project := testkit.open_checked_project(t, `
-=== ravenls.json
+=== ravenls.json5
 {"odin_root": "compiler", "exclude": ["compiler"]}
 === game/game.odin
 package game
@@ -148,5 +148,5 @@ game/new.odin:3:6: error: Undeclared name: missing
 
 @(test)
 settings_that_change_during_a_check_apply_to_it :: proc(t: ^testing.T) {
-	expect_change(t, "check", `echo '{"odin_root": "compiler", "exclude": ["compiler", "other"]}' > ravenls.json`, "No problems in 1 file\n", 0)
+	expect_change(t, "check", `echo '{"odin_root": "compiler", "exclude": ["compiler", "other"]}' > ravenls.json5`, "No problems in 1 file\n", 0)
 }

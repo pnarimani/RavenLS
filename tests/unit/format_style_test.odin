@@ -32,7 +32,7 @@ the_number_of_blank_lines_is_an_option :: proc(t: ^testing.T) {
 
 -
  main :: proc() {}
-=== ravenls.json
+=== ravenls.json5
  {"format": {"max_blank_lines": 1}}
 `)
 }
@@ -53,7 +53,7 @@ indentation_with_spaces_is_an_option :: proc(t: ^testing.T) {
 +    start()
 +  }
  }
-=== ravenls.json
+=== ravenls.json5
  {"format": {"indentation": "spaces", "tab_width": 2}}
 `)
 }
@@ -80,7 +80,7 @@ indentation_with_spaces_settles_after_one_run :: proc(t: ^testing.T) {
 +        }
 +    }
  }
-=== ravenls.json
+=== ravenls.json5
  {"format": {"indentation": "spaces"}}
 `)
 }
@@ -146,7 +146,7 @@ main :: proc()
 		stop()
 	}
 }
-=== ravenls.json
+=== ravenls.json5
 {"format": {"braces": "keep"}}
 `)
 }
@@ -184,7 +184,7 @@ removing_semicolons_is_an_option :: proc(t: ^testing.T) {
 package game
 
 score := 1;
-=== ravenls.json
+=== ravenls.json5
 {"format": {"semicolons": "keep"}}
 `)
 }
@@ -228,7 +228,7 @@ Kind :: enum {
 	Small,
 	Large
 }
-=== ravenls.json
+=== ravenls.json5
 {"format": {"trailing_commas": "keep"}}
 `)
 }
@@ -284,7 +284,7 @@ aligning_every_group_is_an_option :: proc(t: ^testing.T) {
  		energy = 2,
  	}
  }
-=== ravenls.json
+=== ravenls.json5
  {"format": {"alignment": "always"}}
 `)
 }
@@ -298,7 +298,7 @@ removing_alignment_is_an_option :: proc(t: ^testing.T) {
 -SMALL  :: 1  // least
 +SMALL :: 1 // least
  MEDIUM :: 20 // most
-=== ravenls.json
+=== ravenls.json5
  {"format": {"alignment": "never"}}
 `)
 }
@@ -314,7 +314,7 @@ aligned_comments_follow_the_columns_before_them :: proc(t: ^testing.T) {
 +	a:                      int, // first
  	position_x, position_y: int, // second
  }
-=== ravenls.json
+=== ravenls.json5
  {"format": {"alignment": "always"}}
 `)
 }
@@ -330,7 +330,7 @@ groups_that_lose_their_blank_line_are_aligned_at_once :: proc(t: ^testing.T) {
 -LONGER :: 2
 +A      :: 1
 +LONGER :: 2
-=== ravenls.json
+=== ravenls.json5
  {"format": {"max_blank_lines": 0, "alignment": "always"}}
 `)
 }
@@ -348,7 +348,7 @@ import_groups_that_lose_their_blank_line_are_sorted_at_once :: proc(t: ^testing.
  @(require)
 -
  import "core:strings"
-=== ravenls.json
+=== ravenls.json5
  {"format": {"max_blank_lines": 0, "sort_imports": true}}
 `)
 }

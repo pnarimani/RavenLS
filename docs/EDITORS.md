@@ -33,8 +33,8 @@ With [lazy.nvim](https://lazy.folke.io), which resets the runtime path, add this
 
 - Leave out the `vim.lsp.config` line if `ravenls` is on your `PATH`.
 - `ravenls.suggested` is optional. It turns on completion while you type and inlay hints, and maps `gd` to go to definition, `gW` to search symbols and `<leader>f` to format. Neovim's own mappings, such as `K` and `grn`, are listed in `:help lsp-defaults`.
-- **On Linux, install `inotify-tools`.** Without it, Neovim does not report files that other programs change, or changes to `ravenls.json`.
-- The project is the closest folder above the file with a `ravenls.json`, or else with a `.git`.
+- **On Linux, install `inotify-tools`.** Without it, Neovim does not report files that other programs change, or changes to `ravenls.json5`.
+- The project is the closest folder above the file with a `ravenls.json5`, or else with a `.git`.
 
 `:lsp restart ravenls` restarts the server. If nothing happens, run `:checkhealth vim.lsp`.
 
@@ -48,7 +48,7 @@ code --install-extension ravenls-darwin-arm64.vsix
 
 To build it yourself instead, run `make vsix`, which puts it in `bin`.
 
-The extension can also [build and debug each profile](CONFIG.md#building-and-debugging-in-vs-code) of your `ravenls.json`.
+The extension can also [build and debug each profile](CONFIG.md#building-and-debugging-in-vs-code) of your `ravenls.json5`.
 
 | Setting | Meaning | Default |
 | --- | --- | --- |
@@ -77,4 +77,4 @@ Works with versions 2026.1 to 2026.3 of the IDEs that have JetBrains' language s
 Limits:
 - Rename needs version 2026.1.1 or newer, and so do refactorings that ask for a name.
 - In library files outside of the project, only **Go to Declaration or Usages** and **Quick Documentation** work. For everything else, add the Odin folder to the project as a content root.
-- Each folder with its own `ravenls.json` or Git repository gets its own server.
+- Each folder with its own `ravenls.json5` or Git repository gets its own server.

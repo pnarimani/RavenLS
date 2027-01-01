@@ -37,8 +37,8 @@ class LibraryTest : ServerTestCase() {
 		super.setUp()
 		VfsRootAccess.allowRootAccess(testRootDisposable, EDITORS.parent.toString())
 		service<OdinSettings>().serverPath = REAL
-		write("project/ravenls.json", """{"collections": {"shared": "../libraries/shared", "engine": "../libraries/one"}}""")
-		write("other/ravenls.json", """{"collections": {"shared": "../libraries/shared", "engine": "../libraries/two"}}""")
+		write("project/ravenls.json5", """{"collections": {"shared": "../libraries/shared", "engine": "../libraries/one"}}""")
+		write("other/ravenls.json5", """{"collections": {"shared": "../libraries/shared", "engine": "../libraries/two"}}""")
 		write("libraries/shared/tools/tools.odin", "package tools\n\nimport \"engine:core\"\n\nrun :: proc() {\n\tcore.start()\n}\n")
 		write("libraries/one/core/core.odin", "package core\n\n// Starts the first engine.\nstart :: proc() {}\n")
 		write("libraries/two/core/core.odin", "package core\n\n// Starts the second engine.\nstart :: proc() {}\n")

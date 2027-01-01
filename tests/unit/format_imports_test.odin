@@ -32,7 +32,7 @@ sorting_imports_is_an_option :: proc(t: ^testing.T) {
 
 -a  := 1
 +a := 1
-=== ravenls.json
+=== ravenls.json5
  {"format": {"sort_imports": true}}
 `)
 }
@@ -52,7 +52,7 @@ import "base:runtime"
 // ravenls: format off
 import "core:time"
 import "core:sync"
-=== ravenls.json
+=== ravenls.json5
 {"format": {"sort_imports": true}}
 `)
 }

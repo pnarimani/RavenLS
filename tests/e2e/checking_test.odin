@@ -14,7 +14,7 @@ import "core:time"
 start_with_hanging_compiler :: proc(t: ^testing.T, temporary := "/tmp", suffix := "") -> (client: ^testkit.Client, compiler: posix.pid_t) {
 	client = testkit.start_with_environment(t, {fmt.tprintf("TMPDIR=%s", temporary)}, "package game\n", suffix)
 	testkit.install_fake_compiler(client, "sleep 1000 &\nwait")
-	testkit.change_on_disk(client, "ravenls.json", `{"odin_root": "odin"}`)
+	testkit.change_on_disk(client, "ravenls.json5", `{"odin_root": "odin"}`)
 	testkit.wait_for_compiler_runs(client, 1)
 	testkit.change_document(client, "main.odin", "package game\n\nx := 1\n")
 	testkit.wait_for_compiler_runs(client, 2)
@@ -72,7 +72,7 @@ leaving_early_is_not_reported_as_a_problem :: proc(t: ^testing.T) {
 	defer testkit.disconnect(client)
 	testkit.install_fake_compiler(client, "exit 0")
 	testkit.write_compiler(client, "#!/bin/sh\ncd \"$(dirname \"$0\")\"\necho 1 probe >> started\nsleep 1000\n")
-	testkit.change_on_disk(client, "ravenls.json", `{"odin_root": "odin"}`)
+	testkit.change_on_disk(client, "ravenls.json5", `{"odin_root": "odin"}`)
 	testkit.wait_for_compiler_runs(client, 1)
 	id := testkit.send_request(client, "shutdown", struct {}{})
 	testkit.wait_for_answer(client, id)
@@ -151,7 +151,7 @@ the_check_waits_for_the_configured_delay :: proc(t: ^testing.T) {
 	defer stop_server(client)
 	testkit.install_fake_compiler(client, "exit 0")
 	for delay in ([]int{500, 0}) {
-		testkit.change_on_disk(client, "ravenls.json", fmt.tprintf(`{{"odin_root": "odin", "check_delay": %d}}`, delay))
+		testkit.change_on_disk(client, "ravenls.json5", fmt.tprintf(`{{"odin_root": "odin", "check_delay": %d}}`, delay))
 		expect_no_diagnostics(client, testkit.code_at(client, "main.odin"))
 		shortest := max(time.Duration)
 		for i in 0 ..< 5 {
