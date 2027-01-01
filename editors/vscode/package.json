@@ -22,7 +22,7 @@
 		"onTaskType:ravenls",
 		"onDebugResolve:ravenls",
 		"onDebugDynamicConfigurations:ravenls",
-		"workspaceContains:ravenls.json"
+		"workspaceContains:ravenls.json5"
 	],
 	"capabilities": {
 		"untrustedWorkspaces": {
@@ -50,7 +50,7 @@
 			{
 				"id": "jsonc",
 				"filenames": [
-					"ravenls.json"
+					"ravenls.json5"
 				]
 			}
 		],
@@ -70,7 +70,7 @@
 				"properties": {
 					"profile": {
 						"type": "string",
-						"description": "A build profile of ravenls.json"
+						"description": "A build profile of ravenls.json5"
 					},
 					"debug": {
 						"type": "boolean",
@@ -106,7 +106,7 @@
 						"properties": {
 							"profile": {
 								"type": "string",
-								"description": "A build profile of ravenls.json"
+								"description": "A build profile of ravenls.json5"
 							},
 							"args": {
 								"type": "array",
@@ -131,7 +131,7 @@
 		],
 		"jsonValidation": [
 			{
-				"fileMatch": "ravenls.json",
+				"fileMatch": "ravenls.json5",
 				"url": "./schemas/ravenls.schema.json"
 			}
 		],

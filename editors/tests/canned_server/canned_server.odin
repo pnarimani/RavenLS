@@ -273,7 +273,7 @@ offer_actions :: proc(ctx: ^request.Context, params: lsp.Code_Action_Params) -> 
 }
 
 add_collection :: proc(ctx: ^request.Context, document: lsp.Text_Document_Identifier) -> Maybe(bool) {
-	path, _ := os.join_path({ctx.view.settings.roots[0], "ravenls.json"}, context.temp_allocator)
+	path, _ := os.join_path({ctx.view.settings.roots[0], "ravenls.json5"}, context.temp_allocator)
 	if os.write_entire_file(path, "{\"collections\": {\"kit\": \"libs/kit\"}}\n") != nil {
 		return false
 	}

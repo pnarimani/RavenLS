@@ -16,7 +16,7 @@
 	<depends>com.intellij.modules.lsp</depends>
 	<depends>org.jetbrains.plugins.textmate</depends>
 	<extensions defaultExtensionNs="com.intellij">
-		<fileType name="JSON5" fileNames="ravenls.json"/>
+		<fileType name="JSON5" fileNames="ravenls.json5"/>
 		<fileType name="Odin" implementationClass="ravenls.OdinFileType" fieldName="INSTANCE" extensions="odin"/>
 		<textmate.bundleProvider implementation="ravenls.OdinGrammar"/>
 		<fileIndentOptionsProvider implementation="ravenls.OdinIndent" order="last"/>

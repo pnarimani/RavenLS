@@ -151,7 +151,7 @@ async function chosenProfile(profiles: Profile[], wanted: unknown): Promise<Prof
 		if (named?.runnable) {
 			return named;
 		}
-		const problem = named ? 'cannot run on this computer: build it as a task instead' : 'is not in ravenls.json';
+		const problem = named ? 'cannot run on this computer: build it as a task instead' : 'is not in ravenls.json5';
 		void vscode.window.showErrorMessage(`The build profile "${wanted}" ${problem}.`);
 		return undefined;
 	}
@@ -161,7 +161,7 @@ async function chosenProfile(profiles: Profile[], wanted: unknown): Promise<Prof
 		return obvious;
 	}
 	if (runnable.length === 0) {
-		void vscode.window.showErrorMessage('No build profile in ravenls.json can run on this computer.');
+		void vscode.window.showErrorMessage('No build profile in ravenls.json5 can run on this computer.');
 		return undefined;
 	}
 	const picked = await vscode.window.showQuickPick(runnable.map(({ name }) => name), { placeHolder: 'Build profile to debug' });

@@ -182,7 +182,7 @@ checks['code action'] = function(row)
 end
 
 checks['collection'] = function(row, buffer)
-  local path = project .. '/ravenls.json'
+  local path = project .. '/ravenls.json5'
   local before = read(path)
   local function messages()
     return vim.iter(vim.diagnostic.get(buffer)):map(function(diagnostic)
@@ -436,8 +436,8 @@ local function health_definitions()
   return definition, client
 end
 
-server_checks['ravenls.json is created, changed, deleted and created again'] = function()
-  local path = project .. '/ravenls.json'
+server_checks['ravenls.json5 is created, changed, deleted and created again'] = function()
+  local path = project .. '/ravenls.json5'
   local before = read(path)
   local definition = health_definitions()
   local function use(collection)
@@ -461,7 +461,7 @@ server_checks['ravenls.json is created, changed, deleted and created again'] = f
 end
 
 server_checks['a workspace folder is added and removed'] = function()
-  local path = project .. '/ravenls.json'
+  local path = project .. '/ravenls.json5'
   local before = read(path)
   local definition, client = health_definitions()
   vim.fn.delete(path)

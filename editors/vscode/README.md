@@ -10,12 +10,12 @@ Odin language support for Visual Studio Code, with the RavenLS language server.
 
 ## Requirements
 
-- The [Odin compiler](https://odin-lang.org/docs/install/) on your `PATH`, or `odin_root` in `ravenls.json`.
+- The [Odin compiler](https://odin-lang.org/docs/install/) on your `PATH`, or `odin_root` in `ravenls.json5`.
 - macOS on Apple silicon, or Linux on x86-64. The extension brings the language server.
 
 ## Settings
 
-`ravenls.server.path` chooses another `ravenls` program. A [`ravenls.json`](https://github.com/pnarimani/RavenLS/blob/main/docs/CONFIG.md) in your project configures collections, defines, the target and the formatter.
+`ravenls.server.path` chooses another `ravenls` program. A [`ravenls.json5`](https://github.com/pnarimani/RavenLS/blob/main/docs/CONFIG.md) in your project configures collections, defines, the target and the formatter.
 
 ## Problems
 
