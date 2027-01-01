@@ -355,3 +355,44 @@ a_text_that_would_not_be_read_back_is_not_returned :: proc(t: ^testing.T) {
 	testing.expect_value(t, outcome, workspace.Config_Edit.Unwritable)
 	testing.expect_value(t, edited, "")
 }
+
+@(private = "file")
+expect_attribute :: proc(t: ^testing.T, before, after: string, loc := #caller_location) {
+	context.allocator = context.temp_allocator
+	edited, outcome := workspace.add_custom_attribute(before, "hot", context.temp_allocator)
+	testing.expect_value(t, outcome, workspace.Config_Edit.Added, loc = loc)
+	testing.expectf(t, edited == after, "expected:\n%q\nactual:\n%q", after, edited, loc = loc)
+}
+
+@(test)
+the_list_of_custom_attributes_is_made_when_there_is_none :: proc(t: ^testing.T) {
+	expect_attribute(t, "{}", `{"custom_attributes": ["hot"]}`)
+	expect_attribute(t, workspace.EMPTY_CONFIG, "{\n\t\"custom_attributes\": [\"hot\"]\n}\n")
+	expect_attribute(t, "{\r\n  \"target\": \"\"\r\n}\r\n", "{\r\n  \"target\": \"\",\r\n  \"custom_attributes\": [\"hot\"]\r\n}\r\n")
+	expect_attribute(t, `{"custom_attributes": null}`, `{"custom_attributes": ["hot"]}`)
+}
+
+@(test)
+a_custom_attribute_is_added_to_the_list_that_is_there :: proc(t: ^testing.T) {
+	expect_attribute(t, `{"custom_attributes": []}`, `{"custom_attributes": ["hot"]}`)
+	expect_attribute(t, `{"custom_attributes": ["cold"], "target": ""}`, `{"custom_attributes": ["cold", "hot"], "target": ""}`)
+	expect_attribute(t, `{"custom_attributes": ["cold", ]}`, `{"custom_attributes": ["cold", "hot", ]}`)
+	expect_attribute(t, "{\n\t\"custom_attributes\": []\n}\n", "{\n\t\"custom_attributes\": [\"hot\"]\n}\n")
+	expect_attribute(t, "{\n\t\"custom_attributes\": [\n\t]\n}\n", "{\n\t\"custom_attributes\": [\n\t\t\"hot\"\n\t]\n}\n")
+	expect_attribute(t, "{\n\t\"custom_attributes\": [\n\t\t\"cold\" // ours\n\t]\n}\n", "{\n\t\"custom_attributes\": [\n\t\t\"cold\", // ours\n\t\t\"hot\"\n\t]\n}\n")
+	expect_attribute(t, "{\n\t\"custom_attributes\": [\n\t\t\"cold\",\n\t]\n}\n", "{\n\t\"custom_attributes\": [\n\t\t\"cold\",\n\t\t\"hot\",\n\t]\n}\n")
+}
+
+@(test)
+a_custom_attribute_that_cannot_be_added_leaves_the_file_alone :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	for c in ([]struct {content: string, outcome: workspace.Config_Edit}{
+		{`{"custom_attributes": ["hot"]}`, .Present},
+		{`{"custom_attributes": `, .Unreadable},
+		{`{"custom_attributes": {}}`, .Unreadable},
+		{`{"custom_attributes": 3}`, .Unreadable},
+	}) {
+		edited, outcome := workspace.add_custom_attribute(c.content, "hot", context.temp_allocator)
+		testing.expectf(t, outcome == c.outcome && edited == "", "%q gives %v %q", c.content, outcome, edited)
+	}
+}
