@@ -69,6 +69,14 @@ Collector :: struct {
 	elsewhere:   map[string]bool,
 }
 
+draft_disk_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settings, allocator := context.allocator) -> Draft {
+	{
+		trace.zone("index: outline", file.path)
+		_ = syntax.outline(file)
+	}
+	return draft_file(file, place, settings, allocator)
+}
+
 draft_file :: proc(file: ^syntax.File, place: Place, settings: ^workspace.Settings, allocator := context.allocator, lists_imports := true) -> Draft {
 	trace.zone("index: draft file", file.path)
 	context.allocator = allocator
