@@ -44,7 +44,7 @@ run :: proc() {
 @(test)
 problems_in_an_excluded_dependency_are_only_counted :: proc(t: ^testing.T) {
 	project := testkit.open_checked_project(t, `
-=== ravenls.json
+=== ravenls.json5
 {"exclude": ["libs"], "check_flags": ["-vet"]}
 === app/app.odin
 package app
@@ -76,7 +76,7 @@ package lib
 twice :: proc(x: $T) -> T {
 	return x + x
 }
-=== game/ravenls.json
+=== game/ravenls.json5
 {"exclude": ["old"], "collections": {"libs": "../libs"}}
 === game/app/app.odin
 package app
@@ -108,7 +108,7 @@ use :: proc() {
 @(test)
 syntax_errors_in_an_excluded_dependency_are_shown :: proc(t: ^testing.T) {
 	project := testkit.open_checked_project(t, `
-=== ravenls.json
+=== ravenls.json5
 {"exclude": ["libs"]}
 === app/app.odin
 package app
@@ -130,11 +130,11 @@ X :=
 @(test)
 projects_inside_a_project_are_left_out_of_its_check :: proc(t: ^testing.T) {
 	project := testkit.open_checked_project(t, `
-=== ravenls.json
+=== ravenls.json5
 {}
 === game/game.odin
 package game
-=== examples/demo/ravenls.json
+=== examples/demo/ravenls.json5
 {"collections": {"libs": "libs"}}
 === examples/demo/demo.odin
 package demo
@@ -148,11 +148,11 @@ package tools
 X :: 1
 `)
 	defer testkit.close_checked_project(project)
-	NOTE :: "note: These folders have their own ravenls.json, so they were left out: examples/demo. Check them on their own.\n"
+	NOTE :: "note: These folders have their own ravenls.json5, so they were left out: examples/demo. Check them on their own.\n"
 	testkit.expect_check(project, {output = "No problems in 1 file\n", messages = NOTE})
 	testkit.expect_check(project, {arguments = {"examples/demo"}, output = "No problems in 2 files\n"})
 	testkit.expect_check(project, {arguments = {"game"}, output = "No problems in 1 file\n"})
-	testkit.expect_check(project, {arguments = {"examples"}, messages = "failed: All Odin code in examples belongs to projects with their own ravenls.json. Check them on their own.\n", exit_code = 2})
+	testkit.expect_check(project, {arguments = {"examples"}, messages = "failed: All Odin code in examples belongs to projects with their own ravenls.json5. Check them on their own.\n", exit_code = 2})
 }
 
 @(test)
@@ -163,7 +163,7 @@ a_folder_of_linked_files_can_be_checked_by_name :: proc(t: ^testing.T) {
 package real
 
 x := missing
-=== game/ravenls.json
+=== game/ravenls.json5
 {}
 === game/real/other.txt
 === game/real/real.odin -> ../../outside.odin
@@ -200,7 +200,7 @@ X := missing
 @(test)
 naming_the_folder_of_the_project_checks_all_of_it :: proc(t: ^testing.T) {
 	project := testkit.open_checked_project(t, `
-=== game/ravenls.json
+=== game/ravenls.json5
 {}
 === game/app/app.odin
 package app
@@ -225,7 +225,7 @@ X := missing
 @(test)
 a_check_mentions_named_code_for_other_targets :: proc(t: ^testing.T) {
 	project := testkit.open_checked_project(t, `
-=== ravenls.json
+=== ravenls.json5
 {"target": "linux_amd64"}
 === game/game.odin
 package game
@@ -248,7 +248,7 @@ package tagged
 @(test)
 a_check_of_a_path_counts_what_is_broken_in_the_code_that_imports_it :: proc(t: ^testing.T) {
 	project := testkit.open_checked_project(t, `
-=== ravenls.json
+=== ravenls.json5
 {"exclude": ["old"]}
 === lib/lib.odin
 package lib
@@ -279,7 +279,7 @@ package old
 import "../lib"
 
 x := lib.original
-=== demo/ravenls.json
+=== demo/ravenls.json5
 {}
 === demo/demo.odin
 package demo

@@ -30,7 +30,7 @@ reading_another_configuration_does_not_push_out_the_active_one :: proc(t: ^testi
 	files, _ := testkit.parse_project(PROJECT)
 	directory := testkit.create_directory(files)
 	defer testkit.remove_directory(directory)
-	testkit.write_file(directory, "ravenls.json", testkit.odin_root_config(ODIN_ROOT, `"profiles": {"server": {"target": "freebsd_amd64"}, "web": {"target": "js_wasm32"}}`))
+	testkit.write_file(directory, "ravenls.json5", testkit.odin_root_config(ODIN_ROOT, `"profiles": {"server": {"target": "freebsd_amd64"}, "web": {"target": "js_wasm32"}}`))
 	resolver := testkit.open_resolver(directory)
 	defer testkit.close_resolver(resolver)
 

@@ -19,7 +19,7 @@ stopping_a_check_stops_the_compiler :: proc(t: ^testing.T) {
 @(private = "file")
 expect_no_compiler_after :: proc(t: ^testing.T, signal: posix.Signal) {
 	context.allocator = context.temp_allocator
-	project := testkit.open_checked_project(t, "\n=== game/ravenls.json\n{\"odin_root\": \"../compiler\"}\n=== game/game.odin\npackage game\n", uses_binary = true)
+	project := testkit.open_checked_project(t, "\n=== game/ravenls.json5\n{\"odin_root\": \"../compiler\"}\n=== game/game.odin\npackage game\n", uses_binary = true)
 	defer testkit.close_checked_project(project)
 	testkit.create_compiler(project.directory, "if [ \"$1\" = help ]; then exec \"$odin\" \"$@\"; fi\necho $$ > writing\nmv writing started\nexec sleep 30\n")
 	game := testkit.path_in(project.directory, "game")

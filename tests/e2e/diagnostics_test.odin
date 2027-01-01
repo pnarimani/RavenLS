@@ -105,7 +105,7 @@ a_missing_compiler_is_mentioned_once :: proc(t: ^testing.T) {
 	client := testkit.start_with_environment(t, missing_compiler_path(), `
 === main.odin
 package game
-=== ravenls.json
+=== ravenls.json5
 {"odin_root": "odin"}
 === odin/core/core.odin
 package core

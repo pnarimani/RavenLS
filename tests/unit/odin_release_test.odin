@@ -5,7 +5,7 @@ import "core:testing"
 @(test)
 code_for_uefi_is_the_code_of_a_uefi_target :: proc(t: ^testing.T) {
 	expect_resolution(t, `
-=== ravenls.json
+=== ravenls.json5
 {"target": "uefi_amd64"}
 === main.odin
 package game

@@ -320,7 +320,7 @@ import "ren<|>der"
 @(test)
 hover_shows_the_configured_value_of_a_constant :: proc(t: ^testing.T) {
 	expect_hover(t, `
-=== ravenls.json
+=== ravenls.json5
 {"defines": {"LIVES": 5}}
 === main.odin
 package game
@@ -486,7 +486,7 @@ hover_shortens_large_declarations :: proc(t: ^testing.T) {
 @(test)
 hover_names_the_innermost_collection :: proc(t: ^testing.T) {
 	expect_hover(t, `
-=== ravenls.json
+=== ravenls.json5
 {"collections": {"deep": "engine/parts", "engine": "engine"}}
 === main.odin
 package game
@@ -500,7 +500,7 @@ package wheel
 turn :: proc() {}
 `, "From package `deep:wheel`")
 	expect_hover(t, `
-=== ravenls.json
+=== ravenls.json5
 {"collections": {"engine": "engine", "zinner": "engine/parts"}}
 === main.odin
 package game

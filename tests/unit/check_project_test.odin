@@ -19,7 +19,7 @@ the_project_of_a_check_is_the_closest_folder_with_settings_or_a_repository :: pr
 === .git/HEAD
 === main.odin
 package main
-=== configured/ravenls.json
+=== configured/ravenls.json5
 {}
 === configured/inner/.git
 gitdir: elsewhere

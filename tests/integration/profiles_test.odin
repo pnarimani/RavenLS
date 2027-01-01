@@ -4,7 +4,7 @@ import "core:testing"
 
 @(private = "file")
 CONFIG :: `
-=== ravenls.json
+=== ravenls.json5
 {"target": "darwin_arm64", "profiles": {"editor": {"defines": {"EDITOR": true}}}}
 `
 
@@ -42,7 +42,7 @@ open :: proc() {
 package game
 
 Handle :: struct { width: int }
-=== ravenls.json
+=== ravenls.json5
 {"target": "darwin_arm64"}
 `, includes = {"width"})
 }

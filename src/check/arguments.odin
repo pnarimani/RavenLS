@@ -9,7 +9,7 @@ Checks the Odin code of a project with the compiler and lists its problems.
   paths     Only list problems that concern these files and folders. The code
             that imports them is checked too, and its other problems are only
             counted. Without a path, the whole project is checked. The project
-            is the closest folder above with a ravenls.json, or else with a
+            is the closest folder above with a ravenls.json5, or else with a
             .git, or else the current folder
   --json    Write the result as JSON
   --help    Show this text

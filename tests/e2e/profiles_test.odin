@@ -18,7 +18,7 @@ when ODIN_OS == .FreeBSD {
 }
 
 main :: proc() {}
-=== ravenls.json
+=== ravenls.json5
 {"target": "darwin_arm64", "profiles": {"shipped": {"target": "windows_amd64"}}}
 `)
 	defer stop_server(client)
@@ -48,7 +48,7 @@ when ODIN_OS == .Windows {
 }
 
 main :: proc() {}
-=== ravenls.json
+=== ravenls.json5
 {"target": "darwin_arm64", "profiles": {"shipped": {"target": "windows_amd64"}}}
 `)
 	defer stop_server(client)
@@ -72,7 +72,7 @@ package game
 x := y
 
 main :: proc() {}
-=== ravenls.json
+=== ravenls.json5
 {"target": "darwin_arm64", "profiles": {"shipped": {"target": "windows_amd64"}}}
 `)
 	defer stop_server(client)
@@ -108,7 +108,7 @@ main :: proc() {
 package game
 
 open :: proc(title: string) {}
-=== ravenls.json
+=== ravenls.json5
 {"target": "darwin_arm64"}
 `
 	client := start_server(t, source)

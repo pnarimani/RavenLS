@@ -704,7 +704,7 @@ player: game.Player
 
 @(private = "file")
 SHARED_CODE :: `
-=== game/ravenls.json
+=== game/ravenls.json5
 {"collections": {"game": ".", "shared": "../shared"}}`
 
 @(test)

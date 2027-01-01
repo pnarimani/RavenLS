@@ -22,7 +22,7 @@ EDITOR :: #config(EDITOR, false)
 when EDITOR {
 	z := w
 }
-=== ravenls.json
+=== ravenls.json5
 {"odin_root": "odin", "profiles": {"editor": {"defines": {"EDITOR": true}}}}
 `
 
@@ -89,7 +89,7 @@ a_profile_that_does_not_compile_the_open_file_is_not_run :: proc(t: ^testing.T) 
 	client := open_profiled(t, `
 === main_darwin.odin
 package game
-=== ravenls.json
+=== ravenls.json5
 {"odin_root": "odin", "target": "darwin_arm64", "profiles": {"windows": {"target": "windows_amd64"}}}
 `)
 	defer testkit.disconnect(client)
@@ -143,7 +143,7 @@ TWO_PACKAGES :: `
 package a
 === b/b.odin
 package b
-=== ravenls.json
+=== ravenls.json5
 {"odin_root": "odin", "profiles": {"editor": {"defines": {"EDITOR": true}}}}
 `
 
@@ -231,7 +231,7 @@ a_file_only_another_target_builds_is_checked_again_when_it_changes :: proc(t: ^t
 === main.odin
 #+build windows
 package game
-=== ravenls.json
+=== ravenls.json5
 {"odin_root": "odin", "target": "darwin_arm64", "profiles": {"windows": {"target": "windows_amd64"}}}
 `)
 	defer testkit.disconnect(client)
@@ -249,7 +249,7 @@ another_profile_checks_again_when_a_library_changes_on_disk :: proc(t: ^testing.
 	library := testkit.create_directory(nil)
 	defer testkit.remove_directory(library)
 	testkit.write_file(library, "lib/lib.odin", "package lib\n")
-	client := open_profiled(t, fmt.tprintf("\n=== main.odin\npackage game\n\nimport \"mine:lib\"\n=== ravenls.json\n{{\"odin_root\": \"odin\", \"collections\": {{\"mine\": %q}}, \"profiles\": {{\"editor\": {{\"defines\": {{\"EDITOR\": true}}}}}}}}\n", workspace.canonical_path(library)))
+	client := open_profiled(t, fmt.tprintf("\n=== main.odin\npackage game\n\nimport \"mine:lib\"\n=== ravenls.json5\n{{\"odin_root\": \"odin\", \"collections\": {{\"mine\": %q}}, \"profiles\": {{\"editor\": {{\"defines\": {{\"EDITOR\": true}}}}}}}}\n", workspace.canonical_path(library)))
 	defer testkit.disconnect(client)
 	wait_for_editor_runs_of_any(client, 1)
 	time.sleep(testkit.QUIET_TIME)
@@ -280,7 +280,7 @@ import "../lib"
 package lib
 
 y := 1
-=== ravenls.json
+=== ravenls.json5
 {"odin_root": "odin", "profiles": {"editor": {"defines": {"EDITOR": true}}}}
 `)
 	defer testkit.disconnect(client)
