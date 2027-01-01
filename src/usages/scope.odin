@@ -43,24 +43,29 @@ scope_of :: proc(search: ^Search, subject: ^Subject, home: string) -> ^Scope {
 			}
 		}
 	case .Through_Imports:
-		scope.packages = index.packages_reaching(search.view.index, scope.home)
-		for has_grown := true; has_grown; {
-			has_grown = false
-			for file in search.view.open_files {
-				directory := os.dir(file.path)
-				if !index.is_importer(scope.packages, directory) && imports_any_of(search, file, scope) {
-					for key in index.packages_reaching(search.view.index, directory, context.temp_allocator) {
-						scope.packages[key] = true
-					}
-					has_grown = true
-				}
-			}
-		}
+		reach_through_imports(search, scope)
 		if search.seeks_doubts {
 			scope.generic = index.packages_imported_by(search.view.index, scope.packages)
 		}
 	}
 	return scope
+}
+
+@(private)
+reach_through_imports :: proc(search: ^Search, scope: ^Scope) {
+	scope.packages = index.packages_reaching(search.view.index, scope.home)
+	for has_grown := true; has_grown; {
+		has_grown = false
+		for file in search.view.open_files {
+			directory := os.dir(file.path)
+			if !index.is_importer(scope.packages, directory) && imports_any_of(search, file, scope) {
+				for key in index.packages_reaching(search.view.index, directory, context.temp_allocator) {
+					scope.packages[key] = true
+				}
+				has_grown = true
+			}
+		}
+	}
 }
 
 @(private)
@@ -91,7 +96,7 @@ sight_of :: proc(search: ^Search, subject: ^Subject, home: string) -> Sight {
 	return .Everywhere
 }
 
-@(private = "file")
+@(private)
 is_known_everywhere :: proc(search: ^Search, directory: string) -> bool {
 	runtime_directory, is_resolved := workspace.resolve_import(search.view.settings, directory, "base:runtime", context.temp_allocator)
 	return !is_resolved || workspace.is_inside(directory, os.dir(runtime_directory))

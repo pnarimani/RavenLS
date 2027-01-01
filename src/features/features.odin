@@ -13,6 +13,7 @@ import "folding"
 import "formatting"
 import "highlight"
 import "hover"
+import "implementations"
 import "imports"
 import "inlay_hints"
 import "invert_if"
@@ -42,6 +43,7 @@ ALL := []request.Feature{
 	formatting.FEATURE,
 	highlight.FEATURE,
 	hover.FEATURE,
+	implementations.FEATURE,
 	imports.FEATURE,
 	inlay_hints.FEATURE,
 	invert_if.FEATURE,
