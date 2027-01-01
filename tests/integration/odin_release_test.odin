@@ -44,7 +44,7 @@ the_server_understands_the_newest_syntax_beside_the_libraries :: proc(t: ^testin
 @(test)
 the_server_reads_the_uefi_parts_of_the_libraries :: proc(t: ^testing.T) {
 	source := `
-=== ravenls.json
+=== ravenls.json5
 {"target": "uefi_amd64"}
 === main.odin
 package game

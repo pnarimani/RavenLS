@@ -83,13 +83,13 @@ a_new_collection_or_target_builds_the_index_again :: proc(t: ^testing.T) {
 	defer testkit.disconnect(client)
 	expect_indexed(client, "core:fmt")
 	target := fmt.tprintf(`{{"odin_root": %q, "target": "windows_amd64"}}`, testkit.fixture_root())
-	testkit.change_on_disk(client, "ravenls.json", target)
+	testkit.change_on_disk(client, "ravenls.json5", target)
 	expect_indexed(client, "core:strings.only_on_windows")
 	defines := fmt.tprintf(`{{"odin_root": %q, "target": "windows_amd64", "defines": {{"CHEATS": true}}}}`, testkit.fixture_root())
-	testkit.change_on_disk(client, "ravenls.json", defines)
+	testkit.change_on_disk(client, "ravenls.json5", defines)
 	expect_indexed(client, "fly")
 	settings := fmt.tprintf(`{{"odin_root": %q, "target": "windows_amd64", "defines": {{"CHEATS": true}}, "collections": {{"engine": "libs/engine"}}}}`, testkit.fixture_root())
-	testkit.change_on_disk(client, "ravenls.json", settings)
+	testkit.change_on_disk(client, "ravenls.json5", settings)
 	expect_indexed(client, "engine:render")
 	expect_indexed(client, "engine:.")
 	expect_indexed(client, "core:strings.only_on_windows")
@@ -99,7 +99,7 @@ a_new_collection_or_target_builds_the_index_again :: proc(t: ^testing.T) {
 @(test)
 the_index_follows_the_folders_that_are_open :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
-	source := strings.concatenate({"\n=== first/ravenls.json\n", testkit.odin_root_config(testkit.fixture_root()), "\n=== first/main.odin\npackage first\n\none :: 1\n=== second/main.odin\npackage second\n\ntwo :: 1\n=== second/libs/engine/engine.odin\npackage engine\n\ndraw :: 1\n"})
+	source := strings.concatenate({"\n=== first/ravenls.json5\n", testkit.odin_root_config(testkit.fixture_root()), "\n=== first/main.odin\npackage first\n\none :: 1\n=== second/main.odin\npackage second\n\ntwo :: 1\n=== second/libs/engine/engine.odin\npackage engine\n\ndraw :: 1\n"})
 	client := connect_with_index(t, source)
 	defer testkit.disconnect(client)
 	expect_indexed(client, "two")
@@ -107,7 +107,7 @@ the_index_follows_the_folders_that_are_open :: proc(t: ^testing.T) {
 	expect_forgotten(client, "two")
 	expect_indexed(client, "one")
 
-	testkit.write_file(client.directory, "second/ravenls.json", fmt.tprintf(`{{"odin_root": %q, "collections": {{"engine": "libs/engine"}}}}`, testkit.fixture_root()))
+	testkit.write_file(client.directory, "second/ravenls.json5", fmt.tprintf(`{{"odin_root": %q, "collections": {{"engine": "libs/engine"}}}}`, testkit.fixture_root()))
 	testkit.open_document(client, "second/main.odin", "package second\n\ntwo_unsaved :: 1\n")
 	testkit.change_folders(client, added = {"second"}, removed = {"first"})
 	expect_indexed(client, "two_unsaved")
@@ -152,7 +152,7 @@ draw :: 1
 	for name in ([]string{"made", "deep", "old", "new_one", "start"}) {
 		expect_indexed(client, name)
 	}
-	testkit.change_on_disk(client, "ravenls.json", fmt.tprintf(EXCLUDING, testkit.fixture_root()))
+	testkit.change_on_disk(client, "ravenls.json5", fmt.tprintf(EXCLUDING, testkit.fixture_root()))
 	for name in ([]string{"made", "deep", "old"}) {
 		expect_forgotten(client, name)
 	}
@@ -1004,7 +1004,7 @@ a_file_belongs_to_the_innermost_collection :: proc(t: ^testing.T) {
 	client := connect_with_index(t, "\n=== main.odin\npackage main\n=== libs/engine/render/render.odin\npackage render\n=== libs/tools/tool.odin\npackage tools\n")
 	defer testkit.disconnect(client)
 	settings := fmt.tprintf(`{{"odin_root": %q, "collections": {{"a": "libs", "engine": "libs/engine", "z": "libs"}}}}`, testkit.fixture_root())
-	testkit.change_on_disk(client, "ravenls.json", settings)
+	testkit.change_on_disk(client, "ravenls.json5", settings)
 	expect_indexed(client, "engine:render")
 	testkit.change_on_disk(client, "libs/engine/sound/sound.odin", "package sound\n")
 	expect_indexed(client, "engine:sound")

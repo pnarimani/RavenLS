@@ -146,7 +146,7 @@ class FeaturesTest : ServerTestCase() {
 	}
 
 	private fun checkCollection(row: Row) {
-		val config = folder.resolve("project/ravenls.json")
+		val config = folder.resolve("project/ravenls.json5")
 		val before = Files.readString(config)
 		fun isReported() = fixture.doHighlighting().any { "library collection" in it.description.orEmpty() }
 		eventually("the error about the collection") { isReported() }

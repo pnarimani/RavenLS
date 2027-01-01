@@ -39,7 +39,7 @@ main :: proc() {}
 @(test)
 a_syntax_error_in_a_library_only_hides_the_code_that_imports_it :: proc(t: ^testing.T) {
 	project := testkit.open_checked_project(t, `
-=== game/ravenls.json
+=== game/ravenls.json5
 {"collections": {"libs": "../libs"}}
 === game/one/one.odin
 package one
@@ -77,7 +77,7 @@ a_syntax_error_in_a_linked_file_does_not_hide_other_packages :: proc(t: ^testing
 package linked
 
 x :=
-=== game/ravenls.json
+=== game/ravenls.json5
 {}
 === game/linked/own.odin
 package linked
@@ -181,7 +181,7 @@ main :: proc() {
 @(private = "file")
 open_project_with_constants :: proc(t: ^testing.T, limit: int) -> testkit.Checked_Project {
 	return testkit.open_checked_project(t, fmt.tprintf(`
-=== ravenls.json
+=== ravenls.json5
 {{"check_flags": ["-max-error-count:%d"]}}
 === game/a.odin
 package game
@@ -213,7 +213,7 @@ a_file_is_not_called_correct_if_the_compiler_may_have_stopped_before_it :: proc(
 	answer := testkit.run_check(project, {"game/z.odin"})
 	testing.expect_value(t, answer.exit_code, 2)
 	_, _, rest := strings.partition(answer.messages, " problems in other files are not shown.\n")
-	testing.expect_value(t, rest, "failed: The compiler stopped after too many errors in other files, so this is incomplete. Fix them first or raise -max-error-count in ravenls.json.\n")
+	testing.expect_value(t, rest, "failed: The compiler stopped after too many errors in other files, so this is incomplete. Fix them first or raise -max-error-count in ravenls.json5.\n")
 }
 
 @(test)
@@ -255,7 +255,7 @@ a_named_file_that_cannot_be_read_is_not_blamed_on_the_target :: proc(t: ^testing
 @(test)
 a_compiler_that_is_too_old_fails_the_check :: proc(t: ^testing.T) {
 	when ODIN_OS != .Windows {
-		project := testkit.open_checked_project(t, "\n=== game/ravenls.json\n{\"odin_root\": \"../compiler\"}\n=== game/game.odin\npackage game\n")
+		project := testkit.open_checked_project(t, "\n=== game/ravenls.json5\n{\"odin_root\": \"../compiler\"}\n=== game/game.odin\npackage game\n")
 		defer testkit.close_checked_project(project)
 		testkit.create_compiler(project.directory, "exit 0")
 		answer := testkit.run_check(project, nil, "game")

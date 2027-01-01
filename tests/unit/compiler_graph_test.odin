@@ -561,7 +561,7 @@ a_folder_that_vanished_is_not_checked :: proc(t: ^testing.T) {
 files_for_other_targets_and_ignored_files_are_not_checked :: proc(t: ^testing.T) {
 	trial: Trial_Workspace
 	open_workspace(&trial, t, `
-=== ravenls.json
+=== ravenls.json5
 {"target": "linux_amd64"}
 === game/sound_windows.odin
 package game
@@ -736,7 +736,7 @@ many_importers_are_split_into_checks_that_can_run_side_by_side :: proc(t: ^testi
 an_excluded_folder_is_not_searched_for_importers :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	trial: Trial_Workspace
-	open_workspace(&trial, t, "\n=== ravenls.json\n{\"exclude\": [\"vendor\"]}\n=== lib/lib.odin\npackage lib\n=== app/app.odin\npackage app\nimport \"../lib\"\n=== vendor/user/user.odin\npackage user\nimport \"../../lib\"\n")
+	open_workspace(&trial, t, "\n=== ravenls.json5\n{\"exclude\": [\"vendor\"]}\n=== lib/lib.odin\npackage lib\n=== app/app.odin\npackage app\nimport \"../lib\"\n=== vendor/user/user.odin\npackage user\nimport \"../../lib\"\n")
 	defer close_workspace(&trial)
 	type(&trial, "lib/lib.odin", "package lib\nx := 1\n")
 	testing.expect(t, compiler.complete_graph(&trial.graph, trial.view))

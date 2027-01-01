@@ -4,12 +4,12 @@ import "core:testing"
 
 @(private = "file")
 TYPES_ON :: `
-=== ravenls.json
+=== ravenls.json5
 {"inlay_hints": {"declaration_types": true, "multiple_result_types": true, "loop_types": true}}
 `
 
 @(private = "file")
-TYPES_ON_IN_A_DIFF :: `=== ravenls.json
+TYPES_ON_IN_A_DIFF :: `=== ravenls.json5
  {"inlay_hints": {"declaration_types": true, "multiple_result_types": true, "loop_types": true}}
 `
 
@@ -448,7 +448,7 @@ step :: proc() {
 	value := get(«amount:»1, «other:»2)
 	_ = value
 }
-=== ravenls.json
+=== ravenls.json5
 {"no_such_setting": true}
 `)
 }

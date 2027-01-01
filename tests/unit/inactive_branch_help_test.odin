@@ -5,7 +5,7 @@ import "core:testing"
 
 @(private = "file")
 ON_A_MAC :: `
-=== ravenls.json
+=== ravenls.json5
 {"target": "darwin_arm64", "profiles": {
 	"editor": {"defines": {"EDITOR": true}},
 	"traced": {"target": "windows_amd64", "check_flags": ["-debug"]},
@@ -60,7 +60,7 @@ run :: proc() {
 package game
 
 <def|open_window|> :: proc() {}
-=== ravenls.json
+=== ravenls.json5
 {"target": "darwin_arm64"}
 `)
 }
@@ -93,7 +93,7 @@ package game
 Caption :: struct { height: int }
 
 open_window :: proc(width: int) -> Caption { return {width} }
-=== ravenls.json
+=== ravenls.json5
 {"target": "darwin_arm64"}
 `)
 	expect_hints(t, `
@@ -115,7 +115,7 @@ package game
 Caption :: struct { height: int }
 
 open_window :: proc(width: int) -> Caption { return {width} }
-=== ravenls.json
+=== ravenls.json5
 {"target": "darwin_arm64", "inlay_hints": {"declaration_types": true}}
 `)
 }

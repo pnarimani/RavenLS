@@ -73,7 +73,7 @@ configuration_describes_how_the_project_is_built :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	project: Project
 	open_project(t, &project, `
-=== ravenls.json
+=== ravenls.json5
 {
 	// comments are welcome
 	"collections": {"engine": "libs/engine", "shared": "/opt/odin/shared"},
@@ -159,7 +159,7 @@ inlay_hint_places_left_out_or_null_keep_their_default :: proc(t: ^testing.T) {
 	}
 	for c in cases {
 		project: Project
-		open_project(t, &project, strings.concatenate({"\n=== ravenls.json\n", c.config, "\n"}))
+		open_project(t, &project, strings.concatenate({"\n=== ravenls.json5\n", c.config, "\n"}))
 		defer close_project(&project)
 		testing.expectf(t, project.settings.hints == c.places, "%s: expected %v, got %v", c.config, c.places, project.settings.hints)
 		testing.expectf(t, len(project.settings.problems) == 0, "%s: %q", c.config, project.settings.problems)
@@ -171,7 +171,7 @@ the_old_setting_for_coroutines_is_ignored :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	for value in ([]string{"true", "false", "null", "3", `"on"`, "{}"}) {
 		project: Project
-		open_project(t, &project, strings.concatenate({"\n=== ravenls.json\n{\"warn_about_coroutines\": ", value, ", \"exclude\": [\"old\"]}\n"}))
+		open_project(t, &project, strings.concatenate({"\n=== ravenls.json5\n{\"warn_about_coroutines\": ", value, ", \"exclude\": [\"old\"]}\n"}))
 		defer close_project(&project)
 		testing.expectf(t, len(project.settings.problems) == 0, "%s: %q", value, project.settings.problems)
 		testing.expectf(t, len(project.settings.excluded) == 1, "%s: the other settings were lost", value)
@@ -182,7 +182,7 @@ the_old_setting_for_coroutines_is_ignored :: proc(t: ^testing.T) {
 mistakes_in_the_configuration_are_explained :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	cases := []struct {config, problem: string}{
-		{`{"collections": `, "ravenls.json is not valid JSON"},
+		{`{"collections": `, "ravenls.json5 is not valid JSON5"},
 		{`{"collections": 3}`, `setting "collections" has the wrong type`},
 		{`{"target": "amiga_68k"}`, `unknown target "amiga_68k"`},
 		{`{"odin_root": "/no/such/odin"}`, `"/no/such/odin" is not an Odin installation`},
@@ -204,7 +204,7 @@ mistakes_in_the_configuration_are_explained :: proc(t: ^testing.T) {
 	}
 	for c in cases {
 		project: Project
-		open_project(t, &project, strings.concatenate({"\n=== ravenls.json\n", c.config, "\n"}))
+		open_project(t, &project, strings.concatenate({"\n=== ravenls.json5\n", c.config, "\n"}))
 		defer close_project(&project)
 		found := len(project.settings.problems) == 1 && strings.contains(testkit.slashed(project.settings.problems[0]), testkit.slashed(c.problem))
 		testing.expectf(t, found, "%s: expected a problem about %q, got %q", c.config, c.problem, project.settings.problems)
@@ -226,7 +226,7 @@ a_check_delay_is_one_number_of_milliseconds :: proc(t: ^testing.T) {
 			{`{"check_delay": 9000}`, nil},
 		}) {
 		project: Project
-		open_project(t, &project, strings.concatenate({"\n=== ravenls.json\n", c.config, "\n"}))
+		open_project(t, &project, strings.concatenate({"\n=== ravenls.json5\n", c.config, "\n"}))
 		defer close_project(&project)
 		testing.expectf(t, project.settings.check_delay == c.expected, "%s: %v", c.config, project.settings.check_delay)
 	}
@@ -236,7 +236,7 @@ a_check_delay_is_one_number_of_milliseconds :: proc(t: ^testing.T) {
 format_settings_that_are_null_count_as_unset :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	project: Project
-	open_project(t, &project, "\n=== ravenls.json\n{\"format\": {\"line_width\": null, \"braces\": null, \"tab_width\": 2.0}}\n")
+	open_project(t, &project, "\n=== ravenls.json5\n{\"format\": {\"line_width\": null, \"braces\": null, \"tab_width\": 2.0}}\n")
 	defer close_project(&project)
 	testing.expectf(t, len(project.settings.problems) == 0, "%q", project.settings.problems)
 	testing.expect_value(t, project.settings.style.tab_width, 2)
@@ -260,7 +260,7 @@ the_subtarget_of_the_check_flags_decides_which_files_are_built :: proc(t: ^testi
 	context.allocator = context.temp_allocator
 	project: Project
 	open_project(t, &project, `
-=== ravenls.json
+=== ravenls.json5
 {"target": "darwin_arm64", "check_flags": ["-subtarget:iphone"]}
 === main.odin
 package main
@@ -388,7 +388,7 @@ a_walk_continues_where_it_was_interrupted :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	project: Project
 	open_project(t, &project, `
-=== ravenls.json
+=== ravenls.json5
 {"exclude": ["build", "vendored/old"]}
 === app/app.odin
 package app
@@ -709,10 +709,10 @@ a_file_being_read_can_still_be_renamed :: proc(t: ^testing.T) {
 @(test)
 a_config_that_is_briefly_held_open_is_still_replaced :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
-	files, _ := testkit.parse_project("=== ravenls.json\n{}\n")
+	files, _ := testkit.parse_project("=== ravenls.json5\n{}\n")
 	directory := testkit.create_directory(files)
 	defer testkit.remove_directory(directory)
-	path := testkit.path_in(directory, "ravenls.json")
+	path := testkit.path_in(directory, "ravenls.json5")
 	handle, open_error := os.open(path)
 	testing.expect_value(t, open_error, nil)
 	reader := thread.create_and_start_with_data(handle, proc(data: rawptr) {
@@ -739,4 +739,20 @@ only_so_many_compiled_files_are_remembered :: proc(t: ^testing.T) {
 	testing.expect(t, !knows_the_first)
 	testing.expect(t, knows_the_last)
 	testing.expect_value(t, last, workspace.Compiled_Name{true, true, true})
+}
+
+@(test)
+settings_are_read_from_ravenls_json5_only :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	Case :: struct {
+		name:     string,
+		expected: Maybe(time.Duration),
+	}
+	for c in ([]Case{{"ravenls.json5", 700 * time.Millisecond}, {"ravenls.json", nil}}) {
+		project: Project
+		open_project(t, &project, strings.concatenate({"\n=== ", c.name, "\n{check_delay: 700}\n"}))
+		defer close_project(&project)
+		testing.expectf(t, project.settings.check_delay == c.expected, "%s: expected %v, got %v", c.name, c.expected, project.settings.check_delay)
+		testing.expectf(t, len(project.settings.problems) == 0, "%s: %q", c.name, project.settings.problems)
+	}
 }

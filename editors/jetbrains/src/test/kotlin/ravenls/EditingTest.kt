@@ -85,7 +85,7 @@ class EditingTest : BasePlatformTestCase() {
 	}
 
 	fun `test the settings file takes comments and completes its settings`() {
-		myFixture.configureByText("ravenls.json", "{\n\t// note\n\t<caret>\n}\n")
+		myFixture.configureByText("ravenls.json5", "{\n\t// note\n\t<caret>\n}\n")
 		assertEquals("JSON5", myFixture.file.fileType.name)
 		assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
 		myFixture.completeBasic()

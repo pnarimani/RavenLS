@@ -21,7 +21,7 @@ local function running_client()
 end
 
 local function choose_root(buffer, use_root)
-  local project = vim.fs.root(buffer, 'ravenls.json') or vim.fs.root(buffer, '.git')
+  local project = vim.fs.root(buffer, 'ravenls.json5') or vim.fs.root(buffer, '.git')
   local client = running_client()
   if client and (not project or is_below_odin_root(vim.api.nvim_buf_get_name(buffer))) then
     use_root(client.root_dir)

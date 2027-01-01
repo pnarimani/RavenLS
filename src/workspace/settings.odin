@@ -14,7 +14,7 @@ import "core:strings"
 import "core:sync"
 import "core:time"
 
-CONFIG_NAME :: "ravenls.json"
+CONFIG_NAME :: "ravenls.json5"
 
 SETTINGS_ARENA_LIMITS :: arenas.Limits {
 	kind       = .Growing,
@@ -385,7 +385,7 @@ parse_config :: proc(content: []byte, problems: ^[dynamic]string) -> (config: Co
 	if problem, is_type_error := error.(json.Unsupported_Type_Error); is_type_error {
 		append(problems, fmt.aprintf("%s: setting %q has the wrong type", CONFIG_NAME, problem.field))
 	} else {
-		append(problems, CONFIG_NAME + " is not valid JSON")
+		append(problems, CONFIG_NAME + " is not valid JSON5")
 	}
 	return DEFAULT_CONFIG, false
 }

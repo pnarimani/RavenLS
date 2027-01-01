@@ -5,7 +5,7 @@ import "core:testing"
 
 @(private = "file")
 ON_A_MAC :: `
-=== ravenls.json
+=== ravenls.json5
 {"target": "darwin_arm64"}
 === common.odin
 package game
@@ -36,7 +36,7 @@ hover_reads_a_file_for_another_system_as_that_system_builds_it :: proc(t: ^testi
 @(test)
 definition_completion_and_signatures_work_in_a_file_for_another_system :: proc(t: ^testing.T) {
 	expect_definition(t, `
-=== ravenls.json
+=== ravenls.json5
 {"target": "darwin_arm64"}
 === window_windows.odin
 package game
@@ -73,7 +73,7 @@ package <namespace: declaration|game|>
 package game
 
 open_window :: proc() {}
-=== ravenls.json
+=== ravenls.json5
 {"target": "darwin_arm64"}
 `)
 	expect_hints(t, `
@@ -89,7 +89,7 @@ package game
 Caption :: struct { height: int }
 
 open_window :: proc(width, height: int) -> Caption { return {height} }
-=== ravenls.json
+=== ravenls.json5
 {"target": "darwin_arm64", "inlay_hints": {"declaration_types": true}}
 `)
 }
@@ -103,7 +103,7 @@ a_half_typed_file_for_another_system_is_still_understood :: proc(t: ^testing.T) 
 @(test)
 a_profile_decides_how_an_excluded_file_is_read :: proc(t: ^testing.T) {
 	expect_hover(t, `
-=== ravenls.json
+=== ravenls.json5
 {"target": "darwin_arm64", "profiles": {"server": {"target": "linux_amd64", "defines": {"PORT": 8080}}}}
 === net_linux.odin
 package game

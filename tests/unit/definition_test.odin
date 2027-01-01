@@ -107,7 +107,7 @@ when ODIN_PLATFORM_SUBTARGET == .iPhone {{
 main :: proc() {{
 	fr<|>ame()
 }}
-=== ravenls.json
+=== ravenls.json5
 {{"odin_root": %q, "check_flags": ["-subtarget:iphone"]}}
 `, testkit.fixture_root(context.temp_allocator)))
 }

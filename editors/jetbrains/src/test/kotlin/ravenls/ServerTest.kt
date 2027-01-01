@@ -25,7 +25,7 @@ class ServerTest : ServerTestCase() {
 		val main = open(folder.resolve("project/game/player.odin"))
 		assertEquals(folder.resolve("project"), rootOf(serverFor(main)))
 
-		write("project/tools/ravenls.json", "{}")
+		write("project/tools/ravenls.json5", "{}")
 		val tool = open(write("project/tools/source/tool.odin"))
 		assertEquals(folder.resolve("project/tools"), rootOf(serverFor(tool)))
 		assertSize(2, servers())
@@ -67,7 +67,7 @@ class ServerTest : ServerTestCase() {
 	}
 
 	fun `test a restart keeps a server for each root`() {
-		write("project/tools/ravenls.json", "{}")
+		write("project/tools/ravenls.json5", "{}")
 		serverFor(open(write("project/tools/x.odin")))
 		serverFor(open(folder.resolve("project/main.odin")))
 		val before = servers()
@@ -162,7 +162,7 @@ class ServerTest : ServerTestCase() {
 
 	fun `test the settings file alone starts the server and hears about mistakes`() {
 		service<OdinSettings>().serverPath = REAL
-		val settings = write("project/ravenls.json", "{\"colour\": 1}")
+		val settings = write("project/ravenls.json5", "{\"colour\": 1}")
 		open(settings)
 		eventually("the mistake in the output") { "unknown setting \"colour\"" in fixture.project.service<OdinOutput>().text }
 		val server = servers().single()

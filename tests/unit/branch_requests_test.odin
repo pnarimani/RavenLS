@@ -18,7 +18,7 @@ package game
 when ODIN_OS != .Darwin {
 	caption := 1
 }
-=== ravenls.json
+=== ravenls.json5
 {"target": "darwin_arm64"}
 `
 
@@ -76,7 +76,7 @@ package game
 when ODIN_OS == .Windows {
 	Caption :: 1
 }
-=== ravenls.json
+=== ravenls.json5
 {"target": "darwin_arm64"}
 `
 

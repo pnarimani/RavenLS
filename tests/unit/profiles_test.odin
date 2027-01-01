@@ -16,7 +16,7 @@ Project :: struct {
 
 @(private = "file")
 open_project :: proc(project: ^Project, config: string) {
-	files, _ := testkit.parse_project(strings.concatenate({"\n=== ravenls.json\n", config, "\n"}))
+	files, _ := testkit.parse_project(strings.concatenate({"\n=== ravenls.json5\n", config, "\n"}))
 	project.directory = testkit.create_directory(files)
 	arenas.init(&project.pool, workspace.SETTINGS_ARENA_LIMITS)
 	project.settings = workspace.load_settings(&project.pool, {project.directory})
