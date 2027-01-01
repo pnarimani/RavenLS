@@ -505,6 +505,7 @@ imports_follow_a_collection_that_is_pointed_elsewhere :: proc(t: ^testing.T) {
 	defer testkit.remove_directory(project)
 	a := workspace.canonical_path(create_project("=== x/x.odin\npackage x\n\nimport \"b:y\"\n\nuse :: proc(v: y.T) {}\n"))
 	defer testkit.remove_directory(a)
+	importer := testkit.path_in(a, "x/x.odin")
 	b1 := workspace.canonical_path(create_project("=== y/y.odin\npackage y\n\nT :: struct {}\n"))
 	defer testkit.remove_directory(b1)
 	b2 := workspace.canonical_path(create_project("=== y/y.odin\npackage y\n\nT :: struct {}\n"))
@@ -517,17 +518,19 @@ imports_follow_a_collection_that_is_pointed_elsewhere :: proc(t: ^testing.T) {
 		fake.host.cache_directory = cache
 		use_collections(fake, project, {{"a", a}, {"b", b1}})
 		run_all_work(fake)
-		testing.expect_value(t, len(index.files_importing(fake.latest, testkit.path_in(b1, "y"))), 1)
+		testing.expect(t, index.is_path_importing(fake.latest, importer, testkit.path_in(b1, "y")))
 		use_collections(fake, project, {{"a", a}, {"b", b2}})
 		run_all_work(fake)
-		testing.expectf(t, len(index.files_importing(fake.latest, testkit.path_in(b2, "y"))) == 1, "carried: import still points at the old folder: %v", len(index.files_importing(fake.latest, testkit.path_in(b1, "y"))))
+		testing.expect(t, index.is_path_importing(fake.latest, importer, testkit.path_in(b2, "y")), "carried: import does not point at the new folder")
+		testing.expect(t, !index.is_path_importing(fake.latest, importer, testkit.path_in(b1, "y")), "carried: import still points at the old folder")
 	}
 	fake := start_fake_server()
 	defer stop_fake_server(t, fake)
 	fake.host.cache_directory = cache
 	use_collections(fake, project, {{"a", a}, {"b", b2}})
 	run_all_work(fake)
-	testing.expectf(t, len(index.files_importing(fake.latest, testkit.path_in(b2, "y"))) == 1, "cached: import still points at the old folder: %v", len(index.files_importing(fake.latest, testkit.path_in(b1, "y"))))
+	testing.expect(t, index.is_path_importing(fake.latest, importer, testkit.path_in(b2, "y")), "cached: import does not point at the new folder")
+	testing.expect(t, !index.is_path_importing(fake.latest, importer, testkit.path_in(b1, "y")), "cached: import still points at the old folder")
 }
 
 @(test)

@@ -153,15 +153,17 @@ files_that_import_a_package_include_those_of_other_targets_and_broken_ones :: pr
 	indexed := start_index(t, REACHING)
 	defer stop_index(indexed)
 	_, game := place_in_index("game/a.odin")
-	importing := index.files_importing(indexed.snapshot, game.directory)
 	found := make([dynamic]string)
-	for path in importing {
-		append(&found, testkit.slashed(strings.trim_prefix(path, at(WORKSPACE))))
+	for file in indexed.files {
+		path, _ := place_in_index(file.path)
+		if index.is_path_importing(indexed.snapshot, path, game.directory) {
+			append(&found, testkit.slashed(strings.trim_prefix(path, at(WORKSPACE))))
+		}
 	}
 	slice.sort(found[:])
 	expect_lines(t, found[:], {"/broken/broken.odin", "/mid/mid.odin", "/mid/windows.odin"})
 	_, helper := place_in_index("helper/a.odin")
-	testing.expect(t, at(strings.concatenate({WORKSPACE, "/broken/open.odin"}, context.temp_allocator)) in index.files_importing(indexed.snapshot, helper.directory))
+	testing.expect(t, index.is_path_importing(indexed.snapshot, at(strings.concatenate({WORKSPACE, "/broken/open.odin"}, context.temp_allocator)), helper.directory))
 	reaching := index.packages_reaching(indexed.snapshot, game.directory)
 	expect_folders(t, reaching, {"app", "broken", "far", "game", "mid"})
 	expect_folders(t, index.packages_imported_by(indexed.snapshot, reaching), {"app", "broken", "far", "game", "helper", "mid"})
