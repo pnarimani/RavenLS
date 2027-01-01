@@ -1,6 +1,7 @@
 package unit_tests
 
 import "../../src/lsp"
+import "../../src/workspace"
 import "../testkit"
 import "core:os"
 import "core:strings"
@@ -66,9 +67,6 @@ completion_reads_a_file_again_only_when_the_editor_reports_it :: proc(t: ^testin
 
 @(test)
 completion_sees_a_file_replaced_on_disk_that_the_editor_never_reports :: proc(t: ^testing.T) {
-	if ODIN_OS == .Windows {
-		return
-	}
 	context.allocator = context.temp_allocator
 	client := start(t, true, watches_disk = true)
 	defer testkit.stop_server(client)
@@ -80,6 +78,71 @@ completion_sees_a_file_replaced_on_disk_that_the_editor_never_reports :: proc(t:
 	testing.expect(t, os.remove(strings.concatenate({client.directory, "/player.odin"})) == nil)
 	testkit.write_file(client.directory, "player.odin", NEWER)
 	testing.expect(t, is_offered_soon(client, "score_new"), "completion kept what a replaced file held before")
+}
+
+@(private = "file")
+is_symbol_soon :: proc(client: ^testkit.Client, name: string, is_wanted: bool) -> bool {
+	for _ in 0 ..< 300 {
+		symbols, _ := testkit.request_result(client, "workspace/symbol", lsp.Workspace_Symbol_Params{name}, []lsp.Workspace_Symbol)
+		is_found := false
+		for symbol in symbols {
+			is_found ||= symbol.name == name
+		}
+		if is_found == is_wanted {
+			return true
+		}
+		time.sleep(20 * time.Millisecond)
+	}
+	return false
+}
+
+@(test)
+folders_and_files_the_editor_never_reports_are_noticed :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files, problem := testkit.parse_project(PROJECT)
+	testing.expect_value(t, problem, "")
+	options := testkit.with_index(testkit.default_options())
+	options.watches_files = true
+	options.watches_disk = true
+	client := testkit.start_in_process_server(t, files, options)
+	defer testkit.stop_server(client)
+	testkit.wait_for_index(client)
+
+	testkit.write_file(client.directory, "kit/inner/deep.odin", "package inner\n\nzebra_first := 1\n")
+	testing.expect(t, is_symbol_soon(client, "zebra_first", true), "a new folder was not noticed")
+	testkit.write_file(client.directory, "kit/inner/deep.odin", "package inner\n\nzebra_second := 1\n")
+	testing.expect(t, is_symbol_soon(client, "zebra_second", true), "a rewritten file was not noticed")
+	testing.expect(t, os.rename(testkit.path_in(client.directory, "kit"), testkit.path_in(client.directory, "moved")) == nil)
+	testkit.write_file(client.directory, "moved/inner/more.odin", "package inner\n\nzebra_third := 1\n")
+	testing.expect(t, is_symbol_soon(client, "zebra_third", true), "a renamed folder was not noticed")
+	testing.expect(t, os.remove_all(testkit.path_in(client.directory, "moved")) == nil)
+	testing.expect(t, is_symbol_soon(client, "zebra_second", false), "a removed folder was not noticed")
+}
+
+@(test)
+a_folder_added_to_the_workspace_is_watched_until_it_is_removed_from_disk :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files, problem := testkit.parse_project(PROJECT)
+	testing.expect_value(t, problem, "")
+	options := testkit.with_index(testkit.default_options())
+	options.watches_files = true
+	options.watches_disk = true
+	client := testkit.start_in_process_server(t, files, options)
+	defer testkit.stop_server(client)
+	testkit.wait_for_index(client)
+
+	added_files, _ := testkit.parse_project("\n=== other.odin\npackage other\n\nyak_first := 1\n")
+	added := testkit.create_directory(added_files)
+	defer testkit.remove_directory(added)
+	params := lsp.Did_Change_Workspace_Folders_Params{}
+	params.event.added = {{workspace.uri_from_path(added), "other"}}
+	testkit.notify(client, "workspace/didChangeWorkspaceFolders", params)
+	testing.expect(t, is_symbol_soon(client, "yak_first", true))
+
+	testkit.write_file(added, "later.odin", "package other\n\nyak_second := 1\n")
+	testing.expect(t, is_symbol_soon(client, "yak_second", true), "an added folder was not watched")
+	testing.expect(t, os.remove_all(added) == nil)
+	testing.expect(t, is_symbol_soon(client, "yak_first", false), "a removed workspace folder was not noticed")
 }
 
 @(test)
