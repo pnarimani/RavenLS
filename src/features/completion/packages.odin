@@ -41,7 +41,7 @@ UNUSABLE :: index.Flags{.Package_Private, .File_Private, .Builtin, .Test}
 @(private)
 is_index_ready :: proc(c: ^Completer) -> bool {
 	snapshot := c.ctx.view.index
-	c.is_incomplete ||= snapshot == nil || !snapshot.is_complete
+	c.is_incomplete ||= !index.covers(snapshot, c.ctx.view.root)
 	return snapshot != nil
 }
 

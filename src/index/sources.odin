@@ -18,6 +18,7 @@ Source :: struct {
 	place: Place,
 	path:  string,
 	size:  int,
+	group: string,
 }
 
 Source_Chunk :: struct {
@@ -63,12 +64,16 @@ find_sources :: proc(settings: ^workspace.Settings, collections: []workspace.Col
 				if is_linked {
 					has_owner[file.path] = true
 				}
-				append(&sources, Source{places[pkg.directory], file.path, file.size})
+				place := places[pkg.directory]
+				append(&sources, Source{place, file.path, file.size, group_of(settings, place.directory, place.is_in_workspace)})
 			}
 		}
 	}
 	slice.stable_sort_by(sources[:], proc(a, b: Source) -> bool {
-		return a.place.is_in_workspace && !b.place.is_in_workspace
+		if a.place.is_in_workspace != b.place.is_in_workspace {
+			return a.place.is_in_workspace
+		}
+		return a.group < b.group
 	})
 	return sources[:]
 }
@@ -80,10 +85,11 @@ divide_sources :: proc(sources: []Source, allocator := context.allocator) -> (ch
 	for source, i in sources {
 		size += source.size
 		is_last := i == len(sources) - 1
+		is_last_of_group := is_last || sources[i + 1].group != source.group
 		is_last_of_package := is_last || sources[i + 1].place.directory != source.place.directory
 		is_last_of_workspace := source.place.is_in_workspace && (is_last || !sources[i + 1].place.is_in_workspace)
 		is_full := size >= CHUNK_BYTES || i - first + 1 >= MAX_FILES_IN_CHUNK
-		if is_full && is_last_of_package || is_last || is_last_of_workspace {
+		if is_full && is_last_of_package || is_last_of_group || is_last_of_workspace {
 			append(&divided, Source_Chunk{sources[first:i + 1], size})
 			workspace_chunks += 1 if source.place.is_in_workspace else 0
 			first, size = i + 1, 0

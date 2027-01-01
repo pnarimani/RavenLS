@@ -4,11 +4,12 @@ import "../arenas"
 import "../trace"
 import "core:slice"
 import "core:strings"
+import "core:sync"
 
 Update :: struct {
 	changed_paths: []string,
 	dropped:       []^Segment,
-	added:         ^Segment,
+	added:         []^Segment,
 }
 
 @(private = "file")
@@ -39,15 +40,26 @@ plan_update :: proc(pool: ^arenas.Pool, snapshot: ^Snapshot, changed_paths: []st
 		dropped       = dropped[:],
 	}
 	if len(merged) > 0 {
-		update.added = create_segment(pool, merged[:])
-		update.added.is_patch = true
+		added := create_segment(pool, merged[:])
+		added.is_patch = true
+		update.added = slice.clone([]^Segment{added}, allocator)
 	}
 	return update
 }
 
+patch_of :: proc(pool: ^arenas.Pool, snapshot: ^Snapshot, changed_paths: []string, drafts: []Draft) -> ^Segment {
+	if len(drafts) == 0 {
+		return nil
+	}
+	learn_redeclared_names(snapshot, changed_paths, drafts)
+	segment := create_segment(pool, drafts)
+	segment.is_patch = true
+	return segment
+}
+
 release_update :: proc(update: Update) {
-	if update.added != nil {
-		release_segment(update.added)
+	for segment in update.added {
+		release_segment(segment)
 	}
 }
 
@@ -63,10 +75,13 @@ apply_update :: proc(pool: ^arenas.Pool, current: ^Snapshot, update: Update) -> 
 			append(&parts, changed)
 		}
 	}
-	if update.added != nil {
-		append(&parts, Part{segment = update.added})
+	for segment in update.added {
+		append(&parts, Part{segment = segment})
 	}
-	return create_from_parts(pool, parts[:], current.is_complete)
+	next := create_from_parts(pool, parts[:], sync.atomic_load(&current.revision))
+	prepare(current)
+	carry_tables(current, next, update)
+	return next
 }
 
 files_under :: proc(snapshot: ^Snapshot, directories: []string, allocator := context.allocator) -> []string {
@@ -126,7 +141,7 @@ hide_files :: proc(part: Part, paths: []string) -> Part {
 	return changed
 }
 
-@(private = "file")
+@(private)
 find_file :: proc(segment: ^Segment, path: string) -> (id: File_Id, ok: bool) {
 	low, high := 0, len(segment.files_by_path)
 	for low < high {

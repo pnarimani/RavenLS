@@ -1,5 +1,6 @@
 package unit_tests
 
+import "../../src/files"
 import "../../src/lsp"
 import "../../src/machine"
 import "../../src/request"
@@ -61,6 +62,26 @@ keep_the_turn :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -
 }
 
 @(private = "file")
+large_runs: int
+
+@(private = "file")
+count_large_runs :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> int {
+	sync.atomic_add(&large_runs, 1)
+	return sync.atomic_load(&large_runs) if request.take_turn(ctx) else 0
+}
+
+@(test)
+a_method_known_to_be_large_runs_only_once :: proc(t: ^testing.T) {
+	options := testkit.default_options()
+	options.features = {{methods = []request.Method{request.method("test/countLargeRuns", count_large_runs, speed = .Large)}}}
+	options.worker_count = 4
+	client := connect(t, "package game\n", options)
+	defer testkit.disconnect(client)
+	runs, _ := testkit.request_result(client, "test/countLargeRuns", document_params(client, "main.odin"), int, #location())
+	testing.expect_value(t, runs, 1)
+}
+
+@(private = "file")
 search_one_file :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> string {
 	return ctx.file.text
 }
@@ -83,7 +104,7 @@ search_in_line :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) 
 	if !request.take_turn(ctx) {
 		return ""
 	}
-	if ctx.view.sources.budget != machine.limits_for(0, .Unknown).files_in_search {
+	if files.budget_of(ctx.view.root.store) != machine.limits_for(0, .Unknown).files_in_search {
 		sync.atomic_add(&line.unlimited, 1)
 	}
 	sync.post(&line.entered)
@@ -297,4 +318,149 @@ decorations_do_not_wait_behind_a_large_search :: proc(t: ^testing.T) {
 	expect_text(client, testkit.send_request(client, "test/decorate", document))
 	sync.post(&held.open)
 	expect_text(client, search)
+}
+
+@(private = "file")
+latest: Waiting_Line
+
+@(private = "file")
+hold_for_the_latest :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> string {
+	sync.post(&latest.holding)
+	sync.wait(&latest.release)
+	return ctx.file.text
+}
+
+@(private = "file")
+echo_text :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> string {
+	return ctx.file.text
+}
+
+@(test)
+a_newer_request_replaces_one_that_has_not_started :: proc(t: ^testing.T) {
+	methods := []request.Method {
+		request.method("test/holdAWorker", hold_for_the_latest),
+		request.method("test/latestWins", echo_text, replaces = true),
+		request.method("test/everyOne", echo_text),
+	}
+	options := testkit.default_options()
+	options.features = []request.Feature{{methods = methods}}
+	options.worker_count = 2
+	client := connect(t, "\n=== main.odin\npackage game\n=== other.odin\npackage game\n", options)
+	defer testkit.disconnect(client)
+	document := document_params(client, "main.odin")
+	held: [2]i64
+	for &id in held {
+		id = testkit.send_request(client, "test/holdAWorker", document)
+		sync.wait(&latest.holding)
+	}
+
+	older := testkit.send_request(client, "test/latestWins", document)
+	kept := testkit.send_request(client, "test/everyOne", document)
+	elsewhere := testkit.send_request(client, "test/latestWins", document_params(client, "other.odin"))
+	newer := testkit.send_request(client, "test/latestWins", document)
+	expect_error(client, older, .Request_Cancelled)
+
+	sync.post(&latest.release, len(held))
+	for id in held {
+		expect_text(client, id)
+	}
+	expect_text(client, kept)
+	expect_text(client, elsewhere)
+	expect_text(client, newer)
+}
+
+@(private = "file")
+decorating: Waiting_Line
+
+@(private = "file")
+hold_a_decoration :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> string {
+	if !request.take_turn(ctx, .Decoration) {
+		return ""
+	}
+	sync.post(&decorating.holding)
+	sync.wait(&decorating.release)
+	return ctx.file.text
+}
+
+@(test)
+decorating_one_document_does_not_wait_for_another :: proc(t: ^testing.T) {
+	methods := []request.Method{request.method("test/decorate", decorate), request.method("test/holdADecoration", hold_a_decoration)}
+	options := testkit.default_options()
+	options.features = []request.Feature{{methods = methods}}
+	options.worker_count = 2
+	client := connect(t, "\n=== main.odin\npackage game\n=== other.odin\npackage game\n", options)
+	defer testkit.disconnect(client)
+	held := testkit.send_request(client, "test/holdADecoration", document_params(client, "main.odin"))
+	sync.wait(&decorating.holding)
+	other := testkit.send_request(client, "test/decorate", document_params(client, "other.odin"))
+	same := testkit.send_request(client, "test/decorate", document_params(client, "main.odin"))
+	expect_text(client, other)
+	_, is_early := testkit.wait_for_answer(client, same, 100 * time.Millisecond)
+	testing.expect(t, !is_early, "two requests decorated one document at once")
+
+	sync.post(&decorating.release)
+	expect_text(client, held)
+	expect_text(client, same)
+}
+
+@(private = "file")
+ranged: Waiting_Line
+
+@(private = "file")
+hold_for_a_range :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> string {
+	sync.post(&ranged.holding)
+	sync.wait(&ranged.release)
+	return ctx.file.text
+}
+
+@(private = "file")
+answer_range :: proc(ctx: ^request.Context, params: lsp.Inlay_Hint_Params) -> string {
+	return ctx.file.text
+}
+
+@(test)
+a_request_for_another_range_replaces_nothing :: proc(t: ^testing.T) {
+	methods := []request.Method{request.method("test/holdAWorker", hold_for_a_range), request.method("test/range", answer_range, replaces = true)}
+	options := testkit.default_options()
+	options.features = []request.Feature{{methods = methods}}
+	options.worker_count = 2
+	client := connect(t, "package game\n", options)
+	defer testkit.disconnect(client)
+	document := document_params(client, "main.odin")
+	held: [2]i64
+	for &id in held {
+		id = testkit.send_request(client, "test/holdAWorker", document)
+		sync.wait(&ranged.holding)
+	}
+	first := lsp.Inlay_Hint_Params{document.text_document, {{0, 0}, {10, 0}}}
+	second := lsp.Inlay_Hint_Params{document.text_document, {{20, 0}, {30, 0}}}
+
+	above := testkit.send_request(client, "test/range", first)
+	below := testkit.send_request(client, "test/range", second)
+	again := testkit.send_request(client, "test/range", second)
+	expect_error(client, below, .Request_Cancelled)
+
+	sync.post(&ranged.release, len(held))
+	for id in held {
+		expect_text(client, id)
+	}
+	expect_text(client, above)
+	expect_text(client, again)
+}
+
+@(test)
+replacing_requests_that_are_just_finishing_is_safe :: proc(t: ^testing.T) {
+	methods := []request.Method{request.method("test/latestWins", echo_text, replaces = true)}
+	options := testkit.default_options()
+	options.features = []request.Feature{{methods = methods}}
+	options.worker_count = 4
+	client := connect(t, "package game\n", options)
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "main.odin", "package game\n")
+	document := document_params(client, "main.odin")
+	last: i64
+	for _ in 0 ..< 8000 {
+		last = testkit.send_request(client, "test/latestWins", document)
+	}
+	expect_text(client, last)
 }

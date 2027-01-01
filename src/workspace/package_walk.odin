@@ -123,7 +123,6 @@ is_excluded :: proc(excluded: []string, root, directory: string) -> bool {
 	return false
 }
 
-@(private)
 is_excluded_folder :: proc(excluded: []string, name, path: string) -> bool {
 	return slice.contains(excluded, name) || slice.contains(excluded, path)
 }
@@ -131,7 +130,7 @@ is_excluded_folder :: proc(excluded: []string, name, path: string) -> bool {
 @(private = "file")
 visit_folder :: proc(walk: ^Package_Walk, directory: string) -> (holds_code: bool) {
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD(ignore = walk.allocator == context.temp_allocator)
-	entries := read_directory(directory)
+	entries, _ := read_directory(directory)
 	slice.sort_by(entries, proc(a, b: os.File_Info) -> bool {
 		return a.name > b.name
 	})

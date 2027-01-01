@@ -4,19 +4,19 @@ import "../sema"
 import "../snapshot"
 import "../syntax"
 import "core:fmt"
-import "core:slice"
 
 check_written :: proc(plan: ^Plan, session: ^sema.Session, file: ^syntax.File) {
 	ctx := plan.search.ctx
 	code := new_text_of(plan, file)
 	errors := len(syntax.errors(file))
-	view := new_clone(session.files.view^)
+	base := session.files.view
 	cache := session.cache
 	sema.end(session)
 
-	edited := syntax.create(ctx.view.sources.pool, file.path, file.version, code, file.uri)
+	edited := syntax.create(ctx.view.root.store.pool, file.path, file.version, code, file.uri)
 	defer syntax.release(edited)
-	view.open_files = with_file(view.open_files, edited)
+	view := snapshot.with_file(base, edited)
+	defer snapshot.release(view)
 	files := new_clone(snapshot.begin_files(view))
 	defer snapshot.end_files(files)
 	after := new_clone(sema.begin(files, cache, &ctx.cancellation))
@@ -59,17 +59,4 @@ word_at :: proc(code: string, start: int) -> string {
 		end += 1
 	}
 	return code[start:end]
-}
-
-@(private = "file")
-with_file :: proc(open_files: []^syntax.File, edited: ^syntax.File) -> []^syntax.File {
-	files := slice.clone_to_dynamic(open_files)
-	for &file in files {
-		if file.path == edited.path {
-			file = edited
-			return files[:]
-		}
-	}
-	append(&files, edited)
-	return files[:]
 }

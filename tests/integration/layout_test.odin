@@ -82,7 +82,7 @@ layouts_agree_with_the_compiler :: proc(t: ^testing.T) {
 	resolver := testkit.open_resolver(directory)
 	defer testkit.close_resolver(resolver)
 	session := &resolver.session
-	file := snapshot.hold_file(&resolver.files, testkit.path_in(resolver.directory, "main.odin"))
+	file := snapshot.hold_file(&resolver.held, testkit.path_in(resolver.directory, "main.odin"))
 	compared := 0
 	for line in strings.split_lines(strings.trim_space(string(output))) {
 		name := line[:strings.index_byte(line, ' ')]
@@ -179,7 +179,7 @@ expect_layouts_of_compiler :: proc(t: ^testing.T, directory, target: string) {
 	resolver := testkit.open_resolver(directory)
 	defer testkit.close_resolver(resolver)
 	session := &resolver.session
-	file := snapshot.hold_file(&resolver.files, testkit.path_in(resolver.directory, "main.odin"))
+	file := snapshot.hold_file(&resolver.held, testkit.path_in(resolver.directory, "main.odin"))
 	compared := 0
 	for entity in exported.entities {
 		if entity.kind != "Type" || len(entity.fields) == 0 {

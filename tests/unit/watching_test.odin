@@ -1,5 +1,6 @@
 package unit_tests
 
+import "../../src/files"
 import "../../src/features"
 import "../../src/lsp"
 import "../../src/machine"
@@ -22,7 +23,7 @@ Memory_In_Use :: struct {
 
 @(private = "file")
 tell_memory :: proc(ctx: ^request.Context, params: struct {}) -> Memory_In_Use {
-	return {workspace.loaded_memory(ctx.view.sources), sema.idle_memory(ctx.resolver.cache), workspace.source_budget(ctx.view.sources), sema.room_in(ctx.resolver.cache), sema.remembered_tables(ctx.resolver.cache), sema.remembered_declarations(ctx.resolver.cache)}
+	return {files.loaded_memory(ctx.view.root.store), sema.idle_memory(ctx.resolver.cache), files.budget_of(ctx.view.root.store), sema.room_in(ctx.resolver.cache), sema.remembered_tables(ctx.resolver.cache), sema.remembered_declarations(ctx.resolver.cache)}
 }
 
 @(private = "file")
@@ -75,7 +76,7 @@ options_for :: proc(simulated: ^Simulated) -> testkit.Options {
 	options.reader = {
 		data = simulated,
 		read = proc(data: rawptr) -> machine.Reading {
-			return {32 << 30, sync.atomic_load(&(^Simulated)(data).pressure), .Battery}
+			return {32 << 30, sync.atomic_load(&(^Simulated)(data).pressure)}
 		},
 		interval = 2 * time.Millisecond,
 	}

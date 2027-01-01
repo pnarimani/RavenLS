@@ -1,8 +1,8 @@
 package server
 
 import "../arenas"
+import "../files"
 import "../index"
-import "../lsp"
 import "../machine"
 import "../request"
 import "../sema"
@@ -11,11 +11,9 @@ import "../syntax"
 import "../tasks"
 import "../threads"
 import "../trace"
-import "../workspace"
 import "base:runtime"
 import "core:mem/virtual"
 import "core:slice"
-import "core:sync"
 
 VERSION :: "0.1.0"
 
@@ -37,30 +35,34 @@ Options :: struct {
 	worker_count: int,
 	output:       Output,
 	reader:       machine.Reader,
+	watches_disk: bool,
+	index_cache:  string,
 }
 
 Server :: struct {
-	options:      Options,
-	allocator:    runtime.Allocator,
-	providers:    request.Providers,
-	files:        arenas.Pool,
-	messages:     arenas.Pool,
-	listings:     arenas.Pool,
-	indexes:      arenas.Pool,
-	sources:      workspace.Sources,
-	semantics:    sema.Cache,
-	machine:      machine.State,
-	watch:        Watch,
-	host:         service.Host,
-	services:     []Running_Service,
-	workers:      tasks.Pool,
-	inbox:        Inbox,
-	output_mutex: sync.Mutex,
-	running:      Running_Requests,
-	turns:        [request.Turn]Line,
-	results:      request.Token_Results,
-	owner:        ^threads.Thread,
-	state:        State,
+	options:            Options,
+	allocator:          runtime.Allocator,
+	providers:          request.Providers,
+	trees:              arenas.Pool,
+	messages:           arenas.Pool,
+	indexes:            arenas.Pool,
+	store:              files.Store,
+	intake:             Intake,
+	semantics:          sema.Cache,
+	machine:            machine.State,
+	watch:              Watch,
+	host:               service.Host,
+	services:           []Running_Service,
+	workers:            tasks.Pool,
+	inbox:              Inbox,
+	outbox:             Outbox,
+	running:            Running_Requests,
+	turns:              Lines,
+	waiting_for_index:  [dynamic]^Job,
+	waiting_for_verify: [dynamic]^Job,
+	results:            request.Token_Results,
+	owner:              ^threads.Thread,
+	state:              State,
 }
 
 start :: proc(options: Options, allocator := context.allocator) -> ^Server {
@@ -74,27 +76,31 @@ start :: proc(options: Options, allocator := context.allocator) -> ^Server {
 	problem: string
 	server.providers, problem = request.collect_providers(options.features)
 	assert(problem == "", problem)
-	arenas.init(&server.files, syntax.ARENA_LIMITS)
+	arenas.init(&server.trees, syntax.ARENA_LIMITS)
 	arenas.init(&server.messages, MESSAGE_ARENA_LIMITS)
-	arenas.init(&server.listings, workspace.LISTINGS_ARENA_LIMITS)
 	arenas.init(&server.indexes, index.ARENA_LIMITS)
-	workspace.init_sources(&server.sources, &server.files)
+	files.init_store(&server.store, &server.trees)
 	sema.init_cache(&server.semantics)
+	files.charge_to(&server.store, &server.machine.account)
+	sema.charge_to(&server.semantics, &server.machine.account)
 	start_watching(server)
 	tasks.start(&server.workers, options.worker_count)
 	init_inbox(&server.inbox)
+	start_writer(server)
 	server.running.jobs = make([dynamic]^Job)
-	for &line in server.turns {
-		line.waiting = make([dynamic]^Job)
-	}
+	init_lines(&server.turns)
 	request.init_token_results(&server.results)
 	init_state(server)
+	init_intake(server)
+	server.waiting_for_index = make([dynamic]^Job, server.allocator)
+	server.waiting_for_verify = make([dynamic]^Job, server.allocator)
 	init_host(server)
 	server.owner = threads.start(server, own_state)
 	return server
 }
 
 post :: proc(server: ^Server, body: string) {
+	wait_for_room(&server.inbox)
 	arena := arenas.acquire(&server.messages)
 	content := make([]byte, len(body), virtual.arena_allocator(arena))
 	copy(content, body)
@@ -108,27 +114,30 @@ stop :: proc(server: ^Server) -> (exit_code: int) {
 
 wait :: proc(server: ^Server) -> (exit_code: int) {
 	threads.join(server.owner)
+	finish_writing(server)
 	return server.state.exit_code
 }
 
 destroy :: proc(server: ^Server) {
 	context.allocator = server.allocator
 	threads.destroy(server.owner)
-	for message in server.inbox.waiting {
-		arenas.release(&server.messages, message.arena)
-	}
+	files.stop_watcher(server.intake.watcher)
+	server.intake.watcher = nil
+	discard_waiting(server)
 	destroy_inbox(&server.inbox)
+	destroy_outbox(server)
 	delete(server.running.jobs)
-	for line in server.turns {
-		delete(line.waiting)
-	}
+	delete(server.waiting_for_index)
+	delete(server.waiting_for_verify)
+	destroy_lines(&server.turns)
 	request.destroy_token_results(&server.results)
 	request.destroy_providers(server.providers)
 	delete(server.options.services)
 	arenas.destroy(&server.messages)
-	arenas.destroy(&server.listings)
 	arenas.destroy(&server.indexes)
-	arenas.destroy(&server.files)
+	destroy_intake(server)
+	files.destroy_store(&server.store)
+	arenas.destroy(&server.trees)
 	free(server)
 }
 
@@ -136,16 +145,4 @@ finish :: proc(server: ^Server) -> (exit_code: int) {
 	exit_code = stop(server)
 	destroy(server)
 	return
-}
-
-@(private)
-send :: proc(server: ^Server, body: string) {
-	trace.zone("server: send")
-	sync.guard(&server.output_mutex)
-	server.options.output.write(server.options.output.data, body)
-}
-
-@(private)
-show_message :: proc(server: ^Server, type: lsp.Message_Type, message: string) {
-	send(server, lsp.encode_notification("window/showMessage", lsp.Show_Message_Params{type, message}, context.temp_allocator))
 }

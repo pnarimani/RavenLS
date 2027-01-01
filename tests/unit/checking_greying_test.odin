@@ -1,5 +1,6 @@
 package unit_tests
 
+import "../../src/files"
 import "../../src/arenas"
 import "../../src/cancellation"
 import "../../src/lsp"
@@ -24,9 +25,8 @@ Greyed_Editor :: struct {
 	client:    lsp.Client,
 	view:      ^snapshot.View,
 	settings:  arenas.Pool,
-	listings:  arenas.Pool,
 	documents: arenas.Pool,
-	sources:   workspace.Sources,
+	store:     files.Store,
 	directory: string,
 	service:   rawptr,
 
@@ -68,9 +68,8 @@ start_greyed_editor :: proc(tags := []lsp.Diagnostic_Tag{.Unnecessary}) -> ^Grey
 	editor.directory = testkit.create_directory(nil)
 	testkit.configure_odin_root(editor.directory, ODIN_ROOT)
 	arenas.init(&editor.settings, workspace.SETTINGS_ARENA_LIMITS)
-	arenas.init(&editor.listings, workspace.LISTINGS_ARENA_LIMITS)
 	arenas.init(&editor.documents, syntax.ARENA_LIMITS)
-	workspace.init_sources(&editor.sources, &editor.documents)
+	files.init_store(&editor.store, &editor.documents)
 	editor.asked = make([dynamic]string)
 	editor.client.capabilities.text_document.publish_diagnostics.tag_support.value_set = slice.clone(tags)
 	editor.host = {
@@ -106,10 +105,10 @@ start_greyed_editor :: proc(tags := []lsp.Diagnostic_Tag{.Unnecessary}) -> ^Grey
 @(private = "file")
 view_of :: proc(editor: ^Greyed_Editor, open_files: []^syntax.File) -> ^snapshot.View {
 	settings := workspace.load_settings(&editor.settings, {editor.directory})
-	listings := workspace.create_listings(&editor.listings, settings.target, {})
-	view := snapshot.create({settings = settings, listings = listings, sources = &editor.sources, open_files = open_files})
+	root := files.create_root(&editor.store)
+	view := snapshot.create({settings = settings, root = root, open_files = open_files})
 	workspace.release_settings(settings)
-	workspace.release_listings(listings)
+	files.release(root)
 	return view
 }
 
@@ -158,9 +157,8 @@ wait_for_greying :: proc(editor: ^Greyed_Editor, count: int) {
 stop_greyed_editor :: proc(editor: ^Greyed_Editor) {
 	checking.SERVICE.stop(editor.service)
 	snapshot.release(editor.view)
-	workspace.destroy_sources(&editor.sources)
+	files.destroy_store(&editor.store)
 	arenas.destroy(&editor.documents)
-	arenas.destroy(&editor.listings)
 	arenas.destroy(&editor.settings)
 	delete(editor.client.capabilities.text_document.publish_diagnostics.tag_support.value_set)
 	delete(editor.asked)

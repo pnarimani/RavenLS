@@ -16,12 +16,15 @@ Stamp :: struct {
 @(private)
 RACY_STAMP_NANOS :: 100_000_000
 
-@(private)
+Root_Alias :: struct {
+	given:     string,
+	canonical: string,
+}
+
 read_clock :: proc() -> i64 {
 	return time.time_to_unix_nano(time.now())
 }
 
-@(private)
 is_racy :: proc(stamp: Stamp, read_at: i64) -> bool {
 	return abs(read_at - (stamp.seconds * 1_000_000_000 + stamp.nanoseconds)) <= RACY_STAMP_NANOS
 }
@@ -55,6 +58,7 @@ canonical_path_of_change :: proc(directories: ^map[string]string, path: string, 
 
 read_from_disk :: proc(pool: ^arenas.Pool, path, uri: string) -> ^syntax.File {
 	trace.zone("workspace: read from disk", path)
+	trace.count(.Reads)
 	handle, open_error := open_for_reading(path)
 	if open_error != nil {
 		return nil

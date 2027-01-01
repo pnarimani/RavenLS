@@ -1,5 +1,6 @@
 package unit_tests
 
+import "../../src/files"
 import "../../src/arenas"
 import "../../src/cancellation"
 import "../../src/compiler"
@@ -17,8 +18,8 @@ import "core:testing"
 Trial_Workspace :: struct {
 	t:                         ^testing.T,
 	directory:                 string,
-	files, settings, listings: arenas.Pool,
-	sources:                   workspace.Sources,
+	trees, settings:           arenas.Pool,
+	store:                     files.Store,
 	view:                      ^snapshot.View,
 	open:                      [dynamic]^syntax.File,
 	conflicts:                 []string,
@@ -33,10 +34,9 @@ open_workspace :: proc(trial: ^Trial_Workspace, t: ^testing.T, source: string) {
 	trial.t = t
 	trial.directory = testkit.create_directory(project)
 	trial.open = make([dynamic]^syntax.File)
-	arenas.init(&trial.files, syntax.ARENA_LIMITS)
+	arenas.init(&trial.trees, syntax.ARENA_LIMITS)
 	arenas.init(&trial.settings, workspace.SETTINGS_ARENA_LIMITS)
-	arenas.init(&trial.listings, workspace.LISTINGS_ARENA_LIMITS)
-	workspace.init_sources(&trial.sources, &trial.files)
+	files.init_store(&trial.store, &trial.trees)
 	compiler.init_graph(&trial.graph)
 	show_workspace(trial)
 }
@@ -48,13 +48,9 @@ show_workspace :: proc(trial: ^Trial_Workspace) {
 	}
 	settings := workspace.load_settings(&trial.settings, {trial.directory})
 	defer workspace.release_settings(settings)
-	paths := make([]string, len(trial.open), context.temp_allocator)
-	for file, i in trial.open {
-		paths[i] = file.path
-	}
-	listings := workspace.create_listings(&trial.listings, settings.target, paths)
-	defer workspace.release_listings(listings)
-	trial.view = snapshot.create({settings = settings, open_files = trial.open[:], listings = listings, sources = &trial.sources}, context.temp_allocator)
+	root := files.create_root(&trial.store)
+	defer files.release(root)
+	trial.view = snapshot.create({settings = settings, open_files = trial.open[:], root = root}, context.temp_allocator)
 }
 
 @(private = "file")
@@ -64,10 +60,9 @@ close_workspace :: proc(trial: ^Trial_Workspace) {
 	for file in trial.open {
 		syntax.release(file)
 	}
-	workspace.destroy_sources(&trial.sources)
-	arenas.destroy(&trial.files)
+	files.destroy_store(&trial.store)
+	arenas.destroy(&trial.trees)
 	arenas.destroy(&trial.settings)
-	arenas.destroy(&trial.listings)
 	testkit.remove_directory(trial.directory)
 }
 
@@ -91,7 +86,7 @@ close_file :: proc(trial: ^Trial_Workspace, path: string) {
 @(private = "file")
 type :: proc(trial: ^Trial_Workspace, path, code: string) -> compiler.Change {
 	close_file(trial, path)
-	append(&trial.open, syntax.create(&trial.files, path_of(trial, path), 1, code))
+	append(&trial.open, syntax.create(&trial.trees, path_of(trial, path), 1, code))
 	show_workspace(trial)
 	return compiler.update_file(&trial.graph, trial.view, path_of(trial, path), true)
 }
@@ -385,6 +380,29 @@ conclude_with_syntax_error :: proc(trial: ^Trial_Workspace, path: string) -> com
 }
 
 @(test)
+the_files_that_changed_during_a_check_are_named_after_they_are_forgotten :: proc(t: ^testing.T) {
+	trial: Trial_Workspace
+	open_workspace(&trial, t, BROKEN_PROGRAMS)
+	defer close_workspace(&trial)
+	want_packages(&trial, "tools")
+	context.allocator = context.temp_allocator
+	check, has_work := compiler.next_check(&trial.graph, trial.view, {.Several_Packages})
+	testing.expect(t, has_work)
+	slot: compiler.Process_Slot
+	run := compiler.Run{reading = {&trial.graph, trial.view, false, .Utf8}, directory = trial.directory, slot = &slot}
+	prepared := compiler.prepare(run, check)
+	testkit.write_file(trial.directory, "tools/two.odin", "package main\nmain :: proc() {}\n")
+	path := path_of(&trial, "tools/two.odin")
+	report := fmt.tprintf("{{\n\"error_count\": 1, \"errors\": [{{\"type\": \"error\", \"pos\": {{\"file\": %q, \"offset\": 0, \"line\": 1, \"column\": 1, \"end_column\": 2}}, \"msgs\": [\"Undeclared name: x\"]}}]}}", path)
+	performed := compiler.conclude(run, prepared, {output = report, exit_code = 1})
+	testing.expect_value(t, performed.verdict, compiler.Verdict.Outdated)
+	testing.expect_value(t, len(performed.outdated), 1)
+	if len(performed.outdated) == 1 {
+		testing.expect_value(t, performed.outdated[0], path)
+	}
+}
+
+@(test)
 a_syntax_error_in_a_closed_program_is_reported :: proc(t: ^testing.T) {
 	for opened in ([]string{"", "tools/one.odin"}) {
 		trial: Trial_Workspace
@@ -627,12 +645,12 @@ libraries_are_not_checked_but_their_users_are :: proc(t: ^testing.T) {
 	open_saved(&trial, "app/app.odin")
 	open_saved(&trial, "tools/tools.odin")
 	check_everything(&trial)
-	append(&trial.open, syntax.create(&trial.files, path, 1, string(code)))
+	append(&trial.open, syntax.create(&trial.trees, path, 1, string(code)))
 	show_workspace(&trial)
 	compiler.update_file(&trial.graph, trial.view, path, true)
 	testing.expect_value(t, check_everything(&trial), "")
 	syntax.release(pop(&trial.open))
-	append(&trial.open, syntax.create(&trial.files, path, 2, "package strings\n"))
+	append(&trial.open, syntax.create(&trial.trees, path, 2, "package strings\n"))
 	show_workspace(&trial)
 	compiler.update_file(&trial.graph, trial.view, path, true)
 	testing.expect_value(t, check_everything(&trial), "app")
@@ -713,3 +731,15 @@ many_importers_are_split_into_checks_that_can_run_side_by_side :: proc(t: ^testi
 		testing.expect(t, !slice.contains(rest[0].packages, rest[1].packages[0]))
 	}
 }
+
+@(test)
+an_excluded_folder_is_not_searched_for_importers :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	trial: Trial_Workspace
+	open_workspace(&trial, t, "\n=== ravenls.json\n{\"exclude\": [\"vendor\"]}\n=== lib/lib.odin\npackage lib\n=== app/app.odin\npackage app\nimport \"../lib\"\n=== vendor/user/user.odin\npackage user\nimport \"../../lib\"\n")
+	defer close_workspace(&trial)
+	type(&trial, "lib/lib.odin", "package lib\nx := 1\n")
+	testing.expect(t, compiler.complete_graph(&trial.graph, trial.view))
+	testing.expect_value(t, check_everything(&trial), "lib, app")
+}
+

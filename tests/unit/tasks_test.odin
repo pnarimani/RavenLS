@@ -87,6 +87,26 @@ stopping_a_pool_discards_waiting_background_work_and_signals_running_work :: pro
 }
 
 @(test)
+two_quick_requests_start_at_once_while_background_work_waits :: proc(t: ^testing.T) {
+	blocked, interactive: Gate
+	pool: tasks.Pool
+	tasks.start(&pool, 8)
+	for _ in 0 ..< 20 {
+		tasks.submit(&pool, .Background, blocked_task, &blocked)
+	}
+	wait_for_entries(t, &blocked, 5)
+	testing.expect(t, !sync.wait_with_timeout(&blocked.entered, 50 * time.Millisecond), "background work left no worker for slow requests")
+	for _ in 0 ..< 2 {
+		tasks.submit(&pool, .Interactive, blocked_task, &interactive)
+	}
+	wait_for_entries(t, &interactive, 2)
+
+	sync.post(&interactive.open, 2)
+	sync.post(&blocked.open, 20)
+	tasks.stop(&pool)
+}
+
+@(test)
 background_work_never_occupies_every_worker :: proc(t: ^testing.T) {
 	blocked, interactive: Gate
 	pool: tasks.Pool
@@ -94,8 +114,8 @@ background_work_never_occupies_every_worker :: proc(t: ^testing.T) {
 	for _ in 0 ..< 8 {
 		tasks.submit(&pool, .Background, blocked_task, &blocked)
 	}
-	wait_for_entries(t, &blocked, 3)
-	testing.expect(t, !sync.wait_with_timeout(&blocked.entered, 50 * time.Millisecond), "background work took the last worker")
+	wait_for_entries(t, &blocked, 2)
+	testing.expect(t, !sync.wait_with_timeout(&blocked.entered, 50 * time.Millisecond), "background work took a worker kept for quick requests")
 	tasks.submit(&pool, .Interactive, count_task, &interactive)
 	testing.expect(t, sync.wait_with_timeout(&interactive.finished, PATIENCE), "the interactive task had to wait for background work")
 
@@ -174,4 +194,48 @@ workers_give_back_temporary_memory_after_every_task :: proc(t: ^testing.T) {
 
 temporary_memory_in_use :: proc() -> uint {
 	return (^runtime.Default_Temp_Allocator)(context.temp_allocator.data).arena.total_used
+}
+
+@(private = "file")
+Parts :: struct {
+	run: [100]int,
+}
+
+@(private = "file")
+count_part :: proc(data: rawptr, index: int) {
+	sync.atomic_add(&(^Parts)(data).run[index], 1)
+}
+
+@(test)
+spread_work_runs_every_part_once :: proc(t: ^testing.T) {
+	for worker_count in 1 ..= 8 {
+		pool: tasks.Pool
+		tasks.start(&pool, worker_count)
+		parts: Parts
+		tasks.spread(&pool, len(parts.run), &parts, count_part)
+		tasks.stop(&pool)
+		for count, index in parts.run {
+			testing.expectf(t, count == 1, "part %d ran %d times with %d workers", index, count, worker_count)
+		}
+	}
+}
+
+@(test)
+spread_work_finishes_when_no_worker_is_free :: proc(t: ^testing.T) {
+	pool: tasks.Pool
+	tasks.start(&pool, 2)
+	gate := Gate{pool = &pool}
+	for _ in 0 ..< 2 {
+		tasks.submit(&pool, .Interactive, blocked_task, &gate)
+	}
+	wait_for_entries(t, &gate, 2)
+
+	parts: Parts
+	tasks.spread(&pool, len(parts.run), &parts, count_part)
+
+	for count, index in parts.run {
+		testing.expectf(t, count == 1, "part %d ran %d times", index, count)
+	}
+	sync.post(&gate.open, 2)
+	tasks.stop(&pool)
 }

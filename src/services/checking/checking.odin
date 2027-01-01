@@ -4,7 +4,6 @@ import "../../compiler"
 import "../../arenas"
 import "../../cancellation"
 import "../../lsp"
-import "../../machine"
 import "../../service"
 import "../../snapshot"
 import "../../syntax"
@@ -24,14 +23,18 @@ SERVICE := service.Service {
 	settings_changed = settings_changed,
 	document_changed = document_changed,
 	document_saved   = document_saved,
-	file_changed     = file_changed,
+	files_changed    = files_changed,
 	stop             = stop,
 }
 
 TYPING_PAUSE :: 150 * time.Millisecond
-PLUGGED_IN_PAUSE :: 50 * time.Millisecond
 OPENING_PAUSE :: 20 * time.Millisecond
 PARALLEL_CHECKS :: 4
+
+@(private)
+Window :: struct {
+	from, until: time.Tick,
+}
 
 @(private)
 Checking :: struct {
@@ -50,6 +53,8 @@ Checking :: struct {
 	interrupt:         cancellation.Token,
 	has_news:          cancellation.Token,
 	slots:             [PARALLEL_CHECKS]compiler.Process_Slot,
+	spared:            [PARALLEL_CHECKS]Window,
+	durations:         map[string]time.Duration,
 	help_slot:         compiler.Process_Slot,
 	elsewhere_slot:    compiler.Process_Slot,
 
@@ -82,9 +87,11 @@ start :: proc(host: ^service.Host) -> rawptr {
 	checking.host = host
 	checking.open_files = make(map[string]Open_File)
 	checking.events = make([dynamic]Event)
+	checking.durations = make(map[string]time.Duration)
 	checking.request.paths = make(map[string]bool)
 	checking.greying.wanted = make(map[string]Wanted)
 	checking.greying.constants = make(map[string]u64)
+	checking.greying.analysed = make(map[string]Analysed)
 	arenas.init(&checking.results, PROBLEM_ARENA_LIMITS)
 	checking.publisher = threads.start(checking, publish_events)
 	checking.runner = threads.start(checking, run_requests)
@@ -124,6 +131,10 @@ stop :: proc(data: rawptr) {
 	delete(checking.events)
 	destroy_request(checking.request)
 	destroy_greying(&checking.greying)
+	for directory in checking.durations {
+		delete(directory)
+	}
+	delete(checking.durations)
 	for _, shown in checking.open_files {
 		syntax.release(shown.file)
 	}
@@ -146,6 +157,7 @@ destroy_request :: proc(request: Request) {
 @(private)
 settings_changed :: proc(data: rawptr, owner: ^service.Owner, settings: ^workspace.Settings) {
 	checking := (^Checking)(data)
+	outdate_analyses(checking)
 	grey_open_files(checking, service.current_view(owner))
 	view := snapshot.retain(service.current_view(owner))
 	sync.guard(&checking.mutex)
@@ -187,17 +199,19 @@ document_saved :: proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File) 
 }
 
 @(private)
-file_changed :: proc(data: rawptr, owner: ^service.Owner, path: string) {
+files_changed :: proc(data: rawptr, owner: ^service.Owner, paths: []string) {
 	checking := (^Checking)(data)
-	if !is_odin_code(path) {
-		return
-	}
-
+	is_code := false
 	{
 		sync.guard(&checking.mutex)
-		add_path(checking, path, false)
+		for path in paths {
+			if is_odin_code(path) {
+				add_path(checking, path, false)
+				is_code = true
+			}
+		}
 	}
-	if !checking.is_refresh_posted {
+	if is_code && !checking.is_refresh_posted {
 		checking.is_refresh_posted = true
 		refresh := new(Refresh, checking.host.allocator)
 		refresh^ = {checking, checking.host}
@@ -226,6 +240,7 @@ refresh_view :: proc(refresh: ^Refresh, owner: ^service.Owner) {
 	}
 	for shown in closed {
 		delete_key(&checking.open_files, shown.file.path)
+		forget_constants(checking, shown.file.path)
 		post_event(checking, {kind = .Closed, file = syntax.retain(shown.file)})
 	}
 	grey_open_files(checking, view)
@@ -252,16 +267,9 @@ request_check :: proc(checking: ^Checking, view: ^snapshot.View, path: string, i
 	sync.guard(&checking.mutex)
 	add_path(checking, path, is_edit)
 	if is_edit {
-		interrupt(checking)
+		interrupt(checking, spares_nearly_done = true)
 	}
-	schedule(checking, view, typing_pause(view.settings, machine.power_now(checking.host.machine)) if is_edit else OPENING_PAUSE)
-}
-
-typing_pause :: proc(settings: ^workspace.Settings, power: machine.Power) -> time.Duration {
-	if power == .Plugged_In {
-		return settings.check_delay.plugged_in.? or_else PLUGGED_IN_PAUSE
-	}
-	return settings.check_delay.battery.? or_else TYPING_PAUSE
+	schedule(checking, view, view.settings.check_delay.? or_else TYPING_PAUSE if is_edit else OPENING_PAUSE)
 }
 
 @(private = "file")
@@ -274,11 +282,22 @@ add_path :: proc(checking: ^Checking, path: string, is_edited: bool) {
 }
 
 @(private = "file")
+release_view :: proc(view: ^snapshot.View, stop: ^cancellation.Token) {
+	trace.zone("checking: release view")
+	snapshot.release(view)
+}
+
+@(private = "file")
+discard_view :: proc(view: ^snapshot.View) {
+	snapshot.release(view)
+}
+
+@(private = "file")
 schedule :: proc(checking: ^Checking, view: ^snapshot.View, pause: time.Duration) {
 	request := &checking.request
 	due := time.tick_add(time.tick_now(), pause)
 	if request.view != nil {
-		snapshot.release(request.view)
+		service.submit(checking.host, release_view, request.view, discard_view)
 		if time.tick_diff(due, request.due) > 0 {
 			due = request.due
 		}
@@ -292,10 +311,15 @@ schedule :: proc(checking: ^Checking, view: ^snapshot.View, pause: time.Duration
 }
 
 @(private = "file")
-interrupt :: proc(checking: ^Checking) {
+interrupt :: proc(checking: ^Checking, spares_nearly_done := false) {
 	cancellation.cancel(&checking.interrupt)
-	for &slot in checking.slots {
-		compiler.cancel_process(&slot)
+	now := time.tick_now()
+	for &slot, i in checking.slots {
+		window := checking.spared[i]
+		is_nearly_done := window != {} && time.tick_diff(window.from, now) > 0 && time.tick_diff(now, window.until) > 0
+		if !spares_nearly_done || !is_nearly_done {
+			compiler.cancel_process(&slot)
+		}
 	}
 }
 
@@ -362,6 +386,9 @@ publish_events :: proc(checking: ^Checking) {
 		service.notify((^service.Host)(data), "textDocument/publishDiagnostics", params)
 	})
 	defer destroy_board(&board)
+	if checking.host.machine != nil {
+		board.account = &checking.host.machine.account
+	}
 	batch := make([dynamic]Event)
 	defer delete(batch)
 	for take_events(checking, &batch) {

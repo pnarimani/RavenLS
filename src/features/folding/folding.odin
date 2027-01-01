@@ -14,7 +14,7 @@ FEATURE := request.Feature {
 }
 
 @(private)
-METHODS := []request.Method{request.method("textDocument/foldingRange", fold)}
+METHODS := []request.Method{request.method("textDocument/foldingRange", fold, replaces = true)}
 
 @(private)
 fold :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> []lsp.Folding_Range {

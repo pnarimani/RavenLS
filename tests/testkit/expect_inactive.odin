@@ -40,7 +40,7 @@ expect_inactive :: proc(t: ^testing.T, source: string, loc := #caller_location) 
 		if file.path == workspace.CONFIG_NAME {
 			continue
 		}
-		held := snapshot.hold_file(&resolver.files, path_in(resolver.directory, file.path, context.temp_allocator))
+		held := snapshot.hold_file(&resolver.held, path_in(resolver.directory, file.path, context.temp_allocator))
 		if held == nil {
 			report(t, loc, "%s cannot be read", file.path)
 			return
@@ -75,7 +75,7 @@ open_in_editor :: proc(resolver: ^Resolver, files: []Project_File) {
 		}
 	}
 	closed := resolver.view
-	resolver.view = snapshot.create({settings = closed.settings, listings = closed.listings, open_files = documents[:], sources = closed.sources}, context.allocator)
+	resolver.view = snapshot.create({settings = closed.settings, root = closed.root, open_files = documents[:]}, context.allocator)
 	snapshot.release(closed)
 	for document in documents {
 		syntax.release(document)

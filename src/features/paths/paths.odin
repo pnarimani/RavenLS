@@ -1,8 +1,10 @@
 package paths
 
+import "../../files"
 import "../../index"
 import "../../lsp"
 import "../../request"
+import "../../trace"
 import "../../workspace"
 import "core:fmt"
 import "core:os"
@@ -40,7 +42,7 @@ complete_paths :: proc(ctx: ^request.Context, params: lsp.Completion_Params) -> 
 	search := Search {
 		ctx       = ctx,
 		place     = place,
-		directory = workspace.directory_in_editor(ctx.view.sources, ctx.view.settings, ctx.file),
+		directory = files.directory_in_editor(ctx.view.root.store, ctx.view.settings, ctx.file),
 		typed     = ctx.file.text[place.start:cursor],
 		items     = make([dynamic]lsp.Completion_Item),
 	}
@@ -151,6 +153,7 @@ add_files :: proc(search: ^Search, colon: int) {
 	if (parent == "" || strings.has_suffix(parent, "../")) && has_prefix("../", segment) {
 		add(search, "../", .Folder, folder_range, "3")
 	}
+	trace.count(.Lists)
 	entries, _ := os.read_all_directory_by_path(directory, context.temp_allocator)
 	for entry in entries {
 		if !has_prefix(entry.name, segment) || entry.name[0] == '.' && !strings.has_prefix(segment, ".") || !can_be_written(entry.name) {
@@ -159,6 +162,7 @@ add_files :: proc(search: ^Search, colon: int) {
 		is_folder := entry.type == .Directory
 		if entry.type == .Symlink {
 			path, _ := os.join_path({directory, entry.name}, context.temp_allocator)
+			trace.count(.Stats)
 			is_folder = os.is_directory(path)
 		}
 		is_library := is_library_name(entry.name)

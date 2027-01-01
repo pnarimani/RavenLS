@@ -109,11 +109,6 @@ value_count_between :: proc(session: ^Session, file: ^syntax.File, start, end: i
 	return 1
 }
 
-expected_between :: proc(session: ^Session, file: ^syntax.File, start, end: int) -> ^Type {
-	finding, is_found := finding_between(session, file, start, end)
-	return finding.expected if is_found else nil
-}
-
 type_of :: proc(session: ^Session, symbol: ^Symbol) -> ^Type {
 	return type_of_symbol(program_of(session), symbol) if symbol != nil else nil
 }
@@ -938,7 +933,7 @@ methods_of :: proc(c: ^Program, type: ^Type) -> []Method {
 	return methods[:]
 }
 
-@(private = "file")
+@(private)
 collect_methods :: proc(package_: ^Package) {
 	package_.knows_methods = true
 	for &file in package_.files {

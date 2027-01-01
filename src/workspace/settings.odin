@@ -4,6 +4,7 @@ import "../arenas"
 import "../format"
 import "../syntax"
 import "../trace"
+import "base:runtime"
 import "core:encoding/json"
 import "core:fmt"
 import "core:mem/virtual"
@@ -16,7 +17,8 @@ import "core:time"
 CONFIG_NAME :: "ravenls.json"
 
 SETTINGS_ARENA_LIMITS :: arenas.Limits {
-	reserve    = 1 << 30,
+	kind       = .Growing,
+	reserve    = 256 << 10,
 	keep_bytes = 256 << 10,
 	max_free   = 16,
 }
@@ -29,11 +31,6 @@ Collection :: struct {
 Define :: struct {
 	name:  string,
 	value: string,
-}
-
-Check_Delay :: struct {
-	plugged_in: Maybe(time.Duration),
-	battery:    Maybe(time.Duration),
 }
 
 Settings :: struct {
@@ -52,23 +49,47 @@ Settings :: struct {
 	hints:                  Inlay_Hints,
 	greys_inactive:         bool,
 	builds:                 []Build,
-	check_delay:            Check_Delay,
+	check_delay:            Maybe(time.Duration),
 	problems:               []string,
 	is_readable:            bool,
 	arena:                  ^virtual.Arena,
 	pool:                   ^arenas.Pool,
 	reference_count:        int,
 	compiled:               Compiled_Files,
+	resolved:               Resolved_Imports,
 }
+
+MAX_RESOLVED_IMPORTS :: 4096
+
+Resolved_Imports :: struct {
+	mutex:      sync.Mutex,
+	arena:      virtual.Arena,
+	paths:      map[string]string,
+	generation: int,
+}
+
+MAX_COMPILED_FILES :: 4096
 
 Compiled_Files :: struct {
 	mutex: sync.Mutex,
-	files: map[syntax.File_Id]Compiled_File,
+	arena: virtual.Arena,
+	files: map[Compiled_Key]Compiled_File,
+}
+
+Compiled_Key :: struct {
+	configuration: int,
+	file:          syntax.File_Id,
 }
 
 Compiled_File :: struct {
 	is_active: bool,
 	names:     map[string]bool,
+}
+
+Compiled_Name :: struct {
+	is_active:        bool,
+	is_declared:      bool,
+	is_unconditional: bool,
 }
 
 @(private)
@@ -151,27 +172,10 @@ load_settings :: proc(pool: ^arenas.Pool, roots: []string) -> ^Settings {
 	settings.excluded = list_excluded(config_directory, config.exclude)
 	settings.hints = read_hints(config.inlay_hints)
 	settings.greys_inactive = config.grey_inactive_code
-	settings.check_delay = read_check_delay(config.check_delay, &problems)
+	settings.check_delay = read_delay("check_delay", config.check_delay, &problems)
 	settings.problems = problems[:]
 	create_variants(settings)
 	return settings
-}
-
-@(private = "file")
-read_check_delay :: proc(value: json.Value, problems: ^[dynamic]string) -> (delay: Check_Delay) {
-	places, has_places := value.(json.Object)
-	if !has_places {
-		both := read_delay("check_delay", value, problems)
-		return {both, both}
-	}
-	for name in places {
-		if name != "plugged_in" && name != "battery" {
-			append(problems, fmt.aprintf("%s: unknown setting \"check_delay.%s\"", CONFIG_NAME, name))
-		}
-	}
-	delay.plugged_in = read_delay("check_delay.plugged_in", places["plugged_in"], problems)
-	delay.battery = read_delay("check_delay.battery", places["battery"], problems)
-	return
 }
 
 @(private = "file")
@@ -196,6 +200,8 @@ retain_settings :: proc(settings: ^Settings) -> ^Settings {
 release_settings :: proc(settings: ^Settings) {
 	owner := settings.owner if settings.owner != nil else settings
 	if sync.atomic_sub(&owner.reference_count, 1) == 1 {
+		virtual.arena_destroy(&owner.compiled.arena)
+		virtual.arena_destroy(&owner.resolved.arena)
 		arenas.release(owner.pool, owner.arena)
 	}
 }
@@ -203,14 +209,60 @@ release_settings :: proc(settings: ^Settings) {
 resolve_import :: proc(settings: ^Settings, importing_directory, import_path: string, allocator := context.allocator) -> (directory: string, ok: bool) {
 	colon := strings.index_byte(import_path, ':')
 	if colon < 0 {
-		return canonical_path(join(importing_directory, import_path, context.temp_allocator), allocator), true
+		return resolved_import(settings, join(importing_directory, import_path, context.temp_allocator), allocator), true
 	}
 	for collection in settings.collections {
 		if collection.name == import_path[:colon] {
-			return canonical_path(join(collection.path, import_path[colon + 1:], context.temp_allocator), allocator), true
+			return resolved_import(settings, join(collection.path, import_path[colon + 1:], context.temp_allocator), allocator), true
 		}
 	}
 	return "", false
+}
+
+forget_resolved_imports :: proc(settings: ^Settings) {
+	cache := &(settings.owner if settings.owner != nil else settings).resolved
+	sync.guard(&cache.mutex)
+	forget_all(cache)
+}
+
+@(private = "file")
+forget_all :: proc(cache: ^Resolved_Imports) {
+	virtual.arena_free_all(&cache.arena)
+	cache.paths = nil
+	cache.generation += 1
+}
+
+@(private = "file")
+resolved_import :: proc(settings: ^Settings, path: string, allocator := context.allocator) -> string {
+	cache := &(settings.owner if settings.owner != nil else settings).resolved
+	known, generation, is_known := recall_import(cache, path, allocator)
+	if is_known {
+		return known
+	}
+	found := canonical_path(path, allocator)
+	sync.guard(&cache.mutex)
+	if generation == cache.generation {
+		if len(cache.paths) >= MAX_RESOLVED_IMPORTS {
+			forget_all(cache)
+		}
+		context.allocator = virtual.arena_allocator(&cache.arena)
+		if cache.paths == nil {
+			cache.paths = make(map[string]string)
+		}
+		cache.paths[strings.clone(path)] = strings.clone(found)
+	}
+	return found
+}
+
+@(private = "file")
+recall_import :: proc(cache: ^Resolved_Imports, path: string, allocator := context.allocator) -> (found: string, generation: int, is_known: bool) {
+	sync.guard(&cache.mutex)
+	stored: string
+	stored, is_known = cache.paths[path]
+	if is_known {
+		found = strings.clone(stored, allocator)
+	}
+	return found, cache.generation, is_known
 }
 
 import_path_of :: proc(settings: ^Settings, directory: string, allocator := context.allocator) -> string {
@@ -260,13 +312,42 @@ find_odin_root :: proc(configured, environment: string, allocator := context.all
 	if environment != "" && is_odin_root(environment) {
 		return alias_of(join(environment, "", allocator), allocator), ""
 	}
+	reported, is_reported := root_on_path()
+	if !is_reported {
+		return {}, strings.clone("could not find Odin: put odin on the PATH, or set ODIN_ROOT or \"odin_root\" in " + CONFIG_NAME, allocator)
+	}
+	return alias_of(join(reported, "", allocator), allocator), ""
+}
+
+@(private = "file")
+Reported_Roots :: struct {
+	mutex:   sync.Mutex,
+	by_path: map[string]string,
+}
+
+@(private = "file")
+reported_roots: Reported_Roots
+
+@(private = "file")
+root_on_path :: proc() -> (root: string, ok: bool) {
+	path := os.get_env("PATH", context.temp_allocator)
+	sync.guard(&reported_roots.mutex)
+	if known, is_known := reported_roots.by_path[path]; is_known && is_odin_root(known) {
+		return known, true
+	}
 	state, output, errors, error := os.process_exec({command = {"odin", "root"}}, context.temp_allocator)
 	_ = errors
 	reported := strings.trim_space(string(output))
 	if error != nil || !state.success || !is_odin_root(reported) {
-		return {}, strings.clone("could not find Odin: put odin on the PATH, or set ODIN_ROOT or \"odin_root\" in " + CONFIG_NAME, allocator)
+		return
 	}
-	return alias_of(join(reported, "", allocator), allocator), ""
+	forever := runtime.heap_allocator()
+	if reported_roots.by_path == nil {
+		reported_roots.by_path = make(map[string]string, forever)
+	}
+	root = strings.clone(reported, forever)
+	reported_roots.by_path[strings.clone(path, forever)] = root
+	return root, true
 }
 
 @(private)
@@ -281,6 +362,7 @@ join :: proc(directory, path: string, allocator := context.allocator) -> string 
 
 @(private = "file")
 is_odin_root :: proc(path: string) -> bool {
+	trace.count(.Stats)
 	return path != "" && os.is_directory(join(path, "core", context.temp_allocator)) && os.is_directory(join(path, "base", context.temp_allocator))
 }
 
@@ -365,24 +447,39 @@ list_defines :: proc(configured: map[string]json.Value, problems: ^[dynamic]stri
 	return defines[:]
 }
 
-compiled_file :: proc(settings: ^Settings, file: syntax.File_Id) -> (found: Compiled_File, ok: bool) {
-	sync.guard(&settings.compiled.mutex)
-	return settings.compiled.files[file]
+compiled_name :: proc(settings: ^Settings, file: syntax.File_Id, name: string) -> (found: Compiled_Name, is_known: bool) {
+	owner := settings.owner if settings.owner != nil else settings
+	sync.guard(&owner.compiled.mutex)
+	compiled := owner.compiled.files[{settings.configuration_index, file}] or_return
+	return name_in(compiled, name), true
 }
 
-keep_compiled_file :: proc(settings: ^Settings, file: syntax.File_Id, compiled: Compiled_File) -> Compiled_File {
-	sync.guard(&settings.compiled.mutex)
-	if known, is_known := settings.compiled.files[file]; is_known {
-		return known
+keep_compiled_file :: proc(settings: ^Settings, file: syntax.File_Id, compiled: Compiled_File, name: string) -> Compiled_Name {
+	owner := settings.owner if settings.owner != nil else settings
+	sync.guard(&owner.compiled.mutex)
+	cache := &owner.compiled
+	key := Compiled_Key{settings.configuration_index, file}
+	if known, is_known := cache.files[key]; is_known {
+		return name_in(known, name)
 	}
-	context.allocator = virtual.arena_allocator(settings.arena)
+	if len(cache.files) >= MAX_COMPILED_FILES {
+		virtual.arena_free_all(&cache.arena)
+		cache.files = nil
+	}
+	context.allocator = virtual.arena_allocator(&cache.arena)
 	kept := Compiled_File{compiled.is_active, make(map[string]bool, len(compiled.names))}
-	for name, is_unconditional in compiled.names {
-		kept.names[strings.clone(name)] = is_unconditional
+	for declared, is_unconditional in compiled.names {
+		kept.names[strings.clone(declared)] = is_unconditional
 	}
-	if settings.compiled.files == nil {
-		settings.compiled.files = make(map[syntax.File_Id]Compiled_File)
+	if cache.files == nil {
+		cache.files = make(map[Compiled_Key]Compiled_File)
 	}
-	settings.compiled.files[file] = kept
-	return kept
+	cache.files[key] = kept
+	return name_in(kept, name)
+}
+
+@(private = "file")
+name_in :: proc(compiled: Compiled_File, name: string) -> Compiled_Name {
+	is_unconditional, is_declared := compiled.names[name]
+	return {compiled.is_active, is_declared, is_unconditional}
 }

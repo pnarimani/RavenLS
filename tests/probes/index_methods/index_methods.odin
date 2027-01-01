@@ -1,10 +1,10 @@
 package index_methods
 
+import "../../../src/files"
 import "../../../src/index"
 import "../../../src/lsp"
 import "../../../src/request"
 import "../../../src/snapshot"
-import "../../../src/workspace"
 import "core:strings"
 
 METHODS := []request.Method {
@@ -29,7 +29,7 @@ Found_Symbol :: struct {
 
 @(private)
 is_index_complete :: proc(ctx: ^request.Context, params: struct {}) -> bool {
-	return ctx.view.index != nil && ctx.view.index.is_complete
+	return index.covers(ctx.view.index, ctx.view.root)
 }
 
 @(private)
@@ -67,7 +67,7 @@ find_mentions :: proc(ctx: ^request.Context, params: Text_Params) -> []string {
 	found, _ := snapshot.files_mentioning(ctx.view, params.text)
 	uris := make([]string, len(found))
 	for file, i in found {
-		uris[i] = workspace.uri_in_editor(ctx.view.sources, file.path)
+		uris[i] = files.uri_in_editor(ctx.view.root.store, file.path)
 	}
 	return uris
 }
@@ -80,7 +80,7 @@ describe :: proc(ctx: ^request.Context, declarations: []index.Declaration) -> []
 			name      = declaration.name,
 			signature = declaration.signature,
 			import_of = strings.clone(declaration.pkg.import_path),
-			location  = {workspace.uri_in_editor(ctx.view.sources, declaration.path), index.name_range(declaration, ctx.client.encoding)},
+			location  = {files.uri_in_editor(ctx.view.root.store, declaration.path), index.name_range(declaration, ctx.client.encoding)},
 		}
 	}
 	return found

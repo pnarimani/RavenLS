@@ -3,6 +3,9 @@ package integration_tests
 
 import "../../src/compiler"
 import "../../src/machine"
+import "../../src/service"
+import "../../src/snapshot"
+import "../../src/cancellation"
 import "../../src/services/checking"
 import "../../src/lsp"
 import "../../src/workspace"
@@ -271,19 +274,9 @@ shortest_time_to_a_check :: proc(t: ^testing.T, client: ^testkit.Client) -> time
 }
 
 @(test)
-the_compiler_waits_for_less_time_while_plugged_in :: proc(t: ^testing.T) {
-	reading := machine.Reading{32 << 30, .Plenty, .Plugged_In}
-	client := open_with_compiler(t, "exit 0", reader = simulate(&reading))
-	defer testkit.disconnect(client)
-	shortest := shortest_time_to_a_check(t, client)
-	testing.expectf(t, shortest >= checking.PLUGGED_IN_PAUSE && shortest < checking.TYPING_PAUSE, "a check starts after %v", shortest)
-}
-
-@(test)
-a_configured_delay_wins_over_the_power_and_changes_at_once :: proc(t: ^testing.T) {
+a_configured_delay_changes_at_once :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
-	reading := machine.Reading{32 << 30, .Plenty, .Plugged_In}
-	client := open_with_compiler(t, "exit 0", reader = simulate(&reading))
+	client := open_with_compiler(t, "exit 0")
 	defer testkit.disconnect(client)
 	config, _ := strings.replace(testkit.read_file(client.directory, "ravenls.json"), "{", "{\"check_delay\": 400, ", 1)
 	testkit.change_on_disk(client, "ravenls.json", config)
@@ -702,7 +695,7 @@ most_checks_at_once :: proc(t: ^testing.T, pressure: machine.Pressure) -> (most:
 	for i in 0 ..< 2 * compiler.MAX_PACKAGES_PER_CHECK {
 		fmt.sbprintf(&source, "=== a_%d/a.odin\npackage a_%d\n\nimport \"../lib\"\n", i, i)
 	}
-	reading := machine.Reading{32 << 30, pressure, .Battery}
+	reading := machine.Reading{32 << 30, pressure}
 	client := open_with_compiler(t, "exit 0", strings.to_string(source), reader = simulate(&reading))
 	defer testkit.disconnect(client)
 	expect_no_diagnostics(client, "package game\n")
@@ -724,4 +717,193 @@ most_checks_at_once :: proc(t: ^testing.T, pressure: machine.Pressure) -> (most:
 		time.sleep(10 * time.Millisecond)
 	}
 	return
+}
+
+@(test)
+an_edit_lets_a_compiler_that_is_nearly_done_finish :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := open_with_compiler(t, "sleep 1; echo $$ >> finished")
+	defer testkit.disconnect(client)
+	expect_no_diagnostics(client, "package game\n")
+	testkit.change_document(client, "main.odin", "package game\n\nx := 1\n")
+	testkit.wait_for_compiler_runs(client, 2)
+	nearly_done := process_of(testkit.compiler_runs(client)[1])
+
+	time.sleep(700 * time.Millisecond)
+	testkit.change_document(client, "main.odin", "package game\n\nx := 2\n")
+	testkit.wait_for_compiler_runs(client, 3)
+
+	finished := testkit.read_file(client.directory, "odin/finished")
+	testing.expectf(t, strings.contains(finished, fmt.tprintf("%d", nearly_done)), "compiler %d was stopped: %s", nearly_done, finished)
+	expect_no_diagnostics(client, "package game\n\nx := 2\n")
+}
+
+@(test)
+a_folder_that_was_renamed_takes_its_problems_with_it :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := open_with_compiler(t, "exit 0", `
+=== main.odin
+package game
+
+import "lib"
+=== lib/lib.odin
+package lib
+`)
+	defer testkit.disconnect(client)
+	broken := "package lib\n\n<error: Broken|x := 1|>\n"
+	reported := testkit.compiler_error(client, "lib/lib.odin", broken, "Broken")
+	testkit.replace_fake_compiler(client, fmt.tprintf("if [ -e ../lib/lib.odin ]; then\n%s\nfi", reported))
+	testkit.change_on_disk(client, "lib/lib.odin", "package lib\n\nx := 1\n")
+	testkit.expect_diagnostics(client, "\n=== lib/lib.odin\npackage lib\n\n<error: Broken|x := 1|>\n")
+
+	testing.expect_value(t, os.rename(testkit.path_in(client.directory, "lib"), testkit.path_in(client.directory, "moved")), nil)
+	testkit.tell_changed_on_disk(client, "lib")
+	testkit.tell_changed_on_disk(client, "moved")
+
+	testkit.expect_no_diagnostics(client, "\n=== lib/lib.odin\npackage lib\n\nx := 1\n")
+}
+
+@(private = "file")
+Greyed_Files :: struct {
+	mutex:    sync.Mutex,
+	original: proc(host: ^service.Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator: runtime.Allocator) -> service.Inactive_Code,
+	paths:    [dynamic]string,
+}
+
+@(private = "file")
+greyed_files: Greyed_Files
+
+@(private = "file")
+counting_greyed_files :: proc() -> service.Service {
+	return {name = "counting", start = proc(host: ^service.Host) -> rawptr {
+		sync.guard(&greyed_files.mutex)
+		greyed_files.original = host.procedures.inactive_code
+		host.procedures.inactive_code = proc(host: ^service.Host, view: ^snapshot.View, path: string, stop: ^cancellation.Token, allocator: runtime.Allocator) -> service.Inactive_Code {
+			original := greyed_files.original
+			{
+				sync.guard(&greyed_files.mutex)
+				append(&greyed_files.paths, strings.clone(path, runtime.heap_allocator()))
+			}
+			return original(host, view, path, stop, allocator)
+		}
+		return nil
+	}, stop = proc(data: rawptr) {}}
+}
+
+@(private = "file")
+times_greyed :: proc(path: string) -> (count: int) {
+	sync.guard(&greyed_files.mutex)
+	for greyed in greyed_files.paths {
+		if greyed == path {
+			count += 1
+		}
+	}
+	return
+}
+
+@(test)
+a_save_that_changes_nothing_does_not_grey_again :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	files, _ := testkit.parse_project("\n=== main.odin\npackage game\n=== other.odin\npackage game\n")
+	options := testkit.default_options()
+	options.services = {counting_greyed_files(), checking.SERVICE}
+	client := testkit.connect_in_process(t, files, options)
+	defer testkit.disconnect(client)
+	testkit.install_fake_compiler(client, "exit 0")
+	testkit.initialize(client, options)
+	testkit.open_document(client, "main.odin", "package game\n")
+	testkit.open_document(client, "other.odin", "package game\n")
+	main := workspace.canonical_path(testkit.path_in(client.directory, "main.odin"))
+	testkit.expect_no_diagnostics(client, "=== main.odin\npackage game\n=== other.odin\npackage game\n")
+	time.sleep(testkit.QUIET_TIME)
+	before := times_greyed(main)
+	testing.expect(t, before > 0, "nothing was greyed")
+
+	saved := lsp.Text_Document_Params{{testkit.uri_in(client, "other.odin")}}
+	testkit.notify(client, "textDocument/didSave", saved)
+	wait_until_received(client)
+	time.sleep(testkit.QUIET_TIME)
+	before = times_greyed(main)
+	testkit.notify(client, "textDocument/didSave", saved)
+	wait_until_received(client)
+	time.sleep(testkit.QUIET_TIME)
+
+	testing.expect_value(t, times_greyed(main), before)
+}
+
+@(test)
+a_compiler_that_runs_far_longer_than_before_is_stopped_by_an_edit :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := open_with_compiler(t, "if [ -e slow ]; then sleep 30; fi")
+	defer testkit.disconnect(client)
+	expect_no_diagnostics(client, "package game\n")
+	testkit.write_file(client.directory, "odin/slow", "")
+	testkit.change_document(client, "main.odin", "package game\n\nx := 1\n")
+	testkit.wait_for_compiler_runs(client, 2)
+
+	time.sleep(time.Second)
+	edited := time.tick_now()
+	testkit.change_document(client, "main.odin", "package game\n\nx := 2\n")
+
+	testkit.wait_for_compiler_runs(client, 3)
+	testing.expectf(t, time.tick_since(edited) < 10 * time.Second, "the next check started after %v", time.tick_since(edited))
+}
+
+@(test)
+a_check_that_stopped_at_the_syntax_does_not_count_as_how_long_a_check_takes :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := open_with_compiler(t, "sleep 1; echo $$ >> finished")
+	defer testkit.disconnect(client)
+	expect_no_diagnostics(client, "package game\n")
+	broken := testkit.compiler_error(client, "main.odin", "package game\n\nx := <error|)|>\n", "Syntax Error: Expected an operand")
+	testkit.replace_fake_compiler(client, broken)
+	testkit.change_document(client, "main.odin", "package game\n\nx := )\n")
+	testkit.wait_for_compiler_runs(client, 2)
+	time.sleep(testkit.QUIET_TIME)
+
+	testkit.replace_fake_compiler(client, "sleep 1; echo $$ >> finished")
+	testkit.change_document(client, "main.odin", "package game\n\nx := 1\n")
+	testkit.wait_for_compiler_runs(client, 3)
+	nearly_done := process_of(testkit.compiler_runs(client)[2])
+	time.sleep(700 * time.Millisecond)
+	testkit.change_document(client, "main.odin", "package game\n\nx := 2\n")
+	testkit.wait_for_compiler_runs(client, 4)
+
+	finished := testkit.read_file(client.directory, "odin/finished")
+	testing.expectf(t, strings.contains(finished, fmt.tprintf("%d", nearly_done)), "compiler %d was stopped: %s", nearly_done, finished)
+}
+
+@(test)
+an_edit_spared_by_the_running_compiler_is_checked_before_anything_older :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := open_with_compiler(t, "sleep 1", `
+=== a/a.odin
+package a
+import "../lib"
+=== b/b.odin
+package b
+import "../lib"
+x := )
+=== lib/lib.odin
+package lib
+`)
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "b/b.odin", "package b\nimport \"../lib\"\nx := )\n")
+	testkit.open_document(client, "lib/lib.odin", "package lib\n")
+	time.sleep(4 * time.Second)
+	before := len(testkit.compiler_runs(client))
+
+	testkit.change_document(client, "lib/lib.odin", "package lib\ny := 1\n")
+	testkit.wait_for_compiler_runs(client, before + 1)
+	time.sleep(700 * time.Millisecond)
+	testkit.change_document(client, "b/b.odin", "package b\nimport \"../lib\"\nx := )\nz := 1\n")
+	time.sleep(4 * time.Second)
+
+	checked := 0
+	for run in testkit.compiler_runs(client)[before:] {
+		if strings.contains(run, "/b ") {
+			checked += 1
+		}
+	}
+	testing.expectf(t, checked == 1, "b was checked %d times: %v", checked, testkit.compiler_runs(client)[before:])
 }

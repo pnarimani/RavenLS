@@ -1,11 +1,13 @@
 package server
 
 import "../lsp"
+import "../files"
 import "../syntax"
 import "../tasks"
 import "../text"
 import "../trace"
 import "../workspace"
+import "core:slice"
 import "core:strings"
 
 @(private)
@@ -20,6 +22,7 @@ Document :: struct {
 	path:            string,
 	tabs:            [dynamic]Tab,
 	file:            ^syntax.File,
+	tree_size:       int,
 	is_parse_queued: bool,
 }
 
@@ -33,7 +36,6 @@ open_document :: proc(server: ^Server, item: lsp.Text_Document_Item) {
 		document.path = strings.clone(path)
 		document.tabs = make([dynamic]Tab)
 		server.state.documents[document.path] = document
-		drop_listings(&server.state)
 		load_later(&server.state, path)
 	}
 	if index, is_known := find_tab(document, item.uri); is_known {
@@ -92,12 +94,26 @@ close_document :: proc(server: ^Server, uri: string) {
 		return
 	}
 	cancel_stale(&server.running, document.path)
+	if waiting, is_dirty := slice.linear_search(server.intake.dirty[:], document); is_dirty {
+		ordered_remove(&server.intake.dirty, waiting)
+	}
 	delete_key(&server.state.documents, document.path)
-	workspace.forget_source(&server.sources, document.path)
-	drop_listings(&server.state)
+	closed := files.close_document(server.state.root, document.path)
+	files.release(server.state.root)
+	server.state.root = closed
 	drop_view(&server.state)
-	tell_file_changed(server, document.path)
+	report_from_client(server, document.path)
 	destroy_document(document)
+}
+
+@(private)
+flush_documents :: proc(server: ^Server) {
+	for document in server.intake.dirty {
+		opened := files.open_document(server.state.root, current_file(server, document))
+		files.release(server.state.root)
+		server.state.root = opened
+	}
+	clear(&server.intake.dirty)
 }
 
 @(private)
@@ -148,7 +164,7 @@ find_tab :: proc(document: ^Document, uri: string) -> (index: int, ok: bool) {
 current_file :: proc(server: ^Server, document: ^Document) -> ^syntax.File {
 	if document.file == nil {
 		tab := front_tab(document)
-		document.file = syntax.create_from_buffer(&server.files, document.path, tab.version, tab.buffer, tab.uri)
+		document.file = syntax.create_from_buffer(&server.trees, document.path, tab.version, tab.buffer, tab.uri, document.tree_size)
 	}
 	return document.file
 }
@@ -178,11 +194,19 @@ parse_if_still_needed :: proc(data: rawptr) {
 }
 
 @(private)
-find_document :: proc(server: ^Server, uri: string) -> ^Document {
+find_exact_document :: proc(server: ^Server, uri: string) -> ^Document {
 	for _, document in server.state.documents {
 		if _, is_known := find_tab(document, uri); is_known {
 			return document
 		}
+	}
+	return nil
+}
+
+@(private)
+find_document :: proc(server: ^Server, uri: string) -> ^Document {
+	if document := find_exact_document(server, uri); document != nil {
+		return document
 	}
 	path, is_file := workspace.path_from_uri(uri, context.temp_allocator)
 	return server.state.documents[workspace.canonical_path(path, context.temp_allocator) if is_file else path]
@@ -201,9 +225,15 @@ path_of_uri :: proc(server: ^Server, uri: string, allocator := context.allocator
 content_changed :: proc(server: ^Server, document: ^Document) {
 	cancel_stale(&server.running, document.path)
 	if document.file != nil {
+		if size := syntax.parsed_size(document.file); size > 0 {
+			document.tree_size = size
+		}
 		syntax.release(document.file)
 		document.file = nil
 	}
 	document.is_parse_queued = false
+	if !slice.contains(server.intake.dirty[:], document) {
+		append(&server.intake.dirty, document)
+	}
 	drop_view(&server.state)
 }

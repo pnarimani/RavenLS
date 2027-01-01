@@ -1,11 +1,11 @@
 package server
 
 import "../arenas"
+import "../files"
 import "../machine"
 import "../sema"
 import "../threads"
 import "../trace"
-import "../workspace"
 import "core:sync"
 import "core:time"
 
@@ -60,8 +60,8 @@ watch_machine :: proc(server: ^Server) {
 		adopt_limits(server, reading)
 		if reading.pressure > before {
 			give_memory_back(server)
-		} else if workspace.loaded_memory(&server.sources) > workspace.source_budget(&server.sources) {
-			workspace.trim_sources(&server.sources)
+		} else {
+			machine.reclaim(&server.machine.account)
 		}
 		free_all(context.temp_allocator)
 	}
@@ -95,7 +95,7 @@ read_machine :: proc(server: ^Server) -> machine.Reading {
 adopt_limits :: proc(server: ^Server, reading: machine.Reading) {
 	trace.zone("server: adopt limits")
 	limits := machine.limits_for(reading.total_memory, reading.pressure)
-	machine.update(&server.machine, limits, reading.power)
+	machine.update(&server.machine, limits)
 	watch := &server.watch
 	sync.guard(&watch.limits_change)
 	if limits == watch.limits {
@@ -104,15 +104,14 @@ adopt_limits :: proc(server: ^Server, reading: machine.Reading) {
 	watch.limits = limits
 	limit_files(server)
 	sema.limit_cache(&server.semantics, limits.packages, limits.tables, limits.programs)
-	arenas.keep_at_most(&server.files, uint(limits.spare))
+	arenas.keep_at_most(&server.trees, uint(limits.spare))
 }
 
 @(private = "file")
 give_memory_back :: proc(server: ^Server) {
 	trace.zone("server: give memory back")
-	sema.trim_cache(&server.semantics)
-	workspace.trim_sources(&server.sources)
-	arenas.give_back_free(&server.files)
+	machine.reclaim(&server.machine.account)
+	arenas.give_back_free(&server.trees)
 	arenas.give_back_free(&server.messages)
 	arenas.give_back_free(&server.indexes)
 }
@@ -127,5 +126,7 @@ note_search :: proc(server: ^Server, is_searching: bool) {
 @(private = "file")
 limit_files :: proc(server: ^Server) {
 	limits := server.watch.limits
-	workspace.limit_sources(&server.sources, limits.files_in_search if server.watch.is_searching else limits.files)
+	file_budget := limits.files_in_search if server.watch.is_searching else limits.files
+	files.limit(&server.store, file_budget)
+	machine.set_budget(&server.machine.account, limits.packages + file_budget + limits.tables)
 }

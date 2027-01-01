@@ -14,7 +14,6 @@ import "core:odin/ast"
 import "core:os"
 import "core:slice"
 import "core:sync"
-import "core:time"
 
 PROGRAM_ARENA_LIMITS :: arenas.Limits {
 	kind       = .Growing,
@@ -55,6 +54,7 @@ Program :: struct {
 	depth:        int,
 	visited:      int,
 	idle_memory: int,
+	charged:     int,
 	steps:        int,
 	clock:        int,
 	depth_limit:  int,
@@ -107,13 +107,9 @@ Package :: struct {
 	bodies:       map[^ast.Proc_Lit]^ast.Stmt,
 	body_memory:  syntax.Body_Memory,
 	methods:      map[string][dynamic]Method_Place,
-	stamp:        workspace.Stamp,
 	knows_methods: bool,
 	last_used:    int,
 	sources:      []^syntax.File,
-	checked_at:   time.Tick,
-	changes:      int,
-	has_open:     bool,
 	projects:     u64,
 	is_tagged:    bool,
 	is_library:   bool,
@@ -161,27 +157,14 @@ begin_program :: proc(c: ^Program, session: ^Session) {
 	c.resolving = nil
 	c.depth_limit = MAX_DEPTH
 	c.clock += 1
-	now := time.tick_now()
 	trace.begin("sema: check packages")
 	trace.note("sema: known packages", len(c.packages))
 	for _, package_ in c.packages {
-		package_.is_stale = package_.is_loaded && (!is_current(c, package_, now) || has_other_projects(c, package_))
+		package_.is_stale = package_.is_loaded && (!is_current(c, package_) || has_other_projects(c, package_))
 	}
 	trace.end()
 	unload_stale_packages(c)
-	trust_libraries(c)
 	clear_scratch(c)
-}
-
-@(private = "file")
-trust_libraries :: proc(c: ^Program) {
-	trace.zone("sema: trust libraries")
-	snapshot.forget_trusted_files(c.session.files)
-	for _, package_ in c.packages {
-		if package_.is_loaded && package_.is_library {
-			snapshot.trust_files(c.session.files, package_.directory, package_.sources)
-		}
-	}
 }
 
 @(private = "file")
@@ -199,61 +182,19 @@ clear_scratch :: proc(c: ^Program) {
 }
 
 @(private = "file")
-is_current :: proc(c: ^Program, package_: ^Package, now: time.Tick) -> bool {
-	if is_trusted(c, package_, now) {
-		return true
-	}
+is_current :: proc(c: ^Program, package_: ^Package) -> bool {
 	trace.zone("sema: compare files", package_.directory)
-	changes, stamp := package_.changes, package_.stamp
-	note_check(c, package_, now)
-	is_reported := c.session.trusts_reports && !package_.is_library && changes == package_.changes && stamp == package_.stamp
 	count := 0
-	for path in snapshot.package_files(c.session.files.view, package_.directory) {
-		file: ^syntax.File
-		if is_reported && count < len(package_.files) && package_.files[count].file.path == path {
-			open := snapshot.find_open_file(c.session.files.view, path)
-			file = open if open != nil else package_.files[count].file
-		} else {
-			file = snapshot.hold_file(c.session.files, path)
-		}
-		if file == nil {
+	for path in snapshot.package_files(c.session.files.view, package_.directory, context.temp_allocator) {
+		if count < len(package_.files) && package_.files[count].file.path == path && package_.files[count].file.content == snapshot.content_of(c.session.files, path) {
+			count += 1
 			continue
 		}
-		if count == len(package_.files) || package_.files[count].file != file {
+		if snapshot.hold_file(c.session.files, path) != nil {
 			return false
 		}
-		count += 1
 	}
 	return count == len(package_.files)
-}
-
-@(private = "file")
-is_trusted :: proc(c: ^Program, package_: ^Package, now: time.Tick) -> bool {
-	if !package_.is_library || package_.has_open {
-		return false
-	}
-	if time.tick_diff(package_.checked_at, now) >= c.session.cache.library_interval {
-		return false
-	}
-	return !has_open_file(c, package_) && package_.changes == workspace.changes_in(c.session.files.view.sources, package_.directory)
-}
-
-@(private = "file")
-note_check :: proc(c: ^Program, package_: ^Package, now: time.Tick) {
-	package_.checked_at = now
-	package_.changes = workspace.changes_in(c.session.files.view.sources, package_.directory)
-	package_.has_open = has_open_file(c, package_)
-	package_.stamp, _ = workspace.stamp_of(package_.directory)
-}
-
-@(private = "file")
-has_open_file :: proc(c: ^Program, package_: ^Package) -> bool {
-	for file in c.session.files.view.open_files {
-		if workspace.is_inside(file.path, package_.directory) {
-			return true
-		}
-	}
-	return false
 }
 
 @(private = "file")
@@ -306,6 +247,20 @@ forget_unused_packages :: proc(c: ^Program, budget: int) {
 }
 
 @(private)
+forget_oldest_packages :: proc(c: ^Program, excess: int) {
+	trace.zone("sema: forget oldest packages")
+	spread_use(c)
+	before := resolved_memory_of(c)
+	for {
+		usage := measure_packages(c)
+		if usage.oldest == nil || before - usage.resolved >= excess {
+			return
+		}
+		forget_package(c, usage.oldest)
+	}
+}
+
+@(private)
 make_room_while_visiting :: proc(c: ^Program) {
 	c.visited += 1
 	if c.visited % VISITS_BETWEEN_CHECKS == 0 {
@@ -330,7 +285,6 @@ make_room :: proc(c: ^Program) {
 		usage = measure_packages(c)
 	}
 	if is_changed {
-		trust_libraries(c)
 	}
 }
 
@@ -360,13 +314,10 @@ take_surplus_program :: proc(cache: ^Cache, running: ^Program, running_memory, b
 	if !is_full {
 		return nil
 	}
-	i := least_wanted(cache.idle[:])
-	surplus := cache.idle[i]
-	ordered_remove(&cache.idle, i)
-	return surplus
+	return remove_idle(cache, least_wanted(cache.idle[:]))
 }
 
-@(private = "file")
+@(private)
 least_wanted :: proc(idle: []^Program) -> int {
 	newest_of_active := -1
 	for c, i in idle {
@@ -446,6 +397,11 @@ measure_packages :: proc(c: ^Program) -> (usage: Usage) {
 @(private)
 memory_of_packages :: proc(c: ^Program) -> int {
 	return measure_packages(c).total
+}
+
+@(private)
+resolved_memory_of :: proc(c: ^Program) -> int {
+	return measure_packages(c).resolved
 }
 
 @(private = "file")
@@ -560,7 +516,6 @@ load_package :: proc(c: ^Program, package_: ^Package) {
 	make_room(c)
 	package_.is_loaded = true
 	package_.is_library = workspace.is_library(c.settings, package_.directory)
-	note_check(c, package_, time.tick_now())
 	package_.arena = arenas.acquire(c.pool)
 	package_.allocator = virtual.arena_allocator(package_.arena)
 	context.allocator = package_.allocator

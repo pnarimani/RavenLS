@@ -2,7 +2,6 @@
 package compiler
 
 import "../trace"
-import "base:intrinsics"
 import "core:c"
 import "core:strings"
 import "core:sync"
@@ -60,7 +59,6 @@ run_program :: proc(slot: ^Process_Slot, program: Program, limits: Process_Limit
 		return {ending = .Cancelled}
 	}
 	started := time.tick_now()
-	intrinsics.atomic_store(&last_start, time.tick_now()._nsec)
 	process, output, is_started := spawn(program)
 	if !is_started {
 		return {ending = .Not_Started}

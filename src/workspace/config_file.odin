@@ -1,5 +1,6 @@
 package workspace
 
+import "../trace"
 import "core:os"
 import "core:strings"
 import "core:time"
@@ -43,6 +44,7 @@ locate_config :: proc(roots: []string, file_path: string, allocator := context.a
 		return
 	}
 	path := join(directory, CONFIG_NAME, allocator)
+	trace.count(.Stats)
 	if _, error := os.lstat(path, context.temp_allocator); error == nil {
 		return
 	}
@@ -55,6 +57,7 @@ LONGEST_WAIT_TO_REPLACE :: 250 * time.Millisecond
 write_config :: proc(path, content: string) -> (problem: string) {
 	target := canonical_path(path, context.temp_allocator)
 	permissions: Maybe(os.Permissions)
+	trace.count(.Stats)
 	if info, error := os.stat(target, context.temp_allocator); error == nil {
 		if info.type == .Directory {
 			return "a folder has this name"
@@ -105,6 +108,7 @@ replace_file :: proc(source, target: string) -> os.Error {
 @(private)
 read_config :: proc(roots: []string, allocator := context.allocator) -> (content: []byte, directory: string, ok: bool) {
 	for root in roots {
+		trace.count(.Reads)
 		data, error := os.read_entire_file(join(root, CONFIG_NAME, context.temp_allocator), allocator)
 		if error == nil {
 			return data, root, true

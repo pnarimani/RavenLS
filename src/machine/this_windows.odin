@@ -11,14 +11,5 @@ read_this :: proc(data: rawptr) -> (reading: Reading) {
 		reading.total_memory = int(status.ullTotalPhys)
 		reading.pressure = pressure_of({int(status.ullTotalPhys), int(status.ullAvailPhys)})
 	}
-	power: windows.SYSTEM_POWER_STATUS
-	if windows.GetSystemPowerStatus(&power) {
-		#partial switch power.ACLineStatus {
-		case .Offline:
-			reading.power = .Battery
-		case .Online:
-			reading.power = .Plugged_In
-		}
-	}
 	return
 }

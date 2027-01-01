@@ -17,17 +17,20 @@ Service :: struct {
 	settings_changed: proc(service: rawptr, owner: ^Owner, settings: ^workspace.Settings),
 	document_changed: proc(service: rawptr, owner: ^Owner, file: ^syntax.File),
 	document_saved:   proc(service: rawptr, owner: ^Owner, file: ^syntax.File),
-	file_changed:     proc(service: rawptr, owner: ^Owner, path: string),
+	files_changed:    proc(service: rawptr, owner: ^Owner, paths: []string),
+	disk_advanced:    proc(service: rawptr, owner: ^Owner),
+	is_busy:          proc(service: rawptr) -> bool,
 	stop:             proc(service: rawptr),
 }
 
 Host :: struct {
-	client:     ^lsp.Client,
-	allocator:  runtime.Allocator,
-	index_pool: ^arenas.Pool,
-	machine:    ^machine.State,
-	server:     rawptr,
-	procedures: Host_Procedures,
+	client:          ^lsp.Client,
+	allocator:       runtime.Allocator,
+	index_pool:      ^arenas.Pool,
+	machine:         ^machine.State,
+	server:          rawptr,
+	procedures:      Host_Procedures,
+	cache_directory: string,
 }
 
 Span :: struct {

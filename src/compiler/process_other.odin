@@ -3,7 +3,6 @@
 package compiler
 
 import "../trace"
-import "base:intrinsics"
 import "core:os"
 import "core:strings"
 import "core:sync"
@@ -31,7 +30,6 @@ run_program :: proc(slot: ^Process_Slot, program: Program, limits: Process_Limit
 		return {ending = .Not_Started}
 	}
 	defer os.close(output)
-	intrinsics.atomic_store(&last_start, time.tick_now()._nsec)
 	trace.begin("compiler: spawn")
 	process, start_error := os.process_start({command = program.command, working_dir = program.directory, env = environment_with(program.odin_root), stdout = input, stderr = input})
 	trace.end()

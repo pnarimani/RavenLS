@@ -1,6 +1,7 @@
 package refactor
 
 import "../sema"
+import "../snapshot"
 import "../syntax"
 import "core:strings"
 
@@ -53,6 +54,7 @@ write :: proc(text: ^Text, parts: ..string) {
 }
 
 copy_code :: proc(text: ^Text, source: ^syntax.File, start, end: int) {
+	snapshot.pin_file(text.plan.search.files, source)
 	append(&text.copies, Copy{strings.builder_len(text.builder), strings.clone(source.path), start, end})
 	strings.write_string(&text.builder, source.text[start:end])
 }

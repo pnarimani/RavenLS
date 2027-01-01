@@ -32,6 +32,20 @@ Pool :: struct {
 	allocator:   runtime.Allocator,
 }
 
+@(private = "file")
+MOST_SPREAD :: 6
+
+@(private = "file")
+Spread :: struct {
+	run:        proc(data: rawptr, index: int),
+	data:       rawptr,
+	count:      int,
+	next:       int,
+	holders:    int,
+	unfinished: sync.Wait_Group,
+	allocator:  runtime.Allocator,
+}
+
 start :: proc(pool: ^Pool, worker_count: int, allocator := context.allocator) {
 	context.allocator = allocator
 	pool.allocator = allocator
@@ -74,6 +88,63 @@ submit :: proc(pool: ^Pool, lane: Lane, run: proc(data: rawptr), data: rawptr, d
 		return
 	}
 	sync.signal(&pool.wake)
+}
+
+spread :: proc(pool: ^Pool, count: int, data: rawptr, run: proc(data: rawptr, index: int)) {
+	if count == 0 {
+		return
+	}
+	helpers := min(len(pool.workers), MOST_SPREAD, count) - 1
+	shared := new(Spread, pool.allocator)
+	shared^ = {run = run, data = data, count = count, holders = helpers + 1, allocator = pool.allocator}
+	sync.wait_group_add(&shared.unfinished, count)
+	for _ in 0 ..< helpers {
+		submit(pool, .Interactive, help, shared, leave)
+	}
+	take_part(shared)
+	sync.wait_group_wait(&shared.unfinished)
+	leave(shared)
+}
+
+@(private = "file")
+take_part :: proc(shared: ^Spread) {
+	for {
+		index := sync.atomic_add(&shared.next, 1)
+		if index >= shared.count {
+			return
+		}
+		shared.run(shared.data, index)
+		sync.wait_group_done(&shared.unfinished)
+	}
+}
+
+@(private = "file")
+help :: proc(data: rawptr) {
+	take_part((^Spread)(data))
+	leave(data)
+}
+
+@(private = "file")
+leave :: proc(data: rawptr) {
+	shared := (^Spread)(data)
+	if sync.atomic_sub(&shared.holders, 1) == 1 {
+		free(shared, shared.allocator)
+	}
+}
+
+remove :: proc(pool: ^Pool, data: rawptr) -> (is_removed: bool) {
+	sync.guard(&pool.mutex)
+	for &lane in pool.waiting {
+		for _ in 0 ..< queue.len(lane) {
+			task := queue.pop_front(&lane)
+			if task.data == data {
+				is_removed = true
+			} else {
+				queue.push_back(&lane, task)
+			}
+		}
+	}
+	return
 }
 
 @(private = "file")
@@ -135,15 +206,16 @@ next_task :: proc(pool: ^Pool, finished: Maybe(Lane)) -> (task: Task, lane: Lane
 
 @(private = "file")
 has_room :: proc(pool: ^Pool, lane: Lane) -> bool {
-	shared := max(1, len(pool.workers) - 1)
-	is_shared_free := pool.running[.Slow] + pool.running[.Background] < shared
+	workers := len(pool.workers)
+	reserved := 2 if workers >= 5 else 1
+	is_shared_free := pool.running[.Slow] + pool.running[.Background] < max(1, workers - reserved)
 	switch lane {
 	case .Interactive:
 		return true
 	case .Slow:
-		return is_shared_free && pool.running[.Slow] < max(1, len(pool.workers) / 2)
+		return is_shared_free && pool.running[.Slow] < max(1, workers / 2)
 	case .Background:
-		return is_shared_free && !pool.stopping
+		return is_shared_free && pool.running[.Background] < max(1, workers - reserved - 1) && !pool.stopping
 	}
 	return false
 }

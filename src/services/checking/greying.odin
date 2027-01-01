@@ -1,5 +1,7 @@
 package checking
 
+import "../../compiler"
+import "../../files"
 import "../../lsp"
 import "../../service"
 import "../../snapshot"
@@ -17,10 +19,19 @@ GREYING_PAUSE :: 300 * time.Millisecond
 
 @(private)
 Greying :: struct {
-	wanted:    map[string]Wanted,
-	arrived:   sync.Cond,
-	constants: map[string]u64,
-	sequence:  int,
+	wanted:     map[string]Wanted,
+	arrived:    sync.Cond,
+	constants:  map[string]u64,
+	analysed:   map[string]Analysed,
+	sequence:   int,
+	generation: int,
+}
+
+@(private)
+Analysed :: struct {
+	file:       syntax.File_Id,
+	generation: int,
+	disk:       files.Revision,
 }
 
 @(private)
@@ -29,6 +40,7 @@ Wanted :: struct {
 	due:       time.Tick,
 	sequence:  int,
 	was_typed: bool,
+	is_new:    bool,
 }
 
 @(private)
@@ -38,12 +50,38 @@ grey_open_files :: proc(checking: ^Checking, view: ^snapshot.View) {
 	}
 	sync.guard(&checking.mutex)
 	for file in view.open_files {
-		if is_odin_code(file.path) {
+		if !is_odin_code(file.path) {
+			continue
+		}
+		is_needed, is_new := note_analysed(checking, view, file)
+		if is_needed {
 			checking.greying.sequence += 1
-			want(checking, file.path, {snapshot.retain(view), time.tick_now(), checking.greying.sequence, false})
+			want(checking, file.path, {snapshot.retain(view), time.tick_now(), checking.greying.sequence, false, is_new})
 		}
 	}
 	sync.signal(&checking.greying.arrived)
+}
+
+@(private)
+outdate_analyses :: proc(checking: ^Checking) {
+	sync.guard(&checking.mutex)
+	checking.greying.generation += 1
+}
+
+@(private = "file")
+note_analysed :: proc(checking: ^Checking, view: ^snapshot.View, file: ^syntax.File) -> (is_needed, is_new: bool) {
+	greying := &checking.greying
+	previous, is_known := greying.analysed[file.path]
+	analysed := Analysed{file.id, greying.generation, view.root.disk_revision}
+	if is_known && previous == analysed {
+		return false, false
+	}
+	if is_known {
+		greying.analysed[file.path] = analysed
+	} else {
+		greying.analysed[strings.clone(file.path, checking.host.allocator)] = analysed
+	}
+	return true, !is_known
 }
 
 @(private)
@@ -53,7 +91,7 @@ grey_typed_file :: proc(checking: ^Checking, view: ^snapshot.View, path: string)
 	}
 	sync.guard(&checking.mutex)
 	checking.greying.sequence += 1
-	want(checking, path, {snapshot.retain(view), time.tick_add(time.tick_now(), GREYING_PAUSE), checking.greying.sequence, true})
+	want(checking, path, {snapshot.retain(view), time.tick_add(time.tick_now(), GREYING_PAUSE), checking.greying.sequence, true, false})
 	sync.signal(&checking.greying.arrived)
 }
 
@@ -81,6 +119,7 @@ want :: proc(checking: ^Checking, path: string, wanted: Wanted) {
 		merged.due = previous.due
 	}
 	merged.was_typed ||= previous.was_typed
+	merged.is_new ||= previous.is_new
 	checking.greying.wanted[path] = merged
 }
 
@@ -103,7 +142,8 @@ grey_file :: proc(checking: ^Checking, wanted: Wanted, path: string) {
 	trace.zone("checking: grey file", path)
 	view := wanted.view
 	file := snapshot.find_open_file(view, path)
-	if file != nil && have_constants_changed(checking, file) && wanted.was_typed {
+	has_new_constants := file != nil && have_constants_changed(checking, file) && wanted.was_typed
+	if has_new_constants || file != nil && wanted.is_new && !compiler.is_saved(view, file) {
 		grey_other_files(checking, wanted, path)
 	}
 	result := begin_result(checking)
@@ -123,6 +163,7 @@ grey_file :: proc(checking: ^Checking, wanted: Wanted, path: string) {
 @(private = "file")
 have_constants_changed :: proc(checking: ^Checking, file: ^syntax.File) -> bool {
 	constants := syntax.fingerprint_of(file, .Constants)
+	sync.guard(&checking.mutex)
 	previous, is_known := checking.greying.constants[file.path]
 	if !is_known {
 		checking.greying.constants[strings.clone(file.path, checking.host.allocator)] = constants
@@ -132,12 +173,21 @@ have_constants_changed :: proc(checking: ^Checking, file: ^syntax.File) -> bool 
 	return previous != constants
 }
 
+@(private)
+forget_constants :: proc(checking: ^Checking, path: string) {
+	sync.guard(&checking.mutex)
+	key, _ := delete_key(&checking.greying.constants, path)
+	delete(key, checking.host.allocator)
+	analysed, _ := delete_key(&checking.greying.analysed, path)
+	delete(analysed, checking.host.allocator)
+}
+
 @(private = "file")
 grey_other_files :: proc(checking: ^Checking, edited: Wanted, path: string) {
 	sync.guard(&checking.mutex)
 	for file in edited.view.open_files {
 		if file.path != path && is_odin_code(file.path) {
-			want(checking, file.path, {snapshot.retain(edited.view), time.tick_now(), edited.sequence, false})
+			want(checking, file.path, {snapshot.retain(edited.view), time.tick_now(), edited.sequence, false, false})
 		}
 	}
 }
@@ -179,4 +229,8 @@ destroy_greying :: proc(greying: ^Greying) {
 		delete(path)
 	}
 	delete(greying.constants)
+	for path in greying.analysed {
+		delete(path)
+	}
+	delete(greying.analysed)
 }

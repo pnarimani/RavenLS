@@ -77,8 +77,27 @@ Enclosure :: struct {
 }
 
 @(private = "file")
+may_enclose :: proc(line: string) -> bool {
+	for i in 0 ..< len(line) {
+		switch line[i] {
+		case '`':
+			return true
+		case '*':
+			if i > 0 && line[i - 1] == '/' {
+				return true
+			}
+		case '"':
+			if i + 2 < len(line) && line[i + 1] == '"' && line[i + 2] == '"' {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+@(private = "file")
 enclosure_after :: proc(line: string, before: Enclosure) -> Enclosure {
-	if before == {} && strings.index_byte(line, '`') < 0 && !strings.contains(line, "/*") && !strings.contains(line, `"""`) {
+	if before == {} && !may_enclose(line) {
 		return {}
 	}
 	enclosure := before

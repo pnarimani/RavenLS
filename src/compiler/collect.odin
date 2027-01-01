@@ -1,5 +1,6 @@
 package compiler
 
+import "../files"
 import "../snapshot"
 import "../syntax"
 import "../text"
@@ -49,7 +50,7 @@ file_seen :: proc(seen: ^Sources_Seen, path: string) -> ^syntax.File {
 		}
 	}
 	if file == nil {
-		file = workspace.load_source(seen.view.sources, canonical)
+		file, _ = files.read(seen.view.root, canonical)
 	}
 	seen.files[path] = file
 	return file
@@ -86,7 +87,7 @@ collect_problems :: proc(reading: Reading, covered: []string, report: format.Dia
 		}
 		if stamp, is_tracked := stamps[file.path]; is_tracked {
 			if now, _ := workspace.stamp_of(file.path); now != stamp && !slice.contains(changed[:], file.path) {
-				append(&changed, file.path)
+				append(&changed, strings.clone(file.path, allocator))
 			}
 		}
 		is_foreign := workspace.is_library(view.settings, os.dir(file.path))

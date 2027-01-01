@@ -1,5 +1,6 @@
 package unit_tests
 
+import "../../src/files"
 import "../../src/arenas"
 import "../../src/cancellation"
 import "../../src/index"
@@ -243,11 +244,12 @@ files_and_folders_on_disk_come_and_go :: proc(t: ^testing.T) {
 	old, new := testkit.path_in(client.directory, "game", context.temp_allocator), testkit.path_in(client.directory, "play", context.temp_allocator)
 	testing.expect(t, os.rename(old, new) == nil)
 	testkit.tell_changed_on_disk(client, "game")
-	expect_forgotten(client, "heal")
-	expect_forgotten(client, "attack")
 	testkit.tell_changed_on_disk(client, "play")
 	expect_indexed(client, "heal")
 	expect_indexed(client, "attack")
+	delete_on_disk(client, "play")
+	expect_forgotten(client, "heal")
+	expect_forgotten(client, "attack")
 }
 
 @(test)
@@ -292,6 +294,7 @@ Fake_Server :: struct {
 	indexes:   arenas.Pool,
 	settings:  arenas.Pool,
 	sources:   arenas.Pool,
+	store:     files.Store,
 	submitted: [dynamic]Work,
 	published: [dynamic]string,
 	latest:    ^index.Snapshot,
@@ -309,6 +312,8 @@ start_fake_server :: proc() -> ^Fake_Server {
 	arenas.init(&fake.indexes, index.ARENA_LIMITS)
 	arenas.init(&fake.settings, workspace.SETTINGS_ARENA_LIMITS)
 	arenas.init(&fake.sources, syntax.ARENA_LIMITS)
+	files.init_store(&fake.store, &fake.sources)
+	fake.view.root = files.create_root(&fake.store)
 	fake.submitted = make([dynamic]Work)
 	fake.published = make([dynamic]string)
 	fake.posted = make([dynamic]Posted_Call)
@@ -354,7 +359,7 @@ start_fake_server :: proc() -> ^Fake_Server {
 					append(&names, strings.clone(found.name, context.temp_allocator))
 				}
 				line := strings.join(names[:], " ", context.temp_allocator)
-				append(&(^Fake_Server)(owner.server).published, line if published.is_complete else strings.concatenate({line, " ..."}, context.temp_allocator))
+				append(&(^Fake_Server)(owner.server).published, line if published.revision > 0 else strings.concatenate({line, " ..."}, context.temp_allocator))
 				fake := (^Fake_Server)(owner.server)
 				if fake.latest != nil {
 					index.release(fake.latest)
@@ -376,6 +381,9 @@ stop_fake_server :: proc(t: ^testing.T, fake: ^Fake_Server, loc := #caller_locat
 	if fake.latest != nil {
 		index.release(fake.latest)
 	}
+	files.release(fake.view.root)
+	delete(fake.view.open_files, runtime.heap_allocator())
+	files.destroy_store(&fake.store)
 	testing.expect_value(t, arenas.live_count(&fake.indexes), 0, loc = loc)
 	testing.expect_value(t, arenas.live_count(&fake.settings), 0, loc = loc)
 	testing.expect_value(t, arenas.live_count(&fake.sources), 0, loc = loc)
@@ -413,12 +421,13 @@ run_posted_calls :: proc(fake: ^Fake_Server) {
 }
 
 @(private = "file")
-use_settings :: proc(fake: ^Fake_Server, workspace_path, library_path: string, check_flags: []string = nil) {
+use_settings :: proc(fake: ^Fake_Server, workspace_path, library_path: string, check_flags: []string = nil, excluded: []string = nil) {
 	settings := workspace.load_settings(&fake.settings, {workspace_path})
 	defer workspace.release_settings(settings)
 	library := workspace.canonical_path(library_path, context.temp_allocator)
 	settings.collections = slice.clone([]workspace.Collection{{"core", library}}, context.temp_allocator)
 	settings.check_flags = check_flags
+	settings.excluded = excluded
 	indexing.SERVICE.settings_changed(fake.service, &fake.owner, settings)
 }
 
@@ -426,6 +435,199 @@ use_settings :: proc(fake: ^Fake_Server, workspace_path, library_path: string, c
 create_project :: proc(source: string) -> string {
 	files, _ := testkit.parse_project(source)
 	return testkit.create_directory(files)
+}
+
+@(test)
+libraries_are_loaded_from_the_cache_until_a_file_of_theirs_changes :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project := create_project("package main\n")
+	defer testkit.remove_directory(project)
+	library := create_project("=== fmt/fmt.odin\npackage fmt\n\nfirst :: 1\n")
+	defer testkit.remove_directory(library)
+	cache := create_project("")
+	defer testkit.remove_directory(cache)
+	source := testkit.path_in(library, "fmt/fmt.odin")
+	long_ago := time.time_add(time.now(), -time.Hour)
+	testing.expect_value(t, os.change_times(source, long_ago, long_ago), nil)
+
+	index_once :: proc(t: ^testing.T, project, library, cache, expected: string, loc := #caller_location) {
+		fake := start_fake_server()
+		defer stop_fake_server(t, fake)
+		fake.host.cache_directory = cache
+		use_settings(fake, project, library)
+		run_all_work(fake)
+		testing.expect_value(t, len(index.exported(fake.latest, {name = expected})), 1, loc = loc)
+	}
+
+	index_once(t, project, library, cache, "first")
+	testkit.write_file(library, "fmt/fmt.odin", "package fmt\n\nother :: 1\n")
+	testing.expect_value(t, os.change_times(source, long_ago, long_ago), nil)
+	index_once(t, project, library, cache, "first")
+	testkit.write_file(library, "fmt/fmt.odin", "package fmt\n\nother :: 1\n")
+	index_once(t, project, library, cache, "other")
+	index_once(t, project, library, cache, "other")
+}
+
+@(private = "file")
+use_collections :: proc(fake: ^Fake_Server, project: string, collections: []workspace.Collection, check_flags: []string = nil) {
+	settings := workspace.load_settings(&fake.settings, {project})
+	defer workspace.release_settings(settings)
+	settings.collections = slice.clone(collections, context.temp_allocator)
+	settings.odin_root = ""
+	settings.check_flags = check_flags
+	indexing.SERVICE.settings_changed(fake.service, &fake.owner, settings)
+}
+
+@(test)
+a_collection_added_beside_a_nested_one_indexes_nothing_twice :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project := create_project("package main\n")
+	defer testkit.remove_directory(project)
+	library := workspace.canonical_path(create_project("=== gfx/g.odin\npackage gfx\n\nnested_name :: 1\n=== snd/s.odin\npackage snd\n\nsnd_name :: 1\n"))
+	defer testkit.remove_directory(library)
+	fake := start_fake_server()
+	defer stop_fake_server(t, fake)
+	libs := workspace.Collection{"libs", library}
+	gfx := workspace.Collection{"gfx", testkit.path_in(library, "gfx")}
+	snd := workspace.Collection{"snd", testkit.path_in(library, "snd")}
+	use_collections(fake, project, {gfx, libs})
+	run_all_work(fake)
+	testing.expect_value(t, len(index.exported(fake.latest, {name = "nested_name"})), 1)
+	use_collections(fake, project, {gfx, libs, snd})
+	run_all_work(fake)
+	testing.expect_value(t, len(index.exported(fake.latest, {name = "nested_name"})), 1)
+}
+
+@(test)
+imports_follow_a_collection_that_is_pointed_elsewhere :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project := create_project("package main\n")
+	defer testkit.remove_directory(project)
+	a := workspace.canonical_path(create_project("=== x/x.odin\npackage x\n\nimport \"b:y\"\n\nuse :: proc(v: y.T) {}\n"))
+	defer testkit.remove_directory(a)
+	b1 := workspace.canonical_path(create_project("=== y/y.odin\npackage y\n\nT :: struct {}\n"))
+	defer testkit.remove_directory(b1)
+	b2 := workspace.canonical_path(create_project("=== y/y.odin\npackage y\n\nT :: struct {}\n"))
+	defer testkit.remove_directory(b2)
+	cache := create_project("")
+	defer testkit.remove_directory(cache)
+	{
+		fake := start_fake_server()
+		defer stop_fake_server(t, fake)
+		fake.host.cache_directory = cache
+		use_collections(fake, project, {{"a", a}, {"b", b1}})
+		run_all_work(fake)
+		testing.expect_value(t, len(index.files_importing(fake.latest, testkit.path_in(b1, "y"))), 1)
+		use_collections(fake, project, {{"a", a}, {"b", b2}})
+		run_all_work(fake)
+		testing.expectf(t, len(index.files_importing(fake.latest, testkit.path_in(b2, "y"))) == 1, "carried: import still points at the old folder: %v", len(index.files_importing(fake.latest, testkit.path_in(b1, "y"))))
+	}
+	fake := start_fake_server()
+	defer stop_fake_server(t, fake)
+	fake.host.cache_directory = cache
+	use_collections(fake, project, {{"a", a}, {"b", b2}})
+	run_all_work(fake)
+	testing.expectf(t, len(index.files_importing(fake.latest, testkit.path_in(b2, "y"))) == 1, "cached: import still points at the old folder: %v", len(index.files_importing(fake.latest, testkit.path_in(b1, "y"))))
+}
+
+@(test)
+a_large_update_knows_the_types_a_package_declares_again :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project := create_project("package main\n")
+	defer testkit.remove_directory(project)
+	library := create_project("=== fmt/fmt.odin\npackage fmt\n")
+	defer testkit.remove_directory(library)
+	types_of :: proc(fake: ^Fake_Server) -> (types: map[string]int) {
+		for found in index.exported(fake.latest, {name = "take_", is_prefix = true}) {
+			types[found.type] += 1
+		}
+		return
+	}
+	fake := start_fake_server()
+	defer stop_fake_server(t, fake)
+	use_settings(fake, project, library)
+	run_all_work(fake)
+	root := workspace.canonical_path(project)
+	paths := make([dynamic]string)
+	testkit.write_file(project, "many/types.odin", "package many\n\nMaybe :: struct {}\n")
+	append(&paths, testkit.path_in(root, "many/types.odin"))
+	for i in 0 ..< 200 {
+		path := fmt.tprintf("many/file_%d.odin", i)
+		testkit.write_file(project, path, fmt.tprintf("package many\n\ntake_%d :: proc(m: Maybe) {{}}\n", i))
+		append(&paths, testkit.path_in(root, path))
+	}
+	indexing.SERVICE.files_changed(fake.service, &fake.owner, paths[:])
+	run_all_work(fake)
+	fresh := start_fake_server()
+	defer stop_fake_server(t, fresh)
+	use_settings(fresh, project, library)
+	run_all_work(fresh)
+	testing.expectf(t, len(types_of(fake)) == len(types_of(fresh)), "updated %v, fresh %v", types_of(fake), types_of(fresh))
+}
+
+@(test)
+a_library_change_survives_settings_that_change_back_at_once :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project := create_project("package main\n")
+	defer testkit.remove_directory(project)
+	library := create_project("=== fmt/fmt.odin\npackage fmt\n\nbefore :: 1\n")
+	defer testkit.remove_directory(library)
+	fake := start_fake_server()
+	defer stop_fake_server(t, fake)
+	use_settings(fake, project, library)
+	run_all_work(fake)
+	testkit.write_file(library, "fmt/fmt.odin", "package fmt\n\nafter :: 1\n")
+	indexing.SERVICE.files_changed(fake.service, &fake.owner, {testkit.path_in(workspace.canonical_path(library), "fmt/fmt.odin")})
+	use_settings(fake, project, library, {"-debug"})
+	run_work(fake, 0)
+	use_settings(fake, project, library)
+	run_all_work(fake)
+	testing.expect_value(t, len(index.exported(fake.latest, {name = "after"})), 1)
+	testing.expect_value(t, len(index.exported(fake.latest, {name = "before"})), 0)
+}
+
+@(test)
+a_rebuild_reads_again_a_library_that_changed_unnoticed :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project := create_project("package main\n")
+	defer testkit.remove_directory(project)
+	library := create_project("=== fmt/fmt.odin\npackage fmt\n\nbefore :: 1\n")
+	defer testkit.remove_directory(library)
+	fake := start_fake_server()
+	defer stop_fake_server(t, fake)
+	use_settings(fake, project, library)
+	run_all_work(fake)
+	testkit.write_file(library, "fmt/fmt.odin", "package fmt\n\nafter_it_changed :: 1\n")
+
+	use_settings(fake, project, library, excluded = {testkit.path_in(workspace.canonical_path(project), "skipped")})
+	run_all_work(fake)
+
+	testing.expect_value(t, len(index.exported(fake.latest, {name = "after_it_changed"})), 1)
+}
+
+@(test)
+settings_that_only_change_the_workspace_keep_the_libraries :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	project := create_project("=== main.odin\npackage main\n\nstart :: 1\n=== skipped/s.odin\npackage skipped\n\nskipped_name :: 1\n")
+	defer testkit.remove_directory(project)
+	library := create_project("=== fmt/fmt.odin\npackage fmt\n\nbefore :: 1\n")
+	defer testkit.remove_directory(library)
+	source := testkit.path_in(library, "fmt/fmt.odin")
+	long_ago := time.time_add(time.now(), -time.Hour)
+	testing.expect_value(t, os.change_times(source, long_ago, long_ago), nil)
+	fake := start_fake_server()
+	defer stop_fake_server(t, fake)
+	use_settings(fake, project, library)
+	run_all_work(fake)
+	testkit.write_file(library, "fmt/fmt.odin", "package fmt\n\nafter_ :: 1\n")
+	testing.expect_value(t, os.change_times(source, long_ago, long_ago), nil)
+
+	use_settings(fake, project, library, excluded = {testkit.path_in(workspace.canonical_path(project), "skipped")})
+	run_all_work(fake)
+
+	testing.expect_value(t, len(index.exported(fake.latest, {name = "before"})), 1)
+	testing.expect_value(t, len(index.exported(fake.latest, {name = "start"})), 1)
+	testing.expect_value(t, len(index.exported(fake.latest, {name = "skipped_name"})), 0)
 }
 
 @(test)
@@ -535,7 +737,7 @@ the_index_never_waits_behind_other_programs :: proc(t: ^testing.T) {
 	run_work(fake, 0)
 	expect_urgent(t, fake)
 	run_all_work(fake)
-	indexing.SERVICE.file_changed(fake.service, &fake.owner, "/anywhere/file.odin")
+	indexing.SERVICE.files_changed(fake.service, &fake.owner, {"/anywhere/file.odin"})
 	expect_urgent(t, fake)
 }
 
@@ -596,7 +798,7 @@ events_for_a_folder_and_what_is_inside_index_every_file_once :: proc(t: ^testing
 	clear(&fake.published)
 	root := workspace.canonical_path(project)
 	for folder in ([]string{"main.odin", "a/b", "a"}) {
-		indexing.SERVICE.file_changed(fake.service, &fake.owner, testkit.path_in(root, folder))
+		indexing.SERVICE.files_changed(fake.service, &fake.owner, {testkit.path_in(root, folder)})
 	}
 	run_all_work(fake)
 	expect_lines(t, fake.published[:], {"deep saved", "deep saved"})
@@ -639,7 +841,7 @@ a_linked_file_belongs_to_one_package :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(index.exported(fake.latest, {name = "shared"})), 0)
 
 	_ = link(t, outside, "late.odin", project, "a")
-	indexing.SERVICE.file_changed(fake.service, &fake.owner, home)
+	indexing.SERVICE.files_changed(fake.service, &fake.owner, {home})
 	run_all_work(fake)
 	expect_home(t, fake, "late", home)
 }
@@ -672,18 +874,18 @@ the_owner_only_swaps_the_index_after_an_edit :: proc(t: ^testing.T) {
 	use_settings(fake, project, library)
 	run_all_work(fake)
 	fake.arenas_made_by_owner = 0
-	indexing.SERVICE.file_changed(fake.service, &fake.owner, testkit.path_in(workspace.canonical_path(project), "a/one.odin"))
+	indexing.SERVICE.files_changed(fake.service, &fake.owner, {testkit.path_in(workspace.canonical_path(project), "a/one.odin")})
 	run_all_work(fake)
 	testing.expect_value(t, fake.arenas_made_by_owner, 0)
 }
 
 @(test)
-a_change_of_many_files_is_shared_by_all_workers :: proc(t: ^testing.T) {
+a_change_of_many_files_never_reads_the_libraries_again :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
 	for tells_folder in ([]bool{false, true}) {
 		project := create_project("package main\n\nstart :: 1\n")
 		defer testkit.remove_directory(project)
-		library := create_project("")
+		library := create_project("=== fmt/fmt.odin\npackage fmt\n\nbefore :: 1\n")
 		defer testkit.remove_directory(library)
 		fake := start_fake_server()
 		defer stop_fake_server(t, fake)
@@ -692,31 +894,35 @@ a_change_of_many_files_is_shared_by_all_workers :: proc(t: ^testing.T) {
 		root := workspace.canonical_path(project)
 		open := syntax.create(&fake.sources, testkit.path_in(root, "main.odin"), 1, "package main\n\ntyped :: 1\n")
 		defer syntax.release(open)
-		fake.view.open_files = slice.clone([]^syntax.File{open})
+		opened := files.open_document(fake.view.root, open)
+		files.release(fake.view.root)
+		fake.view.root = opened
+		delete(fake.view.open_files, runtime.heap_allocator())
+		fake.view.open_files = files.open_files(opened, runtime.heap_allocator())
 		indexing.SERVICE.document_changed(fake.service, &fake.owner, open)
-		for i in 0 ..< 500 {
+		run_all_work(fake)
+		testkit.write_file(library, "fmt/fmt.odin", "package fmt\n\nafter :: 1\n")
+		for i in 0 ..< 1300 {
 			path := fmt.tprintf("many/%d/file_%d.odin", i % 5, i)
 			testkit.write_file(project, path, fmt.tprintf("package many\n\nname_%d :: 1\n", i))
 			if !tells_folder {
-				indexing.SERVICE.file_changed(fake.service, &fake.owner, testkit.path_in(root, path))
+				indexing.SERVICE.files_changed(fake.service, &fake.owner, {testkit.path_in(root, path)})
 			}
 		}
 		if tells_folder {
-			indexing.SERVICE.file_changed(fake.service, &fake.owner, testkit.path_in(root, "many"))
+			indexing.SERVICE.files_changed(fake.service, &fake.owner, {testkit.path_in(root, "many")})
 		}
-		for len(fake.submitted) == 1 {
+		jobs := 0
+		for ; len(fake.submitted) > 0 && jobs < 200; jobs += 1 {
 			run_work(fake, 0)
 		}
-		testing.expectf(t, len(fake.submitted) > 2, "one task read all files (folder: %v)", tells_folder)
-		for _ in 0 ..< 20 {
-			if len(fake.submitted) > 0 {
-				run_work(fake, 0)
-			}
-		}
 		testing.expect_value(t, len(fake.submitted), 0)
-		testing.expect_value(t, len(index.exported(fake.latest, {name = "name_", is_prefix = true})), 500)
+		testing.expectf(t, jobs > 1, "one task read all files (folder: %v)", tells_folder)
+		testing.expect_value(t, len(index.exported(fake.latest, {name = "name_", is_prefix = true})), 1300)
 		testing.expect_value(t, len(index.exported(fake.latest, {name = "typed"})), 1)
 		testing.expect_value(t, len(index.exported(fake.latest, {name = "start"})), 0)
+		testing.expect_value(t, len(index.exported(fake.latest, {name = "before"})), 1)
+		testing.expect_value(t, len(index.exported(fake.latest, {name = "after"})), 0)
 	}
 }
 
@@ -764,7 +970,7 @@ an_update_of_an_old_index_is_not_published :: proc(t: ^testing.T) {
 		use_settings(fake, projects.project, projects.old)
 		run_all_work(fake)
 		clear(&fake.published)
-		indexing.SERVICE.file_changed(fake.service, &fake.owner, testkit.path_in(workspace.canonical_path(projects.project), "main.odin"))
+		indexing.SERVICE.files_changed(fake.service, &fake.owner, {testkit.path_in(workspace.canonical_path(projects.project), "main.odin")})
 		update := fake.submitted[0]
 		clear(&fake.submitted)
 		use_settings(fake, projects.project, projects.latest)

@@ -204,14 +204,6 @@ default_parser :: proc(flags := Flags{.Optional_Semicolons}) -> Parser {
 	}
 }
 
-is_package_name_reserved :: proc(name: string) -> bool {
-	switch name {
-	case "builtin", "intrinsics":
-		return true
-	}
-	return false
-}
-
 is_too_deep :: proc(p: ^Parser, extra := 0) -> bool {
 	if p.depth + extra <= MAX_DEPTH {
 		return false

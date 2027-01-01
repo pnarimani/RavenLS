@@ -98,7 +98,7 @@ changes_to_a_dependency_reach_the_packages_that_use_it :: proc(t: ^testing.T) {
 	session := &resolver.session
 
 	width_of :: proc(resolver: ^testkit.Resolver) -> string {
-		file := snapshot.hold_file(&resolver.files, testkit.path_in(resolver.directory, "main.odin"))
+		file := snapshot.hold_file(&resolver.held, testkit.path_in(resolver.directory, "main.odin"))
 		type := sema.type_between(&resolver.session, file, WIDTH_START, WIDTH_START + len("render.WIDTH"))
 		return sema.text_of_type(&resolver.session, type)
 	}
@@ -108,9 +108,41 @@ changes_to_a_dependency_reach_the_packages_that_use_it :: proc(t: ^testing.T) {
 	strings_before := sema.package_in(session, testkit.path_in(ODIN_ROOT, "core/strings"))
 	text := "package render\n\nWIDTH :: \"wide\"\n"
 	testing.expect(t, os.write_entire_file(testkit.path_in(resolver.directory, "render/render.odin"), text) == nil)
+	testkit.end_resolving(resolver)
+	testkit.report_changes(resolver, testkit.path_in(resolver.directory, "render/render.odin"))
+	testkit.begin_resolving(resolver)
 	restart(shared)
 	testing.expect_value(t, width_of(resolver), "untyped string")
 	testing.expect(t, sema.package_in(session, testkit.path_in(ODIN_ROOT, "core/strings")) == strings_before)
+}
+
+@(test)
+files_held_in_temporary_memory_outlive_the_check_of_a_changed_package :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	shared := open_shared()
+	defer close_shared(shared)
+	resolver := shared.resolver
+	testing.expect(t, symbol_named(shared, &resolver.session, "render", "WIDTH") != nil)
+	render := testkit.path_in(resolver.directory, "render/render.odin")
+	main := testkit.path_in(resolver.directory, "main.odin")
+	testing.expect(t, os.write_entire_file(render, "package render\n\nWIDTH :: 2\n") == nil)
+	testkit.end_resolving(resolver)
+	testkit.report_changes(resolver, render)
+	testkit.begin_resolving(resolver)
+
+	files := snapshot.begin_files(resolver.view, context.temp_allocator)
+	defer snapshot.end_files(&files)
+	session := sema.begin(&files, &resolver.cache, &resolver.token)
+	defer sema.end(&session)
+	testing.expect(t, symbol_named(shared, &session, "render", "WIDTH") != nil)
+	held := snapshot.hold_file(&files, render)
+	overwritten := make([]byte, 64 * mem.Kilobyte, context.temp_allocator)
+	for &byte_ in overwritten {
+		byte_ = 0xAA
+	}
+
+	testing.expect(t, snapshot.hold_file(&files, render) == held)
+	testing.expect(t, snapshot.hold_file(&files, main) != nil)
 }
 
 @(test)
@@ -167,7 +199,7 @@ requests_on_several_threads_agree :: proc(t: ^testing.T) {
 @(private = "file")
 names_known_in_fmt :: proc(shared: Shared) -> (count: int) {
 	resolver := shared.resolver
-	file := snapshot.hold_file(&resolver.files, testkit.path_in(ODIN_ROOT, "core/fmt/fmt.odin"))
+	file := snapshot.hold_file(&resolver.held, testkit.path_in(ODIN_ROOT, "core/fmt/fmt.odin"))
 	for name in sema.names_in(&resolver.session, file) {
 		count += int(name.symbol != nil)
 	}
@@ -233,7 +265,7 @@ a_full_cache_keeps_what_the_last_request_builds_on :: proc(t: ^testing.T) {
 	shared.resolver.cache.budget = 1 << 20
 	session := &shared.resolver.session
 	file := testkit.path_in(shared.resolver.directory, "arguments.odin")
-	sema.names_in(session, snapshot.hold_file(&shared.resolver.files, file))
+	sema.names_in(session, snapshot.hold_file(&shared.resolver.held, file))
 	project := sema.package_in(session, shared.resolver.directory)
 	for _ in 0 ..< 3 {
 		restart(shared)
@@ -282,7 +314,7 @@ one_huge_request_does_not_fill_the_cache :: proc(t: ^testing.T) {
 	directory := testkit.path_in(ODIN_ROOT, "core/fmt")
 	resolve_fmt :: proc(shared: Shared, directory: string) -> ^sema.Package {
 		session := &shared.resolver.session
-		sema.names_in(session, snapshot.hold_file(&shared.resolver.files, testkit.path_in(directory, "fmt.odin")))
+		sema.names_in(session, snapshot.hold_file(&shared.resolver.held, testkit.path_in(directory, "fmt.odin")))
 		package_ := sema.package_in(session, directory)
 		restart(shared)
 		return package_
@@ -475,12 +507,12 @@ only_the_declarations_used_last_are_kept_for_a_file :: proc(t: ^testing.T) {
 	resolver := shared.resolver
 	cache := &resolver.cache
 	names_with :: proc(shared: Shared, file: ^syntax.File) -> int {
-		view := shared.resolver.view^
-		view.open_files = {file}
-		files := snapshot.begin_files(&view)
-		defer snapshot.end_files(&files)
+		view := snapshot.with_file(shared.resolver.view, file)
+		defer snapshot.release(view)
+		held := snapshot.begin_files(view)
+		defer snapshot.end_files(&held)
 		session := new(sema.Session)
-		session^ = sema.begin(&files, &shared.resolver.cache, &shared.resolver.token)
+		session^ = sema.begin(&held, &shared.resolver.cache, &shared.resolver.token)
 		defer sema.end(session)
 		return len(sema.names_in(session, file))
 	}

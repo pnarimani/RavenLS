@@ -142,6 +142,10 @@ source_of_copy :: proc(checked: ^Check, sources: ^map[Source_Range]Source, copie
 	}
 	source: Source
 	source.file = usages.file_at(checked.plan.search, copied.path)
+	if source.file == nil || copied.end > len(source.file.text) {
+		refuse(checked.plan, CHANGED_WHILE_PLANNING)
+		return {}
+	}
 	source.session = usages.session_for(checked.plan.search, source.file)
 	offsets := identifiers_in(source.file.text, copied.start, copied.end)
 	source.found = sema.occurrences_at(source.session, source.file, offsets, context.temp_allocator)

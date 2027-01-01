@@ -113,6 +113,7 @@ begin_session :: proc(target: Target, files: []Project_File, loc: runtime.Source
 		for file in files {
 			if !is_open {
 				write_file(receiver.directory, file.path, file.source.text)
+				tell_changed_on_disk(receiver, file.path)
 			} else if file.path not_in receiver.documents {
 				open_document(receiver, file.path, file.source.text)
 			} else if code_at(receiver, file.path) != file.source.text {

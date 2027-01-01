@@ -1,5 +1,7 @@
 package unit_tests
 
+import "../../src/arenas"
+import "../../src/files"
 import "../../src/sema"
 import "../../src/snapshot"
 import "../testkit"
@@ -41,7 +43,7 @@ open_project :: proc() -> (^testkit.Resolver, string) {
 
 @(private = "file")
 main_file :: proc(resolver: ^testkit.Resolver) -> (^snapshot.Request_Files, string) {
-	return &resolver.files, testkit.path_in(resolver.directory, "main.odin")
+	return &resolver.held, testkit.path_in(resolver.directory, "main.odin")
 }
 
 @(test)
@@ -50,17 +52,17 @@ trimming_a_session_gives_back_files_and_packages :: proc(t: ^testing.T) {
 	resolver, directory := open_project()
 	defer testkit.remove_directory(directory)
 	defer testkit.close_resolver(resolver)
-	resolver.sources.budget = 0
+	files.limit(&resolver.store, 0)
 	resolver.cache.budget = 0
 
 	for _ in 0 ..< 2 {
 		file := snapshot.hold_file(main_file(resolver))
 		names := sema.names_in(&resolver.session, file)
 		testing.expect(t, len(names) > 20)
-		testing.expect(t, len(resolver.sources.files) > 5)
+		testing.expect(t, arenas.live_count(&resolver.documents) > 5)
 		sema.trim(&resolver.session)
-		testing.expect(t, len(resolver.sources.files) <= 1)
-		testing.expect_value(t, len(resolver.files.held), 0)
+		testing.expect(t, arenas.live_count(&resolver.documents) <= 1)
+		testing.expect_value(t, len(resolver.held.held), 0)
 	}
 }
 
@@ -88,7 +90,7 @@ a_target_outlives_the_symbols_of_a_session :: proc(t: ^testing.T) {
 	resolver, directory := open_project()
 	defer testkit.remove_directory(directory)
 	defer testkit.close_resolver(resolver)
-	resolver.sources.budget = 0
+	files.limit(&resolver.store, 0)
 	resolver.cache.budget = 0
 
 	for name in ([]string{"render", "text", "WIDTH", "trim", "Direction", "South", "Entity", "T", "health", "heal", "target", "amount", "before"}) {

@@ -13,7 +13,7 @@ FEATURE := request.Feature {
 }
 
 @(private)
-METHODS := []request.Method{request.method("textDocument/references", find_references, follows = .Branch)}
+METHODS := []request.Method{request.method("textDocument/references", find_references, speed = .Large, follows = .Branch)}
 
 @(private)
 Answer :: struct {
@@ -59,7 +59,7 @@ find_references :: proc(ctx: ^request.Context, params: lsp.Reference_Params) -> 
 	if !is_found {
 		return {}
 	}
-	if subject.reach != .File && !request.take_turn(ctx) {
+	if subject.reach != .File && !(request.need_index(ctx) && request.take_turn(ctx)) {
 		return {}
 	}
 	answer := Answer {

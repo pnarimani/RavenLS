@@ -1,5 +1,6 @@
 package links
 
+import "../../files"
 import "../../lsp"
 import "../../request"
 import "../../syntax"
@@ -30,7 +31,7 @@ Search :: struct {
 
 @(private)
 find_links :: proc(ctx: ^request.Context, params: lsp.Text_Document_Params) -> []lsp.Document_Link {
-	search := Search{ctx, workspace.directory_in_editor(ctx.view.sources, ctx.view.settings, ctx.file), make([dynamic]lsp.Document_Link)}
+	search := Search{ctx, files.directory_in_editor(ctx.view.root.store, ctx.view.settings, ctx.file), make([dynamic]lsp.Document_Link)}
 	tree := syntax.tree(ctx.file)
 	for declaration in tree.imports {
 		if request.is_cancelled(ctx) {
@@ -137,5 +138,5 @@ add_file :: proc(search: ^Search, quoted: syntax.Quoted) {
 @(private)
 add :: proc(search: ^Search, quoted: syntax.Quoted, path: string) {
 	range := request.range_of(search.ctx, search.ctx.file, quoted.start, quoted.end)
-	append(&search.links, lsp.Document_Link{range, workspace.uri_in_editor(search.ctx.view.sources, path)})
+	append(&search.links, lsp.Document_Link{range, files.uri_in_editor(search.ctx.view.root.store, path)})
 }

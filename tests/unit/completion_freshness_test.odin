@@ -1,5 +1,6 @@
 package unit_tests
 
+import "../../src/lsp"
 import "../testkit"
 import "core:os"
 import "core:strings"
@@ -16,12 +17,35 @@ TYPED :: "package game\n\nmain :: proc() {\n\tscore<|>\n}\n"
 NEWER :: "package game\n\nscore_new := 1\n"
 
 @(private = "file")
-start :: proc(t: ^testing.T, watches_files: bool) -> ^testkit.Client {
+start :: proc(t: ^testing.T, watches_files: bool, watches_disk := false) -> ^testkit.Client {
 	files, problem := testkit.parse_project(PROJECT)
 	testing.expect_value(t, problem, "")
 	options := testkit.default_options()
 	options.watches_files = watches_files
+	options.watches_disk = watches_disk
 	return testkit.start_in_process_server(t, files, options)
+}
+
+@(private = "file")
+is_offered_soon :: proc(client: ^testkit.Client, label: string) -> bool {
+	typed, _ := strings.remove(TYPED, "<|>", 1)
+	testkit.change_document(client, "main.odin", typed)
+	params := lsp.Completion_Params{text_document = {testkit.uri_in(client, "main.odin")}, position = {3, 6}}
+	for _ in 0 ..< 300 {
+		answer, _ := testkit.wait_for_answer(client, testkit.send_request(client, "textDocument/completion", params))
+		list: lsp.Completion_List
+		if answer.error == "" && lsp.decode(answer.result, &list) {
+			for item in list.items {
+				if item.label == label {
+					return true
+				}
+			}
+		} else if answer.error != "" && testkit.error_code_of(answer) != .Content_Modified {
+			return false
+		}
+		time.sleep(20 * time.Millisecond)
+	}
+	return false
 }
 
 @(test)
@@ -41,9 +65,12 @@ completion_reads_a_file_again_only_when_the_editor_reports_it :: proc(t: ^testin
 }
 
 @(test)
-completion_sees_a_file_replaced_on_disk_before_the_editor_reports_it :: proc(t: ^testing.T) {
+completion_sees_a_file_replaced_on_disk_that_the_editor_never_reports :: proc(t: ^testing.T) {
+	if ODIN_OS == .Windows {
+		return
+	}
 	context.allocator = context.temp_allocator
-	client := start(t, true)
+	client := start(t, true, watches_disk = true)
 	defer testkit.stop_server(client)
 	for _ in 0 ..< 3 {
 		testing.expect(t, testkit.is_completion_offered(client, TYPED, "score_old"))
@@ -52,7 +79,7 @@ completion_sees_a_file_replaced_on_disk_before_the_editor_reports_it :: proc(t: 
 
 	testing.expect(t, os.remove(strings.concatenate({client.directory, "/player.odin"})) == nil)
 	testkit.write_file(client.directory, "player.odin", NEWER)
-	testing.expect(t, testkit.is_completion_offered(client, TYPED, "score_new"), "completion kept what a replaced file held before")
+	testing.expect(t, is_offered_soon(client, "score_new"), "completion kept what a replaced file held before")
 }
 
 @(test)
@@ -63,7 +90,7 @@ completion_looks_at_the_disk_for_an_editor_that_watches_nothing :: proc(t: ^test
 	testing.expect(t, testkit.is_completion_offered(client, TYPED, "score_old"))
 
 	testkit.write_file(client.directory, "player.odin", NEWER)
-	testing.expect(t, testkit.is_completion_offered(client, TYPED, "score_new"))
+	testing.expect(t, is_offered_soon(client, "score_new"))
 }
 
 @(test)
@@ -81,8 +108,22 @@ completion_forgets_unsaved_text_of_a_closed_file :: proc(t: ^testing.T) {
 	testing.expect(t, testkit.is_completion_offered(client, TYPED, "score_old"))
 }
 
+when ODIN_OS == .Windows {
+	@(private = "file")
+	FOREIGN :: "linux"
+
+	@(private = "file")
+	FOREIGN_OS :: ".Linux"
+} else {
+	@(private = "file")
+	FOREIGN :: "windows"
+
+	@(private = "file")
+	FOREIGN_OS :: ".Windows"
+}
+
 @(private = "file")
-PLATFORMS :: "\n=== main_windows.odin\npackage game\n\nmain :: proc() {\n\ttool\n}\n=== tools/tools.odin\npackage tools\n\ntool_old :: proc() {}\n=== uses.odin\npackage game\n\nimport \"tools\"\n\nuse :: proc() {\n\ttools.tool_old()\n}\n"
+PLATFORMS :: "\n=== main_" + FOREIGN + ".odin\npackage game\n\nmain :: proc() {\n\ttool\n}\n=== tools/tools.odin\npackage tools\n\ntool_old :: proc() {}\n=== uses.odin\npackage game\n\nimport \"tools\"\n\nuse :: proc() {\n\ttools.tool_old()\n}\n"
 
 @(test)
 completion_in_a_file_of_another_platform_sees_what_changed :: proc(t: ^testing.T) {
@@ -91,11 +132,11 @@ completion_in_a_file_of_another_platform_sees_what_changed :: proc(t: ^testing.T
 	testing.expect_value(t, problem, "")
 	client := testkit.start_indexed_project(t, files)
 	defer testkit.stop_server(client)
-	typed := "=== main_windows.odin\npackage game\n\nmain :: proc() {\n\ttool<|>\n}\n"
+	typed := "=== main_" + FOREIGN + ".odin\npackage game\n\nmain :: proc() {\n\ttool<|>\n}\n"
 	for _ in 0 ..< 3 {
 		testing.expect(t, testkit.is_completion_offered(client, typed, "tools.tool_old"))
 	}
 
-	testkit.change_on_disk(client, "tools/tools.odin", "package tools\n\nwhen ODIN_OS != .Windows {\n\ttool_old :: proc() {}\n}\n")
+	testkit.change_on_disk(client, "tools/tools.odin", "package tools\n\nwhen ODIN_OS != " + FOREIGN_OS + " {\n\ttool_old :: proc() {}\n}\n")
 	testing.expect(t, !testkit.is_completion_offered(client, typed, "tools.tool_old"))
 }

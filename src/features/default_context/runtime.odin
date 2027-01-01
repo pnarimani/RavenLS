@@ -1,5 +1,6 @@
 package default_context
 
+import "../../files"
 import "../../index"
 import "../../request"
 import "../../sema"
@@ -45,7 +46,7 @@ is_hidden :: proc(ctx: ^request.Context, found: sema.Without_Context, runtime: R
 
 @(private = "file")
 is_in_runtime :: proc(ctx: ^request.Context) -> bool {
-	own_directory := workspace.directory_in_editor(ctx.view.sources, ctx.view.settings, ctx.file, context.temp_allocator)
+	own_directory := files.directory_in_editor(ctx.view.root.store, ctx.view.settings, ctx.file, context.temp_allocator)
 	directory, is_resolved := workspace.resolve_path(ctx.view.settings, own_directory, IMPORT_PATH, context.temp_allocator)
 	return is_resolved && directory == own_directory
 }

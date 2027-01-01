@@ -15,9 +15,21 @@ run_stdio :: proc(features: []request.Feature, services: []service.Service) -> (
 	worker_count := clamp(os.get_processor_core_count(), 2, 16)
 	end_on_signals()
 	output: Standard_Output
-	server := start({features, services, worker_count, {&output, write_frame}, machine.THIS})
+	cache := index_cache()
+	defer delete(cache)
+	server := start({features, services, worker_count, {&output, write_frame}, machine.THIS, true, cache})
 	output.server = server
 	return serve(server, standard_input())
+}
+
+@(private = "file")
+index_cache :: proc() -> string {
+	directory, error := os.user_cache_dir(context.temp_allocator)
+	if error != nil {
+		return ""
+	}
+	joined, _ := os.join_path({directory, "ravenls", "index"}, context.allocator)
+	return joined
 }
 
 serve :: proc(server: ^Server, input: Input) -> (exit_code: int) {
@@ -47,6 +59,7 @@ read_frames :: proc(reading: ^Reading) {
 	for {
 		length := lsp.read_frame_header(reader) or_break
 		trace.zone("server: read message")
+		wait_for_room(&server.inbox)
 		arena := arenas.acquire(&server.messages)
 		body, _ := make([]byte, length, virtual.arena_allocator(arena))
 		if !lsp.read_frame_body(reader, body) {
@@ -72,9 +85,7 @@ write_frame :: proc(data: rawptr, body: string) {
 	}
 	buffer: [64]byte
 	header := lsp.write_frame_header(buffer[:], len(body))
-	_, header_error := os.write_string(os.stdout, header)
-	_, body_error := os.write_string(os.stdout, body)
-	if header_error != nil || body_error != nil {
+	if !write_to_standard_output(string(header), body) {
 		output.is_closed = true
 		close_inbox(&output.server.inbox)
 	}

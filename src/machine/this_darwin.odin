@@ -2,16 +2,6 @@ package machine
 
 import "core:sys/unix"
 
-foreign import iokit "system:IOKit.framework"
-
-@(private = "file")
-foreign iokit {
-	IOPSGetTimeRemainingEstimate :: proc "c" () -> f64 ---
-}
-
-@(private = "file")
-UNLIMITED :: -2.0
-
 @(private)
 read_this :: proc(data: rawptr) -> (reading: Reading) {
 	total: u64
@@ -29,6 +19,5 @@ read_this :: proc(data: rawptr) -> (reading: Reading) {
 			reading.pressure = .Critical
 		}
 	}
-	reading.power = .Plugged_In if IOPSGetTimeRemainingEstimate() == UNLIMITED else .Battery
 	return
 }

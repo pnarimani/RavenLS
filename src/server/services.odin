@@ -2,6 +2,7 @@ package server
 
 import "../cancellation"
 import "../index"
+import "../machine"
 import "../lsp"
 import "../sema"
 import "../service"
@@ -32,6 +33,7 @@ init_host :: proc(server: ^Server) {
 		client = &server.state.client,
 		allocator = server.allocator,
 		index_pool = &server.indexes,
+		cache_directory = server.options.index_cache,
 		machine = &server.machine,
 		server = server,
 		procedures = {inactive_code = find_inactive_code, submit = submit_background_work, submit_urgent = submit_urgent_work, notify = notify_client, request = request_of_client, post_to_owner = post_call},
@@ -52,6 +54,7 @@ owner_of :: proc(server: ^Server) -> service.Owner {
 					index.release(state.index)
 				}
 				state.index = new_index
+				machine.set_used(&(^Server)(owner.server).machine.account, .Index, new_index.memory)
 				drop_view(state)
 			},
 		},
@@ -112,14 +115,35 @@ tell_document_saved :: proc(server: ^Server, file: ^syntax.File) {
 }
 
 @(private)
-tell_file_changed :: proc(server: ^Server, path: string) {
+tell_files_changed :: proc(server: ^Server, paths: []string) {
 	owner := owner_of(server)
 	for running in server.services {
-		if running.file_changed != nil {
-			trace.zone("service: file changed", running.name)
-			running.file_changed(running.data, &owner, path)
+		if running.files_changed != nil {
+			trace.zone("service: files changed", running.name)
+			running.files_changed(running.data, &owner, paths)
 		}
 	}
+}
+
+@(private)
+tell_disk_advanced :: proc(server: ^Server) {
+	owner := owner_of(server)
+	for running in server.services {
+		if running.disk_advanced != nil {
+			trace.zone("service: disk advanced", running.name)
+			running.disk_advanced(running.data, &owner)
+		}
+	}
+}
+
+@(private)
+is_any_service_busy :: proc(server: ^Server) -> bool {
+	for running in server.services {
+		if running.is_busy != nil && running.is_busy(running.data) {
+			return true
+		}
+	}
+	return false
 }
 
 @(private = "file")
@@ -217,7 +241,11 @@ discard_background_work :: proc(data: rawptr) {
 
 @(private = "file")
 notify_client :: proc(host: ^service.Host, method: string, params: any) {
-	send((^Server)(host.server), lsp.encode_notification(method, params, context.temp_allocator))
+	replaces: string
+	if published, is_diagnostics := params.(lsp.Publish_Diagnostics_Params); is_diagnostics {
+		replaces = published.uri
+	}
+	send((^Server)(host.server), lsp.encode_notification(method, params, context.temp_allocator), replaces)
 }
 
 @(private = "file")

@@ -24,10 +24,10 @@ check_result :: proc(ctx: ^request.Context, target: Using, changes: []Change, na
 	index, _ := slice.linear_search(syntax.tree(ctx.file).decls[:], cast(^ast.Stmt)target.declaration)
 	sema.end(&ctx.resolver)
 
-	edited := syntax.create(ctx.view.sources.pool, ctx.file.path, ctx.file.version, text_after(ctx.file.text, changes), ctx.file.uri)
+	edited := syntax.create(ctx.view.root.store.pool, ctx.file.path, ctx.file.version, text_after(ctx.file.text, changes), ctx.file.uri)
 	defer syntax.release(edited)
-	view := new_clone(ctx.view^)
-	view.open_files = with_file(ctx.view.open_files, edited)
+	view := snapshot.with_file(ctx.view, edited)
+	defer snapshot.release(view)
 	files := new_clone(snapshot.begin_files(view))
 	defer snapshot.end_files(files)
 	session := new_clone(sema.begin(files, ctx.resolver.cache, &ctx.cancellation))
@@ -142,16 +142,4 @@ text_after :: proc(code: string, changes: []Change) -> string {
 	}
 	strings.write_string(&b, code[end:])
 	return strings.to_string(b)
-}
-
-@(private = "file")
-with_file :: proc(open_files: []^syntax.File, edited: ^syntax.File) -> []^syntax.File {
-	files := make([dynamic]^syntax.File)
-	for file in open_files {
-		if file.path != edited.path {
-			append(&files, file)
-		}
-	}
-	append(&files, edited)
-	return files[:]
 }

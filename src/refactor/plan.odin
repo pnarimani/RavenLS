@@ -1,5 +1,6 @@
 package refactor
 
+import "../files"
 import "../arenas"
 import "../lsp"
 import "../request"
@@ -29,9 +30,12 @@ Edit :: struct {
 	is_indent:  bool,
 }
 
+CHANGED_WHILE_PLANNING :: "a file changed while the rename was prepared"
+
 File_Edits :: struct {
-	path:  string,
-	edits: [dynamic]Edit,
+	path:   string,
+	edits:  [dynamic]Edit,
+	source: ^syntax.File,
 }
 
 Plan :: struct {
@@ -76,11 +80,36 @@ add_edit :: proc(plan: ^Plan, path: string, edit: Edit) {
 		edits = new(File_Edits)
 		edits.path = strings.clone(path)
 		edits.edits = make([dynamic]Edit)
+		if source := usages.file_at(plan.search, path); source != nil {
+			snapshot.pin_file(plan.search.files, source)
+			edits.source = source
+		}
 		plan.by_path[edits.path] = edits
 		append(&plan.files, edits)
 	}
 	append(&edits.edits, edit)
 	plan.is_sorted = false
+}
+
+@(private = "file")
+planned_file :: proc(plan: ^Plan, edits: ^File_Edits) -> ^syntax.File {
+	if edits.source == nil {
+		refuse(plan, CHANGED_WHILE_PLANNING)
+	}
+	return edits.source
+}
+
+@(private = "file")
+is_still_current :: proc(view: ^snapshot.View, source: ^syntax.File) -> bool {
+	if snapshot.find_open_file(view, source.path) != nil {
+		return true
+	}
+	current, is_read := files.read_saved(view.root, source.path)
+	if !is_read {
+		return false
+	}
+	defer syntax.release(current)
+	return current.id == source.id || current.text == source.text
 }
 
 sort :: proc(plan: ^Plan) {
@@ -93,8 +122,8 @@ sort :: proc(plan: ^Plan) {
 		return a.path < b.path
 	})
 	for file in plan.files {
-		source := usages.file_at(plan.search, file.path)
-		length := len(source.text) if source != nil else max(int)
+		source := planned_file(plan, file)
+		length := len(source.text) if source != nil else 0
 		slice.stable_sort_by(file.edits[:], proc(a, b: Edit) -> bool {
 			return a.start < b.start || a.start == b.start && a.end < b.end
 		})
@@ -193,7 +222,7 @@ write_edited :: proc(code: []byte, source: string, edits: ^File_Edits) -> (lengt
 
 edited_texts :: proc(plan: ^Plan) -> usages.Edited_Texts {
 	sort(plan)
-	return {is_edited, create_edited_file, plan}
+	return {is_edited = is_edited, create = create_edited_file, data = plan}
 }
 
 @(private = "file")
@@ -203,7 +232,7 @@ create_edited_file :: proc(data: rawptr, pool: ^arenas.Pool, path: string) -> ^s
 	if edits == nil {
 		return nil
 	}
-	source := usages.file_at(plan.search, path)
+	source := planned_file(plan, edits)
 	if source == nil {
 		return nil
 	}
@@ -219,11 +248,20 @@ is_edited :: proc(data: rawptr, path: string) -> bool {
 
 workspace_edit :: proc(ctx: ^request.Context, plan: ^Plan) -> (edit: lsp.Workspace_Edit) {
 	sort(plan)
+	sources := make([]^syntax.File, len(plan.files))
+	for file, i in plan.files {
+		sources[i] = planned_file(plan, file)
+		if sources[i] == nil || !is_still_current(ctx.view, sources[i]) {
+			refuse(plan, CHANGED_WHILE_PLANNING)
+			request.fail(ctx, .Request_Failed, CHANGED_WHILE_PLANNING)
+			return
+		}
+	}
 	has_versions := ctx.client.capabilities.workspace.workspace_edit.document_changes
 	documents := make([dynamic]lsp.Text_Document_Edit)
-	for file in plan.files {
+	for file, f in plan.files {
 		edits := make([]lsp.Text_Edit, len(file.edits))
-		source := usages.file_at(plan.search, file.path)
+		source := sources[f]
 		for change, i in file.edits {
 			edits[i] = {request.range_of(ctx, source, change.start, change.end), change.text}
 		}

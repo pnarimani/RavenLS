@@ -182,7 +182,7 @@ plan_extraction :: proc(r: ^Refactoring, start, end: int, variant: Variant) -> (
 		return true
 	}
 	r.subject = subject
-	if r.only == nil && subject.reach != .File && !request.take_turn(ctx) {
+	if r.only == nil && subject.reach != .File && !(request.need_verified(ctx) && request.need_index(ctx) && request.take_turn(ctx)) {
 		return false
 	}
 	r.signature = slice.clone(procedure.parameters)

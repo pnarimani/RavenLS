@@ -39,7 +39,7 @@ This contains every setting. Copy only what you need: `odin_root`, `collections`
 		"constant_values": false
 	},
 	"grey_inactive_code": true,
-	"check_delay": {"plugged_in": 50, "battery": 150},
+	"check_delay": 100,
 
 	// Formatter
 	"format": {
@@ -131,7 +131,7 @@ Debugging needs a debugger extension: C/C++ or CodeLLDB on Windows, CodeLLDB on 
 | Setting | Meaning | Default |
 | --- | --- | --- |
 | `grey_inactive_code` | Grey out `when` branches that are not taken and files that the target leaves out; with `profiles`, only what none of them compiles | `true` |
-| `check_delay` | Milliseconds between the last edit and the start of the compiler, which finds the errors: 0 to 5000. Either one number, or an object with `plugged_in`, `battery` or both. A shorter delay shows errors sooner, but uses more power | 50 while the computer is plugged in, 150 on battery |
+| `check_delay` | Milliseconds between the last edit and the start of the compiler, which finds the errors: 0 to 5000. A shorter delay shows errors sooner, but uses more power | 150 |
 
 ## Inlay hints
 

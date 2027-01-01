@@ -24,7 +24,8 @@ Surveyed_Package :: struct {
 list_package_files :: proc(directory: string, target: Target, allocator := context.allocator) -> []string {
 	files := make([dynamic]string, allocator)
 	canonical_directory := canonical_path(directory, context.temp_allocator)
-	for entry in read_directory(canonical_directory) {
+	listed, _ := read_directory(canonical_directory)
+	for entry in listed {
 		if is_package_file(entry.name, target) && is_file_entry(canonical_directory, entry) {
 			append(&files, path_of_entry(canonical_directory, entry, allocator))
 		}
@@ -68,7 +69,7 @@ collect_packages :: proc(search: ^Package_Search, directory, name: string) {
 		return
 	}
 	search.visited[directory] = true
-	entries := read_directory(directory)
+	entries, _ := read_directory(directory)
 	slice.sort_by(entries, proc(a, b: os.File_Info) -> bool {
 		return a.name < b.name
 	})
@@ -95,11 +96,49 @@ collect_packages :: proc(search: ^Package_Search, directory, name: string) {
 	}
 }
 
+Listed_File :: struct {
+	path:  string,
+	stamp: Stamp,
+}
+
+list_directory :: proc(directory: string, excluded: []string, allocator := context.allocator) -> (files: []Listed_File, folders: []string, exists: bool) {
+	entries, is_read := read_directory(directory)
+	found := make([dynamic]Listed_File, allocator)
+	inner := make([dynamic]string, allocator)
+	for entry in entries {
+		if strings.has_prefix(entry.name, ".") {
+			continue
+		}
+		#partial switch type_of_entry(directory, entry) {
+		case .Directory:
+			path := path_of_entry(directory, entry, allocator)
+			if !is_excluded_folder(excluded, entry.name, path) {
+				append(&inner, path)
+			}
+			continue
+		}
+		if strings.has_suffix(entry.name, ".odin") && is_file_entry(directory, entry) {
+			path := path_of_entry(directory, entry, allocator)
+			stamp := stamp_of_entry(path, entry) or_continue
+			append(&found, Listed_File{path, stamp})
+		}
+	}
+	slice.sort_by(found[:], proc(a, b: Listed_File) -> bool {
+		return a.path < b.path
+	})
+	slice.sort(inner[:])
+	unique := slice.unique_proc(found[:], proc(a, b: Listed_File) -> bool {
+		return a.path == b.path
+	})
+	return unique, slice.unique(inner[:]), is_read
+}
+
 @(private)
 type_of_entry :: proc(directory: string, entry: os.File_Info) -> os.File_Type {
 	if entry.type != .Symlink {
 		return entry.type
 	}
+	trace.count(.Stats)
 	followed, error := os.stat(join(directory, entry.name, context.temp_allocator), context.temp_allocator)
 	return .Undetermined if error != nil else followed.type
 }
@@ -122,7 +161,8 @@ path_of_entry :: proc(directory: string, entry: os.File_Info, allocator := conte
 }
 
 @(private)
-read_directory :: proc(directory: string) -> []os.File_Info {
-	entries, _ := os.read_all_directory_by_path(directory, context.temp_allocator)
-	return entries
+read_directory :: proc(directory: string) -> (entries: []os.File_Info, is_read: bool) {
+	trace.count(.Lists)
+	found, error := os.read_all_directory_by_path(directory, context.temp_allocator)
+	return found, error == nil
 }

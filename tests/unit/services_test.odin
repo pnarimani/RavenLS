@@ -1,6 +1,7 @@
 package unit_tests
 
 import "../../src/cancellation"
+import "../../src/features"
 import "../../src/index"
 import "../../src/lsp"
 import "../../src/request"
@@ -11,12 +12,14 @@ import "../../src/syntax"
 import "../../src/workspace"
 import "../testkit"
 import "base:runtime"
+import "core:fmt"
 import "core:mem"
 import "core:os"
 import "core:strings"
 import "core:sync"
 import "core:testing"
 import "core:thread"
+import "core:time"
 
 tell :: proc(host: ^service.Host, event, detail: string) {
 	service.notify(host, "test/event", strings.concatenate({event, " ", detail}, context.temp_allocator))
@@ -51,8 +54,10 @@ reporter := service.Service {
 	document_saved = proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File) {
 		tell((^service.Host)(data), "saved", file.text)
 	},
-	file_changed = proc(data: rawptr, owner: ^service.Owner, path: string) {
-		tell((^service.Host)(data), "file", os.base(path))
+	files_changed = proc(data: rawptr, owner: ^service.Owner, paths: []string) {
+		for path in paths {
+			tell((^service.Host)(data), "file", os.base(path))
+		}
 	},
 	stop = proc(data: rawptr) {},
 }
@@ -324,10 +329,10 @@ wasteful := service.Service {
 	start = proc(host: ^service.Host) -> rawptr {
 		return host
 	},
-	file_changed = proc(data: rawptr, owner: ^service.Owner, path: string) {
+	files_changed = proc(data: rawptr, owner: ^service.Owner, paths: []string) {
 		in_use := temporary_memory_in_use()
 		_ = make([]byte, 1 << 20, context.temp_allocator)
-		tell((^service.Host)(data), os.base(path), "clean" if in_use < 1 << 20 else "wasted")
+		tell((^service.Host)(data), os.base(paths[0]), "clean" if in_use < 1 << 20 else "wasted")
 	},
 	stop = proc(data: rawptr) {},
 }
@@ -358,7 +363,7 @@ owner_blocker := service.Service {
 		blocked_owner.host = host
 		return nil
 	},
-	file_changed = proc(data: rawptr, owner: ^service.Owner, path: string) {
+	files_changed = proc(data: rawptr, owner: ^service.Owner, paths: []string) {
 		sync.post(&blocked_owner.entered)
 		sync.wait(&blocked_owner.open)
 	},
@@ -403,6 +408,55 @@ services_only_hear_about_folders_and_code_on_disk :: proc(t: ^testing.T) {
 	}
 }
 
+@(test)
+deleted_files_that_are_no_code_never_reach_the_services :: proc(t: ^testing.T) {
+	options := testkit.with_index(service_options(nil))
+	options.services = {indexing.SERVICE, reporter}
+	client := connect(t, "\n=== main.odin\npackage game\n=== gone/code.odin\npackage gone\n", options)
+	defer testkit.disconnect(client)
+	testkit.wait_for_index(client)
+	testkit.remove_directory(testkit.path_in(client.directory, "gone", context.temp_allocator))
+	events := make([dynamic]lsp.File_Event, context.temp_allocator)
+	for i in 0 ..< 300 {
+		append(&events, lsp.File_Event{testkit.uri_in(client, fmt.tprintf("build/object_%d.o", i)), .Deleted})
+	}
+	append(&events, lsp.File_Event{testkit.uri_in(client, "gone"), .Deleted})
+	testkit.notify(client, "workspace/didChangeWatchedFiles", lsp.Did_Change_Watched_Files_Params{events[:]})
+	for {
+		event, arrived := testkit.wait_for_call(client, .Notification, "test/event")
+		text: string
+		lsp.decode(event.params, &text, client.allocator)
+		if !arrived || strings.has_prefix(text, "file ") {
+			testing.expect_value(t, text, "file code.odin")
+			break
+		}
+	}
+}
+
+@(private = "file")
+always_busy := service.Service {
+	name = "always busy",
+	start = proc(host: ^service.Host) -> rawptr {
+		return nil
+	},
+	is_busy = proc(data: rawptr) -> bool {
+		return true
+	},
+	stop = proc(data: rawptr) {},
+}
+
+@(test)
+missing_paths_reach_the_services_while_one_of_them_is_busy :: proc(t: ^testing.T) {
+	options := testkit.with_index(service_options(nil))
+	options.services = {indexing.SERVICE, reporter, always_busy}
+	client := connect(t, "package game\n", options)
+	defer testkit.disconnect(client)
+	testkit.wait_for_index(client)
+	events := []lsp.File_Event{{testkit.uri_in(client, "never_indexed"), .Deleted}}
+	testkit.notify(client, "workspace/didChangeWatchedFiles", lsp.Did_Change_Watched_Files_Params{events})
+	expect_event(client, "file never_indexed")
+}
+
 @(private = "file")
 stranger := service.Service {
 	name = "stranger",
@@ -413,4 +467,257 @@ stranger := service.Service {
 		tell((^service.Host)(data), "stranger", settings.target.name)
 	},
 	stop = proc(data: rawptr) {},
+}
+
+@(private = "file")
+stalling := service.Service {
+	name = "stalling",
+	start = proc(host: ^service.Host) -> rawptr {
+		work := new(Endless_Work, host.allocator)
+		work.host = host
+		service.submit(host, proc(work: ^Endless_Work, stop: ^cancellation.Token) {
+			tell(work.host, "working", "")
+			for !cancellation.is_cancelled(stop) {
+				thread.yield()
+			}
+			service.post_to_owner(work.host, proc(work: ^Endless_Work, owner: ^service.Owner) {
+				forget_work(work)
+			}, work, forget_work)
+		}, work, forget_work)
+		return nil
+	},
+	stop = proc(data: rawptr) {},
+}
+
+@(test)
+a_reported_change_does_not_wait_for_a_pass_that_verifies_the_files :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	options := service_options({stalling}, {{methods = READERS}})
+	client := connect(t, "package game\n", options)
+	defer testkit.disconnect(client)
+	expect_event(client, "working ")
+	time.sleep(2100 * time.Millisecond)
+	testkit.request_result(client, "test/readText", document_params(client, "main.odin"), string)
+
+	testkit.change_on_disk(client, "main.odin", "package changed\n")
+	content, _ := testkit.request_result(client, "test/readText", document_params(client, "main.odin"), string, timeout = 5 * time.Second)
+
+	testing.expect_value(t, content, "package changed\n")
+}
+
+@(private = "file")
+lagging := service.Service {
+	name = "lagging",
+	start = proc(host: ^service.Host) -> rawptr {
+		return host
+	},
+	settings_changed = proc(data: rawptr, owner: ^service.Owner, settings: ^workspace.Settings) {
+		service.publish_index(owner, index.create((^service.Host)(data).index_pool, nil, 0))
+	},
+	stop = proc(data: rawptr) {},
+}
+
+@(test)
+a_request_waiting_for_the_index_can_be_cancelled_and_outlives_nothing :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	code := "package game\n\nstart :: proc() {}\n"
+	client := connect(t, code, service_options({lagging}, features.ALL))
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "main.odin", code)
+	document := lsp.Text_Document_Identifier{testkit.uri_in(client, "main.odin")}
+	position := testkit.position_in(client, code, strings.index(code, "start"))
+	rename := lsp.Rename_Params{document, position, "begin"}
+	cancelled := testkit.send_request(client, "textDocument/rename", rename)
+	references := testkit.send_request(client, "textDocument/references", lsp.Reference_Params{text_document = document, position = position})
+	time.sleep(50 * time.Millisecond)
+
+	testkit.notify(client, "$/cancelRequest", lsp.Cancel_Params{cancelled})
+	testkit.notify(client, "$/cancelRequest", lsp.Cancel_Params{references})
+
+	for id in ([]i64{cancelled, references}) {
+		answer, answered := testkit.wait_for_answer(client, id)
+		testing.expectf(t, answered && testkit.error_code_of(answer) == .Request_Cancelled, "answered %v with %s", answered, answer.error if answer.error != "" else answer.result)
+	}
+	testkit.send_request(client, "textDocument/rename", rename)
+}
+
+@(private = "file")
+Following :: struct {
+	host:     ^service.Host,
+	settings: int,
+}
+
+@(private = "file")
+following := service.Service {
+	name = "following",
+	start = proc(host: ^service.Host) -> rawptr {
+		made := new(Following, host.allocator)
+		made.host = host
+		return made
+	},
+	settings_changed = proc(data: rawptr, owner: ^service.Owner, settings: ^workspace.Settings) {
+		followed := (^Following)(data)
+		followed.settings += 1
+		if followed.settings == 1 {
+			service.publish_index(owner, index.create(followed.host.index_pool, nil, 0))
+		}
+	},
+	disk_advanced = proc(data: rawptr, owner: ^service.Owner) {
+		followed := (^Following)(data)
+		if followed.settings > 1 {
+			service.publish_index(owner, index.create(followed.host.index_pool, nil, service.current_view(owner).root.revision))
+		}
+	},
+	stop = proc(data: rawptr) {
+		followed := (^Following)(data)
+		free(followed, followed.host.allocator)
+	},
+}
+
+@(test)
+a_request_waiting_for_the_index_is_answered_after_the_folders_change :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	code := "package game\n\nstart :: proc() {}\n"
+	client := connect(t, "\n=== main.odin\npackage game\n\nstart :: proc() {}\n=== extra/e.odin\npackage extra\n", service_options({following}, features.ALL))
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "main.odin", code)
+	for i in 0 ..< 5 {
+		testkit.change_on_disk(client, "bump.odin", fmt.tprintf("package game\n\nbump_%d :: %d\n", i, i))
+	}
+	references := testkit.send_request(client, "textDocument/references", lsp.Reference_Params{text_document = {testkit.uri_in(client, "main.odin")}, position = testkit.position_in(client, code, strings.index(code, "start"))})
+	time.sleep(100 * time.Millisecond)
+
+	testkit.change_folders(client, {"extra"})
+
+	answer, answered := testkit.wait_for_answer(client, references, 5 * time.Second)
+	testing.expectf(t, answered && answer.error == "", "answered %v with %s", answered, answer.error)
+}
+
+@(private = "file")
+Announcer :: struct {
+	host:    ^service.Host,
+	changed: ^sync.Sema,
+}
+
+@(private = "file")
+announced: sync.Sema
+
+@(private = "file")
+announcing := service.Service {
+	name = "announcing",
+	start = proc(host: ^service.Host) -> rawptr {
+		return host
+	},
+	document_changed = proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File) {
+		host := (^service.Host)(data)
+		service.notify(host, "textDocument/publishDiagnostics", lsp.Publish_Diagnostics_Params{uri = file.uri, diagnostics = {{message = file.text}}})
+		sync.post(&announced)
+	},
+	stop = proc(data: rawptr) {},
+}
+
+@(test)
+a_client_that_does_not_read_delays_nothing_and_gets_only_the_newest_diagnostics :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := connect(t, "\n=== main.odin\npackage game\n", service_options({announcing}))
+	defer testkit.disconnect(client)
+	sync.lock(&client.mutex)
+	_ = testkit.send_request(client, "test/noSuchMethod", struct {}{})
+
+	testkit.open_document(client, "main.odin", "package game\n")
+	is_first_told := sync.sema_wait_with_timeout(&announced, 5 * time.Second)
+	testkit.change_document(client, "main.odin", "package game\n// second\n")
+	is_second_told := sync.sema_wait_with_timeout(&announced, 5 * time.Second)
+	testkit.change_document(client, "main.odin", "package game\n// third\n")
+	is_third_told := sync.sema_wait_with_timeout(&announced, 5 * time.Second)
+	sync.unlock(&client.mutex)
+
+	if !testing.expect(t, is_first_told && is_second_told && is_third_told, "the server waited for the client") {
+		return
+	}
+	first, received := testkit.wait_for_call(client, .Notification, "textDocument/publishDiagnostics")
+	testing.expect(t, received)
+	testing.expectf(t, strings.contains(first.params, "third"), "received %s", first.params)
+	_, is_more := testkit.wait_for_call(client, .Notification, "textDocument/publishDiagnostics", 100 * time.Millisecond)
+	testing.expect(t, !is_more, "an older version of the diagnostics was sent as well")
+}
+
+@(private = "file")
+Stalled_Owner :: struct {
+	entered, release: sync.Sema,
+}
+
+@(private = "file")
+stalled: Stalled_Owner
+
+@(private = "file")
+owner_stalling := service.Service {
+	name = "owner stalling",
+	start = proc(host: ^service.Host) -> rawptr {
+		return host
+	},
+	document_changed = proc(data: rawptr, owner: ^service.Owner, file: ^syntax.File) {
+		sync.post(&stalled.entered)
+		sync.wait(&stalled.release)
+	},
+	stop = proc(data: rawptr) {},
+}
+
+@(private = "file")
+Flood :: struct {
+	client: ^testkit.Client,
+	body:   string,
+	sent:   sync.Sema,
+}
+
+@(test)
+reading_waits_while_the_owner_is_far_behind :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := connect(t, "\n=== main.odin\npackage game\n", service_options({owner_stalling}))
+	defer testkit.disconnect(client)
+	testkit.open_document(client, "main.odin", "package game\n")
+	sync.wait(&stalled.entered)
+
+	flood := Flood{client = client, body = lsp.encode_notification("test/noise", struct{ text: string }{strings.repeat("x", 1 << 20)})}
+	sender := thread.create_and_start_with_data(&flood, proc(data: rawptr) {
+		flood := (^Flood)(data)
+		for _ in 0 ..< 70 {
+			testkit.send_raw(flood.client, flood.body)
+		}
+		sync.post(&flood.sent)
+	})
+	defer thread.destroy(sender)
+
+	is_taken_at_once := sync.sema_wait_with_timeout(&flood.sent, 500 * time.Millisecond)
+	sync.post(&stalled.release)
+	testing.expect(t, !is_taken_at_once, "70 MiB were taken in while the owner was busy")
+	if !is_taken_at_once {
+		testing.expect(t, sync.sema_wait_with_timeout(&flood.sent, 10 * time.Second), "reading never went on")
+	}
+	thread.join(sender)
+}
+
+@(test)
+reading_never_waits_for_an_owner_that_has_left :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	client := connect(t, "\n=== main.odin\npackage game\n", testkit.default_options())
+	defer testkit.disconnect(client)
+	testkit.notify(client, "exit", struct {}{})
+	time.sleep(100 * time.Millisecond)
+
+	flood := Flood{client = client, body = lsp.encode_notification("test/noise", struct{ text: string }{strings.repeat("x", 1 << 20)})}
+	sender := thread.create_and_start_with_data(&flood, proc(data: rawptr) {
+		flood := (^Flood)(data)
+		for _ in 0 ..< 70 {
+			testkit.send_raw(flood.client, flood.body)
+		}
+		sync.post(&flood.sent)
+	})
+
+	is_sent := sync.sema_wait_with_timeout(&flood.sent, 10 * time.Second)
+	testing.expect(t, is_sent, "reading waited for an owner that had left")
+	if is_sent {
+		thread.join(sender)
+		thread.destroy(sender)
+	}
 }

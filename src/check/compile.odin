@@ -1,5 +1,6 @@
 package check
 
+import "../files"
 import "../compiler"
 import "../syntax"
 import "../trace"
@@ -208,7 +209,7 @@ add_problem :: proc(job: ^Job, file: ^syntax.File, problem: compiler.Problem) {
 	}
 	related := make([dynamic]Found_Place, context.temp_allocator)
 	for other in problem.related {
-		if source := workspace.load_source(&job.sources, other.path); source != nil {
+		if source, _ := files.read(job.view.root, other.path); source != nil {
 			append(&related, Found_Place{location_in(source, other.start), other.message})
 			syntax.release(source)
 		}

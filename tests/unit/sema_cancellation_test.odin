@@ -71,7 +71,7 @@ main :: proc(shape: Shape) {
 
 @(private = "file")
 answers_in :: proc(resolver: ^testkit.Resolver) -> string {
-	file := snapshot.hold_file(&resolver.files, testkit.path_in(resolver.directory, "main.odin"))
+	file := snapshot.hold_file(&resolver.held, testkit.path_in(resolver.directory, "main.odin"))
 	answers := strings.builder_make(context.temp_allocator)
 	for name in sema.names_in(&resolver.session, file) {
 		strings.write_string(&answers, file.text[name.start:name.end])

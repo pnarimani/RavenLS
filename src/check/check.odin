@@ -1,6 +1,7 @@
 package check
 
 import "../arenas"
+import "../files"
 import "../cancellation"
 import "../compiler"
 import "../snapshot"
@@ -41,10 +42,9 @@ Job :: struct {
 	settings:     ^workspace.Settings,
 	using contents: Contents,
 
-	files:        arenas.Pool,
+	trees:        arenas.Pool,
 	configs:      arenas.Pool,
-	listings:     arenas.Pool,
-	sources:      workspace.Sources,
+	store:        files.Store,
 	interruption: ^Interruption,
 	view:         ^snapshot.View,
 
@@ -153,15 +153,13 @@ examine :: proc(job: ^Job) {
 		add_note(job, &job.notes, fmt.tprintf("These folders have their own %s, so they were left out: %s. Check them on their own.", workspace.CONFIG_NAME, strings.join(names, ", ", context.temp_allocator)))
 	}
 
-	arenas.init(&job.files, syntax.ARENA_LIMITS)
-	defer arenas.destroy(&job.files)
-	arenas.init(&job.listings, workspace.LISTINGS_ARENA_LIMITS)
-	defer arenas.destroy(&job.listings)
-	workspace.init_sources(&job.sources, &job.files)
-	defer workspace.destroy_sources(&job.sources)
-	listings := workspace.create_listings(&job.listings, job.settings.target, nil)
-	defer workspace.release_listings(listings)
-	job.view = snapshot.create({settings = job.settings, listings = listings, sources = &job.sources})
+	arenas.init(&job.trees, syntax.ARENA_LIMITS)
+	defer arenas.destroy(&job.trees)
+	files.init_store(&job.store, &job.trees)
+	defer files.destroy_store(&job.store)
+	root := files.create_root(&job.store)
+	defer files.release(root)
+	job.view = snapshot.create({settings = job.settings, root = root})
 	defer snapshot.release(job.view)
 
 	compiling := threads.start(job, compile)
