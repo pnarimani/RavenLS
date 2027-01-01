@@ -1,6 +1,6 @@
 # Configuration
 
-RavenLS reads `ravenls.json` from the folder that you open in the editor. The file and every setting in it are optional, comments and trailing commas are allowed, and changes apply at once. Relative paths start at the folder of the file. If you open several folders, the first one with a `ravenls.json` decides for all.
+RavenLS reads `ravenls.json5` from the folder that you open in the editor. The file and every setting in it are optional, comments and trailing commas are allowed, and changes apply at once. Relative paths start at the folder of the file. If you open several folders, the first one with a `ravenls.json5` decides for all.
 
 ## Sample
 
@@ -105,10 +105,10 @@ These settings work in a profile, and outside of `profiles` for all of them:
 
 | Setting | Meaning | Default |
 | --- | --- | --- |
-| `package` | What to build: a package folder or a `.odin` file | The folder of `ravenls.json` |
+| `package` | What to build: a package folder or a `.odin` file | The folder of `ravenls.json5` |
 | `build_flags` | More flags for `odin build`. They replace `check_flags` of the same name | None |
 | `args` | Arguments of the program when you debug it | None |
-| `cwd` | The folder to start the program in | The folder of `ravenls.json` |
+| `cwd` | The folder to start the program in | The folder of `ravenls.json5` |
 
 ```json5
 {

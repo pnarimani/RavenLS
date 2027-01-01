@@ -21,9 +21,9 @@ It finds the errors and warnings of `odin check`.
 
 If you name files or folders, the packages of the project that import them are checked too. A problem elsewhere is listed if it points at code that you named, such as an error in a generic procedure that a named file uses wrongly. Other problems are only counted in a note and do not change the exit code, so run `ravenls check` without paths to see them.
 
-The project is the closest folder above with a `ravenls.json`, or else with a `.git`, or else the current folder. The [settings](CONFIG.md) in `ravenls.json` apply, such as `check_flags`, `target` and `exclude`. A folder in `exclude` is only checked if you name it. If other code imports it, its syntax errors are shown and its other problems are only counted in a note. The same goes for projects inside of the project.
+The project is the closest folder above with a `ravenls.json5`, or else with a `.git`, or else the current folder. The [settings](CONFIG.md) in `ravenls.json5` apply, such as `check_flags`, `target` and `exclude`. A folder in `exclude` is only checked if you name it. If other code imports it, its syntax errors are shown and its other problems are only counted in a note. The same goes for projects inside of the project.
 
-Folders with their own `ravenls.json` are such projects. They are left out with a note, so check them one by one.
+Folders with their own `ravenls.json5` are such projects. They are left out with a note, so check them one by one.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -77,7 +77,7 @@ means that the check itself failed: fix the reason that it prints, or report it.
 
 - Files with a syntax error, and code that imports them, are only partly checked until it is fixed. A note says so. Syntax errors are always shown, also outside of the paths that you named.
 - A wrong use of a generic procedure is an error inside that procedure. It is shown if you named the file that uses it.
-- If code or `ravenls.json` is saved, created or deleted during the check, it starts again. After three attempts it fails with exit code 2.
-- Only code for one target is checked: your computer's, or the `target` in `ravenls.json`. A note lists the files and folders that you named and that are not built for it.
+- If code or `ravenls.json5` is saved, created or deleted during the check, it starts again. After three attempts it fails with exit code 2.
+- Only code for one target is checked: your computer's, or the `target` in `ravenls.json5`. A note lists the files and folders that you named and that are not built for it.
 - If the files of a folder are separate programs, each is checked on its own, as with `odin check <file> -file`. If you name one, syntax errors in the others are not shown. Files count as separate programs if several of them declare `main`. A note says so if other files in the folder have no `main`, because they could also be one package.
 - The compiler stops after 1,000 errors, or after the `-max-error-count` in `check_flags`. A note says so if the list may be incomplete. If none of the errors are in the code that you named, the check fails with exit code 2, because it may not have got that far.
