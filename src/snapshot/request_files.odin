@@ -9,10 +9,12 @@ Request_Files :: struct {
 	by_path:     map[string]^syntax.File,
 	pinned:      map[string]^syntax.File,
 	was_changed: bool,
+	settled:     int,
+	growing:     [dynamic]^syntax.File,
 }
 
 begin_files :: proc(view: ^View, allocator := context.allocator) -> Request_Files {
-	return {view = view, held = make([dynamic]^syntax.File, allocator), by_path = make(map[string]^syntax.File, allocator), pinned = make(map[string]^syntax.File, allocator)}
+	return {view = view, held = make([dynamic]^syntax.File, allocator), by_path = make(map[string]^syntax.File, allocator), pinned = make(map[string]^syntax.File, allocator), growing = make([dynamic]^syntax.File, allocator)}
 }
 
 drop_files :: proc(held: ^Request_Files) {
@@ -21,6 +23,8 @@ drop_files :: proc(held: ^Request_Files) {
 	}
 	clear(&held.held)
 	clear(&held.by_path)
+	clear(&held.growing)
+	held.settled = 0
 }
 
 end_files :: proc(held: ^Request_Files) {
@@ -32,8 +36,10 @@ end_files :: proc(held: ^Request_Files) {
 	held.pinned = nil
 	delete(held.held)
 	delete(held.by_path)
+	delete(held.growing)
 	held.held = nil
 	held.by_path = nil
+	held.growing = nil
 }
 
 hold_file :: proc(held: ^Request_Files, path: string) -> ^syntax.File {
@@ -43,9 +49,25 @@ hold_file :: proc(held: ^Request_Files, path: string) -> ^syntax.File {
 	file := read_file(held, path)
 	if file != nil {
 		append(&held.held, file)
+		append(&held.growing, file)
 		held.by_path[file.path] = file
 	}
 	return file
+}
+
+memory_held :: proc(held: ^Request_Files) -> int {
+	growing := 0
+	for i := 0; i < len(held.growing); {
+		file := held.growing[i]
+		if syntax.is_parsed(file) {
+			held.settled += syntax.memory_of(file)
+			unordered_remove(&held.growing, i)
+			continue
+		}
+		growing += syntax.memory_of(file)
+		i += 1
+	}
+	return held.settled + growing
 }
 
 pin_file :: proc(held: ^Request_Files, file: ^syntax.File) {

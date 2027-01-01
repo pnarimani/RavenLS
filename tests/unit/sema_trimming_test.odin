@@ -4,6 +4,7 @@ import "../../src/arenas"
 import "../../src/files"
 import "../../src/sema"
 import "../../src/snapshot"
+import "../../src/syntax"
 import "../testkit"
 import "core:strings"
 import "core:testing"
@@ -82,6 +83,35 @@ trimming_a_session_to_a_budget_keeps_less :: proc(t: ^testing.T) {
 	everything := memory_kept(resolver, sema.PROGRAM_BUDGET)
 	testing.expect(t, memory_kept(resolver, 0) < everything)
 	testing.expect(t, sema.memory_held(&resolver.session) == 0)
+}
+
+@(test)
+the_memory_held_is_that_of_every_file_held :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	resolver, directory := open_project()
+	defer testkit.remove_directory(directory)
+	defer testkit.close_resolver(resolver)
+
+	expect_all_counted :: proc(t: ^testing.T, resolver: ^testkit.Resolver, loc := #caller_location) {
+		expected := 0
+		for file in resolver.held.held {
+			expected += syntax.memory_of(file)
+		}
+		testing.expect_value(t, snapshot.memory_held(&resolver.held), expected, loc = loc)
+	}
+	expect_all_counted(t, resolver)
+	file := snapshot.hold_file(main_file(resolver))
+	expect_all_counted(t, resolver)
+	unparsed := snapshot.memory_held(&resolver.held)
+	_ = syntax.tree(file)
+	expect_all_counted(t, resolver)
+	testing.expect(t, snapshot.memory_held(&resolver.held) > unparsed)
+	sema.names_in(&resolver.session, file)
+	expect_all_counted(t, resolver)
+	testing.expect(t, len(resolver.held.held) > 5)
+	sema.trim(&resolver.session)
+	expect_all_counted(t, resolver)
+	testing.expect_value(t, snapshot.memory_held(&resolver.held), 0)
 }
 
 @(test)

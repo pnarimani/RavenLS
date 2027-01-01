@@ -111,6 +111,7 @@ Package :: struct {
 	last_used:    int,
 	sources:      []^syntax.File,
 	projects:     u64,
+	file_memory:  int,
 	is_tagged:    bool,
 	is_library:   bool,
 	is_loaded:    bool,
@@ -383,7 +384,7 @@ measure_packages :: proc(c: ^Program) -> (usage: Usage) {
 		}
 		size := resolved_memory(package_)
 		usage.resolved += size
-		usage.total += size + file_memory(package_)
+		usage.total += size + package_.file_memory
 		if usage.oldest == nil || package_.last_used < usage.oldest.last_used {
 			usage.oldest = package_
 		}
@@ -442,14 +443,6 @@ resolved_memory :: proc(package_: ^Package) -> int {
 	maps += runtime.map_total_allocation_size_from_value(package_.bodies)
 	maps += runtime.map_total_allocation_size_from_value(package_.methods)
 	return int(virtual.arena_total_used(package_.arena)) + int(maps) + PACKAGE_OVERHEAD
-}
-
-@(private = "file")
-file_memory :: proc(package_: ^Package) -> (total: int) {
-	for file in package_.files {
-		total += syntax.memory_of(file.file)
-	}
-	return
 }
 
 @(private)
@@ -563,6 +556,7 @@ load_package :: proc(c: ^Program, package_: ^Package) {
 	}
 	for &file in package_.files {
 		file.is_built = workspace.belongs_to_target(os.base(file.file.path), syntax.tree(file.file).tags[:], c.settings.target, projects)
+		package_.file_memory += syntax.memory_of(file.file)
 	}
 }
 
