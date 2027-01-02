@@ -276,6 +276,39 @@ main :: proc() {
 }
 
 @(test)
+references_reach_closed_files_that_only_name_a_group :: proc(t: ^testing.T) {
+	expect_references(t, `
+=== game/area.odin
+package game
+
+circle :: proc(radius: f32) {}
+<ref|re<|>ct|> :: proc(width, height: int) {}
+area :: proc{circle, <ref|rect|>}
+=== by_group/by_group.odin
+package by_group
+
+import "../game"
+
+main :: proc() {
+	game.<ref|area|>(1, 2)
+	game.area(2.5)
+}
+=== by_name/by_name.odin
+package by_name
+
+import other "../game"
+
+main :: proc() {
+	other.<ref|rect|>(3, 4)
+}
+=== stranger/stranger.odin
+package stranger
+
+rect, area: int
+`)
+}
+
+@(test)
 references_to_a_group_include_every_call_that_names_it :: proc(t: ^testing.T) {
 	expect_references(t, `
 package game

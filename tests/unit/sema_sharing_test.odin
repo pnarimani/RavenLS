@@ -531,3 +531,31 @@ only_the_declarations_used_last_are_kept_for_a_file :: proc(t: ^testing.T) {
 	testing.expect(t, new.id in cache.known && old.id not_in cache.known)
 	testing.expect_value(t, len(cache.newest), len(cache.known))
 }
+
+@(test)
+a_private_cache_takes_the_tables_another_one_has :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	shared := open_shared()
+	defer close_shared(shared)
+	resolver := shared.resolver
+	testing.expect(t, symbol_named(shared, &resolver.session, "render", "WIDTH") != nil)
+	known := sema.remembered_tables(&resolver.cache)
+	testing.expect(t, known > 0)
+
+	private: sema.Cache
+	sema.init_cache(&private, shared = &resolver.cache)
+	files := snapshot.begin_files(resolver.view)
+	session := sema.begin(&files, &private, &resolver.token)
+	testing.expect(t, symbol_named(shared, &session, "render", "WIDTH") != nil)
+	testing.expect_value(t, sema.remembered_tables(&private), 0)
+	testing.expect(t, symbol_named(shared, &session, "", "arguments") != nil)
+	testing.expect(t, sema.remembered_tables(&private) > 0)
+	testing.expect_value(t, sema.remembered_tables(&resolver.cache), known)
+	sema.end(&session)
+	snapshot.end_files(&files)
+	sema.destroy_cache(&private)
+
+	testkit.end_resolving(resolver)
+	testkit.begin_resolving(resolver)
+	testing.expect(t, symbol_named(shared, &resolver.session, "render", "WIDTH") != nil)
+}

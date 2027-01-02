@@ -54,7 +54,7 @@ everything_in_index :: proc(ctx: ^request.Context, params: struct {}) -> []strin
 	for name in NAMES {
 		files, _ := snapshot.files_mentioning(ctx.view, name)
 		for file in files {
-			append(&lines, fmt.aprintf("%s is in %v", name, file))
+			append(&lines, fmt.aprintf("%s is in %s %v %v", name, file.path, file.is_active, file.is_generic))
 		}
 	}
 	slice.sort(lines[:])

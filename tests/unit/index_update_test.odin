@@ -50,7 +50,9 @@ contents :: proc(snapshot: ^index.Snapshot) -> []string {
 		slice.sort_by(mentions, proc(a, b: index.Indexed_File) -> bool {
 			return a.path < b.path
 		})
-		append(&lines, fmt.tprintf("%s in %v", name, mentions))
+		for file in mentions {
+			append(&lines, fmt.tprintf("%s in %s %v %v", name, file.path, file.is_active, file.is_generic))
+		}
 	}
 	importers := index.importers_of(snapshot, at("/work/game"))
 	for pkg in index.packages(snapshot, "") {

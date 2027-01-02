@@ -55,7 +55,7 @@ create_world :: proc(view: ^snapshot.View, configuration: int, ctx: ^request.Con
 	world.settings = world.view.settings
 	world.files = snapshot.begin_files(world.view, runtime.heap_allocator())
 	budget := world_budget(ctx)
-	sema.init_cache(&world.cache, budget / 8, budget = budget, allocator = runtime.heap_allocator())
+	sema.init_cache(&world.cache, budget / 8, budget = budget, shared = ctx.resolver.cache, allocator = runtime.heap_allocator())
 	world.session = sema.begin(&world.files, &world.cache, &ctx.cancellation)
 	return world
 }

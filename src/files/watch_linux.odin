@@ -158,7 +158,7 @@ receive_event :: proc(watcher: ^Watcher, event: ^linux.Inotify_Event) {
 	if .Q_OVERFLOW in event.mask {
 		sync.guard(&watcher.mutex)
 		for root in watcher.roots {
-			report(watcher.store, root)
+			report(watcher.store, root, was_lost = true)
 		}
 		return
 	}

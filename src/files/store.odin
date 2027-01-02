@@ -24,6 +24,7 @@ CROWDING_PER_ARENA :: 64 << 10
 Pending :: struct {
 	path:      string,
 	by_client: bool,
+	was_lost:  bool,
 }
 
 Read_Result :: enum {
@@ -72,10 +73,10 @@ destroy_store :: proc(store: ^Store) {
 	delete(store.aliases)
 }
 
-report :: proc(store: ^Store, path: string, by_client := false) {
+report :: proc(store: ^Store, path: string, by_client := false, was_lost := false) {
 	{
 		sync.guard(&store.mutex)
-		append(&store.pending, Pending{strings.clone(path, store.allocator), by_client})
+		append(&store.pending, Pending{strings.clone(path, store.allocator), by_client, was_lost})
 	}
 	if store.arrived != nil {
 		store.arrived(store.data)
@@ -91,7 +92,7 @@ take_pending :: proc(store: ^Store, allocator := context.allocator) -> []Pending
 	sync.guard(&store.mutex)
 	taken := make([]Pending, len(store.pending), allocator)
 	for waiting, i in store.pending {
-		taken[i] = {strings.clone(waiting.path, allocator), waiting.by_client}
+		taken[i] = {strings.clone(waiting.path, allocator), waiting.by_client, waiting.was_lost}
 		delete(waiting.path, store.allocator)
 	}
 	clear(&store.pending)

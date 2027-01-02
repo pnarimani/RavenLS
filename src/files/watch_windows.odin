@@ -321,7 +321,7 @@ receive_completion :: proc(watcher: ^Watcher, watch: ^Watch, is_complete: bool, 
 		if bytes > 0 {
 			report_entries(watcher, watch)
 		} else {
-			report(watcher.store, watch.root)
+			report(watcher.store, watch.root, was_lost = true)
 		}
 		if read_next(watcher, watch) {
 			return
@@ -345,7 +345,7 @@ lose_watch :: proc(watcher: ^Watcher, watch: ^Watch) {
 			sync.atomic_store(&watcher.missing_count, len(watcher.missing))
 		}
 	}
-	report(watcher.store, root)
+	report(watcher.store, root, was_lost = true)
 }
 
 @(private = "file")

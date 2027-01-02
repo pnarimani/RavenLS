@@ -279,8 +279,8 @@ read_targets :: proc(job: ^Update_Job, targets: []Target, drafts: ^[dynamic]inde
 		}
 		placed := Placed{job, target.place, drafts}
 		workspace.visit_in_bulk(&reader, target.path, &placed, proc(file: ^syntax.File, placed: ^Placed) {
-			append(placed.drafts, index.draft_file(file, placed.place, placed.job.settings, context.temp_allocator))
-		})
+			append(placed.drafts, index.draft_disk_file(file, placed.place, placed.job.settings, context.temp_allocator))
+		}, workspace.OUTLINE_BYTES_PER_CODE_BYTE)
 	}
 }
 

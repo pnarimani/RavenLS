@@ -156,14 +156,15 @@ receive_events :: proc "c" (stream: Stream, info: rawptr, count: uint, paths: [^
 		path := string(paths[i])
 		flag := flags[i]
 		is_directory := flag & IS_DIRECTORY != 0
-		is_wanted := flag & MUST_SCAN != 0
+		was_lost := flag & MUST_SCAN != 0
+		is_wanted := was_lost
 		if is_directory {
 			is_wanted ||= flag & (CREATED | REMOVED | RENAMED) != 0
 		} else {
 			is_wanted ||= is_watched_name(path[workspace.last_separator(path) + 1:])
 		}
 		if is_wanted && !is_hidden_below(watcher.roots, path) {
-			report(watcher.store, path)
+			report(watcher.store, path, was_lost = was_lost)
 		}
 	}
 	free_all(context.temp_allocator)

@@ -17,7 +17,7 @@ Sight :: enum u8 {
 Scope :: struct {
 	sight:    Sight,
 	home:     string,
-	files:    map[string]bool,
+	open:     map[string]bool,
 	packages: index.Importers,
 	generic:  index.Importers,
 }
@@ -36,10 +36,9 @@ scope_of :: proc(search: ^Search, subject: ^Subject, home: string) -> ^Scope {
 	switch scope.sight {
 	case .Everywhere:
 	case .By_Import:
-		scope.files = index.files_importing(search.view.index, scope.home)
 		for file in search.view.open_files {
-			if imports_any_of(search, file, scope) {
-				scope.files[file.path] = true
+			if index.is_path_importing(search.view.index, file.path, scope.home) || imports_any_of(search, file, scope) {
+				scope.open[file.path] = true
 			}
 		}
 	case .Through_Imports:
@@ -73,7 +72,7 @@ can_see :: proc(scope: ^Scope, file: index.Indexed_File) -> bool {
 		return true
 	}
 	if scope.sight == .By_Import {
-		return file.path in scope.files
+		return index.is_importing(file, scope.home) || file.path in scope.open
 	}
 	return index.is_importer(scope.packages, directory) || file.is_generic && index.is_importer(scope.generic, directory)
 }

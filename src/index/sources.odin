@@ -116,20 +116,14 @@ read_sources :: proc(pool: ^arenas.Pool, reader: ^workspace.Bulk_Reader, setting
 				return nil
 			}
 		}
-		is_in_workspace := source.place.is_in_workspace
-		if !is_in_workspace && !is_for_target(source.path, settings.target) {
+		if !source.place.is_in_workspace && !is_for_target(source.path, settings.target) {
 			append(&drafts, draft_unread(source.path, source.place))
 			continue
 		}
 		visit := Visit{settings, source, &drafts}
-		memory := workspace.TREE_BYTES_PER_CODE_BYTE if is_in_workspace else workspace.OUTLINE_BYTES_PER_CODE_BYTE
 		workspace.visit_in_bulk(reader, source.path, &visit, proc(file: ^syntax.File, visit: ^Visit) {
-			if !visit.source.place.is_in_workspace {
-				trace.zone("index: outline", file.path)
-				_ = syntax.outline(file)
-			}
-			append(visit.drafts, draft_file(file, visit.source.place, visit.settings, context.temp_allocator))
-		}, memory)
+			append(visit.drafts, draft_disk_file(file, visit.source.place, visit.settings, context.temp_allocator))
+		}, workspace.OUTLINE_BYTES_PER_CODE_BYTE)
 	}
 	return create_segment(pool, drafts[:])
 }

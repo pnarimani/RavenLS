@@ -40,10 +40,9 @@ compare_outline_with_tree :: proc(data: rawptr) {
 	defer syntax.release(outlined)
 	whole := workspace.read_from_disk(comparison.pool, comparison.path, "")
 	defer syntax.release(whole)
-	_ = syntax.outline(outlined)
+	ours := index.draft_disk_file(outlined, comparison.place, comparison.settings, context.temp_allocator)
 	comparison.memory = syntax.memory_of(outlined)
 	comparison.size = len(outlined.text)
-	ours := index.draft_file(outlined, comparison.place, comparison.settings, context.temp_allocator)
 	expected := index.draft_file(whole, comparison.place, comparison.settings, context.temp_allocator)
 	comparison.declarations = len(ours.declarations)
 	comparison.same = reflect.equal(ours, expected, true)
@@ -69,7 +68,7 @@ outlines_index_every_library_file_like_whole_trees :: proc(t: ^testing.T) {
 	for collection in ([]string{"base", "core", "vendor"}) {
 		for pkg in workspace.survey_packages(strings.concatenate({ODIN_ROOT, "/", collection})) {
 			for file in pkg.files {
-				append(&comparisons, Comparison{pool = &pool, settings = settings, place = {directory = pkg.directory}, path = file.path})
+				append(&comparisons, Comparison{pool = &pool, settings = settings, place = {directory = pkg.directory, is_in_workspace = true}, path = file.path})
 			}
 		}
 	}

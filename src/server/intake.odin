@@ -42,7 +42,7 @@ Intake :: struct {
 	verified:      time.Tick,
 	must_verify:   bool,
 	libraries:     time.Tick,
-	during_scan:   [dynamic]string,
+	during_scan:   [dynamic]files.Pending,
 }
 
 @(private)
@@ -88,7 +88,7 @@ init_intake :: proc(server: ^Server) {
 	intake.parked = make([dynamic]Parked, server.allocator)
 	intake.saved = make([dynamic]string, server.allocator)
 	intake.dirty = make([dynamic]^Document, server.allocator)
-	intake.during_scan = make([dynamic]string, server.allocator)
+	intake.during_scan = make([dynamic]files.Pending, server.allocator)
 	intake.started = time.time_to_unix_nano(time.now())
 	server.store.data = server
 	server.store.arrived = proc(data: rawptr) {
@@ -120,8 +120,8 @@ note_activity :: proc(server: ^Server) {
 
 @(private = "file")
 forget_reports_during_scan :: proc(server: ^Server) {
-	for path in server.intake.during_scan {
-		delete(path, server.allocator)
+	for waiting in server.intake.during_scan {
+		delete(waiting.path, server.allocator)
 	}
 	clear(&server.intake.during_scan)
 }
@@ -253,12 +253,14 @@ read_changes :: proc(data: rawptr) {
 	allocator := virtual.arena_allocator(&changes.arena)
 	given := make([]string, len(changes.pending), context.temp_allocator)
 	rewritten := make([]bool, len(changes.pending), context.temp_allocator)
+	lost := make([]bool, len(changes.pending), context.temp_allocator)
 	for waiting, i in changes.pending {
 		given[i] = waiting.path
 		rewritten[i] = waiting.by_client
+		lost[i] = waiting.was_lost
 	}
 	files.init_walk(&changes.walk, changes.settings.roots, changes.settings.excluded, &server.workers.stop_signal, allocator)
-	changes.paths = files.gather(&changes.walk, changes.root, given, rewritten)
+	changes.paths = files.gather(&changes.walk, changes.root, given, rewritten, lost)
 	changes.folders = make([]bool, len(changes.paths), allocator)
 	changes.exists = make([]bool, len(changes.paths), allocator)
 	for path, i in changes.paths {
@@ -326,7 +328,7 @@ apply_changes :: proc(data: rawptr, owner: ^service.Owner) {
 	}
 	if intake.scans_left > 0 {
 		for path, i in changes.paths {
-			append(&intake.during_scan, strings.clone(path, server.allocator))
+			append(&intake.during_scan, files.Pending{strings.clone(path, server.allocator), true, changes.pending[i].was_lost})
 			if (strings.has_suffix(path, ".odin") || changes.folders[i] && !is_hidden_in_project(state.settings, path)) && path not_in seen {
 				seen[path] = true
 				append(&told, path)
@@ -455,7 +457,7 @@ apply_scan :: proc(data: rawptr, owner: ^service.Owner) {
 	for fact in scan.walk.facts {
 		for file in fact.files {
 			if strings.has_suffix(file.path, ".odin") && file.stamp.seconds * 1_000_000_000 + file.stamp.nanoseconds > server.intake.started {
-				append(&server.intake.during_scan, strings.clone(file.path, server.allocator))
+				append(&server.intake.during_scan, files.Pending{strings.clone(file.path, server.allocator), true, false})
 			}
 		}
 	}
@@ -464,8 +466,8 @@ apply_scan :: proc(data: rawptr, owner: ^service.Owner) {
 		if len(server.intake.during_scan) == 0 {
 			tell_disk_advanced(server)
 		}
-		for path in server.intake.during_scan {
-			files.report(&server.store, path, true)
+		for waiting in server.intake.during_scan {
+			files.report(&server.store, waiting.path, waiting.by_client, waiting.was_lost)
 		}
 		forget_reports_during_scan(server)
 	}

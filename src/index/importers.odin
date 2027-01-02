@@ -19,18 +19,34 @@ packages_reaching :: proc(snapshot: ^Snapshot, directory: string, allocator := c
 	return walk_importers(snapshot, directory, true, allocator)
 }
 
-files_importing :: proc(snapshot: ^Snapshot, directory: string, allocator := context.allocator) -> map[string]bool {
-	files := make(map[string]bool, allocator)
+is_importing :: proc(file: Indexed_File, directory: string) -> bool {
+	return file.place.segment != nil && has_import(file.place, hash_text(directory))
+}
+
+is_path_importing :: proc(snapshot: ^Snapshot, path, directory: string) -> bool {
 	key := hash_text(directory)
 	for part in snapshot.parts {
-		segment := part.segment
-		for row in rows_with_key(segment.imports, segment.import_filter, key) {
-			if !is_hidden(part, row.file) {
-				files[text_of(segment, segment.files[row.file].path)] = true
-			}
+		if id, is_found := find_file(part.segment, path); is_found && !is_hidden(part, id) && has_import({part.segment, id}, key) {
+			return true
 		}
 	}
-	return files
+	return false
+}
+
+@(private = "file")
+has_import :: proc(place: File_Place, key: u64) -> bool #no_bounds_check {
+	rows := place.segment.imports
+	low, high := 0, len(rows)
+	for low < high {
+		middle := low + (high - low) / 2
+		row := rows[middle]
+		if row.key < key || row.key == key && row.file < place.file {
+			low = middle + 1
+		} else {
+			high = middle
+		}
+	}
+	return low < len(rows) && rows[low] == {key, place.file}
 }
 
 packages_imported_by :: proc(snapshot: ^Snapshot, packages: Importers, allocator := context.allocator) -> Importers {

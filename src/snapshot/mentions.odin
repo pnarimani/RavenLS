@@ -7,7 +7,7 @@ files_mentioning :: proc(view: ^View, name: string, allocator := context.allocat
 	found := make([dynamic]index.Indexed_File, allocator)
 	for file in view.open_files {
 		if index.has_word(file.text, name) {
-			append(&found, index.Indexed_File{file.path, index.is_active(file, view.settings.target), strings.index_byte(file.text, '$') >= 0})
+			append(&found, index.Indexed_File{path = file.path, is_active = index.is_active(file, view.settings.target), is_generic = strings.index_byte(file.text, '$') >= 0})
 		}
 	}
 	if view.index == nil {
