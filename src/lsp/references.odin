@@ -9,6 +9,12 @@ Reference_Params :: struct {
 	partial_result_token: Request_Id `json:"partialResultToken,omitempty"`,
 }
 
+Implementation_Params :: struct {
+	text_document:        Text_Document_Identifier `json:"textDocument"`,
+	position:             Position,
+	partial_result_token: Request_Id `json:"partialResultToken,omitempty"`,
+}
+
 PROGRESS :: "$/progress"
 
 Partial_Locations :: struct {

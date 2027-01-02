@@ -44,6 +44,14 @@ expect_no_references :: proc(target: Target, source: string, loc := #caller_loca
 	expect_locations(target, source, "ref", "textDocument/references", "", loc)
 }
 
+expect_implementations :: proc(target: Target, source: string, loc := #caller_location) {
+	expect_locations(target, source, "impl", "textDocument/implementation", "use expect_no_implementations", loc)
+}
+
+expect_no_implementations :: proc(target: Target, source: string, loc := #caller_location) {
+	expect_locations(target, source, "impl", "textDocument/implementation", "", loc)
+}
+
 expect_definition_in_library :: proc(target: Target, source: string, file: string, name: string, loc := #caller_location) {
 	context.allocator = context.temp_allocator
 	t := tester_of(target)
@@ -86,7 +94,7 @@ expect_locations :: proc(target: Target, source, label, method, alternative: str
 	}
 	session: Session
 	ok: bool
-	if label == "ref" {
+	if label != "def" {
 		session, ok = begin_indexed_session(target, files, loc)
 	} else {
 		session, ok = begin_session(target, files, loc)

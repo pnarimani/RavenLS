@@ -32,6 +32,22 @@ files_mentioning :: proc(snapshot: ^Snapshot, name: string, allocator := context
 	return found[:]
 }
 
+files_of_packages :: proc(snapshot: ^Snapshot, packages: Importers, is_every_package: bool, own_directory: string, allocator := context.allocator) -> []string {
+	found := make([dynamic]string, allocator)
+	own := hash_text(own_directory)
+	for part in snapshot.parts {
+		segment := part.segment
+		for file, i in segment.files {
+			key := segment.package_keys[file.pkg]
+			is_searched := segment.packages[file.pkg].is_in_workspace && (is_every_package || key in packages)
+			if (is_searched || key == own) && !is_hidden(part, File_Id(i)) {
+				append(&found, text_of(segment, file.path))
+			}
+		}
+	}
+	return found[:]
+}
+
 inactive_files :: proc(snapshot: ^Snapshot, allocator := context.allocator) -> []string {
 	found := make([dynamic]string, allocator)
 	for part in snapshot.parts {

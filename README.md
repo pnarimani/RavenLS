@@ -7,6 +7,7 @@ A Language Server for [Odin](https://odin-lang.org).
 - Auto Complete with auto import
 - Syntax errors on every keystroke, `odin check` errors without saving
 - Go to definition, find usages and workspace symbols, including `core` and `vendor`
+- Go to implementations on a struct lists where its values are created: literals and declarations without a value
 - Procedure groups resolve to the overload that matches the arguments
 - Hover with docs, constant values, and struct size, alignment and offsets
 - Signature help for every overload
